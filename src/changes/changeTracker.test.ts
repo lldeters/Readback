@@ -103,8 +103,8 @@ class FakeApi implements GitApi {
     return inside.sort((a, b) => b.root.length - a.root.length)[0] ?? null;
   }
 
-  toGitUri(uri: Uri): Uri {
-    return uri;
+  toGitUri(uri: Uri, ref: string): Uri {
+    return Uri.file(`${uri.fsPath}@${ref}`);
   }
 
   open(repository: FakeRepository): void {
@@ -665,5 +665,15 @@ describe('status', () => {
     api.initialize();
     await settle(tracker);
     expect(tracker.state().status).toBe('ready');
+  });
+});
+
+describe('toGitUri', () => {
+  it('opens base versions through the Git API once Git is acquired', async () => {
+    const { tracker } = setup({ repositories: [repository()] });
+    const uri = Uri.file('/repo/gone.py');
+    expect(tracker.toGitUri(uri, SHA)).toBeUndefined();
+    await settle(tracker);
+    expect(tracker.toGitUri(uri, SHA)?.fsPath).toBe(`/repo/gone.py@${SHA}`);
   });
 });

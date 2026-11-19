@@ -6,6 +6,7 @@
 // a snapshot differs. Base texts come from Repository.show and are cached by (revision, path).
 // vscode-free: Git comes in through GitSource (gitAccess.ts), the settings through a callback
 // that reads them per repository root.
+import type { Uri } from 'vscode';
 import { Emitter, type Event } from 'vscode-jsonrpc/node';
 import {
   isAnalyzedFile,
@@ -487,6 +488,14 @@ export class ChangeTracker {
         ...(omittedBases.length > 0 ? { omittedBases } : {}),
       },
     };
+  }
+
+  /**
+   * A git: URI that opens a file at a revision read-only, e.g. the base version of a ghost node
+   * (Range.revision); undefined while Git is not acquired.
+   */
+  toGitUri(uri: Uri, revision: string): Uri | undefined {
+    return this.api?.toGitUri(uri, revision);
   }
 
   /** Refresh Changes: recomputes every snapshot now, and asks Git again when it was unavailable. */
