@@ -3,8 +3,8 @@
 parse() turns a text into an ast.Module and never raises for bad input. A syntax error, syntax that
 needs a newer Python (syntax.py), a NUL character, a lone surrogate or a file nested too deeply for
 the parser becomes a problem that ParsedSource.diagnostics() reports with a range, so a broken file
-never fails a request with an internal error. compile() is never called: the engine builds trees
-only, never code objects, and never imports or runs what it parses.
+never fails a request with an internal error. Nothing here compiles code: ast.parse() builds only
+the tree (compile() with PyCF_ONLY_AST), and the engine never imports or runs what it parses.
 """
 
 from __future__ import annotations
