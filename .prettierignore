@@ -7,6 +7,8 @@ coverage/
 node_modules/
 engine/vendor/
 engine/.venv/
+# Analysis inputs that must stay byte for byte.
+engine/tests/fixtures/
 package-lock.json
 l10n/bundle.l10n.json
 THIRD_PARTY_NOTICES.md
