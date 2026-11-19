@@ -1,8 +1,10 @@
 import { Ajv2020 } from 'ajv/dist/2020';
 import * as assert from 'node:assert';
+import { statSync } from 'node:fs';
+import path from 'node:path';
 import * as vscode from 'vscode';
 import protocolSchema from '../../shared/engine-protocol.schema.json';
-import { command, packageVersion, type Resolution, type Status } from './helpers';
+import { command, extension, packageVersion, type Resolution, type Status } from './helpers';
 
 const validateInitializeResult = (() => {
   const ajv = new Ajv2020({ allErrors: true, allowUnionTypes: true });
@@ -48,6 +50,27 @@ suite('Engine', function () {
     if (names.length > 0) {
       assert.deepStrictEqual(names, ['jedi', 'parso', 'sqlglot']);
     }
+  });
+
+  test('gives the engine a cache folder in global storage', async () => {
+    const status = await command<Status>('hearback._test.engineStatus');
+    assert.strictEqual(status.state, 'running', JSON.stringify(status.failure));
+    const directory = status.storageDirectory;
+    assert.ok(directory !== undefined && path.isAbsolute(directory), String(directory));
+    assert.strictEqual(path.basename(directory), 'engine');
+    assert.ok(statSync(directory).isDirectory());
+  });
+
+  test('resets the restart policy in test mode only', async () => {
+    const result = await command<{ state: string; recentCrashes: number }>(
+      'hearback._test.resetRestartPolicy',
+    );
+    assert.strictEqual(result.recentCrashes, 0);
+    assert.notStrictEqual(result.state, 'failed');
+    const contributed = (
+      extension().packageJSON as { contributes: { commands: { command: string }[] } }
+    ).contributes.commands.map((entry) => entry.command);
+    assert.ok(!contributed.includes('hearback._test.resetRestartPolicy'));
   });
 
   test('restarts with a new process', async () => {

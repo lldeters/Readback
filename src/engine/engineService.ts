@@ -66,6 +66,10 @@ export interface EngineStatus {
   readonly startupMs: number | undefined;
   readonly failure: EngineFailure | undefined;
   readonly automaticRestarts: number;
+  /** Crashes within the restart policy's window; more than its maximum is a crash loop. */
+  readonly recentCrashes?: number;
+  /** The engine's cache directory (InitializeParams.storageDirectory), once created. */
+  readonly storageDirectory?: string;
 }
 
 export interface DetectedInterpreter {
@@ -131,6 +135,8 @@ export class EngineService implements vscode.Disposable {
   private environmentGeneration = 0;
   /** Whether CPython may write __pycache__ next to the engine; probed once per session. */
   private engineDirectoryWritable: Promise<boolean> | undefined;
+  /** The engine's cache directory, once created. */
+  private storageDirectoryPath: string | undefined;
   private readonly restartPolicy: RestartPolicy;
   private readonly setting: InterpreterSetting;
   private readonly pythonExtension: PythonExtensionSource;
@@ -196,7 +202,10 @@ export class EngineService implements vscode.Disposable {
     return vscode.Uri.joinPath(this.context.extensionUri, 'engine').fsPath;
   }
 
-  /** Starts the engine unless it runs; concurrent callers share one start. */
+  /**
+   * Starts the engine unless it runs; concurrent callers share one start. After a crash loop only
+   * a user action starts it again: background work would otherwise keep restarting it.
+   */
   async ensureStarted(options: ReadOptions): Promise<EngineConnection> {
     if (this.disposed) {
       throw new Error('The Hearback engine service has been disposed.');
@@ -204,12 +213,28 @@ export class EngineService implements vscode.Disposable {
     if (this.connection?.isRunning) {
       return this.connection;
     }
+    if (this.failure?.kind === 'crashLoop' && !options.interactive && !this.starting) {
+      throw new EngineUnavailableError(this.failure);
+    }
     this.starting ??= this.start(options).finally(() => {
       this.starting = undefined;
       this.fireState();
     });
     this.fireState();
     return this.starting;
+  }
+
+  /**
+   * Forgets earlier crashes and leaves a crash loop, without starting anything. For the hidden
+   * hearback._test.resetRestartPolicy command (ExtensionMode.Test only), so that a test that kills
+   * the engine does not push later suites into a crash loop.
+   */
+  resetRestartPolicy(): void {
+    this.restartPolicy.reset();
+    if (this.failure?.kind === 'crashLoop') {
+      this.failure = undefined;
+    }
+    this.fireState();
   }
 
   /** Explicit restart by the user: also clears the crash history. */
@@ -326,7 +351,10 @@ export class EngineService implements vscode.Disposable {
     } catch (error) {
       // A killed engine reports its exit a moment after the request fails; let the state catch
       // up, so a status read right after this does not still say "running".
-      if (error instanceof EngineRequestFailure && error.kind === 'unavailable') {
+      if (
+        error instanceof EngineRequestFailure &&
+        (error.kind === 'unavailable' || error.engineKilled)
+      ) {
         await Promise.race([
           connection.exited,
           new Promise((resolve) => setTimeout(resolve, EXIT_SETTLE_MS)),
@@ -358,6 +386,10 @@ export class EngineService implements vscode.Disposable {
       startupMs: this.connection?.isRunning ? this.startupMs : undefined,
       failure: this.failure,
       automaticRestarts: this.automaticRestarts,
+      recentCrashes: this.restartPolicy.recentCrashes,
+      ...(this.storageDirectoryPath === undefined
+        ? {}
+        : { storageDirectory: this.storageDirectoryPath }),
     };
   }
 
@@ -414,6 +446,7 @@ export class EngineService implements vscode.Disposable {
     }
     const started = performance.now();
     const pycachePrefix = await this.pycachePrefix();
+    const storageDirectory = await this.storageDirectory();
     const logLevel = toEngineLogLevel(this.log.logLevel);
     const startConnection =
       this.options.startConnection ??
@@ -422,6 +455,7 @@ export class EngineService implements vscode.Disposable {
     try {
       connection = await startConnection({
         ...(pycachePrefix === undefined ? {} : { pycachePrefix }),
+        ...(storageDirectory === undefined ? {} : { storageDirectory }),
         executable: interpreter.probe.executable,
         engineDirectory: this.engineDirectory,
         env: sanitizedEnv(process.env),
@@ -583,6 +617,22 @@ export class EngineService implements vscode.Disposable {
       return path.join(root, version);
     } catch (error) {
       this.log.debug(`No bytecode cache folder: ${errorMessage(error)}`);
+      return undefined;
+    }
+  }
+
+  /**
+   * globalStorageUri/engine, where the engine keeps Jedi's cache (InitializeParams.
+   * storageDirectory). Created before every start; without it the engine runs without a cache.
+   */
+  private async storageDirectory(): Promise<string | undefined> {
+    const directory = path.join(this.context.globalStorageUri.fsPath, 'engine');
+    try {
+      await mkdir(directory, { recursive: true });
+      this.storageDirectoryPath = directory;
+      return directory;
+    } catch (error) {
+      this.log.warn(`No engine cache folder: ${errorMessage(error)}`);
       return undefined;
     }
   }

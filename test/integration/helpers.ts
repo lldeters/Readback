@@ -63,6 +63,8 @@ export interface Status {
   readonly trusted: boolean;
   readonly pid?: number;
   readonly pingMs?: number;
+  readonly recentCrashes?: number;
+  readonly storageDirectory?: string;
   readonly failure?: { readonly kind: string };
   readonly engine?: Record<string, unknown> & {
     readonly engineVersion: string;

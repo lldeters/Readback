@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -74,7 +74,7 @@ vi.mock('@vscode/python-extension', () => ({
   },
 }));
 
-const { EngineService } = await import('./engineService');
+const { EngineService, EngineUnavailableError } = await import('./engineService');
 
 const fakeEngine = fileURLToPath(new URL('../../test/fixtures/fakeEngine.cjs', import.meta.url));
 
@@ -257,13 +257,74 @@ describe('EngineService', () => {
     await test.service.ensureStarted({ interactive: false });
     test.scenario = 'normal';
     await expect(test.service.ping({ interactive: false })).rejects.toMatchObject({
-      kind: 'unavailable',
+      kind: 'timeout',
+      engineKilled: true,
     });
+    // ping waits for the exit of a killed engine, so the state is current right away.
+    expect(test.service.state).not.toBe('running');
     await expect(test.connections[0]?.exited).resolves.toMatchObject({ hung: true });
     await expect.poll(() => test.connections.length, { timeout: 5_000 }).toBe(2);
     await expect.poll(() => test.service.state, { timeout: 5_000 }).toBe('running');
     expect(test.lines).toContain('error: The engine stopped responding and was killed.');
   }, 20_000);
+
+  it('starts background work in a crash loop only after a user action or a reset', async () => {
+    const test = harness(
+      new RestartPolicy({
+        baseDelayMs: 60_000,
+        maxDelayMs: 60_000,
+        maxCrashes: 0,
+        windowMs: 60_000,
+      }),
+    );
+    test.scenario = 'crash-on-ping';
+    await test.service.ensureStarted({ interactive: false });
+    await test.service.ping({ interactive: false }).catch(() => undefined);
+    await expect.poll(() => test.service.status().failure?.kind).toBe('crashLoop');
+    test.scenario = 'normal';
+    const background = await test.service
+      .ensureStarted({ interactive: false })
+      .catch((error: unknown) => error);
+    expect(background).toBeInstanceOf(EngineUnavailableError);
+    expect(background).toMatchObject({ failure: { kind: 'crashLoop' } });
+    expect(test.connections).toHaveLength(1);
+
+    // A user action may start it again.
+    await expect(test.service.ensureStarted({ interactive: true })).resolves.toBeDefined();
+    expect(test.connections).toHaveLength(2);
+    await test.service.restart({ interactive: false });
+
+    // hearback._test.resetRestartPolicy leaves a crash loop without starting anything.
+    test.scenario = 'crash-on-ping';
+    await test.service.restart({ interactive: false });
+    await test.service.ping({ interactive: false }).catch(() => undefined);
+    await expect.poll(() => test.service.status().failure?.kind).toBe('crashLoop');
+    test.scenario = 'normal';
+    const count = test.connections.length;
+    test.service.resetRestartPolicy();
+    expect(test.service.status()).toMatchObject({ state: 'idle', recentCrashes: 0 });
+    expect(test.connections).toHaveLength(count);
+    await expect(test.service.ensureStarted({ interactive: false })).resolves.toBeDefined();
+  });
+
+  it('creates the engine cache folder in global storage and passes it on', async () => {
+    const test = harness();
+    await test.service.ensureStarted({ interactive: false });
+    const directory = path.join(workspace, 'storage', 'engine');
+    expect((await stat(directory)).isDirectory()).toBe(true);
+    expect(test.service.status().storageDirectory).toBe(directory);
+    await expect.poll(() => test.lines).toContain(`info: engine: storage ${directory}`);
+  });
+
+  it('starts without a cache folder when it cannot be created', async () => {
+    const blocker = path.join(workspace, 'storage');
+    await writeFile(blocker, 'a file where the folder should be');
+    const test = harness();
+    await test.service.ensureStarted({ interactive: false });
+    expect(test.service.status().storageDirectory).toBeUndefined();
+    expect(test.lines.some((line) => line.startsWith('warn: No engine cache folder'))).toBe(true);
+    expect(test.lines.some((line) => line.includes('engine: storage'))).toBe(false);
+  });
 
   it('stops an engine whose start completes after shutdown', async () => {
     const test = harness();
