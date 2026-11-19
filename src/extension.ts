@@ -1,4 +1,10 @@
 import * as vscode from 'vscode';
+import { AnalysisClient } from './engine/analysis/analysisClient';
+import {
+  FailureNotifications,
+  vscodeSettings,
+  watchAnalysisSettings,
+} from './engine/analysis/editorAdapters';
 import { registerEngineCommands } from './engine/commands';
 import { EngineService } from './engine/engineService';
 import { registerGraphPanel } from './views/graphPanel';
@@ -16,8 +22,21 @@ export function activate(context: vscode.ExtensionContext): void {
   log = vscode.window.createOutputChannel('Hearback', { log: true });
   const service = new EngineService(context, log);
   engine = service;
+  // The one request layer of the views; creating it starts nothing.
+  const analysis = new AnalysisClient({
+    engine: service,
+    settings: vscodeSettings,
+    notifier: new FailureNotifications(log),
+    log,
+  });
   context.subscriptions.push(
     service,
+    {
+      dispose: () => {
+        analysis.dispose();
+      },
+    },
+    watchAnalysisSettings(analysis),
     registerEngineCommands(service, log),
     registerGraphPanel(context, log),
   );

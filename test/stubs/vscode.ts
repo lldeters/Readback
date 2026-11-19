@@ -55,6 +55,13 @@ export class Uri {
   }
 }
 
+export class RelativePattern {
+  constructor(
+    readonly base: unknown,
+    readonly pattern: string,
+  ) {}
+}
+
 export enum ConfigurationTarget {
   Global = 1,
   Workspace = 2,
@@ -110,11 +117,13 @@ export const env = {
 export const workspace = {
   isTrusted: true,
   workspaceFolders: undefined as unknown[] | undefined,
+  textDocuments: [] as unknown[],
   getConfiguration: () => ({
     get: <T>(_key: string, defaultValue?: T) => defaultValue,
     inspect: () => undefined,
     update: resolved,
   }),
+  findFiles: (): Promise<Uri[]> => Promise.resolve([]),
   onDidChangeConfiguration: new EventEmitter<unknown>().event,
   onDidGrantWorkspaceTrust: new EventEmitter<void>().event,
 };
