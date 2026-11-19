@@ -172,9 +172,10 @@ def random_source(rng: random.Random) -> str:
 def test_random_sources_against_a_utf16_reference() -> None:
     """3,000 random sources: every name's range matches the UTF-16 reference."""
     rng = random.Random(7)  # noqa: S311 - reproducible test data, not secrets
-    checked = 0
+    checked = carriage_returns = 0
     for _ in range(3000):
         text = random_source(rng)
+        carriage_returns += "\r" in text
         lines = LineIndex(text)
         physical = re.split(r"\r\n|\r|\n", text)
         for name in names(ast.parse(text), "name_"):
@@ -190,3 +191,4 @@ def test_random_sources_against_a_utf16_reference() -> None:
             assert lines.from_codepoint(name.lineno, column)["character"] == expected
             checked += 1
     assert checked > 9000
+    assert carriage_returns > 1000  # CRLF and CR sources, built here from the LF template

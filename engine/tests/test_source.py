@@ -57,6 +57,15 @@ def test_syntax_error_columns_are_utf16() -> None:
     assert diagnostic["range"]["start"] == {"line": 0, "character": 20}
 
 
+@pytest.mark.parametrize("separator", ["\r\n", "\r"])
+def test_syntax_errors_in_crlf_and_cr_sources(separator: str) -> None:
+    """Built from an LF source here, because .gitattributes keeps every file LF."""
+    text = "x = 1\n\ndef place(order)\n    return order\n".replace("\n", separator)
+    assert "\r" in text
+    diagnostic = only_diagnostic(source.parse(FILE, text))
+    assert diagnostic["range"]["start"] == {"line": 2, "character": 16}
+
+
 def test_a_base_version_reports_base_syntax_error(graph_schema: dict[str, Any]) -> None:
     parsed = source.parse(FILE, "def f(:\n    pass\n")
     diagnostic = only_diagnostic(parsed, revision="3f2c1d9e")
