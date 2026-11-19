@@ -2,10 +2,13 @@
 // unit-tested. src/views/graphPanel.ts applies each outcome: it stores the state, writes the log
 // line and posts the reply.
 import {
+  EMPTY_GRAPH_MESSAGE,
   isWebviewToHostMessage,
   type CspViolation,
   type GraphPanelState,
   type HostToWebviewMessage,
+  type LayoutReport,
+  type SetGraphMessage,
 } from '../shared/webviewProtocol';
 
 /**
@@ -23,6 +26,8 @@ export const CLOSED_PANEL_STATE: GraphPanelState = Object.freeze({
   workerRoundTripMs: undefined,
   cspViolations: Object.freeze([]),
   errors: Object.freeze([]),
+  layouts: 0,
+  lastLayout: undefined,
 });
 
 /** State of a freshly created panel whose page has not reported anything yet. */
@@ -44,8 +49,15 @@ export interface MessageOutcome {
   readonly reply: HostToWebviewMessage | undefined;
 }
 
-/** Validates one message from the page (untrusted input) and computes the resulting state. */
-export function handleWebviewMessage(state: GraphPanelState, message: unknown): MessageOutcome {
+/**
+ * Validates one message from the page (untrusted input) and computes the resulting state.
+ * `current` is the graph the panel shows; a (re)loaded page gets it in reply to 'ready'.
+ */
+export function handleWebviewMessage(
+  state: GraphPanelState,
+  message: unknown,
+  current: SetGraphMessage = EMPTY_GRAPH_MESSAGE,
+): MessageOutcome {
   if (!isWebviewToHostMessage(message)) {
     return {
       state,
@@ -58,11 +70,17 @@ export function handleWebviewMessage(state: GraphPanelState, message: unknown): 
   }
   switch (message.type) {
     case 'ready':
-      // A (re)loaded page runs a new worker check, so the previous result no longer applies.
+      // A (re)loaded page starts a new worker and lays out again, so earlier results no longer apply.
       return {
-        state: { ...state, ready: true, workerReady: false, workerRoundTripMs: undefined },
-        // Phase 0 has no analysis yet: the page shows its empty state.
-        reply: { type: 'setGraph', document: null },
+        state: {
+          ...state,
+          ready: true,
+          workerReady: false,
+          workerRoundTripMs: undefined,
+          layouts: 0,
+          lastLayout: undefined,
+        },
+        reply: current,
         log: { level: 'debug', message: 'Graph view: page ready.' },
       };
     case 'workerReady':
@@ -108,6 +126,37 @@ export function handleWebviewMessage(state: GraphPanelState, message: unknown): 
         state: { ...state, errors: append(state.errors, message.message) },
         reply: undefined,
         log: { level: 'error', message: `Graph view: ${oneLine(message.message)}` },
+      };
+    case 'layoutDone': {
+      const report: LayoutReport = {
+        layoutMs: message.layoutMs,
+        cached: message.cached,
+        ...(message.firstViewMs === undefined ? {} : { firstViewMs: message.firstViewMs }),
+        ...(message.longTasks === undefined ? {} : { longTasks: [...message.longTasks] }),
+      };
+      const how = message.cached
+        ? 'from the layout cache'
+        : `in ${formatMilliseconds(message.layoutMs)} ms`;
+      return {
+        state: { ...state, layouts: state.layouts + 1, lastLayout: report },
+        reply: undefined,
+        log: { level: 'debug', message: `Graph view: laid out ${how}.` },
+      };
+    }
+    case 'openNode':
+    case 'requestView':
+    case 'navigate':
+    case 'retry':
+    case 'selectInterpreter':
+    case 'openDiagnostic':
+    case 'exportFile':
+    case 'copyText':
+    case 'compareWithLanguageServer':
+      // Valid requests that the panel controller of the next work packages carries out.
+      return {
+        state,
+        reply: undefined,
+        log: { level: 'debug', message: `Graph view: '${message.type}' is not handled yet.` },
       };
   }
 }

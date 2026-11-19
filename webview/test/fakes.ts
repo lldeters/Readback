@@ -3,12 +3,29 @@ import type { WebviewBootData, WebviewToHostMessage } from '../../src/shared/web
 import type { HostApi } from '../src/hostApi';
 import type { WorkerCheck, WorkerCheckResult } from '../src/workerCheck';
 
-/** Records every message the page posts to the extension host. */
+/** Records every message the page posts to the extension host and keeps the saved state. */
 export class FakeHost implements HostApi {
   readonly messages: WebviewToHostMessage[] = [];
+  /** Every state passed to setState, in order. */
+  readonly savedStates: unknown[] = [];
+  state: unknown;
+
+  constructor(state?: unknown) {
+    this.state = state;
+  }
 
   postMessage(message: WebviewToHostMessage): void {
     this.messages.push(message);
+  }
+
+  getState(): unknown {
+    return this.state;
+  }
+
+  setState(state: unknown): void {
+    // VS Code stores a JSON copy; a page that keeps mutating its object must not change it.
+    this.state = JSON.parse(JSON.stringify(state)) as unknown;
+    this.savedStates.push(this.state);
   }
 
   /** The message types in the order they were posted. */
@@ -26,6 +43,7 @@ export class FakeHost implements HostApi {
 }
 
 export const WORKER_URI = 'https://webview.test/dist/webview/layout.worker.js';
+export const ELK_URI = 'https://webview.test/dist/webview/elkjs/elk.bundled.js';
 
 export function bootData(overrides: Partial<WebviewBootData> = {}): WebviewBootData {
   return {
@@ -33,6 +51,8 @@ export function bootData(overrides: Partial<WebviewBootData> = {}): WebviewBootD
     locale: 'en',
     l10nBundle: undefined,
     workerUri: WORKER_URI,
+    elkUri: ELK_URI,
+    testMode: false,
     ...overrides,
   };
 }

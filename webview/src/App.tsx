@@ -25,7 +25,9 @@ export function App({ host, boot, checkWorker }: AppProps) {
   const [graph, setGraph] = useState<GraphDocument | null>(null);
   // Declared before the worker check so 'ready' always reaches the host first.
   useHostConnection(host, (message: HostToWebviewMessage) => {
-    setGraph(message.document);
+    if (message.type === 'setGraph') {
+      setGraph(message.document);
+    }
   });
   useWorkerCheck(host, boot.workerUri, checkWorker);
   const reportFlowError = useCallback(

@@ -1,7 +1,15 @@
 // The "Hearback" graph panel: a single webview panel that hosts the React app from webview/src.
 // This file only adapts the VS Code API; message handling and state live in graphPanelState.ts.
 import * as vscode from 'vscode';
-import type { GraphPanelState, WebviewBootData } from '../shared/webviewProtocol';
+import {
+  DEFAULT_WEBVIEW_SETTINGS,
+  EMPTY_GRAPH_MESSAGE,
+  isGraphDocument,
+  type GraphPanelState,
+  type HostToWebviewMessage,
+  type SetGraphMessage,
+  type WebviewBootData,
+} from '../shared/webviewProtocol';
 import {
   CLOSED_PANEL_STATE,
   handleWebviewMessage,
@@ -14,20 +22,33 @@ export const GRAPH_VIEW_TYPE = 'hearback.graph';
 export const OPEN_GRAPH_VIEW_COMMAND = 'hearback.openGraphView';
 /** Not contributed in package.json: integration tests read the panel state through it. */
 export const GRAPH_PANEL_STATE_COMMAND = 'hearback._test.graphPanelState';
+/**
+ * Not contributed, and registered only in ExtensionMode.Test: shows a GraphDocument given by the
+ * test without the engine, for example a layout benchmark document.
+ */
+export const SHOW_DOCUMENT_COMMAND = 'hearback._test.showDocument';
 
 /** Registers the graph panel commands. Disposing the result also closes an open panel. */
 export function registerGraphPanel(
   context: vscode.ExtensionContext,
   log: vscode.LogOutputChannel,
 ): vscode.Disposable {
-  const panel = new GraphPanel(context.extensionUri, log);
-  return vscode.Disposable.from(
+  const testMode = context.extensionMode === vscode.ExtensionMode.Test;
+  const panel = new GraphPanel(context.extensionUri, log, testMode);
+  const registrations = [
     vscode.commands.registerCommand(OPEN_GRAPH_VIEW_COMMAND, () => {
       panel.show();
     }),
     vscode.commands.registerCommand(GRAPH_PANEL_STATE_COMMAND, () => panel.state),
-    panel,
-  );
+  ];
+  if (testMode) {
+    registrations.push(
+      vscode.commands.registerCommand(SHOW_DOCUMENT_COMMAND, (document: unknown) => {
+        panel.showDocument(document);
+      }),
+    );
+  }
+  return vscode.Disposable.from(...registrations, panel);
 }
 
 interface OpenPanel {
@@ -38,10 +59,13 @@ interface OpenPanel {
 class GraphPanel implements vscode.Disposable {
   private current: OpenPanel | undefined;
   private recorded: GraphPanelState = CLOSED_PANEL_STATE;
+  /** What the page shows; a (re)loaded page receives it in reply to 'ready'. */
+  private graph: SetGraphMessage = EMPTY_GRAPH_MESSAGE;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly log: vscode.LogOutputChannel,
+    private readonly testMode: boolean,
   ) {}
 
   get state(): GraphPanelState {
@@ -80,8 +104,30 @@ class GraphPanel implements vscode.Disposable {
       }),
     ];
     this.current = { panel, subscriptions };
-    panel.webview.html = renderPage(panel.webview, assets);
+    panel.webview.html = renderPage(panel.webview, assets, this.testMode);
     this.log.info('Graph view opened.');
+  }
+
+  /** Test hook: shows the given document, opening the panel if needed. */
+  showDocument(document: unknown): void {
+    if (!isGraphDocument(document)) {
+      throw new Error(`${SHOW_DOCUMENT_COMMAND} needs a GraphDocument (schema version 2).`);
+    }
+    this.graph = {
+      type: 'setGraph',
+      document,
+      target: { root: '', ...(document.focus === undefined ? {} : { nodeId: document.focus }) },
+      compare: null,
+      settings: DEFAULT_WEBVIEW_SETTINGS,
+    };
+    if (this.current) {
+      // A page that is still loading gets the document in reply to its 'ready'.
+      if (this.recorded.ready) {
+        this.post(this.current.panel.webview, this.graph);
+      }
+    } else {
+      this.show();
+    }
   }
 
   dispose(): void {
@@ -91,22 +137,26 @@ class GraphPanel implements vscode.Disposable {
   }
 
   private receive(webview: vscode.Webview, message: unknown): void {
-    const outcome = handleWebviewMessage(this.recorded, message);
+    const outcome = handleWebviewMessage(this.recorded, message, this.graph);
     this.recorded = outcome.state;
     write(this.log, outcome.log);
     if (outcome.reply) {
-      const type = outcome.reply.type;
-      void webview.postMessage(outcome.reply).then(
-        (delivered) => {
-          if (!delivered) {
-            this.log.debug(`Graph view: '${type}' was not delivered (page not loaded).`);
-          }
-        },
-        (error: unknown) => {
-          this.log.warn(`Graph view: posting '${type}' failed: ${String(error)}`);
-        },
-      );
+      this.post(webview, outcome.reply);
     }
+  }
+
+  private post(webview: vscode.Webview, message: HostToWebviewMessage): void {
+    const type = message.type;
+    void webview.postMessage(message).then(
+      (delivered) => {
+        if (!delivered) {
+          this.log.debug(`Graph view: '${type}' was not delivered (page not loaded).`);
+        }
+      },
+      (error: unknown) => {
+        this.log.warn(`Graph view: posting '${type}' failed: ${String(error)}`);
+      },
+    );
   }
 
   private closed(): void {
@@ -118,11 +168,12 @@ class GraphPanel implements vscode.Disposable {
     }
     this.current = undefined;
     this.recorded = CLOSED_PANEL_STATE;
+    this.graph = EMPTY_GRAPH_MESSAGE;
     this.log.info('Graph view closed.');
   }
 }
 
-function renderPage(webview: vscode.Webview, assets: vscode.Uri): string {
+function renderPage(webview: vscode.Webview, assets: vscode.Uri, testMode: boolean): string {
   const asset = (file: string): string =>
     webview.asWebviewUri(vscode.Uri.joinPath(assets, file)).toString();
   const boot: WebviewBootData = {
@@ -130,6 +181,8 @@ function renderPage(webview: vscode.Webview, assets: vscode.Uri): string {
     locale: vscode.env.language,
     l10nBundle: vscode.l10n.bundle,
     workerUri: asset('layout.worker.js'),
+    elkUri: asset('elkjs/elk.bundled.js'),
+    testMode,
   };
   return renderWebviewHtml({
     cspSource: webview.cspSource,
@@ -138,6 +191,7 @@ function renderPage(webview: vscode.Webview, assets: vscode.Uri): string {
     styleUri: asset('main.css'),
     boot,
     lang: vscode.env.language,
+    title: vscode.l10n.t('Hearback graph view'),
   });
 }
 

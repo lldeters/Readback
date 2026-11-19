@@ -1,6 +1,7 @@
-// Contract between the extension host (src/views) and the webview app (webview/src).
-// Pure types plus runtime guards: no 'vscode' or DOM imports, so both sides can use it.
-import type { GraphDocument } from './generated/graph';
+// Contract between the extension host (src/views) and the webview app (webview/src), version 2
+// (ADR 018). Pure types plus runtime guards: no 'vscode' or DOM imports, so both sides can use it.
+// Messages are closed: a guard rejects unknown types, unknown keys and oversized values.
+import type { GraphDocument, ViewKind } from './generated/graph';
 
 /** Id of the <meta> element whose data-boot attribute carries the WebviewBootData. */
 export const BOOT_ELEMENT_ID = 'hearback-boot';
@@ -8,26 +9,138 @@ export const BOOT_ELEMENT_ID = 'hearback-boot';
 /** Id of the element the webview app renders into. */
 export const ROOT_ELEMENT_ID = 'root';
 
+/** Longest text a message carries in a text field, in UTF-16 code units. */
+export const MAX_TEXT_LENGTH = 2000;
+
+/** Longest SVG, Mermaid or JSON text that exportFile carries (32 MB as UTF-16 code units). */
+export const MAX_EXPORT_TEXT_LENGTH = 32 * 1024 * 1024;
+
+/** Largest PNG that exportFile carries (64 MB). */
+export const MAX_EXPORT_PNG_BYTES = 64 * 1024 * 1024;
+
+/** Longest text that copyText carries (1 MB as UTF-16 code units). */
+export const MAX_COPY_TEXT_LENGTH = 1024 * 1024;
+
+/** At most this many long-task durations travel in one layoutDone message. */
+export const MAX_LONG_TASKS = 100;
+
+/** The range of hearback.graph.defaultHops and of a requested hop count. */
+export const MIN_HOPS = 1;
+export const MAX_HOPS = 10;
+
+/** The range of hearback.graph.maxNodes. */
+export const MIN_MAX_NODES = 50;
+export const MAX_MAX_NODES = 5000;
+
+/** The graph schema version this webview reads (shared/graph-schema.json). */
+export const GRAPH_SCHEMA_VERSION: GraphDocument['schemaVersion'] = 2;
+
 /** Data the host embeds in the webview HTML (data-boot attribute of #hearback-boot, HTML-escaped JSON). */
 export interface WebviewBootData {
-  /** Which view the panel shows. Phase 0 only has the empty graph view. */
+  /** Which kind of page this is; there is only the graph panel. */
   readonly view: 'graph';
   /** vscode.env.language, e.g. 'en' or 'de'. */
   readonly locale: string;
   /** vscode.l10n.bundle (undefined for English): passed to l10n.config({ contents }) in the webview. */
   readonly l10nBundle: Record<string, string> | undefined;
-  /** asWebviewUri of dist/webview/layout.worker.js; fetched and started from a blob: URL. */
+  /** asWebviewUri of dist/webview/layout.worker.js, Hearback's part of the layout worker. */
   readonly workerUri: string;
+  /**
+   * asWebviewUri of dist/webview/elkjs/elk.bundled.js, the unmodified elkjs file. The page fetches
+   * it and the worker script and starts one classic worker from both, joined into one blob.
+   */
+  readonly elkUri: string;
+  /** True only when the extension runs in ExtensionMode.Test: the page then honors 'test' messages. */
+  readonly testMode: boolean;
 }
 
-/** Replaces the displayed graph; null shows the empty state. */
-export interface SetGraphMessage {
-  readonly type: 'setGraph';
-  readonly document: GraphDocument | null;
+// ---------------------------------------------------------------------------------------------
+// Shared parts
+
+/** Views the panel can show and the page can request (spec 6.1). */
+export type PanelView = Extract<
+  ViewKind,
+  'classAnatomy' | 'stateMatrix' | 'callGraph' | 'controlFlow' | 'moduleGraph'
+>;
+
+const PANEL_VIEWS: Readonly<Record<PanelView, true>> = {
+  classAnatomy: true,
+  stateMatrix: true,
+  callGraph: true,
+  controlFlow: true,
+  moduleGraph: true,
+};
+
+const VIEW_KINDS: Readonly<Record<ViewKind, true>> = {
+  ...PANEL_VIEWS,
+  queryAnatomy: true,
+  columnLineage: true,
+  tableLineage: true,
+  dbtModelGraph: true,
+  tableAccess: true,
+};
+
+/** What the panel shows: a workspace folder and, within it, the focused symbol. */
+export interface ViewTarget {
+  /** Absolute path of the workspace folder; empty for a file outside every folder. */
+  readonly root: string;
+  /** The node the view is focused on, usually GraphDocument.focus. */
+  readonly nodeId?: string;
 }
 
-/** Messages from the host to the webview. */
-export type HostToWebviewMessage = SetGraphMessage;
+/** hearback.diff.base */
+export type DiffBase = 'HEAD' | 'mergeBase';
+
+/** The base a document was compared with (spec 5.4). */
+export interface CompareInfo {
+  readonly base: DiffBase;
+  /** Commit SHA of the base, the same as GraphDocument.meta.baseRevision. */
+  readonly revision: string;
+}
+
+/** The settings the page applies itself (hearback.graph.*). */
+export interface WebviewSettings {
+  /** hearback.graph.maxNodes: visible GraphDocument nodes, member rows included. */
+  readonly maxNodes: number;
+  /** hearback.graph.defaultHops */
+  readonly defaultHops: number;
+}
+
+export const DEFAULT_WEBVIEW_SETTINGS: WebviewSettings = Object.freeze({
+  maxNodes: 300,
+  defaultHops: 2,
+});
+
+/** Why an analysis gave no result (src/engine/analysis/failureState.ts). */
+export type AnalysisFailureKind =
+  'noInterpreter' | 'crashed' | 'crashLoop' | 'timeout' | 'engineError' | 'cancelled';
+
+const ANALYSIS_FAILURE_KINDS: Readonly<Record<AnalysisFailureKind, true>> = {
+  noInterpreter: true,
+  crashed: true,
+  crashLoop: true,
+  timeout: true,
+  engineError: true,
+  cancelled: true,
+};
+
+/** The failure banner; the page localizes it by kind and keeps the last graph visible below it. */
+export interface FailureBanner {
+  readonly kind: AnalysisFailureKind;
+  /** rerun: request again; restartEngine: restart the engine first. */
+  readonly retry: 'rerun' | 'restartEngine';
+  /** Whether the banner offers Select Interpreter… */
+  readonly selectInterpreter: boolean;
+}
+
+export type ExportFormat = 'svg' | 'png' | 'mermaid' | 'json';
+
+const EXPORT_FORMATS: Readonly<Record<ExportFormat, true>> = {
+  svg: true,
+  png: true,
+  mermaid: true,
+  json: true,
+};
 
 /** A Content Security Policy violation observed in the webview (securitypolicyviolation event). */
 export interface CspViolation {
@@ -35,23 +148,253 @@ export interface CspViolation {
   readonly blockedUri: string;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Messages from the host to the page
+
+/** Replaces the displayed graph; a null document shows the empty state. */
+export interface SetGraphMessage {
+  readonly type: 'setGraph';
+  readonly document: GraphDocument | null;
+  /** null together with a null document. */
+  readonly target: ViewTarget | null;
+  /** null when the document was not compared with a base. */
+  readonly compare: CompareInfo | null;
+  readonly settings: WebviewSettings;
+}
+
+/** An analysis is running (or finished); busy also starts the layout worker early. */
+export interface SetBusyMessage {
+  readonly type: 'setBusy';
+  readonly busy: boolean;
+  /** Workspace indexing: files done out of total. */
+  readonly progress?: { readonly done: number; readonly total: number };
+}
+
+/** Shows or clears the failure banner. */
+export interface SetBannerMessage {
+  readonly type: 'setBanner';
+  readonly banner: FailureBanner | null;
+}
+
+/** Cursor sync: highlights the node at the editor's cursor, or nothing. */
+export interface HighlightMessage {
+  readonly type: 'highlight';
+  readonly nodeId: string | null;
+}
+
+/** Selects a node and moves the viewport to it. */
+export interface FocusNodeMessage {
+  readonly type: 'focusNode';
+  readonly nodeId: string;
+}
+
+/** The hearback.graph.* settings changed. */
+export interface SettingsMessage {
+  readonly type: 'settings';
+  readonly settings: WebviewSettings;
+}
+
+/** Moves the keyboard focus into the graph search (hearback.focusGraphSearch). */
+export interface FocusSearchMessage {
+  readonly type: 'focusSearch';
+}
+
+/** How an exportFile or copyText request ended. */
+export interface ExportDoneMessage {
+  readonly type: 'exportDone';
+  readonly format: ExportFormat;
+  readonly outcome: 'saved' | 'copied' | 'cancelled' | 'failed';
+}
+
+/** Does what a click (or, with focusEditor, a double-click) on the node does. */
+export interface ClickNodeAction {
+  readonly kind: 'clickNode';
+  readonly nodeId: string;
+  readonly focusEditor: boolean;
+}
+
+/** Actions the integration tests drive through the hidden test commands. */
+export type TestAction = ClickNodeAction;
+
+/** Test hooks: the page honors them only when the boot data has testMode. */
+export interface TestMessage {
+  readonly type: 'test';
+  readonly action: TestAction;
+}
+
+/** Messages from the host to the webview. Validate with isHostToWebviewMessage. */
+export type HostToWebviewMessage =
+  | SetGraphMessage
+  | SetBusyMessage
+  | SetBannerMessage
+  | HighlightMessage
+  | FocusNodeMessage
+  | SettingsMessage
+  | FocusSearchMessage
+  | ExportDoneMessage
+  | TestMessage;
+
+/** What the host sends while it has no graph, also in reply to 'ready'. */
+export const EMPTY_GRAPH_MESSAGE: SetGraphMessage = Object.freeze({
+  type: 'setGraph',
+  document: null,
+  target: null,
+  compare: null,
+  settings: DEFAULT_WEBVIEW_SETTINGS,
+});
+
+// ---------------------------------------------------------------------------------------------
+// Messages from the page to the host (untrusted input)
+
+/** A layout finished: from the worker, or from the page's layout cache. */
+export interface LayoutDoneMessage {
+  readonly type: 'layoutDone';
+  /** Time ELK spent inside the worker; 0 for a cached layout. */
+  readonly layoutMs: number;
+  /** Whether the layout came from the page's layout cache instead of the worker. */
+  readonly cached: boolean;
+  /**
+   * Only for the first graph a page shows: time from receiving the document to the first frame
+   * that shows it, the worker start included.
+   */
+  readonly firstViewMs?: number;
+  /** Durations of main-thread long tasks while the layout ran, at most MAX_LONG_TASKS. */
+  readonly longTasks?: readonly number[];
+}
+
+/** Text formats carry a string, PNG carries bytes (a Uint8Array arrives as one on the host). */
+export type ExportFileMessage =
+  | {
+      readonly type: 'exportFile';
+      readonly format: Exclude<ExportFormat, 'png'>;
+      readonly suggestedName: string;
+      readonly data: string;
+    }
+  | {
+      readonly type: 'exportFile';
+      readonly format: 'png';
+      readonly suggestedName: string;
+      readonly data: Uint8Array;
+    };
+
 /** Messages from the webview to the host. Always validate with isWebviewToHostMessage. */
 export type WebviewToHostMessage =
   | { readonly type: 'ready' }
   | { readonly type: 'workerReady'; readonly roundTripMs: number }
   | { readonly type: 'workerError'; readonly message: string }
   | ({ readonly type: 'cspViolation' } & CspViolation)
-  | { readonly type: 'error'; readonly message: string };
+  | { readonly type: 'error'; readonly message: string }
+  /** The page sends node ids only; the host resolves locations from its copy of the document. */
+  | { readonly type: 'openNode'; readonly nodeId: string; readonly focusEditor: boolean }
+  | {
+      readonly type: 'requestView';
+      readonly view: PanelView;
+      readonly nodeId?: string;
+      readonly hops?: number;
+    }
+  | { readonly type: 'navigate'; readonly direction: 'back' | 'forward' }
+  | { readonly type: 'retry' }
+  | { readonly type: 'selectInterpreter' }
+  /** Index into the current document's diagnostics. */
+  | { readonly type: 'openDiagnostic'; readonly index: number }
+  | ExportFileMessage
+  | { readonly type: 'copyText'; readonly text: string }
+  | { readonly type: 'compareWithLanguageServer' }
+  | LayoutDoneMessage;
 
-const MAX_TEXT = 2000;
+export type WebviewToHostType = WebviewToHostMessage['type'];
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+// ---------------------------------------------------------------------------------------------
+// Guards
+
+type UnknownRecord = Readonly<Record<string, unknown>>;
+
+function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isShortString(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= MAX_TEXT;
+/** Whether the record has no keys beyond the allowed ones. */
+function hasOnlyKeys(value: UnknownRecord, allowed: readonly string[]): boolean {
+  return Object.keys(value).every((key) => allowed.includes(key));
 }
+
+function isText(value: unknown, max = MAX_TEXT_LENGTH): value is string {
+  return typeof value === 'string' && value.length <= max;
+}
+
+function isNodeId(value: unknown): value is string {
+  return isText(value) && value !== '';
+}
+
+function isDuration(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function isIntegerIn(value: unknown, min: number, max: number): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max;
+}
+
+function isOneOf<T extends string>(table: Readonly<Record<T, true>>, value: unknown): value is T {
+  return typeof value === 'string' && Object.hasOwn(table, value);
+}
+
+/** Whether value is a ViewKind of the graph schema. */
+export function isViewKind(value: unknown): value is ViewKind {
+  return isOneOf(VIEW_KINDS, value);
+}
+
+/** Whether value is a view the panel can show. */
+export function isPanelView(value: unknown): value is PanelView {
+  return isOneOf(PANEL_VIEWS, value);
+}
+
+/**
+ * The top level of a GraphDocument: schema version, view and the arrays. Code that reads nodes
+ * and edges still checks each element, because the host passes engine output on unchanged.
+ */
+export function isGraphDocument(value: unknown): value is GraphDocument {
+  return (
+    isRecord(value) &&
+    value.schemaVersion === GRAPH_SCHEMA_VERSION &&
+    isViewKind(value.view) &&
+    (value.focus === undefined || typeof value.focus === 'string') &&
+    Array.isArray(value.nodes) &&
+    Array.isArray(value.edges) &&
+    Array.isArray(value.diagnostics) &&
+    isRecord(value.meta)
+  );
+}
+
+function isLayoutDone(value: UnknownRecord): boolean {
+  const { layoutMs, cached, firstViewMs, longTasks } = value;
+  return (
+    hasOnlyKeys(value, ['type', 'layoutMs', 'cached', 'firstViewMs', 'longTasks']) &&
+    isDuration(layoutMs) &&
+    typeof cached === 'boolean' &&
+    (firstViewMs === undefined || isDuration(firstViewMs)) &&
+    (longTasks === undefined ||
+      (Array.isArray(longTasks) &&
+        longTasks.length <= MAX_LONG_TASKS &&
+        longTasks.every((duration) => isDuration(duration))))
+  );
+}
+
+function isExportFile(value: UnknownRecord): boolean {
+  const { format, suggestedName, data } = value;
+  if (
+    !hasOnlyKeys(value, ['type', 'format', 'suggestedName', 'data']) ||
+    !isOneOf(EXPORT_FORMATS, format) ||
+    !isText(suggestedName) ||
+    suggestedName === ''
+  ) {
+    return false;
+  }
+  return format === 'png'
+    ? data instanceof Uint8Array && data.byteLength <= MAX_EXPORT_PNG_BYTES
+    : isText(data, MAX_EXPORT_TEXT_LENGTH);
+}
+
+const NO_FIELDS = ['type'] as const;
 
 /** Runtime guard for messages arriving from the webview (untrusted input). */
 export function isWebviewToHostMessage(value: unknown): value is WebviewToHostMessage {
@@ -60,22 +403,170 @@ export function isWebviewToHostMessage(value: unknown): value is WebviewToHostMe
   }
   switch (value.type) {
     case 'ready':
-      return true;
+    case 'retry':
+    case 'selectInterpreter':
+    case 'compareWithLanguageServer':
+      return hasOnlyKeys(value, NO_FIELDS);
     case 'workerReady':
-      return (
-        typeof value.roundTripMs === 'number' &&
-        Number.isFinite(value.roundTripMs) &&
-        value.roundTripMs >= 0
-      );
+      return hasOnlyKeys(value, ['type', 'roundTripMs']) && isDuration(value.roundTripMs);
     case 'workerError':
     case 'error':
-      return isShortString(value.message);
+      return hasOnlyKeys(value, ['type', 'message']) && isText(value.message);
     case 'cspViolation':
-      return isShortString(value.directive) && isShortString(value.blockedUri);
+      return (
+        hasOnlyKeys(value, ['type', 'directive', 'blockedUri']) &&
+        isText(value.directive) &&
+        isText(value.blockedUri)
+      );
+    case 'openNode':
+      return (
+        hasOnlyKeys(value, ['type', 'nodeId', 'focusEditor']) &&
+        isNodeId(value.nodeId) &&
+        typeof value.focusEditor === 'boolean'
+      );
+    case 'requestView':
+      return (
+        hasOnlyKeys(value, ['type', 'view', 'nodeId', 'hops']) &&
+        isPanelView(value.view) &&
+        (value.nodeId === undefined || isNodeId(value.nodeId)) &&
+        (value.hops === undefined || isIntegerIn(value.hops, MIN_HOPS, MAX_HOPS))
+      );
+    case 'navigate':
+      return (
+        hasOnlyKeys(value, ['type', 'direction']) &&
+        (value.direction === 'back' || value.direction === 'forward')
+      );
+    case 'openDiagnostic':
+      return (
+        hasOnlyKeys(value, ['type', 'index']) &&
+        isIntegerIn(value.index, 0, Number.MAX_SAFE_INTEGER)
+      );
+    case 'exportFile':
+      return isExportFile(value);
+    case 'copyText':
+      return hasOnlyKeys(value, ['type', 'text']) && isText(value.text, MAX_COPY_TEXT_LENGTH);
+    case 'layoutDone':
+      return isLayoutDone(value);
     default:
       return false;
   }
 }
+
+function isViewTarget(value: unknown): value is ViewTarget {
+  return (
+    isRecord(value) &&
+    hasOnlyKeys(value, ['root', 'nodeId']) &&
+    typeof value.root === 'string' &&
+    (value.nodeId === undefined || isNodeId(value.nodeId))
+  );
+}
+
+function isCompareInfo(value: unknown): value is CompareInfo {
+  return (
+    isRecord(value) &&
+    hasOnlyKeys(value, ['base', 'revision']) &&
+    (value.base === 'HEAD' || value.base === 'mergeBase') &&
+    isNodeId(value.revision)
+  );
+}
+
+/** Whether value is a valid WebviewSettings object. */
+export function isWebviewSettings(value: unknown): value is WebviewSettings {
+  return (
+    isRecord(value) &&
+    hasOnlyKeys(value, ['maxNodes', 'defaultHops']) &&
+    isIntegerIn(value.maxNodes, MIN_MAX_NODES, MAX_MAX_NODES) &&
+    isIntegerIn(value.defaultHops, MIN_HOPS, MAX_HOPS)
+  );
+}
+
+function isFailureBanner(value: unknown): value is FailureBanner {
+  return (
+    isRecord(value) &&
+    hasOnlyKeys(value, ['kind', 'retry', 'selectInterpreter']) &&
+    isOneOf(ANALYSIS_FAILURE_KINDS, value.kind) &&
+    (value.retry === 'rerun' || value.retry === 'restartEngine') &&
+    typeof value.selectInterpreter === 'boolean'
+  );
+}
+
+function isProgress(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    hasOnlyKeys(value, ['done', 'total']) &&
+    isIntegerIn(value.total, 0, Number.MAX_SAFE_INTEGER) &&
+    isIntegerIn(value.done, 0, value.total)
+  );
+}
+
+function isTestAction(value: unknown): value is TestAction {
+  return (
+    isRecord(value) &&
+    value.kind === 'clickNode' &&
+    hasOnlyKeys(value, ['kind', 'nodeId', 'focusEditor']) &&
+    isNodeId(value.nodeId) &&
+    typeof value.focusEditor === 'boolean'
+  );
+}
+
+function isSetGraph(value: UnknownRecord): boolean {
+  const { document, target, compare, settings } = value;
+  return (
+    hasOnlyKeys(value, ['type', 'document', 'target', 'compare', 'settings']) &&
+    (document === null || isGraphDocument(document)) &&
+    (target === null || isViewTarget(target)) &&
+    (compare === null || isCompareInfo(compare)) &&
+    isWebviewSettings(settings)
+  );
+}
+
+/** Runtime guard for messages arriving from the host. */
+export function isHostToWebviewMessage(value: unknown): value is HostToWebviewMessage {
+  if (!isRecord(value) || typeof value.type !== 'string') {
+    return false;
+  }
+  switch (value.type) {
+    case 'setGraph':
+      return isSetGraph(value);
+    case 'setBusy':
+      return (
+        hasOnlyKeys(value, ['type', 'busy', 'progress']) &&
+        typeof value.busy === 'boolean' &&
+        (value.progress === undefined || isProgress(value.progress))
+      );
+    case 'setBanner':
+      return (
+        hasOnlyKeys(value, ['type', 'banner']) &&
+        (value.banner === null || isFailureBanner(value.banner))
+      );
+    case 'highlight':
+      return (
+        hasOnlyKeys(value, ['type', 'nodeId']) && (value.nodeId === null || isNodeId(value.nodeId))
+      );
+    case 'focusNode':
+      return hasOnlyKeys(value, ['type', 'nodeId']) && isNodeId(value.nodeId);
+    case 'settings':
+      return hasOnlyKeys(value, ['type', 'settings']) && isWebviewSettings(value.settings);
+    case 'focusSearch':
+      return hasOnlyKeys(value, NO_FIELDS);
+    case 'exportDone':
+      return (
+        hasOnlyKeys(value, ['type', 'format', 'outcome']) &&
+        isOneOf(EXPORT_FORMATS, value.format) &&
+        (value.outcome === 'saved' ||
+          value.outcome === 'copied' ||
+          value.outcome === 'cancelled' ||
+          value.outcome === 'failed')
+      );
+    case 'test':
+      return hasOnlyKeys(value, ['type', 'action']) && isTestAction(value.action);
+    default:
+      return false;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Boot data
 
 export type BootDataResult =
   | { readonly ok: true; readonly data: WebviewBootData }
@@ -94,7 +585,7 @@ export function parseWebviewBootData(value: unknown): BootDataResult {
   if (!isRecord(value)) {
     return invalid('the boot data is not an object');
   }
-  const { view, locale, l10nBundle, workerUri } = value;
+  const { view, locale, l10nBundle, workerUri, elkUri, testMode } = value;
   if (view !== 'graph') {
     return invalid('the view is not "graph"');
   }
@@ -108,16 +599,34 @@ export function parseWebviewBootData(value: unknown): BootDataResult {
   if (typeof workerUri !== 'string' || workerUri === '') {
     return invalid('the worker URI is missing');
   }
-  return { ok: true, data: { view, locale, l10nBundle: l10nBundle ?? undefined, workerUri } };
+  if (typeof elkUri !== 'string' || elkUri === '') {
+    return invalid('the elkjs URI is missing');
+  }
+  if (testMode !== undefined && typeof testMode !== 'boolean') {
+    return invalid('testMode is not a boolean');
+  }
+  return {
+    ok: true,
+    data: {
+      view,
+      locale,
+      l10nBundle: l10nBundle ?? undefined,
+      workerUri,
+      elkUri,
+      testMode: testMode ?? false,
+    },
+  };
 }
 
-/** Runtime guard for messages arriving from the host. */
-export function isHostToWebviewMessage(value: unknown): value is HostToWebviewMessage {
-  return (
-    isRecord(value) &&
-    value.type === 'setGraph' &&
-    (value.document === null || isRecord(value.document))
-  );
+// ---------------------------------------------------------------------------------------------
+// Host-side state for the integration tests
+
+/** The last layoutDone report of the page. */
+export interface LayoutReport {
+  readonly layoutMs: number;
+  readonly cached: boolean;
+  readonly firstViewMs?: number;
+  readonly longTasks?: readonly number[];
 }
 
 /** State the host records per graph panel; exposed to integration tests via a hidden command. */
@@ -128,4 +637,7 @@ export interface GraphPanelState {
   readonly workerRoundTripMs: number | undefined;
   readonly cspViolations: readonly CspViolation[];
   readonly errors: readonly string[];
+  /** layoutDone messages since the page last (re)loaded. */
+  readonly layouts: number;
+  readonly lastLayout: LayoutReport | undefined;
 }

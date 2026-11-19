@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { HostToWebviewMessage } from '../../src/shared/webviewProtocol';
+import { EMPTY_GRAPH_MESSAGE, type HostToWebviewMessage } from '../../src/shared/webviewProtocol';
 import { useHostConnection } from '../src/hooks/useHostConnection';
 import { FakeHost, postFromHost } from './fakes';
 
@@ -28,15 +28,15 @@ describe('useHostConnection', () => {
     });
     const added = messageListeners(add.mock.calls);
     expect(added).toHaveLength(1);
-    postFromHost({ type: 'setGraph', document: null });
-    expect(received).toEqual([{ type: 'setGraph', document: null }]);
+    postFromHost(EMPTY_GRAPH_MESSAGE);
+    expect(received).toEqual([EMPTY_GRAPH_MESSAGE]);
 
     unmount();
     const removed = messageListeners(remove.mock.calls);
     expect(removed).toHaveLength(1);
     expect(removed[0]).toBe(added[0]);
     // A page that is gone must not handle host messages any more.
-    postFromHost({ type: 'setGraph', document: null });
+    postFromHost(EMPTY_GRAPH_MESSAGE);
     expect(received).toHaveLength(1);
   });
 });

@@ -22,6 +22,7 @@ interface ParsedElement {
 
 interface ParsedDocument {
   readonly doctype: { readonly name: string } | null;
+  readonly title: string;
   readonly documentElement: ParsedElement;
   readonly head: ParsedElement;
   querySelector(selectors: string): ParsedElement | null;
@@ -44,6 +45,8 @@ function boot(overrides: Partial<WebviewBootData> = {}): WebviewBootData {
     locale: 'de',
     l10nBundle: { 'No graph to show yet.': 'Noch kein Graph vorhanden.' },
     workerUri: 'https://file+.vscode-resource.vscode-cdn.net/ext/dist/webview/layout.worker.js',
+    elkUri: 'https://file+.vscode-resource.vscode-cdn.net/ext/dist/webview/elkjs/elk.bundled.js',
+    testMode: false,
     ...overrides,
   };
 }
@@ -56,6 +59,7 @@ function options(overrides: Partial<WebviewHtmlOptions> = {}): WebviewHtmlOption
     styleUri: 'https://file+.vscode-resource.vscode-cdn.net/ext/dist/webview/main.css',
     boot: boot(),
     lang: 'de',
+    title: 'Hearback-Graphansicht',
     ...overrides,
   };
 }
@@ -118,6 +122,7 @@ describe('renderWebviewHtml', () => {
       '<meta charset="utf-8">',
       '<meta http-equiv="Content-Security-Policy"',
       '<meta name="viewport"',
+      '<title>Hearback-Graphansicht</title>',
       '<link rel="stylesheet"',
       `<meta id="${BOOT_ELEMENT_ID}"`,
       `<div id="${ROOT_ELEMENT_ID}"></div>`,
@@ -127,10 +132,11 @@ describe('renderWebviewHtml', () => {
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
   });
 
-  it('carries the exact CSP, the stylesheet, the script and the language', () => {
+  it('carries the exact CSP, the stylesheet, the script, the language and the title', () => {
     const document = parseHtml(renderWebviewHtml(options()));
     expect(document.doctype?.name).toBe('html');
     expect(document.documentElement.getAttribute('lang')).toBe('de');
+    expect(document.title).toBe('Hearback-Graphansicht');
     const csp = required(
       document.querySelector('meta[http-equiv="Content-Security-Policy"]'),
       'CSP meta',
@@ -156,13 +162,13 @@ describe('renderWebviewHtml', () => {
   });
 
   it('round-trips the boot data through the data-boot attribute', () => {
-    const data = boot();
+    const data = boot({ testMode: true });
     const document = parseHtml(renderWebviewHtml(options({ boot: data })));
     const meta = required(document.querySelector(`#${BOOT_ELEMENT_ID}`), 'boot meta');
     expect(JSON.parse(required(meta.getAttribute('data-boot'), 'data-boot'))).toEqual(data);
   });
 
-  it('keeps hostile strings inside their attributes', () => {
+  it('keeps hostile strings inside their attributes and the title', () => {
     const hostile = `"></script><script>alert(1)</script><img src=x onerror='alert(2)'>&amp;`;
     const data = boot({ l10nBundle: { [hostile]: hostile }, locale: hostile });
     const html = renderWebviewHtml(
@@ -171,11 +177,13 @@ describe('renderWebviewHtml', () => {
         lang: `en" onload="alert(3)`,
         styleUri: `https://x/main.css"><script>alert(4)</script>`,
         scriptUri: `https://x/main.js' onload='alert(5)`,
+        title: `</title><script>alert(6)</script>`,
       }),
     );
     const document = parseHtml(html);
     expect(document.querySelectorAll('script')).toHaveLength(1);
     expect(document.querySelectorAll('img')).toHaveLength(0);
+    expect(document.title).toBe('</title><script>alert(6)</script>');
     expect(document.documentElement.getAttribute('lang')).toBe(`en" onload="alert(3)`);
     expect(document.documentElement.getAttribute('onload')).toBeNull();
     const meta = required(document.querySelector(`#${BOOT_ELEMENT_ID}`), 'boot meta');

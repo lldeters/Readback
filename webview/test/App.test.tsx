@@ -3,7 +3,11 @@ import * as l10n from '@vscode/l10n';
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GraphDocument } from '../../src/shared/generated/graph';
-import { isWebviewToHostMessage } from '../../src/shared/webviewProtocol';
+import {
+  EMPTY_GRAPH_MESSAGE,
+  isWebviewToHostMessage,
+  type SetGraphMessage,
+} from '../../src/shared/webviewProtocol';
 import { App } from '../src/App';
 import { MAX_REPORTED_LENGTH } from '../src/text';
 import type { WorkerCheck } from '../src/workerCheck';
@@ -27,6 +31,10 @@ const EMPTY_DOCUMENT: GraphDocument = {
   meta: { engineVersion: '0.0.1', durationMs: 0 },
 };
 const EMPTY_DETAIL = 'Hearback visualizations will appear here.';
+
+function graphMessage(document: GraphDocument): SetGraphMessage {
+  return { ...EMPTY_GRAPH_MESSAGE, document, target: { root: '' } };
+}
 
 function renderApp(checkWorker: WorkerCheck = pendingWorkerCheck, host = new FakeHost()) {
   const view = render(<App host={host} boot={bootData()} checkWorker={checkWorker} />);
@@ -137,11 +145,11 @@ describe('App', () => {
   it('hides the empty state while a graph is set and shows it again for null', () => {
     renderApp();
     act(() => {
-      postFromHost({ type: 'setGraph', document: EMPTY_DOCUMENT });
+      postFromHost(graphMessage(EMPTY_DOCUMENT));
     });
     expect(screen.queryByRole('status')).toBeNull();
     act(() => {
-      postFromHost({ type: 'setGraph', document: null });
+      postFromHost(EMPTY_GRAPH_MESSAGE);
     });
     expect(screen.getByRole('status')).toBeTruthy();
   });
@@ -149,7 +157,7 @@ describe('App', () => {
   it('ignores messages that are not from the host protocol', () => {
     renderApp();
     act(() => {
-      postFromHost({ type: 'setGraph', document: 'not a document' });
+      postFromHost({ ...EMPTY_GRAPH_MESSAGE, document: 'not a document' });
       postFromHost({ type: 'somethingElse' });
       postFromHost('setGraph');
     });

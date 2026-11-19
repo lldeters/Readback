@@ -89,6 +89,8 @@ describe('installDiagnostics', () => {
       postMessage: () => {
         throw new Error('disposed');
       },
+      getState: () => undefined,
+      setState: () => undefined,
     });
     expect(() => {
       document.dispatchEvent(violation('img-src', 'https://x'));
