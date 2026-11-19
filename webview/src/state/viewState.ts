@@ -1,0 +1,427 @@
+// View state of the graph panel (spec 5.5, P1-117): what the user chose (view, target, filters,
+// hops, focus, collapsed groups, viewport) plus a cache of finished layouts. VS Code destroys the
+// page of a hidden panel (no retainContextWhenHidden), so the page saves both with setState and
+// reads them back with getState when the panel is shown again (ADR 018).
+import type { ElkNode } from 'elkjs/lib/elk-api';
+import type { Confidence, EdgeKind, ViewKind } from '../../../src/shared/generated/graph';
+import { isViewKind } from '../../../src/shared/webviewProtocol';
+import type { HostApi } from '../hostApi';
+
+/** setState is called at most this often. */
+export const SAVE_INTERVAL_MS = 500;
+
+/** A pending save waits at most this long for the page to become idle. */
+export const SAVE_IDLE_TIMEOUT_MS = 1000;
+
+/** Upper bound of the serialized layout cache, in UTF-16 code units (512 KB of ASCII JSON). */
+export const MAX_LAYOUT_CACHE_LENGTH = 512 * 1024;
+
+/** At most this many collapse choices are kept. */
+export const MAX_COLLAPSE_CHOICES = 2000;
+
+/** Version of the saved state; a page finding another version starts from the defaults. */
+export const SAVED_STATE_VERSION = 1;
+
+export interface Viewport {
+  readonly x: number;
+  readonly y: number;
+  readonly zoom: number;
+}
+
+export interface ViewFilters {
+  /** Show private members (a leading underscore). */
+  readonly showPrivate: boolean;
+  /** Show dunder members (__name__). */
+  readonly showDunder: boolean;
+  /** Edge kinds the user turned off. */
+  readonly hiddenEdgeKinds: readonly EdgeKind[];
+  /** Lowest confidence shown: 'unresolved' shows every edge, 'certain' only certain ones. */
+  readonly minConfidence: Confidence;
+  /** Only changed nodes plus their neighbors within `hops`. */
+  readonly changedOnly: boolean;
+}
+
+export interface ViewState {
+  readonly view: ViewKind | undefined;
+  /** The target the state belongs to, from targetKey(root, nodeId). */
+  readonly target: string | undefined;
+  readonly filters: ViewFilters;
+  /** k of the focus mode and of the changed-neighbors filter. */
+  readonly hops: number;
+  /** The node of the focus mode, while it is on. */
+  readonly focus: string | undefined;
+  /** Groups the user collapsed (true) or expanded (false), overriding the automatic choice. */
+  readonly collapsed: Readonly<Record<string, boolean>>;
+  /** undefined: fit the graph into the view. */
+  readonly viewport: Viewport | undefined;
+}
+
+export const DEFAULT_FILTERS: ViewFilters = Object.freeze({
+  showPrivate: true,
+  showDunder: true,
+  hiddenEdgeKinds: Object.freeze([]),
+  minConfidence: 'unresolved',
+  changedOnly: false,
+});
+
+export const DEFAULT_VIEW_STATE: ViewState = Object.freeze({
+  view: undefined,
+  target: undefined,
+  filters: DEFAULT_FILTERS,
+  hops: 2,
+  focus: undefined,
+  collapsed: Object.freeze({}),
+  viewport: undefined,
+});
+
+/** The key of a panel target (spec: history and caches are keyed by root and node id). */
+export function targetKey(root: string, nodeId: string | undefined): string {
+  return JSON.stringify([root, nodeId ?? null]);
+}
+
+/**
+ * A cache key for an ELK input graph, its layout options included: a 53-bit hash plus the length
+ * of its JSON text. Equal inputs give equal layouts, because ELK is deterministic.
+ */
+export function layoutCacheKey(graph: ElkNode): string {
+  const text = JSON.stringify(graph);
+  return `${hash53(text).toString(36)}:${text.length.toString(36)}`;
+}
+
+// cyrb53 (public domain): a fast string hash with 53 usable bits.
+function hash53(text: string): number {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    h1 = Math.imul(h1 ^ code, 2654435761);
+    h2 = Math.imul(h2 ^ code, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+
+/** What the page saves with setState. The layout cache stays a string between layouts. */
+interface SavedState {
+  readonly version: typeof SAVED_STATE_VERSION;
+  readonly view: ViewState;
+  /** JSON of CacheEntry[], most recently used first. */
+  readonly layouts: string;
+}
+
+interface CacheEntry {
+  readonly key: string;
+  readonly layout: ElkNode;
+}
+
+/** Timers the store uses; tests pass fakes. */
+export interface SaveScheduler {
+  readonly now: () => number;
+  /** Runs the callback after `ms`; returns a function that cancels it. */
+  readonly delay: (callback: () => void, ms: number) => () => void;
+  /** Runs the callback when the page is idle, at the latest after `timeoutMs`. */
+  readonly whenIdle: (callback: () => void, timeoutMs: number) => () => void;
+}
+
+export const browserSaveScheduler: SaveScheduler = {
+  now: () => performance.now(),
+  delay: (callback, ms) => {
+    const handle = setTimeout(callback, ms);
+    return () => {
+      clearTimeout(handle);
+    };
+  },
+  whenIdle: (callback, timeoutMs) => {
+    // jsdom and older engines have no requestIdleCallback.
+    if (typeof requestIdleCallback !== 'function') {
+      const handle = setTimeout(callback, 0);
+      return () => {
+        clearTimeout(handle);
+      };
+    }
+    const handle = requestIdleCallback(callback, { timeout: timeoutMs });
+    return () => {
+      cancelIdleCallback(handle);
+    };
+  },
+};
+
+/**
+ * Holds the view state and the layout cache of one page and saves them through the host API:
+ * at most every SAVE_INTERVAL_MS and when the page is idle. The cache is serialized only when a
+ * layout is added, so viewport changes save the small view state next to an unchanged string.
+ */
+export class ViewStateStore {
+  private current: ViewState;
+  private entries: CacheEntry[];
+  private serializedLayouts: string;
+  private dirty = false;
+  private lastSaveAt = Number.NEGATIVE_INFINITY;
+  private cancelPending: (() => void) | undefined;
+
+  constructor(
+    private readonly host: Pick<HostApi, 'getState' | 'setState'>,
+    private readonly scheduler: SaveScheduler = browserSaveScheduler,
+  ) {
+    const saved = readSavedState(host.getState());
+    this.current = saved.view;
+    this.entries = saved.layouts;
+    this.serializedLayouts = JSON.stringify(this.entries);
+  }
+
+  get state(): ViewState {
+    return this.current;
+  }
+
+  /**
+   * Switches to the view and target the host shows. The saved state applies when both match;
+   * otherwise focus, collapse choices and viewport start over, while filters and hops stay.
+   */
+  select(view: ViewKind, target: string): ViewState {
+    if (this.current.view === view && this.current.target === target) {
+      return this.current;
+    }
+    return this.update({
+      view,
+      target,
+      focus: undefined,
+      collapsed: {},
+      viewport: undefined,
+    });
+  }
+
+  /** Changes part of the view state and schedules a save. */
+  update(change: Partial<ViewState>): ViewState {
+    this.current = sanitizeViewState({ ...this.current, ...change });
+    this.markDirty();
+    return this.current;
+  }
+
+  /** The cached layout for the key, if any. */
+  layout(key: string): ElkNode | undefined {
+    const index = this.entries.findIndex((entry) => entry.key === key);
+    const entry = this.entries[index];
+    if (entry === undefined) {
+      return undefined;
+    }
+    // Most recently used first; the order is saved with the next layout.
+    this.entries = [entry, ...this.entries.slice(0, index), ...this.entries.slice(index + 1)];
+    return entry.layout;
+  }
+
+  /**
+   * Adds a finished layout. The least recently used entries make room; a layout that alone
+   * exceeds MAX_LAYOUT_CACHE_LENGTH is not cached.
+   */
+  putLayout(key: string, layout: ElkNode): void {
+    const entries = [{ key, layout }, ...this.entries.filter((entry) => entry.key !== key)];
+    const serialized = fitCache(entries);
+    if (serialized === undefined) {
+      return;
+    }
+    this.entries = serialized.entries;
+    this.serializedLayouts = serialized.text;
+    this.markDirty();
+  }
+
+  /** Saves now if anything changed, for example when the page is about to be hidden. */
+  flush(): void {
+    this.cancelPending?.();
+    this.cancelPending = undefined;
+    if (this.dirty) {
+      this.save();
+    }
+  }
+
+  /** Cancels a pending save without saving. */
+  dispose(): void {
+    this.cancelPending?.();
+    this.cancelPending = undefined;
+  }
+
+  private markDirty(): void {
+    this.dirty = true;
+    if (this.cancelPending !== undefined) {
+      return;
+    }
+    const wait = Math.max(0, this.lastSaveAt + SAVE_INTERVAL_MS - this.scheduler.now());
+    let cancelIdle: (() => void) | undefined;
+    const cancelDelay = this.scheduler.delay(() => {
+      cancelIdle = this.scheduler.whenIdle(() => {
+        this.cancelPending = undefined;
+        this.save();
+      }, SAVE_IDLE_TIMEOUT_MS);
+    }, wait);
+    this.cancelPending = () => {
+      cancelDelay();
+      cancelIdle?.();
+    };
+  }
+
+  private save(): void {
+    const saved: SavedState = {
+      version: SAVED_STATE_VERSION,
+      view: this.current,
+      layouts: this.serializedLayouts,
+    };
+    this.dirty = false;
+    this.lastSaveAt = this.scheduler.now();
+    this.host.setState(saved);
+  }
+}
+
+/** Drops the least recently used entries until the JSON fits; undefined if even one does not. */
+function fitCache(
+  entries: readonly CacheEntry[],
+): { entries: CacheEntry[]; text: string } | undefined {
+  let kept = [...entries];
+  while (kept.length > 0) {
+    const text = JSON.stringify(kept);
+    if (text.length <= MAX_LAYOUT_CACHE_LENGTH) {
+      return { entries: kept, text };
+    }
+    kept = kept.slice(0, -1);
+  }
+  return undefined;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading the saved state: the page wrote it, but a page of another Hearback version may have,
+// so every field is checked and anything unexpected falls back to the default.
+
+type UnknownRecord = Readonly<Record<string, unknown>>;
+
+function isRecord(value: unknown): value is UnknownRecord {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+const EDGE_KINDS: Readonly<Record<EdgeKind, true>> = {
+  calls: true,
+  reads: true,
+  writes: true,
+  mutates: true,
+  inherits: true,
+  overrides: true,
+  imports: true,
+  depends_on: true,
+  lineage: true,
+  joins: true,
+  raises: true,
+  catches: true,
+  flow: true,
+};
+
+const CONFIDENCES: Readonly<Record<Confidence, true>> = {
+  certain: true,
+  inferred: true,
+  unresolved: true,
+};
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function sanitizeFilters(value: unknown): ViewFilters {
+  if (!isRecord(value)) {
+    return DEFAULT_FILTERS;
+  }
+  const hidden = Array.isArray(value.hiddenEdgeKinds) ? value.hiddenEdgeKinds : [];
+  return {
+    showPrivate:
+      typeof value.showPrivate === 'boolean' ? value.showPrivate : DEFAULT_FILTERS.showPrivate,
+    showDunder:
+      typeof value.showDunder === 'boolean' ? value.showDunder : DEFAULT_FILTERS.showDunder,
+    hiddenEdgeKinds: [
+      ...new Set(
+        hidden.filter(
+          (kind): kind is EdgeKind => typeof kind === 'string' && Object.hasOwn(EDGE_KINDS, kind),
+        ),
+      ),
+    ],
+    minConfidence:
+      typeof value.minConfidence === 'string' && Object.hasOwn(CONFIDENCES, value.minConfidence)
+        ? (value.minConfidence as Confidence)
+        : DEFAULT_FILTERS.minConfidence,
+    changedOnly:
+      typeof value.changedOnly === 'boolean' ? value.changedOnly : DEFAULT_FILTERS.changedOnly,
+  };
+}
+
+function sanitizeViewport(value: unknown): Viewport | undefined {
+  if (
+    isRecord(value) &&
+    isFiniteNumber(value.x) &&
+    isFiniteNumber(value.y) &&
+    isFiniteNumber(value.zoom) &&
+    value.zoom > 0
+  ) {
+    return { x: value.x, y: value.y, zoom: value.zoom };
+  }
+  return undefined;
+}
+
+function sanitizeCollapsed(value: unknown): Readonly<Record<string, boolean>> {
+  if (!isRecord(value)) {
+    return {};
+  }
+  const choices = Object.entries(value)
+    .filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean')
+    .slice(0, MAX_COLLAPSE_CHOICES);
+  // A record without a prototype: ids such as "__proto__" stay ordinary keys.
+  return Object.assign(Object.create(null) as Record<string, boolean>, Object.fromEntries(choices));
+}
+
+function optionalString(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+/** A complete, valid ViewState from whatever was saved or passed in. */
+export function sanitizeViewState(value: unknown): ViewState {
+  if (!isRecord(value)) {
+    return DEFAULT_VIEW_STATE;
+  }
+  return {
+    view: isViewKind(value.view) ? value.view : undefined,
+    target: optionalString(value.target),
+    filters: sanitizeFilters(value.filters),
+    hops:
+      Number.isSafeInteger(value.hops) &&
+      (value.hops as number) >= 1 &&
+      (value.hops as number) <= 10
+        ? (value.hops as number)
+        : DEFAULT_VIEW_STATE.hops,
+    focus: optionalString(value.focus),
+    collapsed: sanitizeCollapsed(value.collapsed),
+    viewport: sanitizeViewport(value.viewport),
+  };
+}
+
+function readLayouts(text: unknown): CacheEntry[] {
+  if (typeof text !== 'string' || text.length > MAX_LAYOUT_CACHE_LENGTH) {
+    return [];
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) {
+    return [];
+  }
+  return parsed.filter(
+    (entry): entry is CacheEntry =>
+      isRecord(entry) &&
+      typeof entry.key === 'string' &&
+      isRecord(entry.layout) &&
+      typeof entry.layout.id === 'string',
+  );
+}
+
+function readSavedState(value: unknown): { view: ViewState; layouts: CacheEntry[] } {
+  if (!isRecord(value) || value.version !== SAVED_STATE_VERSION) {
+    return { view: DEFAULT_VIEW_STATE, layouts: [] };
+  }
+  return { view: sanitizeViewState(value.view), layouts: readLayouts(value.layouts) };
+}
