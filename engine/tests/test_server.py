@@ -57,8 +57,11 @@ def test_initialize_keeps_the_client_settings(engine: EngineHarness) -> None:
 
 
 def test_initialize_accepts_a_storage_directory(engine: EngineHarness) -> None:
+    assert engine.engine.storage_directory is None
     result = engine.initialize(storageDirectory="/home/u/globalStorage/lldeters.hearback/engine")
     assert result["protocolVersion"] == 2
+    # Kept for Jedi's cache (WP07).
+    assert engine.engine.storage_directory == "/home/u/globalStorage/lldeters.hearback/engine"
 
 
 @pytest.mark.parametrize("method", ["engine/ping", "engine/shutdown", "engine/unknown"])
