@@ -2,8 +2,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_ANALYSIS_SETTINGS,
+  DEFAULT_CHANGE_SETTINGS,
   DEFAULT_HOPS_BOUNDS,
   DEFAULT_HOPS_SETTING,
+  DIFF_BASE_SETTING,
+  MAIN_BRANCH_PATTERN,
+  MAIN_BRANCH_SETTING,
   MAX_NODES_BOUNDS,
   MAX_NODES_SETTING,
   RULES_FILE_SETTING,
@@ -115,6 +119,49 @@ describe('package.json', () => {
       }[key];
       expect(name, key).toBeDefined();
       expect(asRecord(properties[name ?? '']).default, key).toBe(value);
+    }
+  });
+
+  it('contributes the diff base settings per resource (P1-119, P1-120)', () => {
+    const properties = asRecord(asRecord(contributes.configuration).properties);
+    // P1-119: HEAD or mergeBase, with localized descriptions of both values.
+    expect(properties[DIFF_BASE_SETTING]).toEqual({
+      type: 'string',
+      enum: ['HEAD', 'mergeBase'],
+      enumDescriptions: ['%config.diff.base.HEAD%', '%config.diff.base.mergeBase%'],
+      default: DEFAULT_CHANGE_SETTINGS.base,
+      scope: 'resource',
+      order: 10,
+      markdownDescription: '%config.diff.base.markdownDescription%',
+    });
+    // P1-120: empty detects the main branch; the pattern is the one the host code applies.
+    expect(properties[MAIN_BRANCH_SETTING]).toEqual({
+      type: 'string',
+      default: DEFAULT_CHANGE_SETTINGS.mainBranch,
+      pattern: MAIN_BRANCH_PATTERN,
+      patternErrorMessage: '%config.diff.mainBranch.patternErrorMessage%',
+      scope: 'resource',
+      order: 11,
+      markdownDescription: '%config.diff.mainBranch.markdownDescription%',
+    });
+    for (const locale of ['', '.de']) {
+      const nls = asRecord(readJson(`package.nls${locale}.json`));
+      for (const key of ['config.diff.base.HEAD', 'config.diff.base.mergeBase']) {
+        expect(nls[key], `${key} in package.nls${locale}.json`).toMatch(/\S/);
+      }
+    }
+  });
+
+  it('accepts branch names in the main-branch pattern and rejects options and ref syntax', () => {
+    const pattern = new RegExp(MAIN_BRANCH_PATTERN);
+    for (const name of ['', 'main', 'origin/main', 'release/1.2', 'feature_x', 'v2.0-rc']) {
+      expect(pattern.test(name), name).toBe(true);
+    }
+    for (const name of ['-main', '--output=x', '/main', 'main branch', 'main@{1}', 'HEAD~1']) {
+      expect(pattern.test(name), name).toBe(false);
+    }
+    for (const name of ['main^', 'a:b', 'what?', 'fix*', 'x[1]', 'a\\b', 'grün', ' main']) {
+      expect(pattern.test(name), name).toBe(false);
     }
   });
 

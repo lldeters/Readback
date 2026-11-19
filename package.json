@@ -110,6 +110,30 @@
           "order": 2,
           "markdownDescription": "%config.engine.useJedi.markdownDescription%"
         },
+        "hearback.diff.base": {
+          "type": "string",
+          "enum": [
+            "HEAD",
+            "mergeBase"
+          ],
+          "enumDescriptions": [
+            "%config.diff.base.HEAD%",
+            "%config.diff.base.mergeBase%"
+          ],
+          "default": "HEAD",
+          "scope": "resource",
+          "order": 10,
+          "markdownDescription": "%config.diff.base.markdownDescription%"
+        },
+        "hearback.diff.mainBranch": {
+          "type": "string",
+          "default": "",
+          "pattern": "^$|^[A-Za-z0-9._][A-Za-z0-9._/-]*$",
+          "patternErrorMessage": "%config.diff.mainBranch.patternErrorMessage%",
+          "scope": "resource",
+          "order": 11,
+          "markdownDescription": "%config.diff.mainBranch.markdownDescription%"
+        },
         "hearback.graph.maxNodes": {
           "type": "integer",
           "default": 300,

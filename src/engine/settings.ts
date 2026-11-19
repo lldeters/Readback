@@ -19,6 +19,49 @@ export const DEFAULT_HOPS_SETTING = `${SETTING_SECTION}.${DEFAULT_HOPS_KEY}`;
 export const RULES_FILE_KEY = 'sideEffects.rulesFile';
 export const RULES_FILE_SETTING = `${SETTING_SECTION}.${RULES_FILE_KEY}`;
 
+/** What the change overlay compares with, read per repository root (spec 5.4). */
+export const DIFF_BASE_KEY = 'diff.base';
+export const DIFF_BASE_SETTING = `${SETTING_SECTION}.${DIFF_BASE_KEY}`;
+/** The main branch of mergeBase; empty means detect it. */
+export const MAIN_BRANCH_KEY = 'diff.mainBranch';
+export const MAIN_BRANCH_SETTING = `${SETTING_SECTION}.${MAIN_BRANCH_KEY}`;
+/**
+ * The manifest pattern of hearback.diff.mainBranch. VS Code only warns about values that do not
+ * match it, so src/changes/baseResolver.ts applies it too, together with git's other ref rules.
+ */
+export const MAIN_BRANCH_PATTERN = '^$|^[A-Za-z0-9._][A-Za-z0-9._/-]*$';
+
+/** The settings that select the diff base; a change recomputes every repository's base. */
+export const CHANGE_SETTINGS: readonly string[] = [DIFF_BASE_SETTING, MAIN_BRANCH_SETTING];
+
+export type DiffBase = 'HEAD' | 'mergeBase';
+
+export interface ChangeSettings {
+  /** HEAD: the last commit. mergeBase: the merge base of HEAD and the main branch. */
+  readonly base: DiffBase;
+  /** The setting as written; empty means detect the main branch. */
+  readonly mainBranch: string;
+}
+
+/** The manifest defaults. */
+export const DEFAULT_CHANGE_SETTINGS: ChangeSettings = Object.freeze({
+  base: 'HEAD',
+  mainBranch: '',
+});
+
+/**
+ * The change settings from raw configuration values (`key` without the hearback. prefix): an
+ * unknown base means HEAD, the default. The main branch is not trimmed, so it is validated as
+ * written, like the manifest pattern does.
+ */
+export function readChangeSettings(get: (key: string) => unknown): ChangeSettings {
+  const mainBranch = get(MAIN_BRANCH_KEY);
+  return {
+    base: get(DIFF_BASE_KEY) === 'mergeBase' ? 'mergeBase' : 'HEAD',
+    mainBranch: typeof mainBranch === 'string' ? mainBranch : '',
+  };
+}
+
 /** The settings that shape analysis results; a change makes open views request again. */
 export const ANALYSIS_SETTINGS: readonly string[] = [
   USE_JEDI_SETTING,
