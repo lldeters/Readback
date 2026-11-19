@@ -5,6 +5,7 @@
 //   node esbuild.mjs --watch         incremental rebuilds (F5 pre-launch task)
 //   node esbuild.mjs --tests         additionally bundles the VS Code integration tests into out/test
 import * as esbuild from 'esbuild';
+import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 
 const args = new Set(process.argv.slice(2));
@@ -113,6 +114,14 @@ const builds = [
 ];
 
 if (tests) {
+  // One folder per test label of .vscode-test.mjs, plus the Restricted Mode suite. esbuild rejects
+  // a pattern whose folder does not exist, so folders that a later work package adds are skipped.
+  const testEntries = [
+    'test/integration/**/*.test.ts',
+    'test/changes/**/*.test.ts',
+    'test/multiroot/**/*.test.ts',
+    'test/untrusted/**/*.ts',
+  ].filter((pattern) => existsSync(pattern.slice(0, pattern.indexOf('/**'))));
   builds.push({
     name: 'tests',
     options: {
@@ -120,7 +129,7 @@ if (tests) {
       metafile: false,
       minify: false,
       sourcemap: 'inline',
-      entryPoints: ['test/integration/**/*.test.ts', 'test/untrusted/**/*.ts'],
+      entryPoints: testEntries,
       outbase: 'test',
       outdir: 'out/test',
       platform: 'node',
