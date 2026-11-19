@@ -117,6 +117,12 @@ jobs:
       - name: mypy
         working-directory: engine
         run: mypy
+      - name: mypy for Python 3.15
+        # Version-specific AST access sits behind sys.version_info guards, which the check for
+        # 3.10 (pyproject.toml) skips; this one checks the newest branches.
+        if: matrix.python == '3.15'
+        working-directory: engine
+        run: mypy --python-version 3.15
       - name: pytest
         working-directory: engine
         run: python -m pytest --cov --cov-report=term-missing
