@@ -182,10 +182,14 @@ class Workspace:
         root: str | None = None,
         files: Sequence[str] = (),
         texts: Mapping[str, str | None] | None = None,
+        source: str | None = None,
     ) -> None:
         self._sources = sources
         self.root = root
         self.files = tuple(files)
+        # The file the request is about (SourceFile.file), part of the file set even when the host
+        # sent no text for it and left it out of ``files``.
+        self.source = source
         # None marks a file deleted in the working tree (SourceFile.text null).
         self._texts: dict[str, str | None] = dict(texts or {})
 
@@ -203,7 +207,18 @@ class Workspace:
         texts: dict[str, str | None] = {overlay["file"]: overlay["text"] for overlay in overlays}
         if source is not None and "text" in source:
             texts[source["file"]] = source["text"]
-        return cls(sources, root=root, files=files, texts=texts)
+        path = None if source is None else source["file"]
+        return cls(sources, root=root, files=files, texts=texts, source=path)
+
+    @property
+    def paths(self) -> tuple[str, ...]:
+        """The working-tree files of the request: its files, then the source file and the
+        overlays the host sent texts for, without the files it reported as deleted (ADR 013)."""
+        found = dict.fromkeys(self.files)
+        if self.source is not None:
+            found[self.source] = None
+        found.update(dict.fromkeys(self._texts))
+        return tuple(path for path in found if not self.deleted(path))
 
     def text(self, path: str) -> str | None:
         """The text the host sent for ``path``, or None when it sent none."""

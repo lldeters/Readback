@@ -10,6 +10,7 @@ import pytest
 import support
 
 from hearback_engine.python_analysis import source, symbols
+from hearback_engine.python_analysis.modules import Module, ModuleName
 from hearback_engine.python_analysis.symbols import Symbol, SymbolTable
 
 FIXTURE = support.FIXTURES_DIR / "python" / "ids_cases.py"
@@ -43,18 +44,10 @@ FIXTURE_SYMBOLS = [
 ]
 
 
-# The decorators the tests import by name; the import table resolves every form (modules.py).
-IMPORTED = {"overload": "typing.overload", "cached_property": "functools.cached_property"}
-
-
-def canonical(name: str) -> str:
-    first, dot, rest = name.partition(".")
-    return f"{IMPORTED[first]}{dot}{rest}" if first in IMPORTED else symbols.builtins_only(name)
-
-
 def build(text: str, module: str = "m", file: str = FILE) -> SymbolTable:
-    """The symbols of a text, with the decorators that the tests import resolved."""
-    return SymbolTable.build(source.parse(file, text), module, canonical=canonical)
+    """The symbols of a text, with decorators resolved through its imports, as the analyses
+    build them."""
+    return Module(ModuleName(module), source.parse(file, text)).symbols
 
 
 def fixture(text: str | None = None) -> SymbolTable:
@@ -270,6 +263,25 @@ def test_overload_stubs_fold_into_the_implementation() -> None:
     assert len(scale.nodes) == 3
 
 
+@pytest.mark.parametrize(
+    ("header", "decorator"),
+    [
+        ("from typing import overload", "overload"),
+        ("import typing", "typing.overload"),
+        ("import typing as t", "t.overload"),
+        ("from typing import overload as variant", "variant"),
+        ("from typing_extensions import overload", "overload"),
+    ],
+)
+def test_overloads_are_recognized_through_imports(header: str, decorator: str) -> None:
+    table = build(
+        f"{header}\n@{decorator}\ndef f(x: int) -> int: ...\n@{decorator}\n"
+        "def f(x: str) -> str: ...\ndef f(x): return x\n"
+    )
+    [function] = [s for s in table if s.kind == "function"]
+    assert (function.id, len(function.overloads), table.diagnostics()) == ("py:m.f", 2, [])
+
+
 def test_overload_stubs_without_an_implementation() -> None:
     table = build(
         "from typing import overload\n@overload\ndef f(x: int) -> int: ...\n"
@@ -278,6 +290,11 @@ def test_overload_stubs_without_an_implementation() -> None:
     [function] = [s for s in table if s.kind == "function"]
     assert len(function.overloads) == 1
     assert function.decorators == ("typing.overload",)
+
+
+def test_an_own_decorator_named_overload_does_not_fold() -> None:
+    table = build("def overload(f): return f\n@overload\ndef f(): ...\n@overload\ndef f(): ...\n")
+    assert [s.id for s in table][1:] == ["py:m.overload", "py:m.f#1", "py:m.f"]
 
 
 def test_property_accessors_fold_into_one_property() -> None:
@@ -718,10 +735,11 @@ def test_folded_symbols_keep_the_range_of_each_part() -> None:
 def test_deep_expressions_do_not_break_the_scope_walks() -> None:
     """3.10 parses a 20,000-term sum; recursive walks would exceed the recursion limit."""
     text = "def f(a):\n    x = " + " + ".join(["a"] * 20_000) + "\n    return x\n"
-    parsed = source.parse(FILE, text)
-    function = get(SymbolTable.build(parsed, "m"), "py:m.f")
+    module = Module(ModuleName("m"), source.parse(FILE, text))
+    function = get(module.symbols, "py:m.f")
+    assert module.names(function.node).bound == {"a", "x"}
     assert isinstance(function.node, ast.FunctionDef)
-    assert symbols.scope_names(function.node).bound == {"a", "x"}
     statement = function.node.body[0]
     assert isinstance(statement, ast.Assign)
-    assert symbols.expression_text(statement.value, parsed.lines).startswith("a + a")
+    expression_text = symbols.expression_text(statement.value, module.source.lines)
+    assert expression_text.startswith("a + a")
