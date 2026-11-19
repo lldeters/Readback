@@ -6,12 +6,14 @@ check the engine's framing against itself.
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import queue
 import re
 import sys
 import threading
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, Final, cast
 
@@ -28,6 +30,10 @@ SHARED_DIR: Final = REPO_ROOT / "shared"
 PROTOCOL_SCHEMA: Final = SHARED_DIR / "engine-protocol.schema.json"
 GRAPH_SCHEMA: Final = SHARED_DIR / "graph-schema.json"
 EXAMPLES_DIR: Final = SHARED_DIR / "examples"
+FIXTURES_DIR: Final = ENGINE_DIR / "tests" / "fixtures"
+SNAPSHOT_DIR: Final = ENGINE_DIR / "tests" / "snapshots"
+# Writes the snapshots instead of comparing with them (conftest.py registers it).
+SNAPSHOT_UPDATE_OPTION: Final = "--snapshot-update"
 
 # The record format of src/engine/stderrLog.ts, plus its continuation lines.
 LOG_RECORD: Final = re.compile(r"^\[(trace|debug|info|warning|error)\] (.*)$")
@@ -53,6 +59,105 @@ def validator(schema: JsonObject, definition: str | None = None) -> Draft202012V
 def assert_valid(schema: JsonObject, definition: str | None, instance: object) -> None:
     errors = sorted(validator(schema, definition).iter_errors(instance), key=str)
     assert not errors, "\n".join(f"{list(e.absolute_path)}: {e.message}" for e in errors)
+
+
+# --- Snapshots --------------------------------------------------------------------------------
+
+# Which def of graph-schema.json a result matches, told apart by a key only it has.
+_RESULT_DEFINITIONS: Final = (("view", None), ("hunks", "ChangeSummary"), ("parsed", "IndexResult"))
+_SNAPSHOT_NAME: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+
+def result_definition(value: object) -> str | None:
+    """The def of a result (None: the root, GraphDocument)."""
+    if isinstance(value, dict):
+        for key, definition in _RESULT_DEFINITIONS:
+            if key in value:
+                return definition
+    msg = f"not an engine result: {str(value)[:80]}"
+    raise AssertionError(msg)
+
+
+def fixture_roots(fixtures: Path = FIXTURES_DIR) -> list[str]:
+    """The spellings of the fixtures folder: native and with forward slashes, as given and
+    resolved, longest first."""
+    resolved = fixtures.resolve()
+    spellings = {str(fixtures), fixtures.as_posix(), str(resolved), resolved.as_posix()}
+    return sorted(spellings, key=len, reverse=True)
+
+
+def normalize_snapshot(value: object, *, roots: Iterable[str] | None = None) -> object:
+    """``value`` without what differs between runs and machines: durationMs becomes 0,
+    engineVersion "<engine>", and absolute paths below the fixtures folder (``roots``), with
+    either separator, "<fixtures>/" plus the rest of the path with forward slashes."""
+    alternatives = "|".join(re.escape(root) for root in (roots or fixture_roots()))
+    pattern = re.compile(rf"(?:{alternatives})((?:[\\/][^\s\"'<>|\\/]*)*)")
+
+    def path(match: re.Match[str]) -> str:
+        return "<fixtures>" + match.group(1).replace("\\", "/")
+
+    def walk(item: object, key: str | None = None) -> object:
+        if isinstance(item, dict):
+            return {name: walk(entry, name) for name, entry in item.items()}
+        if isinstance(item, list):
+            return [walk(entry) for entry in item]
+        if key == "durationMs":
+            return 0
+        if key == "engineVersion":
+            return "<engine>"
+        if isinstance(item, str):
+            return pattern.sub(path, item)
+        return item
+
+    return walk(value)
+
+
+def render_snapshot(value: object) -> str:
+    """JSON with indent 2, sorted keys, non-ASCII text as is and a final line break."""
+    return json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+
+
+class Snapshot:
+    """Compares engine results with JSON files, or writes them with --snapshot-update.
+
+    Every result is validated against shared/graph-schema.json first, in both modes. CI never
+    passes the option, so a snapshot changes only in a reviewed commit.
+    """
+
+    def __init__(self, directory: Path, *, schema: JsonObject, update: bool) -> None:
+        self.directory = directory
+        self.schema = schema
+        self.update = update
+
+    def path(self, name: str) -> Path:
+        if not _SNAPSHOT_NAME.fullmatch(name):
+            msg = f"invalid snapshot name {name!r}"
+            raise ValueError(msg)
+        return self.directory / f"{name}.json"
+
+    def __call__(self, name: str, value: object, *, definition: str | None = None) -> None:
+        path = self.path(name)
+        assert_valid(self.schema, definition or result_definition(value), value)
+        actual = render_snapshot(normalize_snapshot(value))
+        if self.update:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(actual, encoding="utf-8", newline="\n")
+            return
+        if not path.is_file():
+            msg = f"snapshot {path} is missing; run pytest {SNAPSHOT_UPDATE_OPTION} to write it"
+            raise AssertionError(msg)
+        expected = path.read_text(encoding="utf-8")
+        if expected != actual:
+            diff = "".join(
+                difflib.unified_diff(
+                    expected.splitlines(keepends=True),
+                    actual.splitlines(keepends=True),
+                    f"snapshot {name}",
+                    "engine result",
+                )
+            )
+            msg = f"snapshot {name} differs (pytest {SNAPSHOT_UPDATE_OPTION} accepts it):\n{diff}"
+            raise AssertionError(msg)
 
 
 # --- Framing ----------------------------------------------------------------------------------

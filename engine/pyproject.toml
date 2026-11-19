@@ -74,10 +74,11 @@ norecursedirs = [
   "fixtures",
   "snapshots",
 ]
+markers = ["perf: performance measurements; excluded by default, run them with -m perf"]
 # tests/conftest.py puts engine/ and engine/vendor/ first on sys.path, like run_engine.py does;
 # these two only make the test helpers (tests/support.py) and scripts/vendor_engine.py importable.
 pythonpath = ["tests", "../scripts"]
-addopts = ["-ra", "--import-mode=importlib", "--strict-markers", "--strict-config"]
+addopts = ["-ra", "--import-mode=importlib", "--strict-markers", "--strict-config", "-m", "not perf"]
 filterwarnings = ["error"]
 xfail_strict = true
 
