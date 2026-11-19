@@ -1,6 +1,7 @@
 // scripts/notices.mjs: SPDX evaluation, the license gate, package-root resolution, rendering and
 // the command line (write, --check, exit codes), all against synthetic fixtures (no real bundles).
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,8 +40,23 @@ interface PythonNotice {
   readonly texts: readonly LicenseText[];
 }
 
+interface EmbeddedPackage {
+  readonly host: string;
+  readonly hostVersion: string;
+  readonly file: string;
+  readonly name: string;
+  readonly version: string;
+  readonly license: string;
+  readonly source: string;
+  readonly code: string;
+  readonly note: string;
+  readonly licenseText: { readonly file: string; readonly url: string; readonly text: string };
+}
+
 /** The part of the script's API the tests use; the script is plain JavaScript. */
 interface NoticesModule {
+  readonly DEFAULT_METAFILES: readonly string[];
+  readonly EMBEDDED_PACKAGES: readonly EmbeddedPackage[];
   readonly ALLOWED_LICENSES: readonly string[];
   readonly NPM_LICENSE_EXCEPTIONS: ReadonlyMap<string, { readonly expression: string }>;
   readonly SpdxSyntaxError: new (message: string) => Error;
@@ -168,6 +184,65 @@ describe('license gate', () => {
       /EPL-2\.0, GPL-3\.0-or-later/,
     );
     expect(notices.licenseProblem('python', 'elkjs', 'EPL-2.0 OR GPL-3.0-or-later')).toBeDefined();
+  });
+});
+
+describe('elkjs and the code it embeds (ADR 018)', () => {
+  const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
+  const [webWorker] = notices.EMBEDDED_PACKAGES;
+
+  it('reads the metafile that esbuild.mjs writes for the copied elkjs files', () => {
+    expect(notices.DEFAULT_METAFILES).toContain('out/meta/elkjs.json');
+  });
+
+  it('lists exactly the web-worker shim that elk.bundled.js embeds', () => {
+    expect(notices.EMBEDDED_PACKAGES).toHaveLength(1);
+    expect(webWorker).toMatchObject({
+      host: 'elkjs',
+      hostVersion: '0.12.1',
+      file: 'lib/elk.bundled.js',
+      name: 'web-worker',
+      version: '1.4.1',
+      license: 'Apache-2.0',
+      source: 'https://github.com/developit/web-worker',
+    });
+    expect(notices.licenseProblem('npm', 'web-worker', webWorker?.license)).toBeUndefined();
+  });
+
+  it('pins the shim to the installed elkjs, which contains it exactly once', () => {
+    const elkjs = JSON.parse(
+      readFileSync(path.join(repoRoot, 'node_modules/elkjs/package.json'), 'utf8'),
+    ) as {
+      version: string;
+      devDependencies: Record<string, string>;
+    };
+    expect(elkjs.version).toBe(webWorker?.hostVersion);
+    // An exact devDependency of elkjs: the version browserify embedded.
+    expect(elkjs.devDependencies['web-worker']).toBe(webWorker?.version);
+    const bundle = readFileSync(
+      path.join(repoRoot, 'node_modules/elkjs/lib/elk.bundled.js'),
+      'utf8',
+    );
+    const code = webWorker?.code ?? '';
+    expect(bundle.split(code)).toHaveLength(2);
+    expect(bundle).toContain(`4:[function(require,module,exports){\n${code}\n},{}]`);
+  });
+
+  it('carries the published files of web-worker 1.4.1 verbatim', () => {
+    // SHA-256 of dist/browser/index.cjs and LICENSE in web-worker-1.4.1.tgz (npm integrity
+    // sha512-bEYkHEaeUTjiWscVoW7UBLmAV1S9v0AELr9+3B94Ps1G6E5N/jmSth1e5RZoWbLZWqkI/eyb7KT3sto0ugRpLg==).
+    expect(sha256(webWorker?.code ?? '')).toBe(
+      '006d3044693d20041f13bc89e1c4471af2986a1e740059a0d75e8e161a1294a3',
+    );
+    expect(sha256(webWorker?.licenseText.text ?? '')).toBe(
+      '43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1',
+    );
+    expect(webWorker?.licenseText.text).toMatch(
+      /^ +Apache License\n +Version 2\.0, January 2004\n/,
+    );
+    expect(webWorker?.licenseText.url).toBe(
+      'https://registry.npmjs.org/web-worker/-/web-worker-1.4.1.tgz',
+    );
   });
 });
 
@@ -569,37 +644,92 @@ describe('command line', () => {
     expect(existsSync(path.join(root, 'NOTICES.md'))).toBe(false);
   });
 
-  it('lists files copied without esbuild and applies the elkjs exception', () => {
-    const root = fixture({
+  /** An elkjs package and the metafile esbuild.mjs writes for its copied files. */
+  function elkjsFixture(
+    options: { version?: string; bundle?: string; shipBundle?: boolean } = {},
+  ): Files {
+    const { version = '0.12.1', bundle, shipBundle = true } = options;
+    const code = notices.EMBEDDED_PACKAGES[0]?.code ?? '';
+    const copied: Record<string, Record<string, number>> = {
+      'dist/webview/elkjs/LICENSE.md': { 'node_modules/elkjs/LICENSE.md': 30 },
+    };
+    if (shipBundle) {
+      copied['dist/webview/elkjs/elk.bundled.js'] = {
+        'node_modules/elkjs/lib/elk.bundled.js': 1500,
+      };
+    }
+    return {
       'node_modules/elkjs/package.json': {
         name: 'elkjs',
-        version: '0.12.1',
+        version,
         license: 'EPL-2.0 OR GPL-3.0-or-later',
         repository: { type: 'git', url: 'git+https://github.com/kieler/elkjs.git' },
       },
       'node_modules/elkjs/LICENSE.md': 'Eclipse Public License - v 2.0',
-      // A copy step describes its files in the metafile format, so the gate sees them too.
-      'out/meta/copied.json': metafile({
-        'dist/webview/vendor/elkjs/elk-worker.min.js': {
-          'node_modules/elkjs/lib/elk-worker.min.js': 1500,
-        },
-      }),
-    });
-    const result = run(root, [
-      ...DEFAULT_ARGS,
-      '--metafiles',
-      'out/meta/host.json,out/meta/web.json,out/meta/copied.json',
-    ]);
+      'node_modules/elkjs/lib/elk.bundled.js':
+        bundle ?? `(function(){},{4:[function(require,module,exports){\n${code}\n},{}]})`,
+      'out/meta/elkjs.json': metafile(copied),
+    };
+  }
+
+  const WITH_ELKJS = [
+    ...DEFAULT_ARGS,
+    '--metafiles',
+    'out/meta/host.json,out/meta/web.json,out/meta/elkjs.json',
+  ];
+
+  it('lists the copied elkjs files under the elkjs exception, and the code they embed', () => {
+    const root = fixture(elkjsFixture());
+    const result = run(root, WITH_ELKJS);
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/6 JavaScript packages, 2 Python packages/);
     const written = readFileSync(path.join(root, 'NOTICES.md'), 'utf8');
     expect(written).toContain(
       '### elkjs 0.12.1\n\n- License: EPL-2.0 OR GPL-3.0-or-later\n' +
         '- Source: https://github.com/kieler/elkjs\n' +
-        '- Included in: `dist/webview/vendor/elkjs/elk-worker.min.js`\n',
+        '- Included in: `dist/webview/elkjs/LICENSE.md`, `dist/webview/elkjs/elk.bundled.js`\n',
     );
     expect(written).toContain('Eclipse Public License 2.0');
     expect(written).toContain('https://github.com/kieler/elkjs/tree/0.12.1');
+    expect(written).toContain(
+      '### web-worker 1.4.1\n\n- License: Apache-2.0\n' +
+        '- Source: https://github.com/developit/web-worker\n' +
+        '- Included in: `dist/webview/elkjs/elk.bundled.js`\n\n' +
+        'elkjs 0.12.1 embeds this package in `lib/elk.bundled.js` (browserify module 4',
+    );
+    expect(written).toContain(
+      '`LICENSE` (copied from the web-worker 1.4.1 package, ' +
+        'https://registry.npmjs.org/web-worker/-/web-worker-1.4.1.tgz):\n\n```text\n' +
+        '                                 Apache License\n',
+    );
+  });
+
+  it('lists no embedded code when only the elkjs license file ships', () => {
+    const root = fixture(elkjsFixture({ shipBundle: false }));
+    const result = run(root, WITH_ELKJS);
+    expect(result.status).toBe(0);
+    const written = readFileSync(path.join(root, 'NOTICES.md'), 'utf8');
+    expect(written).toContain('### elkjs 0.12.1');
+    expect(written).not.toContain('web-worker');
+  });
+
+  it('fails the gate for an elkjs version whose embedded code was not reviewed', () => {
+    const root = fixture(elkjsFixture({ version: '0.12.2' }));
+    const result = run(root, WITH_ELKJS);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(
+      /npm package elkjs 0\.12\.2: lib\/elk\.bundled\.js embeds web-worker 1\.4\.1, which was reviewed for elkjs 0\.12\.1 only/,
+    );
+  });
+
+  it('fails the gate when elk.bundled.js no longer contains the embedded code', () => {
+    const root = fixture(elkjsFixture({ bundle: '(function(){ /* rebuilt */ })' }));
+    const result = run(root, WITH_ELKJS);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(
+      /npm package elkjs 0\.12\.1: lib\/elk\.bundled\.js no longer contains the code of web-worker 1\.4\.1/,
+    );
   });
 
   it('fails the gate when a license text is missing', () => {

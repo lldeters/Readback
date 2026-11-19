@@ -1,11 +1,14 @@
 // @ts-check
-// Builds the extension host bundle, the webview bundle and the layout worker bundle.
+// Builds the extension host bundle, the webview bundle and the layout worker bundle, and copies the
+// unmodified elkjs files next to the webview bundles.
 //   node esbuild.mjs                 development build (source maps)
 //   node esbuild.mjs --production    minified build without source maps (used for packaging)
 //   node esbuild.mjs --watch         incremental rebuilds (F5 pre-launch task)
 //   node esbuild.mjs --tests         additionally bundles the VS Code integration tests into out/test
 import * as esbuild from 'esbuild';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
 const args = new Set(process.argv.slice(2));
 const production = args.has('--production');
@@ -130,6 +133,44 @@ if (tests) {
     },
   });
 }
+
+/**
+ * elkjs ships as its own unmodified files, never bundled with Hearback's code (ADR 009, ADR 018):
+ * the page fetches elk.bundled.js and starts the layout worker from it and layout.worker.js. The
+ * copies are described in the metafile format in out/meta/elkjs.json, so that the license gate
+ * (scripts/notices.mjs) lists them like a bundle.
+ */
+async function copyElkjs() {
+  const require = createRequire(import.meta.url);
+  const packageDirectory = path.dirname(require.resolve('elkjs/package.json'));
+  const files = [
+    { from: path.join(packageDirectory, 'lib', 'elk.bundled.js'), to: 'elk.bundled.js' },
+    { from: path.join(packageDirectory, 'LICENSE.md'), to: 'LICENSE.md' },
+  ];
+  await mkdir('dist/webview/elkjs', { recursive: true });
+  /** @type {Record<string, { bytes: number, imports: never[] }>} */
+  const inputs = {};
+  /** @type {Record<string, object>} */
+  const outputs = {};
+  for (const { from, to } of files) {
+    const output = `dist/webview/elkjs/${to}`;
+    await copyFile(from, output);
+    const { size } = await stat(output);
+    // Relative to the working directory, like the input paths esbuild writes.
+    const input = path.relative(process.cwd(), from).replaceAll('\\', '/');
+    inputs[input] = { bytes: size, imports: [] };
+    outputs[output] = {
+      imports: [],
+      exports: [],
+      inputs: { [input]: { bytesInOutput: size } },
+      bytes: size,
+    };
+  }
+  await mkdir('out/meta', { recursive: true });
+  await writeFile('out/meta/elkjs.json', JSON.stringify({ inputs, outputs }));
+}
+
+await copyElkjs();
 
 const withPlugins = builds.map(({ name, options }) => ({
   ...options,
