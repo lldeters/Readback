@@ -1,0 +1,192 @@
+# ADR 018: ELK packaging, the layout worker and the graph size policy
+
+- Status: Accepted
+- Date: 2026-11-19
+
+## Context
+
+Spec section 5.5 asks for the elkjs layered layout in a Web Worker, and section 8 for a 300-node
+layout under 2 seconds without blocking the UI. [ADR 008](008-webview.md) allows workers only from
+`blob:` URLs and forbids loading anything inside them; [ADR 009](009-license-policy.md) makes elkjs
+(`EPL-2.0 OR GPL-3.0-or-later`) the only license exception and requires it to ship unmodified,
+separate from Hearback's code, with its license text, a source link and a notice the license gate
+sees. The webview has no `retainContextWhenHidden`, so a hidden panel loses its page.
+
+The research for the Phase 1 plan and the measurements of this work package found:
+
+- `lib/elk.bundled.js` of elkjs 0.12.1 is a browserify bundle that defines the global `ELK` when it
+  runs as a classic script. Without `workerUrl` or `workerFactory`, `new ELK()` lays out in the
+  calling thread through elkjs's FakeWorker, so inside a worker the layout runs in that worker. The
+  file contains no `eval`, `new Function`, `importScripts`, `fetch(` or `import(`.
+- The constructor also installs ELK's own dispatcher as `self.onmessage` when it runs in a worker.
+  Left in place, it answers ELK's own protocol and throws on a `null` message.
+- Every object ELK returns carries `$H` identity hashes that differ per run; without them the output
+  is byte-identical across runs.
+- ELK does not recognize arrays from another JavaScript realm (seen when a Node `vm` context ran
+  the blob), so a graph must come from the realm that runs ELK. Worker messages are structured
+  clones made in the worker, so the real worker is not affected.
+- ELK ignores unknown option ids and enum values without a warning.
+- Module 4 of `elk.bundled.js` is `dist/browser/index.cjs` of web-worker 1.4.1 (Apache-2.0), an
+  exact devDependency of elkjs that is not installed; the file is byte-identical in web-worker
+  1.5.0.
+- Times (elkjs 0.12.1, 4-vCPU sandbox), in the worker after a warm-up, with the options below:
+  - Node, median of five: class anatomy of 30 cards with 288 rows and 475 port edges 127 ms; a
+    300-node call DAG 196 ms; a 301-node control flow with one terminal per exit 100 ms; 30 cards
+    with 400 random row edges 4.7 s.
+  - Chromium 153, production build: worker start (both downloads, ELK's construction, first
+    answer) 146 ms; the 300-node call DAG laid out flat 293 ms and the control flow 187 ms, with no
+    main-thread long task.
+  - The plan's research: a module graph with nested package boxes took 4.4 s at 300 modules, one
+    shared control-flow exit took 73 s at 1,000 nodes, NETWORK_SIMPLEX placement 3.1 to 3.9 s on
+    300-node call graphs and control flows.
+  - A warm-up layout (about 170 ms in Node) shortens the next 300-node layout by 100 to 160 ms. When
+    a layout is already waiting, warming up first is slower than laying out at once.
+
+## Decision
+
+**Packaging.** `esbuild.mjs` copies `node_modules/elkjs/lib/elk.bundled.js` and `LICENSE.md` byte
+for byte to `dist/webview/elkjs/` and describes both in `out/meta/elkjs.json`, in the metafile
+format, which `scripts/notices.mjs` reads by default. `.vscodeignore` ships both files. The notices
+script lists elkjs under its exception and, through `EMBEDDED_PACKAGES`, web-worker 1.4.1 with the
+Apache-2.0 text from its tarball (SHA-256 of the text and of the embedded code are pinned in
+`test/repo/notices.test.ts`). The embedded entry applies only to elkjs 0.12.1, and the gate checks
+that the shipped file still contains the code, so an elkjs update fails until the entry is
+reviewed. Hearback's code imports only elkjs's types.
+
+**The worker.** The page fetches `elkjs/elk.bundled.js` and `layout.worker.js` (both allowed by
+`connect-src`) and starts one classic worker from
+`Blob([elk, '\n;\n', worker], { type: 'text/javascript' })`; the URL is revoked after the first
+answer. The worker constructs `new ELK({ algorithms: ['layered'] })` without `workerUrl` or
+`workerFactory`, then sets `self.onmessage = null`. It serves `ping`, `warmUp` and `layout{id}` one
+at a time, measures `layoutMs` around `elk.layout()`, and returns the result without `$H` and
+without the input's `layoutOptions`. Without the elkjs part it answers every request with
+`failed`.
+
+**Lifecycle (`webview/src/layout/layoutClient.ts`).**
+
+- The worker starts lazily with the first layout that the layout cache cannot answer, or early when
+  the host sends `setBusy` while the engine analyses. An early start runs the warm-up.
+- It stays alive between layouts and runs one job at a time.
+- A newer layout supersedes a waiting one at once. A running layout cannot be interrupted: it
+  finishes and its result is discarded.
+- The worker is terminated and restarted only when a superseded layout has run for 750 ms, or when a
+  job reaches the 10 s timeout, which fails its layout. The restarted worker warms up unless a
+  layout waits; that layout then goes first and warms it up.
+- A worker that crashes fails its layout; a waiting layout gets one new worker, a crash is not
+  retried on its own. A start that fails is reported once as `workerError` and retried with the
+  next layout.
+
+**Layout options (`webview/src/graph/elk/options.ts`).** Base: layered, orthogonal edges,
+`spacing.nodeNode` 24, `layered.spacing.nodeNodeBetweenLayers` 48 and `BRANDES_KOEPF` node
+placement; NETWORK_SIMPLEX is never used. Per view: class anatomy `UP` with self-loops `EQUALLY`
+distributed, call graph `RIGHT`, control flow `DOWN` with `DEPTH_FIRST` cycle breaking, module graph
+`RIGHT`; class anatomy, call graph and control flow keep the input's model order
+(`NODES_AND_EDGES`), which the builders make deterministic. The fast variant
+(`layered.thoroughness` 1, greedy switch `OFF`) applies when an estimate counts more than 100
+boxes, 150 ports or 300 edges at any level of the hierarchy. Nested package boxes use
+`INCLUDE_CHILDREN` with `ROOT` coordinates and are only built up to 100 boxes. Tests check every
+option id against `knownLayoutOptions()` and every enum value against the shipped
+`elk.bundled.js`. `buildGeneric.ts` lays any document out flat (one box per node, no ports) until
+the view builders exist, and leaves out entries ELK would reject.
+
+**Size policy (D12).** `hearback.graph.maxNodes` (default 300) counts visible GraphDocument nodes,
+member rows included. Above it the webview collapses groups, deepest and largest first, and keeps
+the focused symbol's group open. The module graph is flat by default; control flow gets one
+terminal per return and raise. The engine caps a result at 10 × maxNodes, at most 10,000 nodes, and
+sets `meta.truncated`. The collapsing itself arrives with the view builders.
+
+**Webview protocol v2 (`src/shared/webviewProtocol.ts`).** Every message is closed: the guards
+reject unknown types, unknown keys and oversized values.
+
+- Host to page: `setGraph{document, target, compare, settings}` with the target
+  `{root, nodeId?}`, the base `{base, revision}` or null and the settings `{maxNodes, defaultHops}`;
+  `setBusy{busy, progress?}` (also prewarms the worker); `setBanner{banner}` (the host's failure
+  banner: kind, retry, selectInterpreter);
+  `highlight{nodeId}` (null clears it), `focusNode{nodeId}`, `settings{settings}`, `focusSearch`,
+  `exportDone{format, outcome}` and `test{action}`, honored only with `testMode`; its one action so
+  far is `clickNode{nodeId, focusEditor}`, which does what a click does.
+- Page to host: `ready`, `workerReady{roundTripMs}`, `workerError{message}`, `cspViolation`,
+  `error`, `openNode{nodeId, focusEditor}`, `requestView{view, nodeId?, hops?}` (one of the five
+  Python views, 1 to 10 hops), `navigate{direction}` (back or forward), `retry`,
+  `selectInterpreter`, `openDiagnostic{index}` (into the shown document's diagnostics),
+  `exportFile{format, suggestedName, data}` (text up to 32 MB as UTF-16 code units, PNG bytes as a
+  `Uint8Array` up to 64 MB), `copyText` (up to 1 MB), `compareWithLanguageServer` and
+  `layoutDone{layoutMs, cached, firstViewMs?, longTasks?}`. The page sends node ids only. Texts stay
+  capped at 2,000 characters.
+- `layoutDone` reports every layout, also one from the cache (`cached`, `layoutMs` 0).
+  `firstViewMs` belongs to the first graph of a page: from receiving the document to the next
+  animation frame after the layout, the worker start included. `longTasks` lists at most 100
+  main-thread long tasks (Long Tasks API) since the document arrived.
+- Boot data adds `elkUri` and `testMode`, and the page a localized `<title>`. The Content Security
+  Policy stays exactly as in ADR 008.
+- The panel records `layoutDone` for the tests, and `hearback._test.showDocument` (registered only
+  in ExtensionMode.Test) shows a GraphDocument without the engine.
+
+**View state (`webview/src/state/viewState.ts`).** The page keeps the view, the target key (root,
+node id), filters, hops, focus, collapse choices and viewport, plus a cache of finished layouts, in
+`setState`, at most every 500 ms and when idle; a page that is hidden saves at once (`pagehide`,
+`visibilitychange`). A layout is cached under a hash of its ELK input including the options, and the
+whole cache stays under 512 KB of JSON: the least recently used layouts go first, and one that
+alone is larger is not cached. The
+cache is kept as a string and serialized only after a layout, so viewport changes save the small
+view state next to an unchanged string. For another target the focus, collapse choices and
+viewport start over, while filters and hops stay. A reloaded page lays out from the cache without
+starting the worker.
+
+**Performance gate.** A Vitest project `perf` (`npm run test:perf`) lays out four pinned corpora
+from `scripts/gen-perf-graphs.mjs` through the worker's request loop with real ELK and the shipped
+options: the class anatomy, the call DAG and the control flow must have a median in-worker
+`layoutMs` of at most 1.3 s after a warm-up (five runs, up to three rounds), on Linux; other systems
+report. The random port graph is reported only. `test:unit` and `test:coverage` name their projects,
+so the gate never runs in the unit job.
+
+**This record amends ADR 008:** the worker is started from two fetched files joined into one blob
+and stays alive instead of running a one-time check; Phase 0's worker check at page start is gone,
+so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`; and the page uses
+`getState` and `setState`.
+
+**Refinements of the approved plan**, reported to the owner:
+
+- The plan's file list for this package leaves out `src/views/graphPanelState.ts`. It changes,
+  because its message switch covers every page message: it records `layoutDone` and accepts the
+  other new requests without acting on them until the panel controller exists.
+- `layoutDone` gains `cached`, so that a test can tell a worker layout from a cached one.
+- A restarted worker warms up only when no layout waits (measured above); the plan says "restarted
+  (with a warm-up)" without that condition.
+- The worker also drops the input's `layoutOptions` from results, which keeps transfers and the
+  cache small; the page has the input.
+- The per-view and nested options live in `options.ts` next to the base and the fast variant, so the
+  gate measures the options the view builders will use.
+- The plan names most new messages without fields; this record fixes them. `setBanner` carries the
+  failure banner of the host's analysis client.
+- The layout pipeline outside React (`graphLayoutController.ts`, which bootstrap assembles) and the
+  long-task recorder (`longTasks.ts`) are new modules; the React rules of the lint setup forbid
+  setting state in effects and reading refs while rendering.
+- The enum-value check sits in `test/repo/workerBundle.test.ts`, which can read files; the webview
+  project cannot read files outside the workspace root in every checkout.
+- The report-only corpus runs once per round instead of five times (about 5 s each).
+
+## Consequences
+
+- elkjs ships as published, its license and the code it embeds are listed, and a new elkjs version
+  needs a review of `EMBEDDED_PACKAGES` before the gate passes.
+- The page reaches the first layout without a worker start when the engine is busy first, and a
+  shown-again panel without any layout. A layout that runs away costs at most 10 s and a restart.
+- Superseded layouts keep running for up to 750 ms; the worker never runs two layouts at once.
+- Messages, view state and layout cache are validated like untrusted input on every side.
+- Dense random port graphs stay slow (seconds) even with the fast variant; the collapsing of large
+  graphs, not the options, has to keep them small.
+
+## Alternatives considered
+
+- **Run elk-worker.min.js as the worker and speak ELK's message protocol from the page:** no own
+  protocol for warm-up, timing and validation, and the page would depend on ELK's internal one.
+- **Bundle elkjs into the worker with esbuild:** contradicts ADR 009, and minification strips the
+  EPL headers.
+- **Terminate the worker on every superseded layout:** a 0.15 to 0.34 s restart plus a cold first
+  layout each time.
+- **Always warm up a restarted worker:** delays the waiting layout by the warm-up.
+- **Switch to the fast variant by box count only:** misses dense port graphs (30 cards, 600 ports).
+- **NETWORK_SIMPLEX placement:** 5 to 7 times slower on 300-node call graphs and control flows.
+- **Persist the layout cache as objects:** every viewport save would copy and serialize it again.
+- **retainContextWhenHidden:** keeps every hidden page in memory (ADR 008).

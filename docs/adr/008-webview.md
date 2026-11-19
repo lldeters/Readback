@@ -1,6 +1,6 @@
 # ADR 008: Webview: CSP, workers, theme and localization
 
-- Status: Accepted
+- Status: Accepted, amended by [ADR 018](018-elk-layout-and-size-policy.md)
 - Date: 2026-10-31
 
 ## Context
