@@ -1,30 +1,46 @@
-// Starts the layout worker the only way webviews allow (fetch the script, start it from a blob:
-// URL) and checks that it answers. Phase 0 reports the result to the host; Phase 1 keeps the worker
-// for the graph layout.
-import type { LayoutWorkerRequest } from '../worker/layout.worker';
+// Starts the layout worker the only way webviews allow (ADR 008, ADR 018): fetch the unmodified
+// elk.bundled.js and Hearback's layout.worker.js, join them into one blob, start a classic worker
+// from its blob: URL and wait for the first answer. The worker then stays alive; the layout
+// client (layout/layoutClient.ts) owns it.
+import type { LayoutWorkerRequest } from './layout/layoutProtocol';
 import { describeError } from './text';
 
-/** How long the whole check (fetch, start, first answer) may take. */
-export const WORKER_CHECK_TIMEOUT_MS = 5000;
+/** How long the start (both downloads, ELK's construction, the first answer) may take. */
+export const WORKER_START_TIMEOUT_MS = 10_000;
 
-export type WorkerCheckResult =
-  | { readonly ok: true; readonly roundTripMs: number }
-  | { readonly ok: false; readonly message: string };
+/** Joins the two scripts; the semicolon ends elk.bundled.js's last statement in any case. */
+export const SCRIPT_SEPARATOR = '\n;\n';
 
-/** Runs the check for the worker script at workerUri; aborting the signal cancels it. */
-export type WorkerCheck = (workerUri: string, signal: AbortSignal) => Promise<WorkerCheckResult>;
-
-/** The response fields the check reads; a fetch Response has them. */
-export interface ScriptResponse {
-  readonly ok: boolean;
-  readonly status: number;
-  blob(): Promise<Blob>;
+/** The two scripts of the worker, as webview resource URLs. */
+export interface WorkerScripts {
+  /** dist/webview/elkjs/elk.bundled.js, which defines the global ELK. */
+  readonly elkUri: string;
+  /** dist/webview/layout.worker.js, which serves Hearback's messages. */
+  readonly workerUri: string;
 }
 
+export type WorkerStartResult =
+  | { readonly ok: true; readonly worker: WorkerConnection; readonly roundTripMs: number }
+  | { readonly ok: false; readonly message: string };
+
+/** Receives what a started worker sends later, and its failures. */
 export interface WorkerHandlers {
   readonly onMessage: (data: unknown) => void;
   /** The worker failed to start or threw; the message is for the log. */
   readonly onError: (message: string) => void;
+}
+
+/** Starts a worker; aborting the signal cancels the start. Never rejects. */
+export type StartLayoutWorker = (
+  handlers: WorkerHandlers,
+  signal: AbortSignal,
+) => Promise<WorkerStartResult>;
+
+/** The response fields the start reads; a fetch Response has them. */
+export interface ScriptResponse {
+  readonly ok: boolean;
+  readonly status: number;
+  blob(): Promise<Blob>;
 }
 
 export interface WorkerConnection {
@@ -32,7 +48,7 @@ export interface WorkerConnection {
   readonly terminate: () => void;
 }
 
-/** Browser APIs the check uses, injectable for tests (jsdom has no Worker). */
+/** Browser APIs the start uses, injectable for tests (jsdom has no Worker). */
 export interface WorkerCheckEnvironment {
   readonly fetch: (url: string, init: { signal: AbortSignal }) => Promise<ScriptResponse>;
   readonly createWorker: (scriptUrl: string, handlers: WorkerHandlers) => WorkerConnection;
@@ -46,7 +62,7 @@ export interface WorkerCheckEnvironment {
 export const browserWorkerEnvironment: WorkerCheckEnvironment = {
   fetch: (url, init) => fetch(url, init),
   createWorker: (scriptUrl, handlers) => {
-    // A classic worker: the bundle is one self-contained script, and module workers bring no benefit.
+    // A classic worker: elk.bundled.js and the worker bundle are plain scripts.
     const worker = new Worker(scriptUrl);
     worker.addEventListener('message', (event: MessageEvent<unknown>) => {
       handlers.onMessage(event.data);
@@ -75,41 +91,51 @@ export const browserWorkerEnvironment: WorkerCheckEnvironment = {
   now: () => performance.now(),
 };
 
-/** Checks the layout worker in the browser. */
-export const checkLayoutWorkerInBrowser: WorkerCheck = (workerUri, signal) =>
-  checkLayoutWorker(workerUri, browserWorkerEnvironment, signal);
+/** The starter the page uses: the real browser APIs and the scripts from the boot data. */
+export function browserWorkerStarter(scripts: WorkerScripts): StartLayoutWorker {
+  return (handlers, signal) =>
+    startLayoutWorker(scripts, handlers, browserWorkerEnvironment, signal);
+}
 
-const CANCELLED: WorkerCheckResult = { ok: false, message: 'The worker check was cancelled.' };
+const CANCELLED: WorkerStartResult = { ok: false, message: 'The worker start was cancelled.' };
 
 let nextPingId = 1;
 
 /**
- * Fetches the worker script, starts it from a blob: URL, sends a ping and waits for the matching
- * pong. Never rejects. The worker is terminated and the blob URL revoked afterwards.
+ * Fetches both scripts, starts the worker from one blob: URL, sends a ping and waits for the
+ * matching pong; roundTripMs runs from the worker's creation to the pong. On success the worker
+ * keeps running and the handlers receive its messages; on failure it is terminated. The blob URL
+ * is revoked either way.
  */
-export function checkLayoutWorker(
-  workerUri: string,
+export function startLayoutWorker(
+  scripts: WorkerScripts,
+  handlers: WorkerHandlers,
   env: WorkerCheckEnvironment,
   signal?: AbortSignal,
-): Promise<WorkerCheckResult> {
-  const timeoutMs = env.timeoutMs ?? WORKER_CHECK_TIMEOUT_MS;
-  const { promise, resolve } = Promise.withResolvers<WorkerCheckResult>();
+): Promise<WorkerStartResult> {
+  const timeoutMs = env.timeoutMs ?? WORKER_START_TIMEOUT_MS;
+  const { promise, resolve } = Promise.withResolvers<WorkerStartResult>();
   const download = new AbortController();
   let worker: WorkerConnection | undefined;
   let scriptUrl: string | undefined;
   let settled = false;
-  // Read through a function: callbacks change the flag, which TypeScript's narrowing cannot see.
+  let started = false;
+  // Read through functions: callbacks change the flags, which TypeScript's narrowing cannot see.
   const isSettled = (): boolean => settled;
+  const isStarted = (): boolean => started;
 
-  const settle = (result: WorkerCheckResult): void => {
+  const settle = (result: WorkerStartResult): void => {
     if (settled) {
       return;
     }
     settled = true;
+    started = result.ok;
     clearTimeout(timer);
     signal?.removeEventListener('abort', cancel);
     download.abort();
-    worker?.terminate();
+    if (!result.ok) {
+      worker?.terminate();
+    }
     if (scriptUrl !== undefined) {
       env.revokeObjectURL(scriptUrl);
     }
@@ -119,42 +145,60 @@ export function checkLayoutWorker(
     settle(CANCELLED);
   };
   const timer = setTimeout(() => {
-    settle(failure(`The layout worker did not answer within ${timeoutMs} ms.`));
+    settle(failure(`The layout worker did not start within ${timeoutMs} ms.`));
   }, timeoutMs);
 
-  const start = async (): Promise<void> => {
-    let script: Blob;
+  const fetchScript = async (url: string, name: string): Promise<Blob | string> => {
     try {
-      const response = await env.fetch(workerUri, { signal: download.signal });
+      const response = await env.fetch(url, { signal: download.signal });
       if (!response.ok) {
-        settle(failure(`Fetching the layout worker failed with HTTP status ${response.status}.`));
-        return;
+        return `Fetching ${name} failed with HTTP status ${response.status}.`;
       }
-      script = await response.blob();
+      return await response.blob();
     } catch (error) {
-      settle(failure(`Fetching the layout worker failed: ${describeError(error)}`));
+      return `Fetching ${name} failed: ${describeError(error)}`;
+    }
+  };
+
+  const start = async (): Promise<void> => {
+    const [elk, layout] = await Promise.all([
+      fetchScript(scripts.elkUri, 'elkjs'),
+      fetchScript(scripts.workerUri, 'the layout worker'),
+    ]);
+    if (typeof elk === 'string' || typeof layout === 'string') {
+      settle(failure(typeof elk === 'string' ? elk : (layout as string)));
       return;
     }
-    // The check may have timed out or been cancelled while the script was downloading.
+    // The start may have timed out or been cancelled while the scripts were downloading.
     if (isSettled()) {
       return;
     }
     try {
-      scriptUrl = env.createObjectURL(script);
+      scriptUrl = env.createObjectURL(
+        new Blob([elk, SCRIPT_SEPARATOR, layout], { type: 'text/javascript' }),
+      );
       const id = nextPingId++;
-      // Measured from creation: the ping waits in the worker's queue until its script has run.
-      const sentAt = env.now();
+      // Measured from creation: the ping waits in the worker's queue until both scripts have run.
+      const createdAt = env.now();
       worker = env.createWorker(scriptUrl, {
         onMessage: (data) => {
-          if (isPong(data, id)) {
-            settle({ ok: true, roundTripMs: Math.max(0, env.now() - sentAt) });
+          if (isStarted()) {
+            handlers.onMessage(data);
+          } else if (answers(data, id, 'pong') && worker !== undefined) {
+            settle({ ok: true, worker, roundTripMs: Math.max(0, env.now() - createdAt) });
+          } else if (answers(data, id, 'failed')) {
+            settle(failure(`The layout worker cannot lay out: ${failedMessage(data)}`));
           }
         },
         onError: (message) => {
-          settle(failure(message));
+          if (isStarted()) {
+            handlers.onError(message);
+          } else {
+            settle(failure(message));
+          }
         },
       });
-      // A handler that fired during creation settled the check before the worker was assigned.
+      // A handler that fired during creation settled the start before the worker was assigned.
       if (isSettled()) {
         worker.terminate();
         return;
@@ -174,16 +218,21 @@ export function checkLayoutWorker(
   return promise;
 }
 
-function failure(message: string): WorkerCheckResult {
+function failure(message: string): WorkerStartResult {
   return { ok: false, message };
 }
 
-function isPong(data: unknown, id: number): boolean {
+function answers(data: unknown, id: number, type: 'pong' | 'failed'): boolean {
   if (typeof data !== 'object' || data === null) {
     return false;
   }
   const response = data as { readonly type?: unknown; readonly id?: unknown };
-  return response.type === 'pong' && response.id === id;
+  return response.type === type && response.id === id;
+}
+
+function failedMessage(data: unknown): string {
+  const message = (data as { readonly message?: unknown }).message;
+  return typeof message === 'string' ? message : 'unknown reason';
 }
 
 function describeWorkerError(event: Event): string {

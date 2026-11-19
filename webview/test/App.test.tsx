@@ -1,26 +1,31 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
-import { StrictMode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GraphDocument } from '../../src/shared/generated/graph';
 import {
   EMPTY_GRAPH_MESSAGE,
   isWebviewToHostMessage,
-  type SetGraphMessage,
+  type WebviewBootData,
 } from '../../src/shared/webviewProtocol';
 import { App } from '../src/App';
-import { MAX_REPORTED_LENGTH } from '../src/text';
-import type { WorkerCheck } from '../src/workerCheck';
 import {
+  GraphLayoutController,
+  afterNextAnimationFrame,
+} from '../src/layout/graphLayoutController';
+import { LayoutClient } from '../src/layout/layoutClient';
+import { ViewStateStore } from '../src/state/viewState';
+import { MAX_REPORTED_LENGTH, truncate } from '../src/text';
+import {
+  DOCUMENT,
   FakeHost,
-  WORKER_URI,
   bootData,
-  fixedWorkerCheck,
-  pendingWorkerCheck,
+  fakeWorkerStarter,
+  graphMessage,
   postFromHost,
 } from './fakes';
 
 const EMPTY_TITLE = 'No graph to show yet.';
+const EMPTY_DETAIL = 'Hearback visualizations will appear here.';
 /** A complete document without nodes, typed so that it follows the current graph schema. */
 const EMPTY_DOCUMENT: GraphDocument = {
   schemaVersion: 2,
@@ -30,15 +35,37 @@ const EMPTY_DOCUMENT: GraphDocument = {
   diagnostics: [],
   meta: { engineVersion: '0.0.1', durationMs: 0 },
 };
-const EMPTY_DETAIL = 'Hearback visualizations will appear here.';
 
-function graphMessage(document: GraphDocument): SetGraphMessage {
-  return { ...EMPTY_GRAPH_MESSAGE, document, target: { root: '' } };
-}
-
-function renderApp(checkWorker: WorkerCheck = pendingWorkerCheck, host = new FakeHost()) {
-  const view = render(<App host={host} boot={bootData()} checkWorker={checkWorker} />);
-  return { host, ...view };
+/** Renders the app with the layout pipeline that bootstrap assembles, on a fake worker. */
+function renderApp(
+  options: {
+    boot?: WebviewBootData;
+    starter?: ReturnType<typeof fakeWorkerStarter>;
+  } = {},
+) {
+  const host = new FakeHost();
+  const starter = options.starter ?? fakeWorkerStarter();
+  const client = new LayoutClient({
+    startWorker: starter,
+    onWorkerReady: (roundTripMs) => {
+      host.postMessage({ type: 'workerReady', roundTripMs });
+    },
+    onWorkerError: (message) => {
+      host.postMessage({ type: 'workerError', message: truncate(message) });
+    },
+  });
+  const layout = new GraphLayoutController({
+    client,
+    store: new ViewStateStore(host),
+    report: (message) => {
+      host.postMessage(message);
+    },
+    now: () => performance.now(),
+    afterNextFrame: afterNextAnimationFrame,
+    longTasksSince: () => undefined,
+  });
+  const view = render(<App host={host} boot={options.boot ?? bootData()} layout={layout} />);
+  return { host, starter, client, layout, ...view };
 }
 
 afterEach(() => {
@@ -47,64 +74,107 @@ afterEach(() => {
 });
 
 describe('App', () => {
-  it('announces itself with ready after mounting', () => {
-    const { host } = renderApp();
-    expect(host.types()).toEqual(['ready']);
-  });
-
-  it('posts ready before the worker result', async () => {
-    const check = fixedWorkerCheck({ ok: true, roundTripMs: 3.5 });
-    const { host } = renderApp(check);
-    await waitFor(() => {
-      expect(host.types()).toEqual(['ready', 'workerReady']);
+  it('announces itself with ready and starts no layout worker yet', async () => {
+    const { host, starter } = renderApp();
+    await act(async () => {
+      await Promise.resolve();
     });
-    expect(host.ofType('workerReady')).toEqual([{ type: 'workerReady', roundTripMs: 3.5 }]);
-    expect(check.calls.map((call) => call.workerUri)).toEqual([WORKER_URI]);
+    expect(host.types()).toEqual(['ready']);
+    expect(starter.workers).toHaveLength(0);
   });
 
-  it('reports a failed worker check with a message the host accepts', async () => {
-    const { host } = renderApp(fixedWorkerCheck({ ok: false, message: 'x'.repeat(5000) }));
+  it('lays out a graph in the worker it starts and reports the layout', async () => {
+    const { host, starter } = renderApp();
+    act(() => {
+      postFromHost(graphMessage());
+    });
+    await waitFor(() => {
+      expect(host.types()).toEqual(['ready', 'workerReady', 'layoutDone']);
+    });
+    expect(starter.workers).toHaveLength(1);
+    expect(host.ofType('workerReady')).toEqual([{ type: 'workerReady', roundTripMs: 40 }]);
+    const [done] = host.ofType('layoutDone');
+    expect(done).toMatchObject({ type: 'layoutDone', layoutMs: 12, cached: false });
+    expect(done?.firstViewMs).toBeGreaterThanOrEqual(0);
+    expect(isWebviewToHostMessage(done)).toBe(true);
+  });
+
+  it('takes the layout of the same document from the cache the second time', async () => {
+    const { host, starter } = renderApp();
+    act(() => {
+      postFromHost(graphMessage());
+    });
+    await waitFor(() => {
+      expect(host.ofType('layoutDone')).toHaveLength(1);
+    });
+    act(() => {
+      postFromHost(graphMessage());
+    });
+    await waitFor(() => {
+      expect(host.ofType('layoutDone')).toHaveLength(2);
+    });
+    expect(host.ofType('layoutDone')[1]).toEqual({ type: 'layoutDone', layoutMs: 0, cached: true });
+    expect(starter.workers[0]?.posted.filter((message) => message.type === 'layout')).toHaveLength(
+      1,
+    );
+  });
+
+  it('starts and warms up the worker while the host is busy', async () => {
+    const { host, starter } = renderApp();
+    act(() => {
+      postFromHost({ type: 'setBusy', busy: false });
+    });
+    expect(starter.workers).toHaveLength(0);
+    act(() => {
+      postFromHost({ type: 'setBusy', busy: true, progress: { done: 1, total: 4 } });
+    });
+    await waitFor(() => {
+      expect(starter.workers[0]?.posted.map((message) => message.type)).toEqual(['warmUp']);
+    });
+    expect(host.types()).toEqual(['ready', 'workerReady']);
+  });
+
+  it('reports a worker that cannot start with a message the host accepts', async () => {
+    const { host } = renderApp({ starter: fakeWorkerStarter({ failWith: 'x'.repeat(5000) }) });
+    act(() => {
+      postFromHost(graphMessage());
+    });
     await waitFor(() => {
       expect(host.ofType('workerError')).toHaveLength(1);
     });
     const [report] = host.ofType('workerError');
     expect(report?.message).toHaveLength(MAX_REPORTED_LENGTH);
     expect(isWebviewToHostMessage(report)).toBe(true);
-  });
-
-  it('reports a worker check that rejects', async () => {
-    const { host } = renderApp(() => Promise.reject(new Error('unexpected')));
-    await waitFor(() => {
-      expect(host.ofType('workerError')).toEqual([
-        { type: 'workerError', message: 'Error: unexpected' },
-      ]);
-    });
-  });
-
-  it('cancels the worker check on unmount and reports nothing afterwards', async () => {
-    const calls: AbortSignal[] = [];
-    const { host, unmount } = renderApp((uri, signal) => {
-      calls.push(signal);
-      return pendingWorkerCheck(uri, signal);
-    });
-    unmount();
-    expect(calls[0]?.aborted).toBe(true);
-    await Promise.resolve();
-    expect(host.types()).toEqual(['ready']);
-  });
-
-  it('reports the worker result once under StrictMode double mounting', async () => {
-    const host = new FakeHost();
-    const check = fixedWorkerCheck({ ok: true, roundTripMs: 1 });
-    render(
-      <StrictMode>
-        <App host={host} boot={bootData()} checkWorker={check} />
-      </StrictMode>,
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Hearback could not display this view. See the Hearback log for details.',
     );
-    await waitFor(() => {
-      expect(host.ofType('workerReady')).toHaveLength(1);
+  });
+
+  it('shows the error view and reports a layout that ELK rejects', async () => {
+    const { host, starter } = renderApp({ starter: fakeWorkerStarter({ autoAnswer: false }) });
+    act(() => {
+      postFromHost(graphMessage());
     });
-    expect(check.calls[0]?.signal.aborted).toBe(true);
+    await waitFor(() => {
+      expect(starter.workers[0]?.last('layout')).toBeDefined();
+    });
+    const worker = starter.workers[0];
+    const request = worker?.last('layout');
+    act(() => {
+      if (worker && request) {
+        worker.answer(request, {
+          type: 'failed',
+          id: request.id,
+          message: 'Every element must have an id.',
+        });
+      }
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toBeTruthy();
+    });
+    expect(host.ofType('error')).toEqual([
+      { type: 'error', message: 'The layout failed: Every element must have an id.' },
+    ]);
   });
 
   it('shows the empty state over an accessible canvas', () => {
@@ -155,13 +225,55 @@ describe('App', () => {
   });
 
   it('ignores messages that are not from the host protocol', () => {
-    renderApp();
+    const { starter } = renderApp();
     act(() => {
       postFromHost({ ...EMPTY_GRAPH_MESSAGE, document: 'not a document' });
       postFromHost({ type: 'somethingElse' });
       postFromHost('setGraph');
     });
     expect(screen.getByRole('status')).toBeTruthy();
+    expect(starter.workers).toHaveLength(0);
+  });
+
+  it('accepts the messages of later views without acting on them', () => {
+    const { host } = renderApp();
+    act(() => {
+      postFromHost({ type: 'highlight', nodeId: 'py:m.f' });
+      postFromHost({ type: 'focusNode', nodeId: 'py:m.f' });
+      postFromHost({ type: 'settings', settings: { maxNodes: 500, defaultHops: 3 } });
+      postFromHost({ type: 'focusSearch' });
+      postFromHost({ type: 'setBanner', banner: null });
+      postFromHost({ type: 'exportDone', format: 'svg', outcome: 'saved' });
+    });
+    expect(host.types()).toEqual(['ready']);
+    expect(screen.getByRole('status')).toBeTruthy();
+  });
+
+  it('clicks a node for the tests only in test mode, and only a node it shows', async () => {
+    const click = (nodeId: string) => ({
+      type: 'test',
+      action: { kind: 'clickNode', nodeId, focusEditor: true },
+    });
+    const production = renderApp();
+    act(() => {
+      postFromHost(graphMessage());
+      postFromHost(click('py:m.f'));
+    });
+    expect(production.host.ofType('openNode')).toEqual([]);
+    production.unmount();
+
+    const tested = renderApp({ boot: bootData({ testMode: true }) });
+    act(() => {
+      postFromHost(graphMessage());
+      postFromHost(click('py:m.missing'));
+      postFromHost(click('py:m.f'));
+    });
+    await waitFor(() => {
+      expect(tested.host.ofType('openNode')).toEqual([
+        { type: 'openNode', nodeId: 'py:m.f', focusEditor: true },
+      ]);
+    });
+    expect(DOCUMENT.nodes.map((node) => node.id)).toContain('py:m.f');
   });
 
   it('follows the VS Code theme with the React Flow color mode', async () => {

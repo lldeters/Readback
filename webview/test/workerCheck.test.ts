@@ -1,28 +1,34 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isWebviewToHostMessage } from '../../src/shared/webviewProtocol';
+import type { LayoutWorkerRequest } from '../src/layout/layoutProtocol';
 import {
-  WORKER_CHECK_TIMEOUT_MS,
+  SCRIPT_SEPARATOR,
+  WORKER_START_TIMEOUT_MS,
   browserWorkerEnvironment,
-  checkLayoutWorker,
-  checkLayoutWorkerInBrowser,
+  browserWorkerStarter,
+  startLayoutWorker,
   type ScriptResponse,
   type WorkerCheckEnvironment,
   type WorkerConnection,
   type WorkerHandlers,
 } from '../src/workerCheck';
-import { handleRequest } from '../worker/layout.worker';
-import { WORKER_URI } from './fakes';
+import { ELK_URI, WORKER_URI } from './fakes';
 
-type Behaviour = 'answer' | 'answer-after-noise' | 'fail' | 'fail-during-creation' | 'silent';
+const SCRIPTS = { elkUri: ELK_URI, workerUri: WORKER_URI };
+const ELK_TEXT = 'self.ELK = function ELK() {};';
+const WORKER_TEXT = 'self.addEventListener("message", () => {});';
 
-/** Stands in for a started worker; answering ones run the real worker's request handler. */
+type Behaviour =
+  'answer' | 'answer-after-noise' | 'refuse' | 'fail' | 'fail-during-creation' | 'silent';
+
+/** Stands in for a started worker; answering ones answer the ping with a pong. */
 class FakeWorker implements WorkerConnection {
-  readonly posted: unknown[] = [];
+  readonly posted: LayoutWorkerRequest[] = [];
   terminated = false;
 
   constructor(
     readonly scriptUrl: string,
-    private readonly handlers: WorkerHandlers,
+    readonly handlers: WorkerHandlers,
     private readonly behaviour: Behaviour,
   ) {
     if (behaviour === 'fail-during-creation') {
@@ -30,20 +36,27 @@ class FakeWorker implements WorkerConnection {
     }
   }
 
-  readonly post = (message: unknown): void => {
+  readonly post = (message: LayoutWorkerRequest): void => {
     this.posted.push(message);
     setTimeout(() => {
       switch (this.behaviour) {
         case 'answer-after-noise':
           this.handlers.onMessage({ type: 'progress' });
           this.handlers.onMessage({ type: 'pong', id: -1 });
-          this.handlers.onMessage(handleRequest(message));
+          this.handlers.onMessage({ type: 'pong', id: message.id });
           break;
         case 'answer':
-          this.handlers.onMessage(handleRequest(message));
+          this.handlers.onMessage({ type: 'pong', id: message.id });
+          break;
+        case 'refuse':
+          this.handlers.onMessage({
+            type: 'failed',
+            id: message.id,
+            message: 'elkjs is not loaded',
+          });
           break;
         case 'fail':
-          this.handlers.onError('The layout worker failed: ReferenceError: x is not defined');
+          this.handlers.onError('The layout worker failed: ReferenceError: ELK is not defined');
           break;
         default:
           break;
@@ -58,7 +71,7 @@ class FakeWorker implements WorkerConnection {
 
 interface FakeEnvironmentOptions {
   readonly behaviour?: Behaviour;
-  readonly response?: Partial<ScriptResponse>;
+  readonly responses?: Partial<Record<string, Partial<ScriptResponse>>>;
   readonly fetchError?: Error;
   readonly hangingFetch?: boolean;
   readonly createWorkerError?: Error;
@@ -67,24 +80,26 @@ interface FakeEnvironmentOptions {
 
 function fakeEnvironment(options: FakeEnvironmentOptions = {}) {
   const workers: FakeWorker[] = [];
+  const blobs: Blob[] = [];
   const objectUrls: string[] = [];
   const revoked: string[] = [];
-  const fetchSignals: AbortSignal[] = [];
+  const fetches: { url: string; signal: AbortSignal }[] = [];
   const times = [...(options.times ?? [10, 15])];
   const env: WorkerCheckEnvironment = {
-    fetch: (_url, init) => {
-      fetchSignals.push(init.signal);
+    fetch: (url, init) => {
+      fetches.push({ url, signal: init.signal });
       if (options.hangingFetch) {
         return new Promise<ScriptResponse>(() => undefined);
       }
       if (options.fetchError !== undefined) {
         return Promise.reject(options.fetchError);
       }
+      const text = url === ELK_URI ? ELK_TEXT : WORKER_TEXT;
       return Promise.resolve({
         ok: true,
         status: 200,
-        blob: () => Promise.resolve(new Blob(['self.onmessage = () => {};'])),
-        ...options.response,
+        blob: () => Promise.resolve(new Blob([text])),
+        ...options.responses?.[url],
       });
     },
     createWorker: (scriptUrl, handlers) => {
@@ -95,7 +110,8 @@ function fakeEnvironment(options: FakeEnvironmentOptions = {}) {
       workers.push(worker);
       return worker;
     },
-    createObjectURL: () => {
+    createObjectURL: (blob) => {
+      blobs.push(blob);
       const url = `blob:vscode-webview://test/${objectUrls.length + 1}`;
       objectUrls.push(url);
       return url;
@@ -105,132 +121,172 @@ function fakeEnvironment(options: FakeEnvironmentOptions = {}) {
     },
     now: () => times.shift() ?? 0,
   };
-  return { env, workers, objectUrls, revoked, fetchSignals };
+  return { env, workers, blobs, objectUrls, revoked, fetches };
+}
+
+function handlers() {
+  return { onMessage: vi.fn(), onError: vi.fn() };
 }
 
 afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('checkLayoutWorker', () => {
-  it('starts the fetched script from a blob URL and measures the ping round trip', async () => {
-    const fake = fakeEnvironment({ times: [100, 112.5] });
-    const result = await checkLayoutWorker(WORKER_URI, fake.env);
-    expect(result).toEqual({ ok: true, roundTripMs: 12.5 });
-    const [worker] = fake.workers;
-    expect(worker?.scriptUrl).toBe(fake.objectUrls[0]);
-    expect(worker?.posted).toEqual([{ type: 'ping', id: expect.any(Number) as number }]);
+describe('startLayoutWorker', () => {
+  it('starts one classic worker from elk.bundled.js and the worker script joined into one blob', async () => {
+    const fake = fakeEnvironment();
+    const result = await startLayoutWorker(SCRIPTS, handlers(), fake.env);
+    expect(result.ok).toBe(true);
+    expect(fake.fetches.map((entry) => entry.url).sort()).toEqual([ELK_URI, WORKER_URI].sort());
+    expect(fake.blobs).toHaveLength(1);
+    expect(await fake.blobs[0]?.text()).toBe(`${ELK_TEXT}${SCRIPT_SEPARATOR}${WORKER_TEXT}`);
+    expect(fake.blobs[0]?.type).toBe('text/javascript');
+    expect(fake.workers.map((worker) => worker.scriptUrl)).toEqual(fake.objectUrls);
   });
 
-  it('terminates the worker and revokes the blob URL afterwards', async () => {
-    const fake = fakeEnvironment();
-    await checkLayoutWorker(WORKER_URI, fake.env);
-    expect(fake.workers[0]?.terminated).toBe(true);
+  it('keeps the started worker running and measures its start from creation to the pong', async () => {
+    const fake = fakeEnvironment({ times: [100, 437.5] });
+    const result = await startLayoutWorker(SCRIPTS, handlers(), fake.env);
+    expect(result).toEqual({ ok: true, worker: fake.workers[0], roundTripMs: 337.5 });
+    expect(fake.workers[0]?.terminated).toBe(false);
+    expect(fake.workers[0]?.posted).toEqual([{ type: 'ping', id: expect.any(Number) as number }]);
+    // The script has run; the blob URL is no longer needed.
     expect(fake.revoked).toEqual(fake.objectUrls);
   });
 
-  it('ignores other messages and pongs for other pings', async () => {
-    const fake = fakeEnvironment({ behaviour: 'answer-after-noise' });
-    await expect(checkLayoutWorker(WORKER_URI, fake.env)).resolves.toMatchObject({ ok: true });
+  it('hands later messages and errors of the worker to the handlers', async () => {
+    const fake = fakeEnvironment();
+    const received = handlers();
+    await startLayoutWorker(SCRIPTS, received, fake.env);
+    const worker = fake.workers[0];
+    worker?.handlers.onMessage({ type: 'layoutResult', id: 7 });
+    worker?.handlers.onError('boom');
+    expect(received.onMessage).toHaveBeenCalledExactlyOnceWith({ type: 'layoutResult', id: 7 });
+    expect(received.onError).toHaveBeenCalledExactlyOnceWith('boom');
   });
 
-  it('uses a new ping id for every check', async () => {
+  it('ignores other messages and pongs for other pings during the start', async () => {
+    const fake = fakeEnvironment({ behaviour: 'answer-after-noise' });
+    const received = handlers();
+    await expect(startLayoutWorker(SCRIPTS, received, fake.env)).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(received.onMessage).not.toHaveBeenCalled();
+  });
+
+  it('uses a new ping id for every start', async () => {
     const fake = fakeEnvironment({ times: [1, 2, 3, 4] });
-    await checkLayoutWorker(WORKER_URI, fake.env);
-    await checkLayoutWorker(WORKER_URI, fake.env);
-    const ids = fake.workers.map((worker) => (worker.posted[0] as { id: number }).id);
+    await startLayoutWorker(SCRIPTS, handlers(), fake.env);
+    await startLayoutWorker(SCRIPTS, handlers(), fake.env);
+    const ids = fake.workers.map((worker) => worker.posted[0]?.id);
     expect(new Set(ids).size).toBe(2);
   });
 
-  it('reports an HTTP error without starting a worker', async () => {
-    const fake = fakeEnvironment({ response: { ok: false, status: 404 } });
-    await expect(checkLayoutWorker(WORKER_URI, fake.env)).resolves.toEqual({
+  it.each([
+    [ELK_URI, 'Fetching elkjs failed with HTTP status 404.'],
+    [WORKER_URI, 'Fetching the layout worker failed with HTTP status 404.'],
+  ])('reports an HTTP error for %s without starting a worker', async (url, message) => {
+    const fake = fakeEnvironment({ responses: { [url]: { ok: false, status: 404 } } });
+    await expect(startLayoutWorker(SCRIPTS, handlers(), fake.env)).resolves.toEqual({
       ok: false,
-      message: 'Fetching the layout worker failed with HTTP status 404.',
+      message,
     });
     expect(fake.workers).toHaveLength(0);
   });
 
   it('reports a failed fetch (for example blocked by connect-src)', async () => {
     const fake = fakeEnvironment({ fetchError: new TypeError('Failed to fetch') });
-    await expect(checkLayoutWorker(WORKER_URI, fake.env)).resolves.toEqual({
+    await expect(startLayoutWorker(SCRIPTS, handlers(), fake.env)).resolves.toEqual({
       ok: false,
-      message: 'Fetching the layout worker failed: TypeError: Failed to fetch',
+      message: 'Fetching elkjs failed: TypeError: Failed to fetch',
     });
+  });
+
+  it('reports a worker that cannot lay out because elkjs did not load', async () => {
+    const fake = fakeEnvironment({ behaviour: 'refuse' });
+    await expect(startLayoutWorker(SCRIPTS, handlers(), fake.env)).resolves.toEqual({
+      ok: false,
+      message: 'The layout worker cannot lay out: elkjs is not loaded',
+    });
+    expect(fake.workers[0]?.terminated).toBe(true);
   });
 
   it('reports a worker that cannot be constructed and still revokes the blob URL', async () => {
     const fake = fakeEnvironment({ createWorkerError: new Error('Worker creation blocked') });
-    await expect(checkLayoutWorker(WORKER_URI, fake.env)).resolves.toEqual({
+    await expect(startLayoutWorker(SCRIPTS, handlers(), fake.env)).resolves.toEqual({
       ok: false,
       message: 'Starting the layout worker failed: Error: Worker creation blocked',
     });
     expect(fake.revoked).toEqual(fake.objectUrls);
   });
 
-  it('reports an error raised by the worker', async () => {
+  it('reports an error raised by the worker during the start', async () => {
     const fake = fakeEnvironment({ behaviour: 'fail' });
-    await expect(checkLayoutWorker(WORKER_URI, fake.env)).resolves.toEqual({
+    const received = handlers();
+    await expect(startLayoutWorker(SCRIPTS, received, fake.env)).resolves.toEqual({
       ok: false,
-      message: 'The layout worker failed: ReferenceError: x is not defined',
+      message: 'The layout worker failed: ReferenceError: ELK is not defined',
     });
     expect(fake.workers[0]?.terminated).toBe(true);
+    expect(received.onError).not.toHaveBeenCalled();
   });
 
   it('terminates a worker that failed while it was being created', async () => {
     const fake = fakeEnvironment({ behaviour: 'fail-during-creation' });
-    await expect(checkLayoutWorker(WORKER_URI, fake.env)).resolves.toMatchObject({ ok: false });
+    await expect(startLayoutWorker(SCRIPTS, handlers(), fake.env)).resolves.toMatchObject({
+      ok: false,
+    });
     expect(fake.workers[0]?.terminated).toBe(true);
     expect(fake.workers[0]?.posted).toEqual([]);
   });
 
-  it('times out after five seconds when the worker never answers', async () => {
+  it('times out after ten seconds when the worker never answers', async () => {
     vi.useFakeTimers();
     const fake = fakeEnvironment({ behaviour: 'silent' });
-    const result = checkLayoutWorker(WORKER_URI, fake.env);
-    await vi.advanceTimersByTimeAsync(WORKER_CHECK_TIMEOUT_MS - 1);
+    const result = startLayoutWorker(SCRIPTS, handlers(), fake.env);
+    await vi.advanceTimersByTimeAsync(WORKER_START_TIMEOUT_MS - 1);
     expect(fake.workers[0]?.terminated).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     await expect(result).resolves.toEqual({
       ok: false,
-      message: 'The layout worker did not answer within 5000 ms.',
+      message: 'The layout worker did not start within 10000 ms.',
     });
     expect(fake.workers[0]?.terminated).toBe(true);
     expect(fake.revoked).toEqual(fake.objectUrls);
   });
 
-  it('times out a download that hangs and aborts it', async () => {
+  it('times out downloads that hang and aborts them', async () => {
     vi.useFakeTimers();
     const fake = fakeEnvironment({ hangingFetch: true });
-    const result = checkLayoutWorker(WORKER_URI, fake.env);
-    await vi.advanceTimersByTimeAsync(WORKER_CHECK_TIMEOUT_MS);
+    const result = startLayoutWorker(SCRIPTS, handlers(), fake.env);
+    await vi.advanceTimersByTimeAsync(WORKER_START_TIMEOUT_MS);
     await expect(result).resolves.toMatchObject({ ok: false });
-    expect(fake.fetchSignals[0]?.aborted).toBe(true);
+    expect(fake.fetches.map((entry) => entry.signal.aborted)).toEqual([true, true]);
     expect(fake.workers).toHaveLength(0);
   });
 
   it('honours a custom timeout', async () => {
     vi.useFakeTimers();
     const fake = fakeEnvironment({ behaviour: 'silent' });
-    const result = checkLayoutWorker(WORKER_URI, { ...fake.env, timeoutMs: 50 });
+    const result = startLayoutWorker(SCRIPTS, handlers(), { ...fake.env, timeoutMs: 50 });
     await vi.advanceTimersByTimeAsync(50);
     await expect(result).resolves.toEqual({
       ok: false,
-      message: 'The layout worker did not answer within 50 ms.',
+      message: 'The layout worker did not start within 50 ms.',
     });
   });
 
   it('cancels when the signal aborts and cleans up', async () => {
     const fake = fakeEnvironment({ behaviour: 'silent' });
     const controller = new AbortController();
-    const result = checkLayoutWorker(WORKER_URI, fake.env, controller.signal);
+    const result = startLayoutWorker(SCRIPTS, handlers(), fake.env, controller.signal);
     await vi.waitFor(() => {
       expect(fake.workers).toHaveLength(1);
     });
     controller.abort();
     await expect(result).resolves.toEqual({
       ok: false,
-      message: 'The worker check was cancelled.',
+      message: 'The worker start was cancelled.',
     });
     expect(fake.workers[0]?.terminated).toBe(true);
     expect(fake.revoked).toEqual(fake.objectUrls);
@@ -240,22 +296,22 @@ describe('checkLayoutWorker', () => {
     const fake = fakeEnvironment();
     const controller = new AbortController();
     controller.abort();
-    await expect(checkLayoutWorker(WORKER_URI, fake.env, controller.signal)).resolves.toMatchObject(
-      { ok: false },
-    );
-    expect(fake.fetchSignals).toHaveLength(0);
+    await expect(
+      startLayoutWorker(SCRIPTS, handlers(), fake.env, controller.signal),
+    ).resolves.toMatchObject({ ok: false });
+    expect(fake.fetches).toHaveLength(0);
   });
 
-  it('never reports a negative round trip, which the host would reject', async () => {
+  it('never reports a negative start time, which the host would reject', async () => {
     // A clock that goes backwards (it should not, but performance.now() is not ours).
     const fake = fakeEnvironment({ times: [50, 40] });
-    const result = await checkLayoutWorker(WORKER_URI, fake.env);
-    expect(result).toEqual({ ok: true, roundTripMs: 0 });
+    const result = await startLayoutWorker(SCRIPTS, handlers(), fake.env);
+    expect(result).toMatchObject({ ok: true, roundTripMs: 0 });
     expect(isWebviewToHostMessage({ type: 'workerReady', roundTripMs: 0 })).toBe(true);
   });
 });
 
-/** A minimal Worker for browserWorkerEnvironment: answers through the real worker handler. */
+/** A minimal Worker for browserWorkerEnvironment that answers pings. */
 class FakeBrowserWorker extends EventTarget {
   static readonly instances: FakeBrowserWorker[] = [];
   readonly constructorArguments: unknown[];
@@ -267,11 +323,10 @@ class FakeBrowserWorker extends EventTarget {
     FakeBrowserWorker.instances.push(this);
   }
 
-  postMessage(message: unknown): void {
-    const response = handleRequest(message);
-    if (response !== undefined) {
+  postMessage(message: { type: string; id: number }): void {
+    if (message.type === 'ping') {
       setTimeout(() => {
-        this.dispatchEvent(new MessageEvent('message', { data: response }));
+        this.dispatchEvent(new MessageEvent('message', { data: { type: 'pong', id: message.id } }));
       }, 1);
     }
   }
@@ -333,18 +388,26 @@ describe('browserWorkerEnvironment', () => {
     );
   });
 
-  it('runs the whole check with the browser globals', async () => {
+  it('starts the worker with the browser globals', async () => {
     vi.stubGlobal('Worker', FakeBrowserWorker);
     vi.stubGlobal(
       'fetch',
-      vi.fn(() => Promise.resolve(new Response('self.onmessage = () => {};'))),
+      vi.fn((url: string) =>
+        Promise.resolve(new Response(url === ELK_URI ? ELK_TEXT : WORKER_TEXT)),
+      ),
     );
-    const createObjectURL = vi.fn(() => 'blob:test/2');
+    const createObjectURL = vi.fn((_blob: Blob) => 'blob:test/2');
     const revokeObjectURL = vi.fn();
     vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
-    const result = await checkLayoutWorkerInBrowser(WORKER_URI, new AbortController().signal);
+    const start = browserWorkerStarter(SCRIPTS);
+    const result = await start(handlers(), new AbortController().signal);
     expect(result).toMatchObject({ ok: true });
+    expect(fetch).toHaveBeenCalledWith(ELK_URI, expect.objectContaining({}));
     expect(fetch).toHaveBeenCalledWith(WORKER_URI, expect.objectContaining({}));
+    expect(await createObjectURL.mock.calls[0]?.[0].text()).toBe(
+      `${ELK_TEXT}${SCRIPT_SEPARATOR}${WORKER_TEXT}`,
+    );
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:test/2');
+    expect(FakeBrowserWorker.instances[0]?.terminated).toBe(false);
   });
 });
