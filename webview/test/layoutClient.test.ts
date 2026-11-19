@@ -280,6 +280,22 @@ describe('LayoutClient', () => {
     expect(client.workerStarts).toBe(2);
   });
 
+  it('treats a starter that rejects like a failed start', async () => {
+    const failed = vi.fn();
+    const client = new LayoutClient({
+      startWorker: () => Promise.reject(new Error('starter bug')),
+      onWorkerError: failed,
+    });
+    const layout = track(client.layout(graph('a')));
+    await tick();
+    expect(layout.outcome).toEqual({
+      status: 'failed',
+      reason: 'workerFailed',
+      message: 'Error: starter bug',
+    });
+    expect(failed).toHaveBeenCalledExactlyOnceWith('Error: starter bug');
+  });
+
   it('ignores answers of a replaced worker, unknown ids and malformed answers', async () => {
     const { client, starter } = setup();
     const layout = track(client.layout(graph('a')));

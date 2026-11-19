@@ -8,7 +8,8 @@
 // - The worker is terminated and restarted only when a superseded layout has run for 750 ms, or
 //   when any job reaches the 10 s timeout. The restarted worker warms up unless a layout waits.
 import type { ElkNode } from 'elkjs/lib/elk-api';
-import type { StartLayoutWorker, WorkerConnection } from '../workerCheck';
+import { describeError } from '../text';
+import type { StartLayoutWorker, WorkerConnection, WorkerStartResult } from '../workerCheck';
 import { isLayoutWorkerResponse, type LayoutWorkerRequest } from './layoutProtocol';
 
 /** A layout, or a warm-up, that runs longer fails and gets the worker restarted. */
@@ -201,6 +202,8 @@ export class LayoutClient {
         },
         abort.signal,
       )
+      // The starter never rejects; should one do so anyway, it counts as a failed start.
+      .catch((error: unknown): WorkerStartResult => ({ ok: false, message: describeError(error) }))
       .then((result) => {
         if (!current()) {
           if (result.ok) {
