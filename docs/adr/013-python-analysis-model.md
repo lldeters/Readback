@@ -1,0 +1,305 @@
+# ADR 013: Python analysis model
+
+- Status: Accepted
+- Date: 2026-11-19
+
+## Context
+
+Phase 1 builds five Python views (spec 6.1) on one engine. They need the same building blocks:
+positions in the editor's units, files read without hanging on hostile input, parsing that never
+fails a request, a cache, and node ids that match between views and between the base and the
+working version of a file.
+
+- Spec 5.2: the engine only parses; it caches by (file path, content hash, engine version); long
+  analyses can be cancelled; a syntax error keeps the last valid graph; syntax newer than the
+  interpreter gets a clear message.
+- Spec 5.3 and P1-030: ids are stable, for example `py:shop.orders.OrderService.place_order`, and
+  do not depend on positions. Targets that cannot be resolved get explicit placeholder nodes.
+- Spec 5.4: base and working version are matched by id; in a multi-root workspace every folder is
+  handled separately.
+- Spec 6.1.3 and D05: call targets are resolved in a fixed order, local scopes first.
+- D22: a definition's range starts at its first decorator; its name is the navigation target.
+- D04 and D21: requests are stateless, the host sends the file list (at most 5,000 files per
+  folder) and the texts of dirty documents, and workspace-wide work runs in index batches.
+
+What CPython gives: `ast` columns are UTF-8 byte offsets, `SyntaxError` columns are 1-based code
+points, and VS Code counts UTF-16 code units ([ADR 006](006-graph-schema.md)). `str.splitlines()`
+splits at more characters than the tokenizer does. `__qualname__` contains `<locals>`. Since 3.8,
+a definition's `lineno` points at `def` or `class`, not at its first decorator. The parser
+normalizes identifiers (NFKC). `importlib` resolves relative imports from `__package__`.
+`sys.stdlib_module_names` (3.10 and later) names the standard library.
+
+A workspace can hold hostile files: a FIFO, `/dev/zero`, a symlink to either, or a Windows device
+name would block or flood a naive reader (D15).
+
+## Decision
+
+### Positions
+
+`python_analysis/positions.py` keeps a `LineIndex` per text. Lines end at CRLF, CR or LF only, as
+in CPython's tokenizer and in VS Code; form feed, U+001C to U+001E, U+0085, U+2028 and U+2029 do
+not end a line. A leading byte order mark is not part of the text, and positions count from the
+character after it. The index converts the UTF-8 byte columns of `ast` (with an ASCII fast path)
+and the code point columns of `SyntaxError`, `tokenize` and Jedi to zero-based UTF-16 positions,
+and clamps positions outside the text to it.
+
+### Reading files
+
+`workspace.py` reads a file only after `os.stat()` reports a regular file (symlinks followed) of at
+most 1 MiB. It opens the file read-only with `O_NONBLOCK`, `O_NOCTTY` and `O_BINARY` where the
+platform has them, checks the open descriptor again with `os.fstat()`, reads at most 1 MiB + 1
+bytes and decodes them in their PEP 263 encoding (`tokenize.detect_encoding`). Failures become
+`file-too-large` (`size`, `limit`) or `file-unreadable` with a reason (`notRegular`, `notFound`,
+`accessDenied`, `decodeFailed`, `readFailed`), with `Diagnostic.file` set. The 1 MiB limit applies
+to the texts the host sends as well, measured in UTF-8 bytes. The engine never writes.
+
+A request's `Workspace` takes the source file's text first, then the overlays of dirty documents,
+then the disk. A null `SourceFile.text` marks a file deleted in the working tree.
+
+### Parsing
+
+`python_analysis/source.py` runs `ast.parse()` under `warnings.catch_warnings()` and never raises
+for bad input: a `SyntaxError`, a `ValueError` (a NUL character on 3.10, lone surrogates), a
+`MemoryError`, a `RecursionError` and any other exception of the parser (3.11.17 raised
+`SystemError` on one nesting of f-strings) become a problem with a UTF-16 range. It reports
+`syntax-error` (`args.detail` is CPython's English message), or `base-syntax-error` with
+`Range.revision` for a base version. `ast.parse()` builds only the tree (`compile()` with
+`PyCF_ONLY_AST`); the engine never builds a code object and never imports or runs what it parses.
+
+### Syntax newer than the interpreter
+
+`python_analysis/syntax.py` explains a `SyntaxError` with a feature from a table for 3.11 to 3.15
+when a token marker of that feature sits on the failing line or the line before it, or when the
+message names the feature. The newest feature on the line wins. The result is `newer-syntax` with
+`feature`, `requiredVersion` and `runningVersion` (`platform.python_version()`), and its range
+points at the construct; plain syntax errors keep CPython's range. A base version with newer
+syntax also gets `newer-syntax`, with `Range.revision`, because `base-syntax-error` cannot carry
+the feature. The feature names are English text with their PEP number, which the localized texts
+show as they are: `except* (PEP 654)`, `variadic generics (PEP 646)`, `type aliases (PEP 695)`,
+`type parameters (PEP 695)`, `f-strings (PEP 701)`, `type parameter defaults (PEP 696)`,
+`except without parentheses (PEP 758)`, `template strings (PEP 750)`, `lazy imports (PEP 810)` and
+`unpacking in comprehensions (PEP 798)`.
+
+PEP 701 f-strings on 3.10 and 3.11 go through `python_analysis/fstrings.py`. When the message
+starts with `f-string`, is `unterminated string literal` or is `f-string expression part cannot
+include a backslash`, a regex-driven scanner re-lexes the file under the rules of 3.12. If the
+file lexes cleanly and a replacement field in a literal that starts on or before the failing line
+reuses the enclosing quote, contains a backslash or `#`, or spans lines, the result is
+`newer-syntax` for PEP 701 at that place; otherwise it stays `syntax-error`.
+
+### Parse cache
+
+`cache.py` keeps parsed sources by (path, SHA-256 of the decoded text's UTF-8 form, engine
+version) in a bounded LRU map: at most 64 sources and 4 Mi code points of text in total (an AST
+takes about 30 times the memory of its text). An overlay and the same text on disk share one
+parse. For files on disk a (size, mtime_ns) signature, remembered for 20,000 files, skips
+unchanged files without reading or hashing them. A file changed less than 2 s before it was read
+is read and hashed again on its next use, because a same-size edit within one timestamp tick (2 s
+on FAT, 1 s on HFS+) would otherwise keep a stale parse; its parse is reused when the hash matches.
+Nothing is persisted.
+
+### The analysis requests
+
+`analysis.py` registers the analysis requests in the order of
+[ADR 012](012-contract-v2-and-analysis-requests.md), each with a typed loader that imports its
+module on the first request, so the engine starts without any analysis code. A handler checks the
+params (-32602), runs the analysis with a `Job` and sets `meta.durationMs`; `Job.checkpoint()`
+between files and functions ends a cancelled request with -32800.
+
+### Symbols and ids
+
+`python_analysis/symbols.py` builds the symbols of a module. Ids depend on names and nesting only:
+
+- A module is `py:<module>`, a package `py:<package>`. Classes, functions, methods and
+  properties are `py:<module>.<qualname>`, the qualname being `__qualname__` without `<locals>`
+  (`py:shop.ids.Price.ranked.weight` for a function nested in a method). Definitions inside `if`,
+  `try`, `with`, `for`, `while` and `match` belong to the enclosing scope. Lambdas and
+  comprehensions are no symbols.
+- A name defined more than once in one scope: the last definition, which is live at run time,
+  keeps the plain id; earlier ones get `#1`, `#2` and so on in source order, and their children
+  are named below them (`py:m.helper#1.inner`). Each earlier definition gets a
+  `duplicate-definition` diagnostic (`args.name`, `nodeId`, the range of its name).
+- `@overload` stubs fold into the implementation that follows them. `@property`,
+  `@functools.cached_property` and `@abc.abstractproperty` fold with their `@<name>.setter`,
+  `.getter` and `.deleter` into one property. Decorators are recognized through the module's
+  imports, so `@t.overload` after `import typing as t` counts.
+- An attribute is `<owner id>.<name>`, where the owner is the first class along the MRO that
+  assigns it: in its body, or through the receiver of one of its methods (`self.x = ...`,
+  `cls.x = ...`). When the owner also has a method, property or nested class of that name, the
+  attribute's id ends in `~attr`.
+- Placeholders are `unresolved:<source id>/<expression>`, one per source and expression. The
+  expression is its `ast.unparse()` text, which ignores blanks, line breaks, parentheses and the
+  quote style, so a reformat keeps the id; beyond 200 characters it is cut and ends in 12 hex
+  digits of its SHA-256. The label and `UnresolvedProps.expression` keep the text as written.
+- Edges are `e:<kind>:<source>-><target>`, one per kind and pair, with every site in `evidence`.
+- Control-flow nodes are `<function id>@<path>`, the path naming the node's place in the function's
+  statement tree, so it survives edits elsewhere; the control-flow analysis fixes its elements.
+- Targets outside the workspace are `py:<dotted name>`: one node per top-level package for calls
+  and imports (`py:json`, `py:os` for `os.path`), and one node per exception class
+  (`py:builtins.TimeoutError`).
+
+Ids are unique within one workspace folder only. Every index and cache key therefore includes the
+folder, and the host keys panels and history by (folder, node id).
+
+### Ranges
+
+A symbol's `range` runs from the `@` of its first decorator to the end of its last statement; its
+`selectionRange` covers its name as written (the parser's NFKC-normalized name can differ, for
+example for a ligature or mathematical letters). Clicks select `selectionRange`, cursor sync uses
+`range`, and the CodeLens sits on the first line of `range` (D22). A folded symbol spans all its
+parts; its `selectionRange` is the name of the implementation (overloads) or of the `@property`
+getter, and every part keeps its own ranges (`Symbol.parts`), for `PropertyAccessor.range` and for
+finding the accessor at a position.
+
+### Module names
+
+`python_analysis/modules.py` names modules from source roots, so that ids and imports agree:
+
+- A workspace folder has the roots `<folder>/src` and the folder itself; the deepest root that
+  contains a file names it. `src/shop/orders.py` is `shop.orders` and `scripts/run.py` is
+  `scripts.run`. Directories below a root need no `__init__.py` (PEP 420); a directory without
+  one is a namespace package.
+- A root that is itself a regular package contributes its package chain: the names of the root and
+  of its parents as long as each has an `__init__.py`. A folder `mypkg` with an `__init__.py` names
+  its `core.py` `mypkg.core`, and with a `src/__init__.py` the directory `src` is an ordinary
+  package (`src.app`).
+- A file outside every root gets the package chain of its directory plus its stem, so a loose file
+  is named by its stem.
+- `__init__.py` names its package. The suffixes `.py`, `.pyw` and `.pyi` are dropped, and each part
+  is NFKC-normalized as the parser normalizes the names in import statements. Paths compare
+  case-insensitively on Windows and macOS, like the host's path keys.
+- The file set of a request is the host's file list plus the source file and the files it sent
+  texts for, without the files it reported as deleted; the engine lists no directories itself.
+  When two files claim one module, imports reach the one Python finds first: a package's
+  `__init__.py` before a module, the file below `src/` before one at the folder root, then the
+  path order.
+
+### Imports
+
+The import table of a module records every binding with its scope: absolute imports, relative
+imports resolved from `__package__` exactly as `importlib` does, aliases, from-imports and star
+imports, a static `__all__` (a list or tuple of strings, extended by `+=`, `append` or `extend`),
+and the flags `typeOnly` (under `if TYPE_CHECKING:`), `deferred` (inside a function), `conditional`
+(inside `if`, `try` or `match` outside functions; not in `finally`), `lazy` (PEP 810) and `star`.
+A relative import without a parent package, or beyond the top-level package, cannot be resolved.
+
+### Resolution order
+
+Spec 6.1.3 exactly (D05). The engine never imports or runs any code it resolves.
+
+1. **Local scopes, `self`, `cls` and `super()`: certain.** A name is looked up in its own scope,
+   then in the enclosing function scopes (class scopes are visible only to the code directly in
+   their body, as in Python; `global` and `nonlocal` are honored), then in the module. A
+   parameter or local variable shadows a module-level definition and is a value of unknown type.
+   Receivers and `super()` resolve along the C3 MRO, which the class anatomy adds through
+   `Resolver.inherited_member()`.
+2. **Workspace imports: certain.** Aliases, from-imports of names and of submodules, and
+   re-export chains up to depth 10; `from p import x` takes a name that `p` binds first and the
+   submodule `p.x` otherwise, as Python does. Imports under `TYPE_CHECKING` resolve certain. Star
+   imports from workspace modules bind the names of their `__all__`, or their public names, and
+   are inferred. Of a definition and an import of one name in one scope, the later one in source
+   order wins. Alternative imports, whose last binding is conditional (an import in `try` with a
+   fallback in `except ImportError`), resolve to the first one that names workspace code,
+   otherwise to the first one that resolves, and are inferred.
+3. **Jedi, optional (`hearback.engine.useJedi`): inferred,** with `CallEdgeProps.resolvedBy`
+   `jedi`, only for `obj.method()` sites that steps 1 and 2 leave open; its safe configuration
+   gets a record of its own (D08).
+4. **The language-server comparison, as an explicit action: inferred,** with `resolvedBy`
+   `languageServer`.
+
+Modules are looked up in this order: the interpreter's builtin modules (`sys.builtin_module_names`),
+then workspace modules and namespace packages, then, when the top-level package is a workspace
+package, `module-not-found`; then the standard library (`sys.stdlib_module_names`, group `stdlib`)
+and everything else (group `thirdParty`), both external. Builtins (`print`, `TimeoutError`, and the
+six names the `site` module adds) are no call targets; the views list them in
+`FunctionProps.builtinCalls`. A name that a star import from outside the workspace may bind, and
+nothing else binds, is an inferred external target. Anything else becomes an unresolved node with
+`reason` and `props.reasonCode`, for example `undefined-name`, `module-not-found`, `local-value`,
+`dynamic-call` or `type-resolution-off` when step 3 is off.
+
+### The workspace index and cache
+
+`python/indexFiles` (the call-graph package) fills per-file summaries of definitions, imports and
+call sites, which the call graph and the module graph read:
+
+- In memory only, like the parse cache: a restarted engine starts cold and the host's next batches
+  fill it again. The summaries are never written to disk.
+- Keyed by (workspace folder, path, SHA-256 of the text, engine version), with the parse cache's
+  (size, mtime_ns) pre-check in front, so unchanged files are neither read nor hashed again.
+- At most 5,000 files per folder (`WorkspaceFiles.files`); the host sends them in batches of at
+  most 250 files or 4 MB (`WorkspaceBatch` allows 500), each within `hearback.engine.timeoutMs`.
+  Summaries built before a cancellation stay in the cache, so Retry resumes from them
+  (`IndexResult.reused`).
+- The host decides the file set: the folder's `.py` files outside hidden directories and outside
+  the directories of environments, dependencies, build output and caches (`.venv`,
+  `site-packages`, `node_modules`, `build`, `__pycache__` and the like), sorted, the first 5,000.
+  The engine resolves imports only against that set, with the request's source file and overlays,
+  so an excluded directory lies outside the workspace for the engine as well.
+
+### Refinements of the approved plan
+
+Reported to the owner:
+
+- Package chains for roots that are packages, and `src/` with an `__init__.py` as an ordinary
+  package; NFKC-normalized module names; the precedence when two files claim one module; builtin
+  modules before workspace files of the same name, and workspace files before other standard
+  library modules, as at run time.
+- Relative imports follow `importlib` strictly, so a top-level module's `from . import x` is
+  `module-not-found` with the module as written (`.`).
+- The resolution details of step 2 above: name before submodule in from-imports, the later of a
+  definition and an import, alternative imports and external star imports as inferred targets,
+  `TYPE_CHECKING` imports as certain. `conditional` also covers `match` cases, beyond the `if` and
+  `try` of the schema's description.
+- `duplicate-definition` has the severity `warning`, and `information` for alternatives in
+  exclusive branches (`if`/`else`, `try`/`except`, `match` cases) and for the throwaway name `_`
+  (for example `functools.singledispatch` registrations). Definitions in different accessors of
+  one property share the property's namespace of ids but get no diagnostic.
+- The ranges of folded symbols and their parts, `cached_property` and `abstractproperty` as
+  properties, decorators recognized through import aliases, and `~attr` only for members of the
+  same class.
+- The formatting-independent expression in unresolved ids, with its 200-character cut.
+- The foundations of the plan's package for positions, parsing, newer syntax, reading and caching
+  came without a record of their own; this record takes over their refinements: the 2 s guard and
+  the bounds of the cache, the 1 MiB limit for the host's texts, every parser exception as a syntax
+  error, `newer-syntax` with `Range.revision` for base versions, ranges that point at the newer
+  construct, the feature names, and the PEP 701 scanner's rule that the form sits in a literal that
+  starts on or before the failing line. The scanner replaces the plan's prototype, which loops
+  forever on non-ASCII identifiers; a newline in the format spec of a single-quoted f-string stays
+  a syntax error, because 3.13 rejects it again. Three token markers differ from the plan's
+  description: `lazy from __future__` is no marker (3.15 rejects it), the PEP 646 subscript marker
+  also covers starred items after a comma, and the starred-annotation marker counts only in a
+  def's parameter list.
+
+## Consequences
+
+- Ids survive reformatting, reordering and inserted lines, so the change detection can match nodes
+  by id, and a docstring or formatting edit changes no id.
+- The host's definition scanner (CodeLens, Quick Picks) has to fold and anchor definitions the way
+  this record describes; its tests compare it with the engine's symbols.
+- A broken or unreadable file still yields its module node and a diagnostic, never an internal
+  error.
+- Known limits: a function or class in a package's `__init__.py` with the name of a submodule
+  shares its id with that submodule; only a top-level `src/` is a root, so a monorepo with several
+  `src` folders needs one workspace folder per project; a file outside every workspace folder
+  resolves no imports of its neighbors; the names in a folder that is itself part of a package
+  depend on the `__init__.py` files above the folder.
+- The standard library and builtin names come from the running interpreter, so a module or builtin
+  that exists only in some versions (`tomllib`, `ExceptionGroup`) is classified per version; the
+  snapshot fixtures avoid them.
+
+## Alternatives considered
+
+- **Position-based ids (`file:line`):** every inserted line would change every id below it.
+- **Python's `__qualname__` with `<locals>`:** longer ids that say nothing more, and the spec's
+  example has none.
+- **Ordinals for every duplicate, the first one plain:** the definition that is live at run time
+  would change its id whenever an earlier duplicate is removed.
+- **Ranges that start at `def`:** the host's scanner and the engine would disagree for every
+  decorated definition (D22).
+- **Module names from `__init__.py` chains only (mypy without explicit package bases):** a
+  src-layout file would need a configured base, and namespace packages would lose their names.
+- **Scanning the workspace in the engine:** the host already knows the folder's files and the dirty
+  documents (D04); a second walk would disagree with the host's exclusions.
+- **`symtable` for scopes:** it parses the text a second time and raises for code that `ast.parse`
+  accepts; the scope rules the resolver needs are a small walk over the tree.
+- **Importing modules to find their names:** spec 5.2 forbids running any user code.

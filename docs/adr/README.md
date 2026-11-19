@@ -20,6 +20,7 @@ the only exception. [`docs/architecture.md`](../architecture.md) describes the r
 | [010](010-product-name.md)                       | Product name Hearback                                       | Accepted                                                              |
 | [011](011-workspace-interpreter-confirmation.md) | Confirming workspace interpreters from the Python extension | Accepted                                                              |
 | [012](012-contract-v2-and-analysis-requests.md)  | Contract v2: graph schema, protocol, analysis requests      | Accepted                                                              |
+| [013](013-python-analysis-model.md)              | Python analysis model: ids, module names, resolution        | Accepted                                                              |
 
 New records use the next number and this outline:
 
