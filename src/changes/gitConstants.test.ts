@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { GIT_API_VERSION, GIT_EXTENSION_ID, Status } from './gitConstants';
+import { GIT_API_VERSION, GIT_EXTENSION_ID, RefType, Status } from './gitConstants';
 
 const source = ts.createSourceFile(
   'git.d.ts',
@@ -47,9 +47,10 @@ function constEnum(name: string): [string, number][] {
 }
 
 describe('gitConstants', () => {
-  it('mirrors every member of Status, in order and with its value', () => {
+  it('mirrors every member of Status and RefType, in order and with its value', () => {
     expect(Object.entries(Status)).toEqual(constEnum('Status'));
-    expect(Object.isFrozen(Status)).toBe(true);
+    expect(Object.entries(RefType)).toEqual(constEnum('RefType'));
+    expect(Object.isFrozen(Status) && Object.isFrozen(RefType)).toBe(true);
   });
 
   it('asks for the API version that GitExtension.getAPI declares', () => {

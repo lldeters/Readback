@@ -3,7 +3,7 @@
 // (TS2748), so Hearback keeps its own copy of the members it compares with. The annotation makes
 // TypeScript check every member and value against git.d.ts, and gitConstants.test.ts pins the
 // values against the file's text once more.
-import type { Status as GitStatus } from './git';
+import type { RefType as GitRefType, Status as GitStatus } from './git';
 
 /** The built-in Git extension; Hearback acquires it lazily and never depends on it (D07). */
 export const GIT_EXTENSION_ID = 'vscode.git';
@@ -38,4 +38,12 @@ export const Status: EnumObject<typeof GitStatus> = Object.freeze({
   BOTH_ADDED: 16,
   BOTH_DELETED: 17,
   BOTH_MODIFIED: 18,
+});
+
+/** Ref.type: a local branch, a remote branch or a tag. */
+// eslint-disable-next-line @typescript-eslint/no-unsafe-enum-assignment
+export const RefType: EnumObject<typeof GitRefType> = Object.freeze({
+  Head: 0,
+  RemoteHead: 1,
+  Tag: 2,
 });

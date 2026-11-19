@@ -1,0 +1,669 @@
+// The change tracker against a typed fake of the Git API (the GitApi and GitRepository subsets of
+// git.d.ts), with fake timers for the 500 ms debounce. EventEmitter and Uri come from the vscode
+// stub; the tracker itself never loads vscode.
+import { EventEmitter, Uri } from 'vscode';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { nullLogger } from '../util/log';
+import { DEFAULT_CHANGE_SETTINGS, type ChangeSettings } from '../engine/settings';
+import { ChangeTracker, SNAPSHOT_DEBOUNCE_MS, type ChangeTrackerPorts } from './changeTracker';
+import type { APIState, Branch, Change, Status as GitStatus } from './git';
+import type {
+  GitAcquisition,
+  GitApi,
+  GitRepository,
+  GitRepositoryState,
+  GitSource,
+} from './gitAccess';
+import { RefType, Status } from './gitConstants';
+
+const SHA = '1'.repeat(40);
+const MERGE_BASE = '2'.repeat(40);
+
+function change(status: GitStatus, file: string, original?: string): Change {
+  const uri = Uri.file(file);
+  return {
+    uri,
+    originalUri: original === undefined ? uri : Uri.file(original),
+    renameUri: original === undefined ? undefined : uri,
+    status,
+  };
+}
+
+class FakeState implements GitRepositoryState {
+  HEAD: Branch | undefined;
+  indexChanges: Change[] = [];
+  workingTreeChanges: Change[] = [];
+  untrackedChanges: Change[] = [];
+  mergeChanges: Change[] = [];
+  readonly events = new EventEmitter<void>();
+  readonly onDidChange = this.events.event;
+}
+
+class FakeRepository implements GitRepository {
+  readonly rootUri: Uri;
+  readonly state = new FakeState();
+  /** Texts by `${ref}:${absolute path}`. */
+  readonly texts = new Map<string, string>();
+  readonly mergeBases = new Map<string, string>();
+  readonly config = new Map<string, string>();
+  diff: Change[] = [];
+  readonly calls: string[] = [];
+
+  constructor(readonly root: string) {
+    this.rootUri = Uri.file(root);
+  }
+
+  /** Sets HEAD and reports a git status run, as the Git extension does after an operation. */
+  head(commit: string | undefined, name = 'main'): void {
+    this.state.HEAD = { type: RefType.Head, name, ...(commit ? { commit } : {}) };
+  }
+
+  changed(): void {
+    this.state.events.fire();
+  }
+
+  show(ref: string, path: string): Promise<string> {
+    this.calls.push(`show ${ref.slice(0, 7)} ${path}`);
+    const text = this.texts.get(`${ref}:${path}`);
+    return text === undefined
+      ? Promise.reject(new Error('Could not show object.'))
+      : Promise.resolve(text);
+  }
+
+  getMergeBase(ref1: string, ref2: string): Promise<string | undefined> {
+    this.calls.push(`merge-base ${ref1.slice(0, 7)} ${ref2}`);
+    return Promise.resolve(this.mergeBases.get(ref2));
+  }
+
+  getConfig(key: string): Promise<string> {
+    this.calls.push(`config ${key}`);
+    return Promise.resolve(this.config.get(key) ?? '');
+  }
+
+  diffWith(ref: string): Promise<Change[]> {
+    this.calls.push(`diffWith ${ref.slice(0, 7)}`);
+    return Promise.resolve(this.diff);
+  }
+}
+
+class FakeApi implements GitApi {
+  state: APIState = 'initialized';
+  readonly stateEvents = new EventEmitter<APIState>();
+  readonly onDidChangeState = this.stateEvents.event;
+  repositories: FakeRepository[] = [];
+  readonly opened = new EventEmitter<GitRepository>();
+  readonly onDidOpenRepository = this.opened.event;
+  readonly closed = new EventEmitter<GitRepository>();
+  readonly onDidCloseRepository = this.closed.event;
+
+  repositoryOf(path: string): GitRepository | null {
+    const inside = this.repositories.filter(
+      (repository) => path === repository.root || path.startsWith(`${repository.root}/`),
+    );
+    return inside.sort((a, b) => b.root.length - a.root.length)[0] ?? null;
+  }
+
+  toGitUri(uri: Uri): Uri {
+    return uri;
+  }
+
+  open(repository: FakeRepository): void {
+    this.repositories.push(repository);
+    this.opened.fire(repository);
+  }
+
+  close(repository: FakeRepository): void {
+    this.repositories = this.repositories.filter((candidate) => candidate !== repository);
+    this.closed.fire(repository);
+  }
+
+  initialize(): void {
+    this.state = 'initialized';
+    this.stateEvents.fire('initialized');
+  }
+}
+
+class FakeSource implements GitSource {
+  result: GitAcquisition;
+  acquired = 0;
+  /** Directories that hold a .git the Git extension did not open. */
+  readonly markers: string[] = [];
+  readonly availability = new EventEmitter<void>();
+  readonly onDidChangeAvailability = this.availability.event;
+
+  constructor(readonly api = new FakeApi()) {
+    this.result = { kind: 'available', api };
+  }
+
+  acquire(): Promise<GitAcquisition> {
+    this.acquired++;
+    return Promise.resolve(this.result);
+  }
+
+  hasGitMarker(path: string): Promise<boolean> {
+    return Promise.resolve(this.markers.some((marker) => path.startsWith(`${marker}/`)));
+  }
+}
+
+interface Setup {
+  readonly source: FakeSource;
+  readonly api: FakeApi;
+  readonly tracker: ChangeTracker;
+  readonly settings: Map<string, ChangeSettings>;
+  /** How often onDidChange fired. */
+  readonly events: () => number;
+}
+
+const trackers: ChangeTracker[] = [];
+
+function setup(
+  options: { repositories?: FakeRepository[]; ports?: Partial<ChangeTrackerPorts> } = {},
+): Setup {
+  const source = new FakeSource();
+  source.api.repositories = options.repositories ?? [];
+  const settings = new Map<string, ChangeSettings>();
+  const tracker = new ChangeTracker({
+    git: source,
+    settings: (root) => settings.get(root) ?? DEFAULT_CHANGE_SETTINGS,
+    log: nullLogger,
+    platform: 'linux',
+    ...options.ports,
+  });
+  trackers.push(tracker);
+  let count = 0;
+  tracker.onDidChange(() => {
+    count++;
+  });
+  return { source, api: source.api, tracker, settings, events: () => count };
+}
+
+/** Lets timers and promises run until the tracker has settled (or the debounce has passed). */
+async function settle(tracker: ChangeTracker): Promise<boolean> {
+  const ready = tracker.ready();
+  await vi.advanceTimersByTimeAsync(SNAPSHOT_DEBOUNCE_MS);
+  return ready;
+}
+
+/** A repository with HEAD at commit; null for one whose HEAD Git has not reported yet. */
+function repository(root = '/repo', commit: string | null = SHA): FakeRepository {
+  const repo = new FakeRepository(root);
+  if (commit !== null) {
+    repo.head(commit);
+  }
+  return repo;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  for (const tracker of trackers.splice(0)) {
+    tracker.dispose();
+  }
+  vi.useRealTimers();
+});
+
+describe('acquiring Git', () => {
+  it('touches Git only once it is started', async () => {
+    const { source, tracker } = setup({ repositories: [repository()] });
+    await vi.advanceTimersByTimeAsync(SNAPSHOT_DEBOUNCE_MS);
+    expect(source.acquired).toBe(0);
+    expect(tracker.state()).toEqual({ status: 'idle', repositories: [] });
+    tracker.start();
+    tracker.start();
+    await expect(settle(tracker)).resolves.toBe(true);
+    expect(source.acquired).toBe(1);
+    expect(tracker.state().status).toBe('ready');
+  });
+
+  it('reports why Git is unavailable and retries when availability changes', async () => {
+    const repo = repository();
+    const { source, tracker } = setup({ repositories: [repo] });
+    source.result = { kind: 'unavailable', reason: 'gitDisabled' };
+    await expect(settle(tracker)).resolves.toBe(true);
+    expect(tracker.state()).toEqual({
+      status: 'unavailable',
+      reason: 'gitDisabled',
+      repositories: [],
+    });
+    await expect(tracker.lookup('/repo/a.py')).resolves.toEqual({
+      kind: 'unavailable',
+      reason: 'gitDisabled',
+    });
+    // E.g. git.enabled turned on: the Git extension fires onDidChangeEnablement.
+    source.result = { kind: 'available', api: source.api };
+    source.availability.fire();
+    await settle(tracker);
+    expect(tracker.state()).toMatchObject({ status: 'ready', repositories: [{ root: '/repo' }] });
+  });
+
+  it('keeps following the API it has when a later check still finds Git', async () => {
+    const { source, tracker } = setup({ repositories: [repository()] });
+    await settle(tracker);
+    const events = tracker.state();
+    source.availability.fire();
+    await settle(tracker);
+    expect(source.acquired).toBe(2);
+    expect(tracker.state()).toEqual(events);
+  });
+
+  it('follows repositories only after the initial scan', async () => {
+    const early = repository('/early');
+    const { api, tracker } = setup();
+    api.state = 'uninitialized';
+    tracker.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tracker.state().status).toBe('initializing');
+    api.open(early);
+    await vi.advanceTimersByTimeAsync(SNAPSHOT_DEBOUNCE_MS);
+    expect(tracker.state().repositories).toEqual([]);
+    api.initialize();
+    await settle(tracker);
+    expect(tracker.state().repositories.map(({ root }) => root)).toEqual(['/early']);
+  });
+});
+
+describe('snapshots', () => {
+  it('waits for a HEAD that arrives after the repository opened', async () => {
+    const repo = repository('/repo', null);
+    repo.state.workingTreeChanges = [change(Status.MODIFIED, '/repo/a.py')];
+    const { tracker, events } = setup({ repositories: [repo] });
+    await settle(tracker);
+    expect(tracker.state().repositories).toEqual([
+      { root: '/repo', settings: DEFAULT_CHANGE_SETTINGS, changes: [] },
+    ]);
+    await expect(tracker.baseFor('/repo/a.py', { dirty: false })).resolves.toEqual({
+      kind: 'pending',
+    });
+    const before = events();
+    repo.head(SHA);
+    repo.changed();
+    await settle(tracker);
+    expect(events()).toBe(before + 1);
+    expect(tracker.state().repositories).toEqual([
+      {
+        root: '/repo',
+        settings: DEFAULT_CHANGE_SETTINGS,
+        head: { name: 'main', commit: SHA },
+        base: { status: 'resolved', base: { kind: 'HEAD', revision: SHA } },
+        changes: [{ file: '/repo/a.py', path: 'a.py', kind: 'modified' }],
+      },
+    ]);
+  });
+
+  it('skips change events that change nothing', async () => {
+    const repo = repository();
+    const { tracker, events } = setup({ repositories: [repo] });
+    await settle(tracker);
+    const before = events();
+    repo.changed();
+    await settle(tracker);
+    repo.changed();
+    await settle(tracker);
+    expect(events()).toBe(before);
+  });
+
+  it('debounces change events by 500 ms per repository', async () => {
+    const repo = repository();
+    repo.mergeBases.set('origin/HEAD', MERGE_BASE);
+    const { tracker, settings, events } = setup({ repositories: [repo] });
+    settings.set('/repo', { base: 'mergeBase', mainBranch: '' });
+    await settle(tracker);
+    const diffs = () => repo.calls.filter((call) => call.startsWith('diffWith')).length;
+    expect(diffs()).toBe(1);
+    const before = events();
+    repo.diff = [change(Status.MODIFIED, '/repo/b.py')];
+    for (let index = 0; index < 5; index++) {
+      repo.changed();
+      await vi.advanceTimersByTimeAsync(SNAPSHOT_DEBOUNCE_MS - 100);
+    }
+    expect(diffs()).toBe(1);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(diffs()).toBe(2);
+    expect(events()).toBe(before + 1);
+    expect(tracker.state().repositories[0]?.changes).toEqual([
+      { file: '/repo/b.py', path: 'b.py', kind: 'modified' },
+    ]);
+  });
+
+  it('compares with the merge base: diffWith plus the untracked files', async () => {
+    const repo = repository();
+    repo.mergeBases.set('main', MERGE_BASE);
+    repo.diff = [change(Status.MODIFIED, '/repo/branch_only.py')];
+    repo.state.untrackedChanges = [change(Status.UNTRACKED, '/repo/new.py')];
+    const { tracker, settings } = setup({ repositories: [repo] });
+    settings.set('/repo', { base: 'mergeBase', mainBranch: 'main' });
+    await settle(tracker);
+    expect(tracker.state().repositories[0]).toMatchObject({
+      base: {
+        status: 'resolved',
+        base: { kind: 'mergeBase', revision: MERGE_BASE, mainBranch: 'main', source: 'setting' },
+      },
+      changes: [
+        { path: 'branch_only.py', kind: 'modified' },
+        { path: 'new.py', kind: 'added' },
+      ],
+    });
+    expect(repo.calls).toContain(`diffWith ${MERGE_BASE.slice(0, 7)}`);
+  });
+
+  it('recomputes when hearback.diff changes, without a reload (P1-039)', async () => {
+    const repo = repository();
+    repo.mergeBases.set('main', MERGE_BASE);
+    repo.diff = [change(Status.MODIFIED, '/repo/branch_only.py')];
+    const { tracker, settings, events } = setup({ repositories: [repo] });
+    await settle(tracker);
+    expect(tracker.state().repositories[0]?.changes).toEqual([]);
+    const before = events();
+    settings.set('/repo', { base: 'mergeBase', mainBranch: '' });
+    tracker.configurationChanged((setting) => setting === 'hearback.engine.useJedi');
+    await settle(tracker);
+    expect(events()).toBe(before);
+    tracker.configurationChanged((setting) => setting === 'hearback.diff.base');
+    await settle(tracker);
+    expect(events()).toBe(before + 1);
+    expect(tracker.state().repositories[0]?.changes.map(({ path }) => path)).toEqual([
+      'branch_only.py',
+    ]);
+  });
+
+  it('keeps the base problem and no changes when the main branch is missing', async () => {
+    const repo = repository();
+    repo.diff = [change(Status.MODIFIED, '/repo/a.py')];
+    const { tracker, settings } = setup({ repositories: [repo] });
+    settings.set('/repo', { base: 'mergeBase', mainBranch: 'trunk' });
+    await settle(tracker);
+    expect(tracker.state().repositories[0]).toMatchObject({
+      base: { status: 'problem', problem: { kind: 'mainBranchNotFound', mainBranch: 'trunk' } },
+      changes: [],
+    });
+    await expect(tracker.baseFor('/repo/a.py', { dirty: false })).resolves.toEqual({
+      kind: 'problem',
+      problem: { kind: 'mainBranchNotFound', mainBranch: 'trunk' },
+    });
+  });
+
+  it('follows repositories that open and close later, each with its own base (P1-048)', async () => {
+    const first = repository('/first');
+    const { api, tracker, events } = setup({ repositories: [first] });
+    await settle(tracker);
+    const second = repository('/second', '3'.repeat(40));
+    second.state.untrackedChanges = [change(Status.UNTRACKED, '/second/b.py')];
+    api.open(second);
+    await settle(tracker);
+    expect(
+      tracker
+        .state()
+        .repositories.map(({ root, base, changes }) => [
+          root,
+          base?.status === 'resolved' ? base.base.revision : undefined,
+          changes.length,
+        ]),
+    ).toEqual([
+      ['/first', SHA, 0],
+      ['/second', '3'.repeat(40), 1],
+    ]);
+    const before = events();
+    api.close(second);
+    expect(events()).toBe(before + 1);
+    expect(tracker.state().repositories.map(({ root }) => root)).toEqual(['/first']);
+  });
+
+  it('keeps the last snapshot when Git fails and tries again on the next change', async () => {
+    const repo = repository();
+    repo.mergeBases.set('main', MERGE_BASE);
+    repo.diff = [change(Status.MODIFIED, '/repo/a.py')];
+    const { tracker, settings } = setup({ repositories: [repo] });
+    settings.set('/repo', { base: 'mergeBase', mainBranch: 'main' });
+    await settle(tracker);
+    const failing = vi.spyOn(repo, 'diffWith').mockRejectedValueOnce(new Error('git failed'));
+    repo.changed();
+    await settle(tracker);
+    expect(failing).toHaveBeenCalledTimes(1);
+    expect(tracker.state().repositories[0]?.changes.map(({ path }) => path)).toEqual(['a.py']);
+  });
+
+  it('recomputes at once on refresh, and asks for Git again when it was unavailable', async () => {
+    const repo = repository();
+    const { source, tracker } = setup({ repositories: [repo] });
+    source.result = { kind: 'unavailable', reason: 'gitMissing' };
+    await settle(tracker);
+    source.result = { kind: 'available', api: source.api };
+    tracker.refresh();
+    await settle(tracker);
+    expect(tracker.state().status).toBe('ready');
+    repo.state.untrackedChanges = [change(Status.UNTRACKED, '/repo/c.py')];
+    tracker.refresh();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tracker.state().repositories[0]?.changes.map(({ path }) => path)).toEqual(['c.py']);
+  });
+
+  it('stops after dispose', async () => {
+    const repo = repository();
+    const { tracker, events } = setup({ repositories: [repo] });
+    await settle(tracker);
+    const before = events();
+    tracker.dispose();
+    repo.state.untrackedChanges = [change(Status.UNTRACKED, '/repo/c.py')];
+    repo.changed();
+    await vi.advanceTimersByTimeAsync(SNAPSHOT_DEBOUNCE_MS);
+    expect(events()).toBe(before);
+    await expect(tracker.ready()).resolves.toBe(false);
+  });
+});
+
+describe('lookup', () => {
+  it('tells a path in no repository from one in a repository Git did not open', async () => {
+    const { source, tracker } = setup({ repositories: [repository()] });
+    source.markers.push('/parent');
+    await settle(tracker);
+    await expect(tracker.lookup('/repo/pkg/a.py')).resolves.toMatchObject({
+      kind: 'repository',
+      snapshot: { root: '/repo' },
+    });
+    await expect(tracker.lookup('/parent/child/a.py')).resolves.toEqual({
+      kind: 'unavailable',
+      reason: 'notOpened',
+    });
+    await expect(tracker.lookup('/tmp/a.py')).resolves.toEqual({
+      kind: 'unavailable',
+      reason: 'noRepository',
+    });
+  });
+
+  it('answers pending when Git does not settle in time', async () => {
+    const { api, tracker } = setup();
+    api.state = 'uninitialized';
+    const lookup = tracker.lookup('/repo/a.py', 1_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(lookup).resolves.toEqual({ kind: 'pending' });
+  });
+});
+
+describe('baseFor', () => {
+  async function tracked(): Promise<{ repo: FakeRepository; tracker: ChangeTracker }> {
+    const repo = repository();
+    repo.state.indexChanges = [
+      change(Status.INDEX_RENAMED, '/repo/new_name.py', '/repo/old_name.py'),
+    ];
+    repo.state.workingTreeChanges = [
+      change(Status.MODIFIED, '/repo/modified.py'),
+      change(Status.DELETED, '/repo/deleted.py'),
+      change(Status.UNTRACKED, '/repo/added.py'),
+      change(Status.MODIFIED, '/repo/unreadable.py'),
+    ];
+    for (const name of ['modified', 'deleted', 'old_name', 'clean']) {
+      repo.texts.set(`${SHA}:/repo/${name}.py`, `# ${name} at HEAD\n`);
+    }
+    const { tracker } = setup({ repositories: [repo] });
+    await settle(tracker);
+    return { repo, tracker };
+  }
+
+  it('gives each kind of change its base version (P1-049)', async () => {
+    const { tracker } = await tracked();
+    const base = (file: string) => tracker.baseFor(file, { dirty: false });
+    await expect(base('/repo/modified.py')).resolves.toEqual({
+      kind: 'base',
+      base: { revision: SHA, text: '# modified at HEAD\n' },
+    });
+    await expect(base('/repo/deleted.py')).resolves.toEqual({
+      kind: 'base',
+      base: { revision: SHA, text: '# deleted at HEAD\n' },
+    });
+    await expect(base('/repo/new_name.py')).resolves.toEqual({
+      kind: 'base',
+      base: { revision: SHA, file: '/repo/old_name.py', text: '# old_name at HEAD\n' },
+    });
+    await expect(base('/repo/added.py')).resolves.toEqual({
+      kind: 'base',
+      base: { revision: SHA, text: null },
+    });
+    await expect(base('/repo/unreadable.py')).resolves.toEqual({ kind: 'omitted', revision: SHA });
+  });
+
+  it('sends the base of an unsaved document that Git reports as unchanged (P1-050)', async () => {
+    const { tracker } = await tracked();
+    await expect(tracker.baseFor('/repo/clean.py', { dirty: false })).resolves.toEqual({
+      kind: 'unchanged',
+      revision: SHA,
+    });
+    await expect(tracker.baseFor('/repo/clean.py', { dirty: true })).resolves.toEqual({
+      kind: 'base',
+      base: { revision: SHA, text: '# clean at HEAD\n' },
+    });
+    // An ignored file is not in the base: nothing to compare with.
+    await expect(tracker.baseFor('/repo/ignored.py', { dirty: true })).resolves.toEqual({
+      kind: 'unchanged',
+      revision: SHA,
+    });
+  });
+
+  it('caches base texts by revision and path', async () => {
+    const { repo, tracker } = await tracked();
+    await tracker.baseFor('/repo/modified.py', { dirty: false });
+    await Promise.all([
+      tracker.baseFor('/repo/modified.py', { dirty: false }),
+      tracker.baseFor('/repo/modified.py', { dirty: true }),
+    ]);
+    expect(repo.calls.filter((call) => call.startsWith('show'))).toEqual([
+      `show ${SHA.slice(0, 7)} /repo/modified.py`,
+    ]);
+  });
+
+  it('drops the least recently used texts beyond its budget', async () => {
+    const repo = repository();
+    repo.state.workingTreeChanges = [
+      change(Status.MODIFIED, '/repo/a.py'),
+      change(Status.MODIFIED, '/repo/b.py'),
+    ];
+    repo.texts.set(`${SHA}:/repo/a.py`, 'a'.repeat(60));
+    repo.texts.set(`${SHA}:/repo/b.py`, 'b'.repeat(60));
+    const { tracker } = setup({ repositories: [repo], ports: { cacheBytes: 100 } });
+    await settle(tracker);
+    for (const file of ['/repo/a.py', '/repo/b.py', '/repo/b.py', '/repo/a.py']) {
+      await tracker.baseFor(file, { dirty: false });
+    }
+    expect(repo.calls.filter((call) => call.startsWith('show')).length).toBe(3);
+  });
+});
+
+describe('comparison', () => {
+  async function workspace() {
+    const repo = repository();
+    repo.state.workingTreeChanges = [
+      change(Status.MODIFIED, '/repo/src/changed.py'),
+      change(Status.DELETED, '/repo/src/removed.py'),
+      change(Status.UNTRACKED, '/repo/src/added.py'),
+      change(Status.MODIFIED, '/repo/build/generated.py'),
+      change(Status.MODIFIED, '/repo/excluded.py'),
+    ];
+    for (const name of ['src/changed', 'src/removed', 'src/clean', 'build/generated', 'excluded']) {
+      repo.texts.set(`${SHA}:/repo/${name}.py`, `# ${name}\n`);
+    }
+    const nested = repository('/repo/vendor/lib', '4'.repeat(40));
+    nested.state.workingTreeChanges = [change(Status.MODIFIED, '/repo/vendor/lib/util.py')];
+    nested.texts.set(`${'4'.repeat(40)}:/repo/vendor/lib/util.py`, '# util\n');
+    const setupResult = setup({ repositories: [repo, nested] });
+    await settle(setupResult.tracker);
+    return { ...setupResult, repo };
+  }
+
+  const files = [
+    '/repo/src/added.py',
+    '/repo/src/changed.py',
+    '/repo/src/clean.py',
+    '/repo/vendor/lib/util.py',
+  ];
+
+  it('gives the bases of the changed, deleted and dirty files of the folder', async () => {
+    const { tracker } = await workspace();
+    await expect(tracker.comparison('/repo', files, ['/repo/src/clean.py'])).resolves.toEqual({
+      kind: 'compared',
+      comparison: {
+        baseRevision: SHA,
+        bases: [
+          { file: '/repo/src/added.py', base: { revision: SHA, text: null } },
+          { file: '/repo/src/changed.py', base: { revision: SHA, text: '# src/changed\n' } },
+          { file: '/repo/src/removed.py', base: { revision: SHA, text: '# src/removed\n' } },
+          // A repository nested in the folder brings its own revision.
+          {
+            file: '/repo/vendor/lib/util.py',
+            base: { revision: '4'.repeat(40), text: '# util\n' },
+          },
+          // The unsaved document Git reports as unchanged.
+          { file: '/repo/src/clean.py', base: { revision: SHA, text: '# src/clean\n' } },
+        ],
+      },
+    });
+  });
+
+  it('lists the changed files beyond the budget as omitted', async () => {
+    const { tracker } = await workspace();
+    const result = await tracker.comparison('/repo', files, [], { budget: 20 });
+    expect(result).toMatchObject({
+      kind: 'compared',
+      comparison: { omittedBases: ['/repo/src/removed.py', '/repo/vendor/lib/util.py'] },
+    });
+  });
+
+  it('compares a folder inside the repository with the repository base', async () => {
+    const { tracker } = await workspace();
+    const result = await tracker.comparison('/repo/src', ['/repo/src/changed.py'], []);
+    expect(result).toEqual({
+      kind: 'compared',
+      comparison: {
+        baseRevision: SHA,
+        bases: [
+          { file: '/repo/src/changed.py', base: { revision: SHA, text: '# src/changed\n' } },
+          { file: '/repo/src/removed.py', base: { revision: SHA, text: '# src/removed\n' } },
+        ],
+      },
+    });
+  });
+
+  it('gives no comparison for a folder outside every repository', async () => {
+    const { tracker } = await workspace();
+    await expect(tracker.comparison('/elsewhere', ['/elsewhere/a.py'], [])).resolves.toEqual({
+      kind: 'unavailable',
+      reason: 'noRepository',
+    });
+  });
+});
+
+describe('status', () => {
+  it('stays initializing while availability is checked again', async () => {
+    const { api, source, tracker } = setup();
+    api.state = 'uninitialized';
+    tracker.start();
+    await vi.advanceTimersByTimeAsync(0);
+    source.availability.fire();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(source.acquired).toBe(2);
+    expect(tracker.state().status).toBe('initializing');
+    api.initialize();
+    await settle(tracker);
+    expect(tracker.state().status).toBe('ready');
+  });
+});

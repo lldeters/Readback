@@ -171,6 +171,8 @@ export interface Comparison {
   readonly baseRevision: string;
   /** The base versions of the changed files, deleted files included. */
   readonly bases: readonly FileBase[];
+  /** Changed files whose base could not be read: no change status, changes-partial. */
+  readonly omittedBases?: readonly string[];
 }
 
 /**
@@ -190,7 +192,8 @@ export function workspaceFiles(
     ...(overlays.length > 0 ? { overlays } : {}),
   };
   if (comparison) {
-    const { bases, omitted } = capBases(comparison.bases);
+    const { bases, omitted: capped } = capBases(comparison.bases);
+    const omitted = [...(comparison.omittedBases ?? []), ...capped].slice(0, MAX_FILES_PER_ROOT);
     workspace.baseRevision = comparison.baseRevision;
     if (bases.length > 0) {
       workspace.bases = bases;

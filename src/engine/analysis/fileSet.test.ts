@@ -164,6 +164,23 @@ describe('payload limits', () => {
       workspaceFiles(fileSet, [], { baseRevision: 'abc123', bases: [] }, 'linux').workspace,
     ).toEqual({ root, files: ['/ws/a.py', '/ws/b.py'], baseRevision: 'abc123' });
   });
+
+  it('keeps the bases the change tracker could not read as omitted, before the capped ones', () => {
+    const fileSet = selectPythonFiles(root, ['/ws/a.py', '/ws/b.py'], { platform: 'linux' });
+    const huge = 'q'.repeat(MAX_BASE_BYTES + 1);
+    const { workspace } = workspaceFiles(
+      fileSet,
+      [],
+      {
+        baseRevision: 'abc123',
+        bases: [{ file: '/ws/b.py', base: { revision: 'abc123', text: huge } }],
+        omittedBases: ['/ws/a.py'],
+      },
+      'linux',
+    );
+    expect(workspace.bases).toBeUndefined();
+    expect(workspace.omittedBases).toEqual(['/ws/a.py', '/ws/b.py']);
+  });
 });
 
 describe('pathKey', () => {
