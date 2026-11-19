@@ -47,7 +47,8 @@
       "supported": "limited",
       "description": "%capabilities.untrustedWorkspaces.description%",
       "restrictedConfigurations": [
-        "hearback.engine.pythonPath"
+        "hearback.engine.pythonPath",
+        "hearback.engine.useJedi"
       ]
     },
     "virtualWorkspaces": {
@@ -101,6 +102,38 @@
           "scope": "window",
           "order": 1,
           "markdownDescription": "%config.engine.timeoutMs.markdownDescription%"
+        },
+        "hearback.engine.useJedi": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "order": 2,
+          "markdownDescription": "%config.engine.useJedi.markdownDescription%"
+        },
+        "hearback.graph.maxNodes": {
+          "type": "integer",
+          "default": 300,
+          "minimum": 50,
+          "maximum": 5000,
+          "scope": "window",
+          "order": 30,
+          "markdownDescription": "%config.graph.maxNodes.markdownDescription%"
+        },
+        "hearback.graph.defaultHops": {
+          "type": "integer",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 10,
+          "scope": "window",
+          "order": 31,
+          "markdownDescription": "%config.graph.defaultHops.markdownDescription%"
+        },
+        "hearback.sideEffects.rulesFile": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "order": 40,
+          "markdownDescription": "%config.sideEffects.rulesFile.markdownDescription%"
         }
       }
     }

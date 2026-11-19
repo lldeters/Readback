@@ -9,5 +9,9 @@
   "capabilities.untrustedWorkspaces.description": "In Restricted Mode, Hearback ignores hearback.engine.pythonPath from workspace settings and never runs a Python interpreter located inside the workspace. Static analysis keeps working.",
   "capabilities.virtualWorkspaces.description": "Hearback needs files on disk and a local Python interpreter.",
   "config.engine.pythonPath.markdownDescription": "Python interpreter (3.10 or newer) for the Hearback analysis engine. Leave empty to use the active environment of the Python extension, then `python3` (`py -3` on Windows) from `PATH`. Ignored in the workspace settings of untrusted workspaces. A path from workspace settings, and an environment that the Python extension selected inside the workspace, need a one-time confirmation.",
-  "config.engine.timeoutMs.markdownDescription": "Timeout in milliseconds for a single analysis engine request."
+  "config.engine.timeoutMs.markdownDescription": "Timeout in milliseconds for a single analysis engine request.",
+  "config.engine.useJedi.markdownDescription": "Use Jedi to resolve calls such as `obj.method()` in the call graph (resolution step 3; such edges are marked as inferred). Turn it off for faster call graphs; these calls then stay unresolved. Applies from the next analysis. Ignored in the workspace settings of untrusted workspaces.",
+  "config.graph.maxNodes.markdownDescription": "The largest number of nodes a graph shows, member rows included, before it collapses groups (50 to 5,000). The engine cuts a graph off at ten times this value, at 10,000 nodes at most.",
+  "config.graph.defaultHops.markdownDescription": "How many call levels the call graph follows by default (1 to 10).",
+  "config.sideEffects.rulesFile.markdownDescription": "A JSON file with your own side-effect rules, relative to the workspace folder or absolute. Leave empty to use the built-in rules only. It must be a regular file of at most 1 MiB."
 }
