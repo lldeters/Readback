@@ -1,4 +1,4 @@
-"""The engine's file access: a bounded reader for regular files.
+"""The engine's file access: a bounded reader for regular files, and the host's texts first.
 
 Requests are stateless (ADR 012): the host sends the file list and the texts of dirty documents,
 and the engine reads every other file itself. A workspace may hold hostile files (D15): a FIFO,
@@ -16,11 +16,17 @@ import io
 import os
 import stat
 import tokenize
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from .graph import Diagnostic, UnreadableReason
 from .python_analysis.positions import strip_bom
+
+if TYPE_CHECKING:
+    from .cache import SourceCache
+    from .protocol import FileOverlay, SourceFile
+    from .python_analysis.source import ParsedSource
 
 # The largest file the engine reads or accepts from the host: 1 MiB.
 MAX_FILE_BYTES: Final = 1024 * 1024
@@ -163,3 +169,53 @@ def _reason(error: OSError | ValueError) -> UnreadableReason:
     if isinstance(error, IsADirectoryError):
         return "notRegular"
     return "readFailed"
+
+
+class Workspace:
+    """The files of one request. The host's texts take precedence over the files on disk: the
+    source file's text first, then the overlays of dirty documents (ADR 012)."""
+
+    def __init__(
+        self,
+        sources: SourceCache,
+        *,
+        root: str | None = None,
+        files: Sequence[str] = (),
+        texts: Mapping[str, str | None] | None = None,
+    ) -> None:
+        self._sources = sources
+        self.root = root
+        self.files = tuple(files)
+        # None marks a file deleted in the working tree (SourceFile.text null).
+        self._texts: dict[str, str | None] = dict(texts or {})
+
+    @classmethod
+    def of(
+        cls,
+        sources: SourceCache,
+        *,
+        source: SourceFile | None = None,
+        root: str | None = None,
+        files: Sequence[str] = (),
+        overlays: Iterable[FileOverlay] = (),
+    ) -> Workspace:
+        """The workspace of a request's params: its source file, root, files and overlays."""
+        texts: dict[str, str | None] = {overlay["file"]: overlay["text"] for overlay in overlays}
+        if source is not None and "text" in source:
+            texts[source["file"]] = source["text"]
+        return cls(sources, root=root, files=files, texts=texts)
+
+    def text(self, path: str) -> str | None:
+        """The text the host sent for ``path``, or None when it sent none."""
+        return self._texts.get(path)
+
+    def deleted(self, path: str) -> bool:
+        """True for a file the host reported as deleted in the working tree."""
+        return path in self._texts and self._texts[path] is None
+
+    def load(self, path: str) -> ParsedSource | None:
+        """The parsed working version of ``path``; None for a file deleted in the working tree."""
+        if path in self._texts:
+            text = self._texts[path]
+            return None if text is None else self._sources.load(path, text)
+        return self._sources.load(path)

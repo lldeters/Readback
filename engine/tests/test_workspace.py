@@ -1,4 +1,4 @@
-"""The safe reader (D15)."""
+"""The safe reader and the precedence of the host's texts (D15, ADR 012)."""
 
 from __future__ import annotations
 
@@ -16,10 +16,12 @@ import pytest
 import support
 
 from hearback_engine import workspace
+from hearback_engine.cache import SourceCache
 from hearback_engine.workspace import (
     MAX_FILE_BYTES,
     FileError,
     FileProblem,
+    Workspace,
     decode_source,
     read_file,
     stat_file,
@@ -288,3 +290,57 @@ def test_file_errors_name_the_problem() -> None:
     error = FileError("/w/a.py", FileProblem("file-unreadable", "notFound"))
     assert str(error) == "/w/a.py: file-unreadable (notFound)"
     assert error.path == "/w/a.py"
+
+
+# --- Workspace: the host's texts first ----------------------------------------------------------
+
+
+def test_the_hosts_texts_take_precedence(tmp_path: Path) -> None:
+    disk = tmp_path / "a.py"
+    disk.write_bytes(b"x = 'disk'\n")
+    other = tmp_path / "b.py"
+    other.write_bytes(b"y = 'disk'\n")
+    view = Workspace.of(
+        SourceCache(),
+        source={"file": str(disk), "text": "x = 'source'\n"},
+        root=str(tmp_path),
+        files=[str(disk), str(other)],
+        overlays=[
+            {"file": str(disk), "text": "x = 'overlay'\n"},
+            {"file": str(other), "text": "y = 'overlay'\n"},
+        ],
+    )
+    assert view.root == str(tmp_path)
+    assert view.files == (str(disk), str(other))
+    loaded = view.load(str(disk))
+    assert loaded is not None
+    assert loaded.text == "x = 'source'\n"
+    assert view.text(str(other)) == "y = 'overlay'\n"
+    third = tmp_path / "c.py"
+    third.write_bytes(b"z = 'disk'\n")
+    loaded = view.load(str(third))
+    assert loaded is not None
+    assert loaded.text == "z = 'disk'\n"
+    assert view.text(str(third)) is None
+
+
+def test_a_file_deleted_in_the_working_tree(tmp_path: Path) -> None:
+    disk = tmp_path / "a.py"
+    disk.write_bytes(b"x = 1\n")
+    view = Workspace.of(SourceCache(), source={"file": str(disk), "text": None})
+    assert view.deleted(str(disk))
+    assert view.load(str(disk)) is None
+    assert not view.deleted(str(tmp_path / "b.py"))
+
+
+def test_a_source_without_text_is_read_from_disk(tmp_path: Path) -> None:
+    disk = tmp_path / "a.py"
+    disk.write_bytes(b"x = 1\n")
+    view = Workspace.of(
+        SourceCache(),
+        source={"file": str(disk)},
+        overlays=[{"file": str(disk), "text": "x = 2\n"}],
+    )
+    loaded = view.load(str(disk))
+    assert loaded is not None
+    assert loaded.text == "x = 2\n"
