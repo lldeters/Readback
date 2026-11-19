@@ -1,0 +1,198 @@
+// Localized texts for the engine's diagnostic and unresolved-reason codes, for tree messages
+// and notifications on the host. The webview keeps its own tables (@vscode/l10n). Every table is
+// typed by the schema's mappings, so a code or argument that the schema renames or adds fails the
+// typecheck; test/repo/l10nCodes.test.ts checks the placeholders and the German bundle.
+import * as vscode from 'vscode';
+import type {
+  CycleKind,
+  Diagnostic,
+  DiagnosticArgsByCode,
+  GitUnavailableReason,
+  UnreadableReason,
+  UnresolvedArgsByCode,
+  UnresolvedProps,
+} from '../shared/generated/graph';
+
+type Texts<ArgsByCode> = {
+  readonly [Code in keyof ArgsByCode]: (args: ArgsByCode[Code]) => string;
+};
+
+const UNREADABLE_REASONS: Readonly<Record<UnreadableReason, () => string>> = {
+  notRegular: () => vscode.l10n.t('it is not a regular file'),
+  notFound: () => vscode.l10n.t('it does not exist'),
+  accessDenied: () => vscode.l10n.t('access was denied'),
+  decodeFailed: () => vscode.l10n.t('its bytes do not match its encoding'),
+  readFailed: () => vscode.l10n.t('a file system error occurred'),
+};
+
+const GIT_UNAVAILABLE_REASONS: Readonly<Record<GitUnavailableReason, () => string>> = {
+  untrusted: () => vscode.l10n.t('Git does not run in Restricted Mode'),
+  extensionDisabled: () => vscode.l10n.t('the Git extension is disabled'),
+  gitDisabled: () => vscode.l10n.t('Git is turned off (git.enabled)'),
+  gitMissing: () => vscode.l10n.t('no Git executable was found'),
+  noRepository: () => vscode.l10n.t('the file is in no Git repository'),
+  notOpened: () => vscode.l10n.t('its Git repository is not opened'),
+};
+
+const IMPORT_CYCLES: Readonly<
+  Record<CycleKind, (args: DiagnosticArgsByCode['import-cycle']) => string>
+> = {
+  hard: ({ count, modules }) =>
+    vscode.l10n.t('Import cycle of {count} modules: {modules}', { count, modules }),
+  soft: ({ count, modules }) =>
+    vscode.l10n.t(
+      'Import cycle of {count} modules through deferred or type-only imports: {modules}',
+      {
+        count,
+        modules,
+      },
+    ),
+};
+
+const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
+  'syntax-error': ({ detail }) => vscode.l10n.t('Syntax error: {detail}', { detail }),
+  'newer-syntax': ({ feature, requiredVersion, runningVersion }) =>
+    vscode.l10n.t(
+      'This file uses {feature}, which needs Python {requiredVersion}; the engine runs Python {runningVersion}.',
+      { feature, requiredVersion, runningVersion },
+    ),
+  'base-syntax-error': ({ detail }) =>
+    vscode.l10n.t('The base version has a syntax error, so its changes cannot be shown: {detail}', {
+      detail,
+    }),
+  'self-unused': ({ method }) => vscode.l10n.t('{method} does not use self.', { method }),
+  'attribute-outside-init': ({ attribute, method }) =>
+    vscode.l10n.t(
+      'The instance attribute {attribute} is first assigned in {method}, outside the initializer.',
+      { attribute, method },
+    ),
+  'mro-conflict': ({ className }) =>
+    vscode.l10n.t('The bases of {className} allow no consistent method resolution order.', {
+      className,
+    }),
+  'duplicate-definition': ({ name }) =>
+    vscode.l10n.t('{name} is defined more than once in the same scope.', { name }),
+  'import-cycle': (args) => IMPORT_CYCLES[args.kind](args),
+  'rules-file-invalid': ({ path, detail, rule }) =>
+    rule === undefined
+      ? vscode.l10n.t(
+          'The side-effect rules file {path} cannot be used: {detail} The built-in rules still apply.',
+          { path, detail },
+        )
+      : vscode.l10n.t(
+          'Rule {rule} of the side-effect rules file {path} is invalid: {detail} The built-in rules still apply.',
+          { rule, path, detail },
+        ),
+  'graph-truncated': ({ limit }) =>
+    vscode.l10n.t('The graph was cut off at {limit} nodes.', { limit }),
+  'file-too-large': ({ size, limit }) =>
+    vscode.l10n.t(
+      'The file has {size} bytes, more than the limit of {limit} bytes, and was skipped.',
+      {
+        size,
+        limit,
+      },
+    ),
+  'file-unreadable': ({ reason }) =>
+    vscode.l10n.t('The file could not be read: {reason}.', {
+      reason: UNREADABLE_REASONS[reason](),
+    }),
+  'symbol-not-found': ({ symbol }) =>
+    symbol === undefined
+      ? vscode.l10n.t('There is no suitable class or function at this position.')
+      : vscode.l10n.t('The symbol {symbol} was not found.', { symbol }),
+  'jedi-unavailable': ({ detail }) =>
+    vscode.l10n.t('Jedi failed, so the call graph is built without it: {detail}', { detail }),
+  'jedi-budget-exceeded': ({ budgetMs, skipped }) =>
+    vscode.l10n.t(
+      "Jedi's time budget of {budgetMs} ms ran out; {skipped} call sites stay unresolved.",
+      { budgetMs, skipped },
+    ),
+  'changes-partial': ({ files }) =>
+    vscode.l10n.t('Change information is missing for {files} changed files.', { files }),
+  'git-unavailable': ({ reason }) =>
+    vscode.l10n.t('Change detection is unavailable: {reason}.', {
+      reason: GIT_UNAVAILABLE_REASONS[reason](),
+    }),
+};
+
+const UNRESOLVED_REASONS: Texts<UnresolvedArgsByCode> = {
+  'dynamic-call': ({ function: lookup }) =>
+    vscode.l10n.t('The target is looked up at run time with {function}.', { function: lookup }),
+  'subscript-call': () => vscode.l10n.t('The target is the result of a subscript.'),
+  'local-value': ({ name }) =>
+    vscode.l10n.t('The target is the local value {name}, which is only known at run time.', {
+      name,
+    }),
+  'unknown-receiver-type': ({ receiver, method }) =>
+    vscode.l10n.t('The type of {receiver} is unknown, so {method}() cannot be resolved.', {
+      receiver,
+      method,
+    }),
+  'type-resolution-off': ({ receiver, method }) =>
+    vscode.l10n.t(
+      '{receiver}.{method}() needs type-aware resolution, which is turned off (hearback.engine.useJedi).',
+      { receiver, method },
+    ),
+  'type-resolution-skipped': ({ receiver, method }) =>
+    vscode.l10n.t('Type-aware resolution did not examine {receiver}.{method}().', {
+      receiver,
+      method,
+    }),
+  'external-base': ({ base, name }) =>
+    vscode.l10n.t('The lookup of {name} reached the base class {base} outside the workspace.', {
+      base,
+      name,
+    }),
+  'never-assigned': ({ attribute }) =>
+    vscode.l10n.t('The attribute {attribute} is never assigned in the class hierarchy.', {
+      attribute,
+    }),
+  'undefined-name': ({ name, module }) =>
+    module === undefined
+      ? vscode.l10n.t('No scope, import or builtin defines {name}.', { name })
+      : vscode.l10n.t('The module {module} does not define {name}.', { module, name }),
+  'computed-import': () => vscode.l10n.t('The module name is computed at run time.'),
+  'module-not-found': ({ module }) =>
+    vscode.l10n.t('No workspace file provides the module {module}.', { module }),
+  'computed-class': () => vscode.l10n.t('The class depends on a value computed at run time.'),
+};
+
+function localized<ArgsByCode>(
+  table: Texts<ArgsByCode>,
+  code: keyof ArgsByCode,
+  args: unknown,
+  fallback: string,
+): string {
+  const text = table[code] as ((args: unknown) => string) | undefined;
+  if (text === undefined) {
+    return fallback;
+  }
+  try {
+    return text(args ?? {});
+  } catch {
+    // Args that do not match the schema; the engine's English text still says what happened.
+    return fallback;
+  }
+}
+
+/** The diagnostic in the display language; the English message when its args are unusable. */
+export function diagnosticText(diagnostic: Pick<Diagnostic, 'code' | 'args' | 'message'>): string {
+  return localized(DIAGNOSTICS, diagnostic.code, diagnostic.args, diagnostic.message);
+}
+
+/** Why an unresolved node could not be resolved, in the display language. */
+export function unresolvedReasonText(
+  props: Pick<UnresolvedProps, 'reasonCode' | 'args'>,
+  fallback: string,
+): string {
+  return localized(UNRESOLVED_REASONS, props.reasonCode, props.args, fallback);
+}
+
+export function unreadableReasonText(reason: UnreadableReason): string {
+  return UNREADABLE_REASONS[reason]();
+}
+
+export function gitUnavailableReasonText(reason: GitUnavailableReason): string {
+  return GIT_UNAVAILABLE_REASONS[reason]();
+}
