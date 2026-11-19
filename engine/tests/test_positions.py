@@ -111,6 +111,23 @@ def test_offsets_into_the_whole_text() -> None:
     assert lines.from_offset(text.index("\r\n") + 1) == {"line": 0, "character": 1}
 
 
+def test_offsets_of_lines_and_code_point_columns() -> None:
+    text = "a\r\nbé😀c\rd\n"
+    lines = LineIndex(text)
+    assert lines.offset(2, 3) == text.index("c")
+    assert lines.offset(3, 0) == text.index("d")
+    assert lines.offset(2, 99) == text.index("\rd")  # clamped to the end of the line
+    assert lines.offset(0, 0) == 0
+    assert lines.offset(99, 0) == len(text)
+    for offset in range(len(text) + 1):
+        where = lines.from_offset(offset)
+        line = lines.line(where["line"])
+        column = len(line.encode("utf-16-le")[: where["character"] * 2].decode("utf-16-le"))
+        if offset == lines.offset(where["line"] + 1, column):
+            continue
+        assert text[offset - 1 : offset + 1] == "\r\n"  # inside a line break: before it
+
+
 def test_the_end_of_the_text() -> None:
     assert LineIndex("").end() == {"line": 0, "character": 0}
     assert LineIndex("x = 1\n").end() == {"line": 1, "character": 0}

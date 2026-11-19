@@ -105,6 +105,11 @@ class LineIndex:
         index = bisect.bisect_right(starts, offset) - 1
         return self.from_codepoint(index + 1, offset - starts[index])
 
+    def offset(self, lineno: int, column: int) -> int:
+        """The code point offset into the whole text of a 1-based line and a code point column."""
+        index, line = self._clamp(lineno)
+        return self._line_starts()[index] + min(max(column, 0), len(line))
+
     def codepoint_column(self, lineno: int, column: int) -> int:
         """An ast UTF-8 byte column as a code point column, as Jedi expects it."""
         index, line = self._clamp(lineno)
