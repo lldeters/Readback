@@ -8,6 +8,7 @@ import {
   CLOSED_PANEL_STATE,
   MAX_RECORDED_ENTRIES,
   handleWebviewMessage,
+  hiddenPanelState,
   openedPanelState,
 } from './graphPanelState';
 
@@ -76,8 +77,28 @@ describe('handleWebviewMessage', () => {
     const reloaded = handleWebviewMessage(laidOut, { type: 'ready' }).state;
     expect(reloaded.workerReady).toBe(false);
     expect(reloaded.workerRoundTripMs).toBeUndefined();
-    expect(reloaded.layouts).toBe(0);
     expect(reloaded.lastLayout).toBeUndefined();
+    // The count goes on, so that a test can wait for the reloaded page's next layout.
+    expect(reloaded.layouts).toBe(1);
+    const next = handleWebviewMessage(reloaded, { type: 'layoutDone', layoutMs: 0, cached: true });
+    expect(next.state.layouts).toBe(2);
+  });
+
+  it('marks the page of a hidden panel as gone and keeps the history', () => {
+    const working = handleWebviewMessage(readyState(), { type: 'workerReady', roundTripMs: 3 });
+    const laidOut = handleWebviewMessage(working.state, {
+      type: 'layoutDone',
+      layoutMs: 7,
+      cached: false,
+    }).state;
+    const failed = handleWebviewMessage(laidOut, { type: 'error', message: 'x' }).state;
+    expect(hiddenPanelState(failed)).toEqual({
+      ...failed,
+      ready: false,
+      workerReady: false,
+      workerRoundTripMs: undefined,
+    });
+    expect(hiddenPanelState(failed)).toMatchObject({ open: true, layouts: 1, errors: ['x'] });
   });
 
   it('counts layouts and keeps the last report', () => {

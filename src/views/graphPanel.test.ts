@@ -55,8 +55,20 @@ const fake = vi.hoisted(() => {
     readonly webview = new FakeWebview();
     readonly disposed = new Emitter();
     readonly onDidDispose = this.disposed.event;
-    readonly reveal = vi.fn();
+    readonly viewState = new Emitter();
+    readonly onDidChangeViewState = this.viewState.event;
+    visible = true;
+    readonly reveal = vi.fn(() => {
+      this.setVisible(true);
+    });
     isDisposed = false;
+    /** Shows or hides the panel the way VS Code reports it. */
+    setVisible(visible: boolean): void {
+      if (this.visible !== visible) {
+        this.visible = visible;
+        this.viewState.fire({ webviewPanel: this });
+      }
+    }
     constructor(
       readonly viewType: string,
       readonly title: string,
@@ -276,6 +288,33 @@ describe('registerGraphPanel', () => {
     });
   });
 
+  it('counts layouts across reloads of the page', () => {
+    run(OPEN_GRAPH_VIEW_COMMAND);
+    const { webview } = onlyPanel();
+    webview.received.fire({ type: 'ready' });
+    webview.received.fire({ type: 'layoutDone', layoutMs: 42, cached: false });
+    webview.received.fire({ type: 'ready' });
+    expect(panelState()).toMatchObject({ ready: true, layouts: 1, lastLayout: undefined });
+    webview.received.fire({ type: 'layoutDone', layoutMs: 0, cached: true });
+    expect(panelState()).toMatchObject({ layouts: 2, lastLayout: { layoutMs: 0, cached: true } });
+  });
+
+  it('knows that a hidden panel has lost its page until it reports ready again', () => {
+    run(OPEN_GRAPH_VIEW_COMMAND);
+    const panel = onlyPanel();
+    panel.webview.received.fire({ type: 'ready' });
+    panel.webview.received.fire({ type: 'workerReady', roundTripMs: 8 });
+    panel.setVisible(false);
+    expect(panelState()).toMatchObject({ open: true, ready: false, workerReady: false });
+    expect(log.debug).toHaveBeenCalledWith(
+      'Graph view hidden: its page is gone until the panel is shown again.',
+    );
+    panel.setVisible(true);
+    expect(panelState().ready).toBe(false);
+    panel.webview.received.fire({ type: 'ready' });
+    expect(panelState().ready).toBe(true);
+  });
+
   it('logs CSP violations as warnings and errors as errors', () => {
     run(OPEN_GRAPH_VIEW_COMMAND);
     const { webview } = onlyPanel();
@@ -353,6 +392,22 @@ describe('registerGraphPanel', () => {
       compare: null,
       settings: EMPTY_GRAPH_MESSAGE.settings,
     });
+  });
+
+  it('reveals a hidden panel for a test document and sends it to the new page', () => {
+    register(TEST);
+    run(OPEN_GRAPH_VIEW_COMMAND);
+    const panel = onlyPanel();
+    panel.webview.received.fire({ type: 'ready' });
+    panel.setVisible(false);
+    run(SHOW_DOCUMENT_COMMAND, DOCUMENT);
+    expect(panel.reveal).toHaveBeenCalledExactlyOnceWith(undefined, true);
+    // Nothing goes to the destroyed page; the page that the reveal loads asks with 'ready'.
+    expect(panel.webview.postMessage).toHaveBeenCalledExactlyOnceWith(EMPTY_GRAPH_MESSAGE);
+    panel.webview.received.fire({ type: 'ready' });
+    expect(panel.webview.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'setGraph', document: DOCUMENT }),
+    );
   });
 
   it('sends a test document to a page that is already ready, and again after a reload', () => {

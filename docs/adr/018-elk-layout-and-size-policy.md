@@ -143,7 +143,9 @@ reject unknown types, unknown keys and oversized values.
 - Boot data adds `elkUri` and `testMode`, and the page a localized `<title>`. The Content Security
   Policy stays exactly as in ADR 008.
 - The panel records `layoutDone` for the tests, and `hearback._test.showDocument` (registered only
-  in ExtensionMode.Test) shows a GraphDocument without the engine.
+  in ExtensionMode.Test) shows a GraphDocument without the engine. The hook reveals a hidden panel,
+  whose page VS Code has destroyed; the panel counts as not ready while hidden, and its count of
+  layouts goes on across reloads of the page, so that a test can always wait for the next one.
 
 **View state (`webview/src/state/viewState.ts`).** The page keeps the view, the target key (root,
 node id), filters, hops, focus, collapse choices and viewport, plus a cache of finished layouts, in

@@ -35,6 +35,14 @@ export function openedPanelState(): GraphPanelState {
   return { ...CLOSED_PANEL_STATE, open: true };
 }
 
+/**
+ * State once the panel is hidden: without retainContextWhenHidden VS Code destroys its page, and
+ * shows a new one, which reports 'ready' again, when the panel becomes visible.
+ */
+export function hiddenPanelState(state: GraphPanelState): GraphPanelState {
+  return { ...state, ready: false, workerReady: false, workerRoundTripMs: undefined };
+}
+
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 export interface LogLine {
@@ -70,14 +78,15 @@ export function handleWebviewMessage(
   }
   switch (message.type) {
     case 'ready':
-      // A (re)loaded page starts a new worker and lays out again, so earlier results no longer apply.
+      // A (re)loaded page starts a new worker and lays out again, so earlier results no longer
+      // apply. The layout count goes on, so that a test can wait for the next layout whenever
+      // the page reloads.
       return {
         state: {
           ...state,
           ready: true,
           workerReady: false,
           workerRoundTripMs: undefined,
-          layouts: 0,
           lastLayout: undefined,
         },
         reply: current,

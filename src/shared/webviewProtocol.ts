@@ -635,12 +635,14 @@ export interface LayoutReport {
 /** State the host records per graph panel; exposed to integration tests via a hidden command. */
 export interface GraphPanelState {
   readonly open: boolean;
+  /** The page reported 'ready' and has not been destroyed since (a hidden panel loses its page). */
   readonly ready: boolean;
   readonly workerReady: boolean;
   readonly workerRoundTripMs: number | undefined;
   readonly cspViolations: readonly CspViolation[];
   readonly errors: readonly string[];
-  /** layoutDone messages since the page last (re)loaded. */
+  /** layoutDone messages since the panel opened; reloads of its page do not reset the count. */
   readonly layouts: number;
+  /** The last layoutDone of the current page. */
   readonly lastLayout: LayoutReport | undefined;
 }

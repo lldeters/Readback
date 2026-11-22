@@ -13,6 +13,7 @@ import {
 import {
   CLOSED_PANEL_STATE,
   handleWebviewMessage,
+  hiddenPanelState,
   openedPanelState,
   type LogLine,
 } from './graphPanelState';
@@ -99,6 +100,13 @@ class GraphPanel implements vscode.Disposable {
       panel.webview.onDidReceiveMessage((message: unknown) => {
         this.receive(panel.webview, message);
       }),
+      panel.onDidChangeViewState(() => {
+        // Hidden, the panel loses its page; a new one reports 'ready' once the panel is visible.
+        if (!panel.visible && this.recorded.ready) {
+          this.recorded = hiddenPanelState(this.recorded);
+          this.log.debug('Graph view hidden: its page is gone until the panel is shown again.');
+        }
+      }),
       panel.onDidDispose(() => {
         this.closed();
       }),
@@ -108,7 +116,7 @@ class GraphPanel implements vscode.Disposable {
     this.log.info('Graph view opened.');
   }
 
-  /** Test hook: shows the given document, opening the panel if needed. */
+  /** Test hook: shows the given document, opening or revealing the panel as needed. */
   showDocument(document: unknown): void {
     if (!isGraphDocument(document)) {
       throw new Error(`${SHOW_DOCUMENT_COMMAND} needs a GraphDocument (schema version 2).`);
@@ -121,7 +129,9 @@ class GraphPanel implements vscode.Disposable {
       settings: DEFAULT_WEBVIEW_SETTINGS,
     };
     if (this.current) {
-      // A page that is still loading gets the document in reply to its 'ready'.
+      // A hidden panel has no page: revealing it loads one. A page that is still loading gets
+      // the document in reply to its 'ready'.
+      this.current.panel.reveal(undefined, true);
       if (this.recorded.ready) {
         this.post(this.current.panel.webview, this.graph);
       }
