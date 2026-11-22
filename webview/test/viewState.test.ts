@@ -224,6 +224,56 @@ describe('ViewStateStore', () => {
     expect(savedLayouts(host).map((entry) => entry.key)).toEqual(['small']);
   });
 
+  it('rejects a layout that alone exceeds the limit after serializing it once', () => {
+    const { store: views } = store();
+    for (let index = 0; index < 40; index++) {
+      views.putLayout(`k${String(index)}`, layout(`l${String(index)}`, 100));
+    }
+    const stringify = vi.spyOn(JSON, 'stringify');
+    views.putLayout('huge', layout('huge', MAX_LAYOUT_CACHE_LENGTH));
+    expect(stringify).toHaveBeenCalledOnce();
+    stringify.mockRestore();
+    expect(views.layout('huge')).toBeUndefined();
+    expect(views.layout('k0')).toEqual(layout('l0', 100));
+  });
+
+  it('serializes every kept layout once when a layout is added', () => {
+    const { host, store: views } = store();
+    for (let index = 0; index < 40; index++) {
+      views.putLayout(`k${String(index)}`, layout(`l${String(index)}`, 100));
+    }
+    const stringify = vi.spyOn(JSON, 'stringify');
+    views.putLayout('new', layout('new', 100));
+    // The new layout and the 40 kept ones, each once, and never the whole list.
+    expect(stringify).toHaveBeenCalledTimes(41);
+    expect(stringify.mock.calls.filter(([value]) => Array.isArray(value))).toEqual([]);
+    stringify.mockRestore();
+    views.flush();
+    const saved = savedLayouts(host);
+    expect(saved.map((entry) => entry.key)).toEqual([
+      'new',
+      ...Array.from({ length: 40 }, (_, index) => `k${String(39 - index)}`),
+    ]);
+    expect((host.state as { layouts: string }).layouts).toBe(JSON.stringify(saved));
+  });
+
+  it('keeps the most recently used layouts that fit exactly', () => {
+    const { host, store: views } = store();
+    // Two entries, the brackets and the comma fill the limit exactly.
+    const bare = JSON.stringify({ key: 'a', layout: layout('a') }).length;
+    const sizeA = Math.floor((MAX_LAYOUT_CACHE_LENGTH - 3) / 2) - bare;
+    const sizeB = MAX_LAYOUT_CACHE_LENGTH - 3 - 2 * bare - sizeA;
+    views.putLayout('a', layout('a', sizeA));
+    views.putLayout('b', layout('b', sizeB));
+    views.flush();
+    expect(savedLayouts(host).map((entry) => entry.key)).toEqual(['b', 'a']);
+    expect((host.state as { layouts: string }).layouts).toHaveLength(MAX_LAYOUT_CACHE_LENGTH);
+    // One more character: the older layout no longer fits.
+    views.putLayout('c', layout('c', sizeB + 1));
+    views.flush();
+    expect(savedLayouts(host).map((entry) => entry.key)).toEqual(['c']);
+  });
+
   it('replaces a layout stored under the same key', () => {
     const { host, store: views } = store();
     views.putLayout('k', layout('old'));

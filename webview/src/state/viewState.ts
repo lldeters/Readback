@@ -215,8 +215,10 @@ export class ViewStateStore {
    * exceeds MAX_LAYOUT_CACHE_LENGTH is not cached.
    */
   putLayout(key: string, layout: ElkNode): void {
-    const entries = [{ key, layout }, ...this.entries.filter((entry) => entry.key !== key)];
-    const serialized = fitCache(entries);
+    const serialized = fitCache(
+      { key, layout },
+      this.entries.filter((entry) => entry.key !== key),
+    );
     if (serialized === undefined) {
       return;
     }
@@ -271,19 +273,34 @@ export class ViewStateStore {
   }
 }
 
-/** Drops the least recently used entries until the JSON fits; undefined if even one does not. */
+/**
+ * The new entry followed by as many of the others (most recently used first) as fit, and their
+ * JSON text; undefined if the new entry alone does not fit. Each entry is serialized once: a new
+ * layout arrives on the main thread, so trying shorter and shorter lists would block it.
+ */
 function fitCache(
-  entries: readonly CacheEntry[],
+  added: CacheEntry,
+  others: readonly CacheEntry[],
 ): { entries: CacheEntry[]; text: string } | undefined {
-  let kept = [...entries];
-  while (kept.length > 0) {
-    const text = JSON.stringify(kept);
-    if (text.length <= MAX_LAYOUT_CACHE_LENGTH) {
-      return { entries: kept, text };
-    }
-    kept = kept.slice(0, -1);
+  const first = JSON.stringify(added);
+  // The brackets around the list, and a comma before every further entry.
+  let length = first.length + 2;
+  if (length > MAX_LAYOUT_CACHE_LENGTH) {
+    return undefined;
   }
-  return undefined;
+  const entries = [added];
+  const parts = [first];
+  for (const entry of others) {
+    const part = JSON.stringify(entry);
+    if (length + 1 + part.length > MAX_LAYOUT_CACHE_LENGTH) {
+      break;
+    }
+    length += 1 + part.length;
+    entries.push(entry);
+    parts.push(part);
+  }
+  // The same text as JSON.stringify(entries).
+  return { entries, text: `[${parts.join(',')}]` };
 }
 
 // ---------------------------------------------------------------------------------------------

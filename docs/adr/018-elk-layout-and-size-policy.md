@@ -134,9 +134,11 @@ node id), filters, hops, focus, collapse choices and viewport, plus a cache of f
 `setState`, at most every 500 ms and when idle; a page that is hidden saves at once (`pagehide`,
 `visibilitychange`). A layout is cached under a hash of its ELK input including the options, and the
 whole cache stays under 512 KB of JSON: the least recently used layouts go first, and one that
-alone is larger is not cached. The
-cache is kept as a string and serialized only after a layout, so viewport changes save the small
-view state next to an unchanged string. For another target the focus, collapse choices and
+alone is larger is not cached. Adding a layout serializes it and every kept layout once:
+rejecting a 1.9 MB layout (5,000 nodes) next to 45 cached ones took 308 ms while shorter and
+shorter lists were tried, and takes 23 ms this way (Vitest). The cache is kept as a string and
+serialized only after a layout, so viewport changes save the small view state next to an unchanged
+string. For another target the focus, collapse choices and
 viewport start over, while filters and hops stay. A reloaded page lays out from the cache without
 starting the worker.
 
