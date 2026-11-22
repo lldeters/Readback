@@ -90,6 +90,24 @@ def test_the_feature_table() -> None:
     assert all(f"(PEP {feature.pep})" in feature.name for feature in syntax.FEATURES)
 
 
+def test_the_feature_names_are_stable_keys() -> None:
+    """NewerSyntaxArgs.feature: the host's and the webview's tables localize exactly these names
+    (D24, ADR 013), so renaming or adding one needs both tables and their German texts."""
+    assert [feature.name for feature in syntax.FEATURES] == [
+        "except* (PEP 654)",
+        "variadic generics (PEP 646)",
+        "type aliases (PEP 695)",
+        "type parameters (PEP 695)",
+        "f-strings (PEP 701)",
+        "type parameter defaults (PEP 696)",
+        "except without parentheses (PEP 758)",
+        "template strings (PEP 750)",
+        "lazy imports (PEP 810)",
+        "unpacking in comprehensions (PEP 798)",
+    ]
+    assert len({feature.name for feature in syntax.FEATURES}) == len(syntax.FEATURES)
+
+
 @pytest.mark.parametrize("name", NEWER)
 def test_newer_syntax_fixtures(name: str, graph_schema: dict[str, Any]) -> None:
     feature, (line, character) = NEWER[name]

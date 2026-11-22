@@ -31,7 +31,8 @@ RUNNING: Final = (sys.version_info.major, sys.version_info.minor)
 class Feature:
     """A syntax feature with the Python version that introduced it."""
 
-    # NewerSyntaxArgs.feature: shown inside localized texts, so code and PEP numbers, few words.
+    # NewerSyntaxArgs.feature: a stable key, which the host's and the webview's tables localize
+    # (D24), with this English text as the fallback. Renaming one changes the contract.
     name: str
     pep: int
     version: tuple[int, int]

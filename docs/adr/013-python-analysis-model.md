@@ -74,11 +74,13 @@ message names the feature. The newest feature on the line wins. The result is `n
 `feature`, `requiredVersion` and `runningVersion` (`platform.python_version()`), and its range
 points at the construct; plain syntax errors keep CPython's range. A base version with newer
 syntax also gets `newer-syntax`, with `Range.revision`, because `base-syntax-error` cannot carry
-the feature. The feature names are English text with their PEP number, which the localized texts
-show as they are: `except* (PEP 654)`, `variadic generics (PEP 646)`, `type aliases (PEP 695)`,
+the feature. The feature names are stable keys, English text with the PEP number, which the host's
+and the webview's tables localize like the codes (D24), with the name itself as the fallback:
+`except* (PEP 654)`, `variadic generics (PEP 646)`, `type aliases (PEP 695)`,
 `type parameters (PEP 695)`, `f-strings (PEP 701)`, `type parameter defaults (PEP 696)`,
 `except without parentheses (PEP 758)`, `template strings (PEP 750)`, `lazy imports (PEP 810)` and
-`unpacking in comprehensions (PEP 798)`.
+`unpacking in comprehensions (PEP 798)`. `syntax.FEATURES` lists them and a test pins them, so
+renaming or adding one goes together with both tables and their German texts.
 
 PEP 701 f-strings on 3.10 and 3.11 go through `python_analysis/fstrings.py`. When the message
 starts with `f-string`, is `unterminated string literal` or is `f-string expression part cannot
