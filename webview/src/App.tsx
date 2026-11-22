@@ -55,7 +55,7 @@ export function App({ host, boot, layout }: AppProps) {
     <main className="graph-view">
       <GraphCanvas colorMode={colorMode} onFlowError={reportFlowError} />
       {shown.status === 'empty' ? <EmptyState /> : null}
-      {shown.status === 'failed' ? <ViewError /> : null}
+      {shown.status === 'failed' ? <ViewError reason={shown.reason} /> : null}
     </main>
   );
 }

@@ -22,7 +22,12 @@ export type GraphLayoutSnapshot =
       readonly graph: ElkNode;
       readonly cached: boolean;
     }
-  | { readonly status: 'failed'; readonly document: GraphDocument };
+  | {
+      readonly status: 'failed';
+      readonly document: GraphDocument;
+      /** tooLarge: the graph is too large for ELK; the page says so instead of a generic error. */
+      readonly reason?: 'tooLarge';
+    };
 
 export interface GraphLayoutControllerOptions {
   readonly client: Pick<LayoutClient, 'layout' | 'prewarm'>;
@@ -130,7 +135,11 @@ export class GraphLayoutController {
           if (outcome.reason === 'workerFailed') {
             this.set({ status: 'failed', document });
           } else {
-            this.failed(document, `The layout failed: ${outcome.message}`);
+            this.failed(
+              document,
+              `The layout failed: ${outcome.message}`,
+              outcome.reason === 'tooLarge',
+            );
           }
           return;
       }
@@ -161,8 +170,13 @@ export class GraphLayoutController {
     this.listeners.clear();
   }
 
-  private failed(document: GraphDocument, message: string): void {
-    this.set({ status: 'failed', document });
+  /** Shows the failure and reports it to the host's log, a graph too large for ELK included. */
+  private failed(document: GraphDocument, message: string, tooLarge = false): void {
+    this.set(
+      tooLarge
+        ? { status: 'failed', document, reason: 'tooLarge' }
+        : { status: 'failed', document },
+    );
     this.options.report({ type: 'error', message: truncate(message) });
   }
 

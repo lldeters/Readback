@@ -174,6 +174,42 @@ describe('App', () => {
     ]);
   });
 
+  it('says so when a graph is too large for ELK, in the l10n bundle language', async () => {
+    l10n.config({
+      contents: {
+        'This graph is too large to lay out.': 'Dieser Graph ist zu groß für die Layoutberechnung.',
+      },
+    });
+    const { host, starter } = renderApp({ starter: fakeWorkerStarter({ autoAnswer: false }) });
+    act(() => {
+      postFromHost(graphMessage());
+    });
+    await waitFor(() => {
+      expect(starter.workers[0]?.last('layout')).toBeDefined();
+    });
+    const worker = starter.workers[0];
+    const request = worker?.last('layout');
+    act(() => {
+      if (worker && request) {
+        worker.answer(request, {
+          type: 'failed',
+          id: request.id,
+          message: 'RangeError: Maximum call stack size exceeded',
+          reason: 'tooLarge',
+        });
+      }
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Dieser Graph ist zu groß für die Layoutberechnung.' +
+          'Lower the setting hearback.graph.maxNodes to show a smaller part of it.',
+      );
+    });
+    expect(host.ofType('error')).toEqual([
+      { type: 'error', message: 'The layout failed: RangeError: Maximum call stack size exceeded' },
+    ]);
+  });
+
   it('shows the empty state over an accessible canvas', () => {
     renderApp();
     expect(screen.getByRole('main')).toBeTruthy();

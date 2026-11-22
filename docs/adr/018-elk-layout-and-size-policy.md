@@ -45,6 +45,11 @@ The research for the Phase 1 plan and the measurements of this work package foun
     300-node call graphs and control flows.
   - A warm-up layout (about 170 ms in Node) shortens the next 300-node layout by 100 to 160 ms. When
     a layout is already waiting, warming up first is slower than laying out at once.
+- ELK recurses along chains. In a Chromium dedicated worker it throws a `RangeError` (maximum call
+  stack size exceeded) on a chain of about 3,550 nodes, with the call-graph, control-flow and
+  module-graph options alike, while the same chain closed into a cycle lays out at 8,000 nodes.
+  Node's larger stack lays out 5,000-node chains, so the Node gate cannot see the limit. After the
+  overflow, the same ELK lays out a 300-node graph normally.
 
 ## Decision
 
@@ -101,6 +106,14 @@ member rows included. Above it the webview collapses groups, deepest and largest
 the focused symbol's group open. The module graph is flat by default; control flow gets one
 terminal per return and raise. The engine caps a result at 10 × maxNodes, at most 10,000 nodes, and
 sets `meta.truncated`. The collapsing itself arrives with the view builders.
+
+ELK's stack limit is part of the size policy. At the default maxNodes, the engine's cap (3,000
+nodes) stays below it, but larger values exceed it until the view builders collapse graphs, and
+maxNodes itself goes up to 5,000. The worker therefore answers a RangeError with the reason
+`tooLarge`; the page shows a localized "too large to lay out" state that suggests a lower
+`hearback.graph.maxNodes`, reports the error to the log, and keeps the worker. The view builders
+keep laid-out chains below the limit, and the VS Code gate lays out a document of the largest size,
+since only a real worker shows the limit.
 
 **Webview protocol v2 (`src/shared/webviewProtocol.ts`).** Every message is closed: the guards
 reject unknown types, unknown keys and oversized values.

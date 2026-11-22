@@ -31,8 +31,9 @@ export type LayoutOutcome =
   | {
       readonly status: 'failed';
       /** timeout: no result within LAYOUT_TIMEOUT_MS; workerFailed: the worker could not start or
-       * crashed; layoutError: ELK rejected the graph. */
-      readonly reason: 'timeout' | 'workerFailed' | 'layoutError';
+       * crashed; layoutError: ELK rejected the graph; tooLarge: the graph is too large for ELK
+       * (it ran out of stack). */
+      readonly reason: 'timeout' | 'workerFailed' | 'layoutError' | 'tooLarge';
       readonly message: string;
     };
 
@@ -262,7 +263,8 @@ export class LayoutClient {
           ? { status: 'done', graph: data.graph, layoutMs: data.layoutMs }
           : {
               status: 'failed',
-              reason: 'layoutError',
+              reason:
+                data.type === 'failed' && data.reason === 'tooLarge' ? 'tooLarge' : 'layoutError',
               message: data.type === 'failed' ? data.message : `Unexpected answer '${data.type}'.`,
             },
       );

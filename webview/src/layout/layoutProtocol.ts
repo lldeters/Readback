@@ -48,6 +48,11 @@ export interface FailedResponse {
   readonly type: 'failed';
   readonly id: number;
   readonly message: string;
+  /**
+   * tooLarge: ELK threw a RangeError, which means it ran out of the worker's stack (a chain of
+   * about 3,500 nodes in Chromium, ADR 018) or of another limit: the graph is too large for it.
+   */
+  readonly reason?: 'tooLarge';
 }
 
 export type LayoutWorkerResponse =
@@ -104,7 +109,10 @@ export function isLayoutWorkerResponse(value: unknown): value is LayoutWorkerRes
     case 'layoutResult':
       return isDuration(value.layoutMs) && isElkGraph(value.graph);
     case 'failed':
-      return typeof value.message === 'string';
+      return (
+        typeof value.message === 'string' &&
+        (value.reason === undefined || value.reason === 'tooLarge')
+      );
     default:
       return false;
   }

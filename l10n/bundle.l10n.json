@@ -103,6 +103,8 @@
   "Don't Allow": "Don't Allow",
   "The Python extension selected \"{0}\", which lies inside this workspace.": "The Python extension selected \"{0}\", which lies inside this workspace.",
   "Hearback will run this program to analyze your code. Only allow it if you trust the files in this workspace.": "Hearback will run this program to analyze your code. Only allow it if you trust the files in this workspace.",
+  "This graph is too large to lay out.": "This graph is too large to lay out.",
+  "Lower the setting hearback.graph.maxNodes to show a smaller part of it.": "Lower the setting hearback.graph.maxNodes to show a smaller part of it.",
   "Hearback could not display this view. See the Hearback log for details.": "Hearback could not display this view. See the Hearback log for details.",
   "Graph canvas": "Graph canvas",
   "Press Enter or Space to select a node.": "Press Enter or Space to select a node.",

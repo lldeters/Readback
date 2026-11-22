@@ -173,6 +173,39 @@ describe('serveLayouts', () => {
     expect(answer?.type === 'failed' ? answer.message.length : 0).toBe(MAX_WORKER_MESSAGE_LENGTH);
   });
 
+  it('reports a RangeError as a graph too large for ELK and keeps serving', async () => {
+    const { scope, posted, deliver } = fakeScope();
+    let calls = 0;
+    serveLayouts(
+      scope,
+      () => ({
+        layout: (graph) => {
+          calls += 1;
+          // ELK overflows the stack of a dedicated worker on long chains.
+          return calls === 1
+            ? Promise.reject(new RangeError('Maximum call stack size exceeded'))
+            : Promise.resolve(graph as never);
+        },
+      }),
+      () => 0,
+    );
+    deliver({ type: 'layout', id: 1, graph: GRAPH });
+    deliver({ type: 'layout', id: 2, graph: GRAPH });
+    await settle();
+    expect(posted[0]).toEqual({
+      type: 'failed',
+      id: 1,
+      message: 'RangeError: Maximum call stack size exceeded',
+      reason: 'tooLarge',
+    });
+    expect(posted[1]).toMatchObject({ type: 'layoutResult', id: 2 });
+    expect(posted.every((message) => isLayoutWorkerResponse(message))).toBe(true);
+    // Other errors carry no reason.
+    expect(isLayoutWorkerResponse({ type: 'failed', id: 1, message: 'x', reason: 'other' })).toBe(
+      false,
+    );
+  });
+
   it('fails every request when elkjs is missing from the blob', async () => {
     const { scope, posted, deliver } = fakeScope();
     serveLayouts(scope, undefined, () => 0);

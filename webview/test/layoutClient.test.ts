@@ -315,6 +315,29 @@ describe('LayoutClient', () => {
     expect(worker.terminated).toBe(false);
   });
 
+  it('reports a graph too large for ELK and keeps the worker', async () => {
+    const { client, starter } = setup();
+    const layout = track(client.layout(graph('chain')));
+    await tick();
+    const worker = onlyWorker(starter);
+    const request = worker.last('layout');
+    if (request) {
+      worker.answer(request, {
+        type: 'failed',
+        id: request.id,
+        message: 'RangeError: Maximum call stack size exceeded',
+        reason: 'tooLarge',
+      });
+    }
+    await tick();
+    expect(layout.outcome).toEqual({
+      status: 'failed',
+      reason: 'tooLarge',
+      message: 'RangeError: Maximum call stack size exceeded',
+    });
+    expect(worker.terminated).toBe(false);
+  });
+
   it('fails the running layout when the worker crashes and starts a new one for the next', async () => {
     const { client, starter, failed } = setup();
     const layout = track(client.layout(graph('a')));

@@ -175,6 +175,21 @@ describe('GraphLayoutController', () => {
     ]);
   });
 
+  it('marks a graph too large for ELK and reports it', async () => {
+    const { controller, reports, snapshots, pending } = setup();
+    controller.show(graphMessage(), 0);
+    pending[0]?.resolve({
+      status: 'failed',
+      reason: 'tooLarge',
+      message: 'RangeError: Maximum call stack size exceeded',
+    });
+    await settle();
+    expect(snapshots.at(-1)).toEqual({ status: 'failed', document: DOCUMENT, reason: 'tooLarge' });
+    expect(reports).toEqual([
+      { type: 'error', message: 'The layout failed: RangeError: Maximum call stack size exceeded' },
+    ]);
+  });
+
   it('leaves the report of a failed worker to the worker client', async () => {
     const { controller, reports, snapshots, pending } = setup();
     controller.show(graphMessage(), 0);

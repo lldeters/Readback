@@ -103,6 +103,8 @@
   "Don't Allow": "Nicht zulassen",
   "The Python extension selected \"{0}\", which lies inside this workspace.": "Die Python-Extension hat „{0}“ ausgewählt. Dieser Interpreter liegt in diesem Arbeitsbereich.",
   "Hearback will run this program to analyze your code. Only allow it if you trust the files in this workspace.": "Hearback führt dieses Programm aus, um Ihren Code zu analysieren. Lassen Sie es nur zu, wenn Sie den Dateien in diesem Arbeitsbereich vertrauen.",
+  "This graph is too large to lay out.": "Dieser Graph ist zu groß für die Layoutberechnung.",
+  "Lower the setting hearback.graph.maxNodes to show a smaller part of it.": "Verringern Sie die Einstellung hearback.graph.maxNodes, um einen kleineren Teil davon anzuzeigen.",
   "Hearback could not display this view. See the Hearback log for details.": "Hearback konnte diese Ansicht nicht anzeigen. Details stehen im Hearback-Protokoll.",
   "Graph canvas": "Zeichenfläche des Graphen",
   "Press Enter or Space to select a node.": "Drücken Sie die Eingabe- oder Leertaste, um einen Knoten auszuwählen.",

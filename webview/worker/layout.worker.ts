@@ -127,8 +127,13 @@ export function serveLayouts(
   const respond = (message: LayoutWorkerResponse): void => {
     scope.postMessage(message);
   };
-  const fail = (id: number, message: string): void => {
-    respond({ type: 'failed', id, message: truncate(message, MAX_WORKER_MESSAGE_LENGTH) });
+  const fail = (id: number, message: string, reason?: 'tooLarge'): void => {
+    respond({
+      type: 'failed',
+      id,
+      message: truncate(message, MAX_WORKER_MESSAGE_LENGTH),
+      ...(reason === undefined ? {} : { reason }),
+    });
   };
 
   const answer = async (request: LayoutWorkerRequest): Promise<void> => {
@@ -158,7 +163,9 @@ export function serveLayouts(
         }
       }
     } catch (error) {
-      fail(request.id, describeError(error));
+      // A RangeError: ELK ran out of stack (long chains in a dedicated worker) or another limit.
+      // The same ELK keeps working for smaller graphs.
+      fail(request.id, describeError(error), error instanceof RangeError ? 'tooLarge' : undefined);
     }
   };
 
