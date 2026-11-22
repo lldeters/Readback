@@ -39,7 +39,11 @@ async function loadCorpus(name: string): Promise<Corpus> {
   return module.default;
 }
 
-/** The worker's request loop in this thread, with the real ELK and the worker's own clock. */
+/**
+ * The worker's request loop in this thread, with the real ELK and the worker's own clock. Like a
+ * real worker, every request gets a fresh structured clone: ELK writes into its input ($H,
+ * coordinates, sections), so reusing one object would lay out an already laid-out graph.
+ */
 function workerInThisThread() {
   const listeners: ((event: MessageEvent<unknown>) => void)[] = [];
   const waiting = new Map<number, (response: LayoutWorkerResponse) => void>();
@@ -68,7 +72,7 @@ function workerInThisThread() {
       const id = nextId++;
       waiting.set(id, resolve);
       for (const listener of listeners) {
-        listener(new MessageEvent('message', { data: { ...request, id } }));
+        listener(new MessageEvent('message', { data: structuredClone({ ...request, id }) }));
       }
     });
 }
