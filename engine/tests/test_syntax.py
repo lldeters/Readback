@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import platform
 import sys
+import time
 import tokenize
 import warnings
 from pathlib import Path
@@ -276,6 +277,47 @@ def test_marker_scan_is_lenient_and_bounded() -> None:
     text = "x = 1\ntype X = int\n"
     assert syntax.scan_markers(text, last_line=1) == []
     assert len(syntax.scan_markers(text, last_line=2)) == 1
+
+
+# The subscript's logical line starts on line 2, its starred item is on line 4.
+SPLIT_SUBSCRIPT = "type X = int\nx = a[\n    1,\n    *b\n]\ny = 2\n"
+
+
+def test_the_rules_look_only_at_logical_lines_that_reach_the_first_line() -> None:
+    assert features(SPLIT_SUBSCRIPT) == [syntax.TYPE_ALIASES.name, syntax.VARIADIC_GENERICS.name]
+    found = syntax.scan_markers(SPLIT_SUBSCRIPT, first_line=4)
+    assert [(m.feature, m.line) for m in found] == [(syntax.VARIADIC_GENERICS, 4)]
+    assert syntax.scan_markers(SPLIT_SUBSCRIPT, first_line=6) == []
+
+
+def test_detect_finds_a_marker_whose_logical_line_starts_earlier() -> None:
+    found = syntax.detect(SPLIT_SUBSCRIPT, error("invalid syntax", 4, 5, 4, 6), running=(3, 10))
+    assert found is not None
+    assert (found.feature, found.line) == (syntax.VARIADIC_GENERICS, 4)
+
+
+def broken_handlers(functions: int) -> str:
+    """A file with a try statement every 6 lines and a syntax error at its end."""
+    block = "def f{i}(x):\n    try:\n        return g(x)\n    except ValueError:\n        return None\n\n"
+    return "".join(block.format(i=i) for i in range(functions)) + "def broken(:\n    pass\n"
+
+
+@pytest.mark.perf
+def test_the_marker_scan_of_a_large_broken_file_is_linear() -> None:
+    """Four times the text takes about four times as long; copying the remaining tokens for each
+    except clause took 16 times as long (338 KiB: 1.85 s against 0.12 s for a valid parse)."""
+
+    def seconds(text: str) -> float:
+        best = float("inf")
+        for _ in range(3):
+            started = time.perf_counter()
+            parsed = source.parse("/w/a.py", text)
+            best = min(best, time.perf_counter() - started)
+            assert only_diagnostic(parsed)["code"] == "syntax-error"
+        return best
+
+    small, large = seconds(broken_handlers(2_000)), seconds(broken_handlers(8_000))
+    assert large < 8 * small, (small, large)
 
 
 # --- detect() with a given error, independent of the running version ---------------------------

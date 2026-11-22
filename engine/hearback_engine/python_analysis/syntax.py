@@ -112,7 +112,8 @@ def _detect(text: str, error: SyntaxError, running: tuple[int, int]) -> Marker |
         column = max((error.offset or 1) - 1, 0)
         end_column = max((error.end_offset or 0) - 1, column)
         return Marker(feature, first, column, last, end_column)
-    markers = [m for m in scan_markers(text, last_line=last) if m.feature.version > running]
+    scanned = scan_markers(text, first_line=first - 1, last_line=last)
+    markers = [m for m in scanned if m.feature.version > running]
     # The parser may stop on the line after the construct, e.g. when a block is missing.
     found = [m for m in markers if first <= m.line <= last] or [
         m for m in markers if m.line == first - 1
@@ -135,18 +136,28 @@ _CLOSING: Final = frozenset({")", "]", "}"})
 _TEMPLATE_PREFIXES: Final = frozenset({"t", "T", "tr", "tR", "Tr", "TR", "rt", "rT", "Rt", "RT"})
 
 
-def scan_markers(text: str, *, last_line: int | None = None) -> list[Marker]:
+def scan_markers(
+    text: str, *, first_line: int | None = None, last_line: int | None = None
+) -> list[Marker]:
     """The markers of newer features in the tokens of ``text`` (LF line breaks only).
 
     Lenient: tokenizing stops at the first tokenizer error and keeps the tokens before it. Only
-    the lines up to ``last_line`` are read, so the cost stays bounded by the place of the error.
+    the lines up to ``last_line`` are read, so the cost stays bounded by the place of the error,
+    and the rules look only at the logical lines that reach ``first_line`` or beyond: every rule
+    stays inside one logical line, so the others cannot hold a marker on those lines.
     """
     tokens = _significant_tokens(text, last_line)
     found: list[Marker] = []
+    start = 0  # the first token of the current logical line
     for index, token in enumerate(tokens):
-        rule = _RULES.get(token.string)
-        if rule is not None:
-            found.extend(rule(tokens, index))
+        if token.type not in _LOGICAL_LINE_END and index + 1 < len(tokens):
+            continue
+        if first_line is None or token.end[0] >= first_line:
+            for position in range(start, index + 1):
+                rule = _RULES.get(tokens[position].string)
+                if rule is not None:
+                    found.extend(rule(tokens, position))
+        start = index + 1
     return found
 
 
@@ -190,7 +201,8 @@ def _starts_statement(tokens: Tokens, index: int) -> bool:
 def _brackets_hold(tokens: Tokens, start: int, wanted: str) -> bool:
     """True if the bracket opened at ``start`` holds ``wanted`` at its own level."""
     depth = 0
-    for token in tokens[start:]:
+    for position in range(start, len(tokens)):  # no slice: a copy per rule would be quadratic
+        token = tokens[position]
         if _is_op(token, *_OPENING):
             depth += 1
         elif _is_op(token, *_CLOSING):
@@ -210,7 +222,8 @@ def _except(tokens: Tokens, index: int) -> Iterator[Marker]:
     if _is_op(following, "*"):
         yield _marker(EXCEPT_STAR, token, following)
     depth, comma = 0, False
-    for current in tokens[index + 1 :]:
+    for position in range(index + 1, len(tokens)):
+        current = tokens[position]
         if _is_op(current, *_OPENING):
             depth += 1
         elif _is_op(current, *_CLOSING):
