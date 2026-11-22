@@ -3,17 +3,20 @@ import type { ELKConstructorArguments, ElkNode } from 'elkjs/lib/elk-api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_WORKER_MESSAGE_LENGTH,
+  isCspViolationNotice,
   isLayoutWorkerResponse,
   type LayoutWorkerResponse,
 } from '../src/layout/layoutProtocol';
 import {
   ELK_ARGUMENTS,
+  forwardCspViolations,
   serveLayouts,
   stripLayout,
   warmUpGraphs,
   type CreateLayoutEngine,
   type LayoutEngine,
   type LayoutWorkerScope,
+  type ViolationScope,
 } from '../worker/layout.worker';
 
 /** A worker scope that records answers; deliver() dispatches like the worker's message event. */
@@ -317,6 +320,34 @@ describe('serveLayouts', () => {
       ['b', 'number', 'number'],
     ]);
     expect(graph?.edges?.[0]?.sections?.[0]?.startPoint).toBeDefined();
+  });
+});
+
+describe('forwardCspViolations', () => {
+  it('posts every violation of the worker scope to the page, with bounded texts', () => {
+    const listeners: Parameters<ViolationScope['addEventListener']>[1][] = [];
+    const posted: unknown[] = [];
+    forwardCspViolations({
+      addEventListener: (type, listener) => {
+        expect(type).toBe('securitypolicyviolation');
+        listeners.push(listener);
+      },
+      postMessage: (message) => {
+        posted.push(message);
+      },
+    });
+    expect(listeners).toHaveLength(1);
+    listeners[0]?.({ violatedDirective: 'script-src', blockedURI: 'eval' });
+    listeners[0]?.({ violatedDirective: 'connect-src', blockedURI: `data:${'x'.repeat(5000)}` });
+    expect(posted[0]).toEqual({
+      type: 'cspViolation',
+      directive: 'script-src',
+      blockedUri: 'eval',
+    });
+    expect((posted[1] as { blockedUri: string }).blockedUri).toHaveLength(
+      MAX_WORKER_MESSAGE_LENGTH,
+    );
+    expect(posted.every((message) => isCspViolationNotice(message))).toBe(true);
   });
 });
 

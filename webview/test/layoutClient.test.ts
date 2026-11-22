@@ -411,6 +411,26 @@ describe('LayoutClient', () => {
     expect(failed).toHaveBeenCalledExactlyOnceWith('Error: starter bug');
   });
 
+  it('passes on CSP violations of the worker without disturbing the layout', async () => {
+    const starter = fakeWorkerStarter({ autoAnswer: false });
+    const violations: unknown[] = [];
+    const client = new LayoutClient({
+      startWorker: starter,
+      onCspViolation: (violation) => violations.push(violation),
+    });
+    const layout = track(client.layout(graph('a')));
+    await tick();
+    const worker = onlyWorker(starter);
+    const notice = { type: 'cspViolation', directive: 'script-src', blockedUri: 'eval' };
+    worker.handlers.onMessage(notice);
+    worker.handlers.onMessage({ type: 'cspViolation', directive: 7 });
+    expect(violations).toEqual([notice]);
+    worker.answer(worker.last('layout') ?? { type: 'ping', id: 0 });
+    await tick();
+    expect(layout.outcome).toMatchObject({ status: 'done' });
+    client.dispose();
+  });
+
   it('ignores answers of a replaced worker, unknown ids and malformed answers', async () => {
     const { client, starter } = setup();
     const layout = track(client.layout(graph('a')));

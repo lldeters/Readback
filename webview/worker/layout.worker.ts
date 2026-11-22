@@ -11,6 +11,7 @@ import { BASE_LAYOUT_OPTIONS, VIEW_LAYOUT_OPTIONS } from '../src/graph/elk/optio
 import {
   MAX_WORKER_MESSAGE_LENGTH,
   isLayoutWorkerRequest,
+  type CspViolationNotice,
   type LayoutWorkerRequest,
   type LayoutWorkerResponse,
 } from '../src/layout/layoutProtocol';
@@ -22,6 +23,31 @@ export interface LayoutWorkerScope {
   onmessage: unknown;
   addEventListener(type: 'message', listener: (event: MessageEvent<unknown>) => void): void;
   postMessage(message: LayoutWorkerResponse): void;
+}
+
+/** The part of the worker scope that reports Content Security Policy violations. */
+export interface ViolationScope {
+  addEventListener(
+    type: 'securitypolicyviolation',
+    listener: (
+      event: Pick<SecurityPolicyViolationEvent, 'violatedDirective' | 'blockedURI'>,
+    ) => void,
+  ): void;
+  postMessage(message: CspViolationNotice): void;
+}
+
+/**
+ * Forwards the worker's CSP violations to the page. They fire only on the worker's global scope,
+ * so the page's own listener never sees them; the page passes them on to the host like its own.
+ */
+export function forwardCspViolations(scope: ViolationScope): void {
+  scope.addEventListener('securitypolicyviolation', (event) => {
+    scope.postMessage({
+      type: 'cspViolation',
+      directive: truncate(event.violatedDirective, MAX_WORKER_MESSAGE_LENGTH),
+      blockedUri: truncate(event.blockedURI, MAX_WORKER_MESSAGE_LENGTH),
+    });
+  });
 }
 
 /** What the service needs from ELK. */
@@ -189,6 +215,9 @@ function globalElk(): ElkConstructor | undefined {
 
 // Only a real worker serves; the page and the tests import this module for its functions.
 if ('WorkerGlobalScope' in globalThis) {
+  // Violation events are queued as tasks, so this also sees those of elk.bundled.js, which ran
+  // first in the blob.
+  forwardCspViolations(self);
   // The worker's global scope (the page's DOM types, which tests compile with, call it a Window).
   const scope = self as unknown as LayoutWorkerScope;
   const Elk = globalElk();

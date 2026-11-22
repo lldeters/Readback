@@ -2,7 +2,7 @@
 // elk.bundled.js and Hearback's layout.worker.js, join them into one blob, start a classic worker
 // from its blob: URL and wait for the first answer. The worker then stays alive; the layout
 // client (layout/layoutClient.ts) owns it.
-import type { LayoutWorkerRequest } from './layout/layoutProtocol';
+import { isCspViolationNotice, type LayoutWorkerRequest } from './layout/layoutProtocol';
 import { describeError } from './text';
 
 /** How long the start (both downloads, ELK's construction, the first answer) may take. */
@@ -182,7 +182,8 @@ export function startLayoutWorker(
       const createdAt = env.now();
       worker = env.createWorker(scriptUrl, {
         onMessage: (data) => {
-          if (isStarted()) {
+          // A CSP violation can arrive before the first answer, while elk.bundled.js loads.
+          if (isStarted() || isCspViolationNotice(data)) {
             handlers.onMessage(data);
           } else if (answers(data, id, 'pong') && worker !== undefined) {
             settle({ ok: true, worker, roundTripMs: Math.max(0, env.now() - createdAt) });

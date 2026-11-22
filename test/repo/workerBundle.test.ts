@@ -99,9 +99,18 @@ describe('the webview bundle', () => {
   });
 });
 
-/** A classic worker's global scope in a vm context: self, its message event and postMessage. */
+interface ViolationEvent {
+  readonly violatedDirective: string;
+  readonly blockedURI: string;
+}
+
+/**
+ * A classic worker's global scope in a vm context: self, its message and securitypolicyviolation
+ * events and postMessage.
+ */
 function workerScope(globals: Record<string, unknown> = {}) {
   const listeners: ((event: { data: unknown }) => void)[] = [];
+  const violationListeners: ((event: ViolationEvent) => void)[] = [];
   const posted: unknown[] = [];
   const scope: Record<string, unknown> = {
     setTimeout,
@@ -111,9 +120,11 @@ function workerScope(globals: Record<string, unknown> = {}) {
     WorkerGlobalScope: function WorkerGlobalScope() {
       // Only its existence matters: the worker serves when it finds it.
     },
-    addEventListener: (type: string, listener: (event: { data: unknown }) => void) => {
+    addEventListener: (type: string, listener: (event: unknown) => void) => {
       if (type === 'message') {
         listeners.push(listener);
+      } else if (type === 'securitypolicyviolation') {
+        violationListeners.push(listener);
       }
     },
     postMessage: (message: unknown) => {
@@ -137,7 +148,13 @@ function workerScope(globals: Record<string, unknown> = {}) {
       listener({ data });
     }
   };
-  return { scope, context, posted, deliver };
+  /** Fires a Content Security Policy violation at the scope, as a browser does in a worker. */
+  const violate = (event: ViolationEvent): void => {
+    for (const listener of violationListeners) {
+      listener(event);
+    }
+  };
+  return { scope, context, posted, deliver, violate };
 }
 
 async function until(condition: () => boolean, timeoutMs = 20_000): Promise<void> {
@@ -151,6 +168,13 @@ async function until(condition: () => boolean, timeoutMs = 20_000): Promise<void
 }
 
 describe('the worker in a worker scope', () => {
+  it('forwards the CSP violations of its scope, which the page cannot see itself', () => {
+    const { context, posted, violate } = workerScope();
+    vm.runInContext(`${elkSource}${SEPARATOR}${bundles.production.code}`, context);
+    violate({ violatedDirective: 'script-src', blockedURI: 'eval' });
+    expect(posted).toEqual([{ type: 'cspViolation', directive: 'script-src', blockedUri: 'eval' }]);
+  });
+
   it('constructs ELK for the layered algorithm only, without worker options', () => {
     const calls: unknown[] = [];
     const { context, scope } = workerScope({

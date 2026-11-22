@@ -72,6 +72,14 @@ export function bootstrap({
       onWorkerError: (message) => {
         host.postMessage({ type: 'workerError', message: truncate(message) });
       },
+      // Reported like the page's own violations (diagnostics.ts).
+      onCspViolation: ({ directive, blockedUri }) => {
+        host.postMessage({
+          type: 'cspViolation',
+          directive: truncate(directive),
+          blockedUri: truncate(blockedUri),
+        });
+      },
     });
     const layout = new GraphLayoutController({
       client,

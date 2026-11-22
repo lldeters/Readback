@@ -1,11 +1,12 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WebviewBootData } from '../../src/shared/webviewProtocol';
+import { isWebviewToHostMessage, type WebviewBootData } from '../../src/shared/webviewProtocol';
 import { BOOT_ELEMENT_ID } from '../src/bootData';
 import { ROOT_ELEMENT_ID, bootstrap, type RunningWebview } from '../src/bootstrap';
 import { STYLESHEET_MARKER } from '../src/diagnostics';
 import { SAVED_STATE_VERSION } from '../src/state/viewState';
+import { MAX_REPORTED_LENGTH } from '../src/text';
 import type { StartLayoutWorker, WorkerScripts } from '../src/workerCheck';
 import { FakeHost, bootData, fakeWorkerStarter, graphMessage, postFromHost } from './fakes';
 
@@ -200,6 +201,26 @@ describe('bootstrap', () => {
     expect(host.ofType('cspViolation')).toEqual([
       { type: 'cspViolation', directive: 'worker-src', blockedUri: 'blob' },
     ]);
+  });
+
+  it('reports CSP violations of the layout worker like its own', async () => {
+    preparePage(bootData());
+    await start();
+    act(() => {
+      postFromHost(graphMessage());
+    });
+    await waitFor(() => {
+      expect(starter.workers).toHaveLength(1);
+    });
+    starter.workers[0]?.handlers.onMessage({
+      type: 'cspViolation',
+      directive: 'script-src',
+      blockedUri: 'x'.repeat(5000),
+    });
+    const [violation] = host.ofType('cspViolation');
+    expect(violation?.directive).toBe('script-src');
+    expect(violation?.blockedUri).toHaveLength(MAX_REPORTED_LENGTH);
+    expect(isWebviewToHostMessage(violation)).toBe(true);
   });
 
   it('replaces a crashed view with the error message and reports the error', async () => {

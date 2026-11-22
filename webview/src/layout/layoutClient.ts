@@ -13,7 +13,12 @@
 import type { ElkNode } from 'elkjs/lib/elk-api';
 import { describeError } from '../text';
 import type { StartLayoutWorker, WorkerConnection, WorkerStartResult } from '../workerCheck';
-import { isLayoutWorkerResponse, type LayoutWorkerRequest } from './layoutProtocol';
+import {
+  isCspViolationNotice,
+  isLayoutWorkerResponse,
+  type CspViolationNotice,
+  type LayoutWorkerRequest,
+} from './layoutProtocol';
 
 /**
  * A layout that runs longer fails and gets the worker restarted; a warm-up that runs longer is
@@ -46,6 +51,8 @@ export interface LayoutClientOptions {
   readonly onWorkerReady?: (roundTripMs: number) => void;
   /** A worker could not start or failed; the message is for the host's log. */
   readonly onWorkerError?: (message: string) => void;
+  /** The Content Security Policy blocked something in the worker. */
+  readonly onCspViolation?: (violation: CspViolationNotice) => void;
 }
 
 interface PendingLayout {
@@ -245,6 +252,10 @@ export class LayoutClient {
   }
 
   private received(data: unknown): void {
+    if (isCspViolationNotice(data)) {
+      this.options.onCspViolation?.(data);
+      return;
+    }
     const job = this.active;
     if (job === undefined || !isLayoutWorkerResponse(data)) {
       return;

@@ -19,7 +19,15 @@ const ELK_TEXT = 'self.ELK = function ELK() {};';
 const WORKER_TEXT = 'self.addEventListener("message", () => {});';
 
 type Behaviour =
-  'answer' | 'answer-after-noise' | 'refuse' | 'fail' | 'fail-during-creation' | 'silent';
+  | 'answer'
+  | 'answer-after-noise'
+  | 'answer-after-violation'
+  | 'refuse'
+  | 'fail'
+  | 'fail-during-creation'
+  | 'silent';
+
+const VIOLATION = { type: 'cspViolation', directive: 'script-src', blockedUri: 'eval' } as const;
 
 /** Stands in for a started worker; answering ones answer the ping with a pong. */
 class FakeWorker implements WorkerConnection {
@@ -46,6 +54,10 @@ class FakeWorker implements WorkerConnection {
           this.handlers.onMessage({ type: 'pong', id: message.id });
           break;
         case 'answer':
+          this.handlers.onMessage({ type: 'pong', id: message.id });
+          break;
+        case 'answer-after-violation':
+          this.handlers.onMessage(VIOLATION);
           this.handlers.onMessage({ type: 'pong', id: message.id });
           break;
         case 'refuse':
@@ -172,6 +184,15 @@ describe('startLayoutWorker', () => {
       ok: true,
     });
     expect(received.onMessage).not.toHaveBeenCalled();
+  });
+
+  it('passes on a CSP violation that the worker reports before its first answer', async () => {
+    const fake = fakeEnvironment({ behaviour: 'answer-after-violation' });
+    const received = handlers();
+    await expect(startLayoutWorker(SCRIPTS, received, fake.env)).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(received.onMessage).toHaveBeenCalledExactlyOnceWith(VIOLATION);
   });
 
   it('uses a new ping id for every start', async () => {

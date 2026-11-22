@@ -58,6 +58,16 @@ export interface FailedResponse {
 export type LayoutWorkerResponse =
   PongResponse | WarmedUpResponse | LayoutResultResponse | FailedResponse;
 
+/**
+ * Sent on its own, not as an answer, when the Content Security Policy blocks something in the
+ * worker. Violations fire only on the worker's global scope, so the page sees them only this way.
+ */
+export interface CspViolationNotice {
+  readonly type: 'cspViolation';
+  readonly directive: string;
+  readonly blockedUri: string;
+}
+
 /** Longest error text the worker reports. */
 export const MAX_WORKER_MESSAGE_LENGTH = 1000;
 
@@ -94,6 +104,16 @@ export function isLayoutWorkerRequest(value: unknown): value is LayoutWorkerRequ
     default:
       return false;
   }
+}
+
+/** Guard for a CSP violation that the worker forwards. */
+export function isCspViolationNotice(value: unknown): value is CspViolationNotice {
+  return (
+    isRecord(value) &&
+    value.type === 'cspViolation' &&
+    typeof value.directive === 'string' &&
+    typeof value.blockedUri === 'string'
+  );
 }
 
 /** Guard for what the page receives from the worker. */

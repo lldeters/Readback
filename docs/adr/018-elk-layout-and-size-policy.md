@@ -69,7 +69,10 @@ answer. The worker constructs `new ELK({ algorithms: ['layered'] })` without `wo
 `workerFactory`, then sets `self.onmessage = null`. It serves `ping`, `warmUp` and `layout{id}` one
 at a time, measures `layoutMs` around `elk.layout()`, and returns the result without `$H` and
 without the input's `layoutOptions`. Without the elkjs part it answers every request with
-`failed`.
+`failed`. Content Security Policy violations inside the worker fire only on its global scope, where
+the page's listener cannot see them (an `eval` in a blob worker under the webview's policy reached
+only the worker's own listener), so the worker forwards each as a `cspViolation` notice, and the
+page reports it to the host like its own.
 
 **Lifecycle (`webview/src/layout/layoutClient.ts`).**
 
