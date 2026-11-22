@@ -359,8 +359,20 @@ class ImportTable:
 def collect_imports(tree: ast.Module, module: ModuleName) -> ImportTable:
     """The import bindings of a module, nested scopes included."""
     collector = _ImportCollector(module)
-    collector.block(tree.body, tree, frozenset(), (), in_function=False)
+    collector.collect(tree)
     return ImportTable(collector.bindings, collector.all_names())
+
+
+@dataclass(frozen=True, slots=True)
+class _Pending:
+    """Statements still to visit: ``body`` from ``index`` on, and what holds for their imports."""
+
+    body: Sequence[ast.stmt]
+    index: int
+    scope: ScopeNode
+    flags: frozenset[ImportFlag]
+    branch: Branch
+    in_function: bool
 
 
 class _ImportCollector:
@@ -373,29 +385,39 @@ class _ImportCollector:
     def all_names(self) -> list[str] | None:
         return None if self._all_dynamic else self._all
 
-    def block(
-        self,
-        body: Sequence[ast.stmt],
-        scope: ScopeNode,
-        flags: frozenset[ImportFlag],
-        branch: Branch,
-        *,
-        in_function: bool,
-    ) -> None:
-        for statement in body:
-            if isinstance(statement, (ast.Import, ast.ImportFrom)):
-                self.imports(statement, scope, flags, branch)
-            elif isinstance(statement, FUNCTION_TYPES):
-                inner = (flags - _CONDITIONAL) | _DEFERRED
-                self.block(statement.body, statement, inner, (), in_function=True)
-            elif isinstance(statement, ast.ClassDef):
-                self.block(statement.body, statement, flags, (), in_function=in_function)
-            else:
-                if isinstance(scope, ast.Module):
-                    self.dunder_all(statement)
-                for key, inner_body, inner_flags in _branches(statement, flags, in_function):
-                    path = (*branch, (statement, key))
-                    self.block(inner_body, scope, inner_flags, path, in_function=in_function)
+    def collect(self, tree: ast.Module) -> None:
+        """Visit every statement in source order. The walk keeps its own stack: an elif chain
+        nests each If node in the orelse of the one before, without the indentation limit that
+        bounds every other nesting, and a recursive walk would exceed the recursion limit."""
+        stack = [_Pending(tree.body, 0, tree, frozenset(), (), in_function=False)]
+        while stack:
+            pending = stack.pop()
+            if pending.index >= len(pending.body):
+                continue
+            statement = pending.body[pending.index]
+            if pending.index + 1 < len(pending.body):
+                stack.append(replace(pending, index=pending.index + 1))
+            stack.extend(reversed(self._visit(statement, pending)))
+
+    def _visit(self, statement: ast.stmt, where: _Pending) -> list[_Pending]:
+        """Record what ``statement`` imports or adds to ``__all__``; returns the blocks nested in
+        it, in source order."""
+        if isinstance(statement, (ast.Import, ast.ImportFrom)):
+            self.imports(statement, where.scope, where.flags, where.branch)
+            return []
+        if isinstance(statement, FUNCTION_TYPES):
+            flags = (where.flags - _CONDITIONAL) | _DEFERRED
+            return [_Pending(statement.body, 0, statement, flags, (), in_function=True)]
+        if isinstance(statement, ast.ClassDef):
+            return [_Pending(statement.body, 0, statement, where.flags, (), where.in_function)]
+        if isinstance(where.scope, ast.Module):
+            self.dunder_all(statement)
+        return [
+            replace(
+                where, body=body, index=0, flags=flags, branch=(*where.branch, (statement, key))
+            )
+            for key, body, flags in _branches(statement, where.flags, where.in_function)
+        ]
 
     def imports(
         self,

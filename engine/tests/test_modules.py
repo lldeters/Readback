@@ -287,6 +287,37 @@ def test_import_flags() -> None:
     }
 
 
+# Branches of an elif chain that every supported Python parses inside pytest (3.11 stops near
+# 2,990 at the top of the stack) and that still nest deeper than the recursion limit of 1,000.
+LONG_CHAIN = 2_500
+
+
+def test_an_elif_chain_in_a_function_needs_no_recursion() -> None:
+    text = (
+        "def f(x):\n    if x == 0:\n        return 0\n"
+        + "".join(f"    elif x == {i}:\n        return {i}\n" for i in range(1, LONG_CHAIN))
+        + "    import os\nimport json\n"
+    )
+    module = module_of(text)
+    assert [s.id for s in module.symbols] == ["py:m", "py:m.f"]
+    assert flags(text) == {"os": ["deferred"], "json": []}
+
+
+def test_an_elif_chain_of_imports_needs_no_recursion() -> None:
+    text = (
+        "if x == 0:\n    import a0\n"
+        + "".join(f"elif x == {i}:\n    import a{i}\n" for i in range(1, LONG_CHAIN))
+        + "else:\n    __all__ = ['a0']\n"
+    )
+    module = module_of(text)
+    names = [binding.name for binding in module.imports.bindings]
+    assert names == [f"a{i}" for i in range(LONG_CHAIN)]
+    assert all(binding.conditional for binding in module.imports.bindings)
+    deepest = module.imports.bindings[-1].branch
+    assert len(deepest) == LONG_CHAIN
+    assert module.imports.all_names == ("a0",)  # found in the innermost else block
+
+
 @pytest.mark.skipif(sys.version_info < (3, 15), reason="lazy imports need Python 3.15")
 def test_lazy_imports() -> None:
     assert flags("lazy import json\nlazy from os import path\n") == {
