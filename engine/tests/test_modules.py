@@ -15,7 +15,7 @@ import support
 
 from hearback_engine import graph
 from hearback_engine.cache import SourceCache
-from hearback_engine.python_analysis import modules, source
+from hearback_engine.python_analysis import modules, source, symbols
 from hearback_engine.python_analysis.modules import (
     ModuleMap,
     ModuleName,
@@ -801,6 +801,176 @@ def test_names_in_property_accessors_use_their_own_scope() -> None:
 def test_type_parameters_of_a_generic_class_are_values_in_its_methods() -> None:
     found, module = single("class Box[T]:\n    def get(self) -> T:\n        return T\n")
     assert at(found, module, "py:m.Box.get", "T").kind == "value"
+
+
+def calls(found: Resolver, module: modules.Module, scope: str) -> dict[str, tuple[Any, ...]]:
+    """The calls in the code of ``scope``, as WP06 finds them: each callee as written, with its
+    target's kind and id, its confidence and its reason code."""
+    symbol = module.symbols.get(scope)
+    assert symbol is not None, scope
+    found_calls: dict[str, tuple[Any, ...]] = {}
+    for part in symbol.nodes:
+        for node, inner in symbols.scope_code(part):
+            if isinstance(node, ast.Call) and (name := symbols.dotted(node.func)) is not None:
+                target = found.resolve_dotted(module, symbol, name, node=part, inner=inner)
+                code = None if target.reason is None else target.reason.code
+                found_calls[name] = (target.kind, target.id, target.confidence, code)
+    return found_calls
+
+
+LOCAL = ("value", None, "certain", "local-value")
+HELPER = ("symbol", "py:m.helper", "certain", None)
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("return [helper() for helper in items]", {"helper": LOCAL}),
+        ("return {helper() for helper in items}", {"helper": LOCAL}),
+        ("return {helper: helper() for helper in items}", {"helper": LOCAL}),
+        ("return list(helper() for helper in items)", {"list": ("builtin",), "helper": LOCAL}),
+        (
+            "return list(map(lambda helper: helper(), items))",
+            {"list": ("builtin",), "map": ("builtin",), "helper": LOCAL},
+        ),
+        ("return [[cell() for cell in row] for row in items]", {"cell": LOCAL}),
+        ("return [row() for row in items for cell in row]", {"row": LOCAL}),
+        ("return [(a, b)() for a, (b, *c) in items]", {}),
+        # The first iterable and a lambda's defaults run outside them.
+        ("return [x for x in helper()]", {"helper": HELPER}),
+        ("return [x for helper in items for x in helper()]", {"helper": LOCAL}),
+        ("return lambda f=helper(): f()", {"helper": HELPER, "f": LOCAL}),
+        ("return lambda: [(helper := g) for g in items] and helper()", {"helper": LOCAL}),
+        # A loop variable that shadows nothing is a value too, not an undefined name.
+        ("return [fn() for fn in items]", {"fn": LOCAL}),
+    ],
+)
+def test_lambdas_and_comprehensions_bind_their_own_names(
+    body: str, expected: dict[str, tuple[Any, ...]]
+) -> None:
+    found, module = single(f"def helper(): pass\ndef run(items):\n    {body}\n")
+    found_calls = calls(found, module, "py:m.run")
+    assert {name: found_calls[name][: len(value)] for name, value in expected.items()} == expected
+    assert set(found_calls) == set(expected)
+
+
+def test_a_comprehension_variable_shadows_an_import() -> None:
+    found, module = single(
+        "import json\ndef run(rows):\n    return [json.dumps(r) for json in rows], json.dumps(rows)\n"
+    )
+    symbol = module.symbols.get("py:m.run")
+    assert symbol is not None
+    targets = [
+        found.resolve_dotted(module, symbol, "json.dumps", inner=inner)
+        for node, inner in symbols.scope_code(symbol.node)
+        if isinstance(node, ast.Call)
+    ]
+    assert [(t.kind, t.name, t.id) for t in targets] == [
+        ("value", "json.dumps", None),
+        ("external", "json.dumps", "py:json"),
+    ]
+
+
+def test_code_inside_a_class_body_lambda_or_comprehension_skips_the_class() -> None:
+    found, module = single(
+        "def helper(): pass\n"
+        "class C:\n    helper = staticmethod(print)\n    items = [1]\n"
+        "    first = [x for x in items]\n    copied = [helper() for _ in items]\n"
+        "    later = lambda: helper()\n    own = helper()\n"
+    )
+    cls = module.symbols.get("py:m.C")
+    assert cls is not None
+    seen: dict[str, list[tuple[str, str | None, bool]]] = {}
+    for node, inner in symbols.scope_code(cls.node):
+        if isinstance(node, ast.Name) and node.id in ("items", "helper"):
+            target = found.resolve_name(module, cls, node.id, inner=inner)
+            seen.setdefault(node.id, []).append((target.kind, target.id, bool(inner)))
+    attribute = ("attribute", "py:m.C.helper", False)
+    assert seen["helper"][0] == attribute  # helper = staticmethod(print), the assignment
+    assert seen["helper"][1:] == [("symbol", "py:m.helper", True)] * 2 + [attribute]
+    assert seen["items"] == [("attribute", "py:m.C.items", False)] * 3
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="type parameters need Python 3.12")
+def test_the_bases_of_a_generic_class_see_its_type_parameters() -> None:
+    found, module = single("class Base: pass\nclass Box[T](Base, meta=T): pass\n")
+    bases = [
+        (node.id, found.resolve_name(module, module.symbols.module, node.id, inner=inner).kind)
+        for node, inner in symbols.scope_code(module.tree)
+        if isinstance(node, ast.Name) and node.id in ("Base", "T")
+    ]
+    assert bases == [("Base", "symbol"), ("T", "value")]
+
+
+def test_the_code_of_a_scope_and_its_inner_scopes() -> None:
+    tree = ast.parse(
+        "@deco(a)\ndef f(x: ann = default, *, y=kw) -> ret:\n    hidden()\n"
+        "class K(base, metaclass=meta):\n    inside()\n"
+        "v: annotation = value\n"
+        "w = [elt for t in first if cond for u in second]\n"
+        "z = lambda p=d: body\n"
+    )
+    found = {
+        node.id: [type(scope).__name__ for scope in inner]
+        for node, inner in symbols.scope_code(tree)
+        if isinstance(node, ast.Name)
+    }
+    assert found == {
+        "deco": [],
+        "a": [],
+        "default": [],
+        "kw": [],
+        "base": [],
+        "meta": [],
+        "v": [],
+        "value": [],
+        "w": [],
+        "elt": ["ListComp"],
+        "t": ["ListComp"],
+        "first": [],
+        "cond": ["ListComp"],
+        "u": ["ListComp"],
+        "second": ["ListComp"],
+        "z": [],
+        "d": [],
+        "body": ["Lambda"],
+    }
+
+
+def test_the_code_of_a_scope_needs_no_recursion() -> None:
+    text = "def f(a):\n    x = [" + " + ".join(["a"] * 2_500) + " for a in b]\n"
+    tree = source.parse("/w/m.py", text).tree
+    assert tree is not None
+    function = tree.body[0]
+    assert isinstance(function, ast.FunctionDef)
+    names = [node for node, inner in symbols.scope_code(function) if isinstance(node, ast.Name)]
+    assert len(names) == 2_500 + 3  # a x 2,500, the target a, the iterable b and x
+
+
+@pytest.mark.skipif(sys.version_info < (3, 15), reason="unpacking in comprehensions needs 3.15")
+def test_a_dict_comprehension_that_unpacks() -> None:
+    tree = source.parse("/w/m.py", "x = {**d for d in ds}\n").tree
+    assert tree is not None
+    names = [
+        (node.id, len(inner))
+        for node, inner in symbols.scope_code(tree)
+        if isinstance(node, ast.Name)
+    ]
+    assert names == [("x", 0), ("d", 1), ("d", 1), ("ds", 0)]
+
+
+def test_walrus_targets_in_a_lambda_bind_in_the_lambda() -> None:
+    names = symbols.scope_names(
+        function_node("def f():\n    [(lambda: (y := 1)) for _ in z]\n    [(w := 2) for _ in z]\n")
+    )
+    assert "w" in names.bound
+    assert "y" not in names.bound
+
+
+def function_node(text: str) -> ast.FunctionDef:
+    node = ast.parse(text).body[0]
+    assert isinstance(node, ast.FunctionDef)
+    return node
 
 
 # --- Class members ----------------------------------------------------------------------------

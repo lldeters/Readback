@@ -193,6 +193,15 @@ Spec 6.1.3 exactly (D05). The engine never imports or runs any code it resolves.
    then in the enclosing function scopes (class scopes are visible only to the code directly in
    their body, as in Python; `global` and `nonlocal` are honored), then in the module. A
    parameter or local variable shadows a module-level definition and is a value of unknown type.
+   Lambdas and comprehensions are scopes of their own although they are no symbols: their
+   parameters and loop variables come first and are values, a comprehension's first iterable and
+   a lambda's defaults are evaluated outside them, and code inside them does not see the class
+   scope around them. `symbols.scope_code()` walks the code of a scope, with the lambdas and
+   comprehensions around each node, which `Resolver.resolve_name()` takes as `inner`; the
+   analyses find their call sites with it, so they cannot miss a scope. It counts a nested
+   definition's decorators, defaults, bases and keywords for the enclosing scope, as Python
+   evaluates them there, leaves out annotations, and lets the bases and keywords of a generic
+   class see its type parameters (PEP 695).
    Receivers and `super()` resolve along the C3 MRO, which the class anatomy adds through
    `Resolver.inherited_member()`.
 2. **Workspace imports: certain.** Aliases, from-imports of names and of submodules, and

@@ -526,10 +526,16 @@ def _bound_by(item: ast.AST) -> Iterator[str]:
 
 
 def _walrus_targets(comprehension: ast.expr) -> Iterator[str]:
-    """Assignment expressions inside a comprehension bind in the enclosing scope (PEP 572)."""
-    for node in ast.walk(comprehension):
+    """Assignment expressions inside a comprehension bind in the enclosing scope (PEP 572), but
+    not those inside a lambda in it, which bind in the lambda."""
+    stack: list[ast.AST] = [comprehension]
+    while stack:
+        node = stack.pop()
         if isinstance(node, ast.NamedExpr) and isinstance(node.target, ast.Name):
             yield node.target.id
+        stack.extend(
+            child for child in ast.iter_child_nodes(node) if not isinstance(child, ast.Lambda)
+        )
 
 
 def _type_parameters(node: ast.AST) -> Iterator[str]:
@@ -537,6 +543,91 @@ def _type_parameters(node: ast.AST) -> Iterator[str]:
         name = getattr(parameter, "name", None)
         if isinstance(name, str):
             yield name
+
+
+# --- Lambdas and comprehensions -----------------------------------------------------------------
+
+# The scopes inside a symbol's code that are no symbols: a lambda, a comprehension, and the type
+# parameter scope of a generic class (PEP 695), in which its bases and keywords are evaluated.
+InnerScope = (
+    ast.Lambda | ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp | ast.ClassDef
+)
+# The inner scopes around a place in a scope's code, outermost first.
+InnerScopes = tuple[InnerScope, ...]
+
+
+def inner_names(scope: InnerScope) -> frozenset[str]:
+    """The names an inner scope binds: a lambda's parameters and the assignment expressions in
+    its body, a comprehension's loop variables, a generic class's type parameters."""
+    if isinstance(scope, ast.Lambda):
+        return scope_names(scope).bound
+    if isinstance(scope, ast.ClassDef):
+        return frozenset(_type_parameters(scope))
+    return frozenset(
+        target.id
+        for generator in scope.generators
+        for target in ast.walk(generator.target)
+        if isinstance(target, ast.Name)
+    )
+
+
+def hides_class_scopes(inner: Sequence[InnerScope]) -> bool:
+    """Code inside a lambda or a comprehension does not see the class scope around it, as code in
+    a method does not; a type parameter scope does (PEP 695)."""
+    return any(not isinstance(scope, ast.ClassDef) for scope in inner)
+
+
+def scope_code(node: ScopeNode) -> Iterator[tuple[ast.AST, InnerScopes]]:
+    """Every node of the code that runs in the scope of ``node``, in source order, with the inner
+    scopes around it, which Resolver.resolve_name() takes as ``inner``.
+
+    As Python evaluates it: a comprehension's first iterable and a lambda's defaults run outside
+    them. A nested function or class counts with what runs where it is defined (decorators,
+    defaults, and a class's bases and keywords, which see its type parameters), not with its
+    body, which is a scope of its own. Annotations and the bounds of type parameters are left
+    out: Python evaluates them lazily (PEP 649, PEP 695), keeps annotations as strings (PEP 563)
+    or, in a function body, ignores them.
+    """
+    stack: list[tuple[ast.AST, InnerScopes]] = [(item, ()) for item in reversed(node.body)]
+    while stack:
+        item, inner = stack.pop()
+        yield item, inner
+        stack.extend(reversed(_code_parts(item, inner)))
+
+
+def _code_parts(item: ast.AST, inner: InnerScopes) -> list[tuple[ast.AST, InnerScopes]]:
+    """The parts of ``item`` that run in the same scope, each with the inner scopes around it."""
+    if isinstance(item, FUNCTION_TYPES):
+        return [(part, inner) for part in (*item.decorator_list, *_defaults(item.args))]
+    if isinstance(item, ast.ClassDef):
+        header = (*inner, item) if getattr(item, "type_params", None) else inner
+        return [
+            *((decorator, inner) for decorator in item.decorator_list),
+            *((base, header) for base in item.bases),
+            *((keyword.value, header) for keyword in item.keywords),
+        ]
+    if isinstance(item, ast.Lambda):
+        return [*((part, inner) for part in _defaults(item.args)), (item.body, (*inner, item))]
+    if isinstance(item, COMPREHENSION_TYPES):
+        own = (*inner, item)
+        elements = (item.key, item.value) if isinstance(item, ast.DictComp) else (item.elt,)
+        parts: list[tuple[ast.AST, InnerScopes]] = [
+            (element, own)
+            for element in elements
+            if element is not None  # 3.15: {**d for d in ds} has no value
+        ]
+        for index, generator in enumerate(item.generators):
+            # The first iterable is evaluated in the enclosing scope and passed in.
+            parts += [(generator.target, own), (generator.iter, own if index else inner)]
+            parts += [(condition, own) for condition in generator.ifs]
+        return parts
+    if isinstance(item, ast.AnnAssign):
+        return [(part, inner) for part in (item.target, item.value) if part is not None]
+    return [(child, inner) for child in ast.iter_child_nodes(item)]
+
+
+def _defaults(arguments: ast.arguments) -> list[ast.expr]:
+    return [*arguments.defaults, *(value for value in arguments.kw_defaults if value is not None)]
 
 
 # --- Alternatives -------------------------------------------------------------------------------

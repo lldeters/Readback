@@ -20,14 +20,15 @@ submodules a from-import names, re-export chains up to MAX_REEXPORT_DEPTH, and s
 deferred (inside a function), conditional (inside if, try or match outside functions), lazy
 (PEP 810) and star.
 
-Resolution (spec 6.1.3 steps 1 and 2, D05): a name is looked up in its scope, the enclosing
-function scopes (class scopes are skipped, as in Python), the module (definitions, imports,
-variables, star imports) and the builtins. Results are certain; star imports and alternative
-imports in if/else or try/except branches are inferred. Workspace modules come before the standard
-library, except for the interpreter's builtin modules, and the standard library before workspace
-directories without ``__init__.py`` of its names (namespace portions lose to regular modules);
-everything else outside the workspace is external and collapses into one node per top-level
-package. The engine never imports any of it.
+Resolution (spec 6.1.3 steps 1 and 2, D05): a name is looked up in the lambdas and
+comprehensions around it (symbols.scope_code()), its scope, the enclosing function scopes (class
+scopes are skipped, as in Python), the module (definitions, imports, variables, star imports) and
+the builtins. Results are certain; star imports and alternative imports in if/else or try/except
+branches are inferred. Workspace modules come before the standard library, except for the
+interpreter's builtin modules, and the standard library before workspace directories without
+``__init__.py`` of its names (namespace portions lose to regular modules); everything else outside
+the workspace is external and collapses into one node per top-level package. The engine never
+imports any of it.
 """
 
 from __future__ import annotations
@@ -55,6 +56,7 @@ from hearback_engine.python_analysis.symbols import (
     FUNCTION_TYPES,
     TRY_TYPES,
     Branch,
+    InnerScope,
     ScopeNames,
     ScopeNode,
     Symbol,
@@ -64,6 +66,8 @@ from hearback_engine.python_analysis.symbols import (
     dotted,
     dotted_id,
     enter,
+    hides_class_scopes,
+    inner_names,
     module_id,
     scope_names,
 )
@@ -571,6 +575,7 @@ class Module:
         self.imports = collect_imports(tree, name) if tree is not None else ImportTable()
         self.symbols = SymbolTable.build(source, name.name, canonical=self.imports.canonical)
         self._names: dict[int, ScopeNames] = {}
+        self._inner: dict[int, frozenset[str]] = {}
         self._exports: frozenset[str] | None = None
 
     @property
@@ -590,6 +595,14 @@ class Module:
         found = self._names.get(id(node))
         if found is None:
             found = self._names[id(node)] = scope_names(node)
+        return found
+
+    def inner_names(self, scope: InnerScope) -> frozenset[str]:
+        """The names bound in ``scope``, a lambda, comprehension or generic class of this module
+        (symbols.inner_names())."""
+        found = self._inner.get(id(scope))
+        if found is None:
+            found = self._inner[id(scope)] = inner_names(scope)
         return found
 
     def exports(self) -> frozenset[str]:
@@ -750,32 +763,60 @@ class Resolver:
     # -- names ------------------------------------------------------------------------------
 
     def resolve_expression(
-        self, module: Module, scope: Symbol, expression: ast.expr, *, node: ScopeNode | None = None
+        self,
+        module: Module,
+        scope: Symbol,
+        expression: ast.expr,
+        *,
+        node: ScopeNode | None = None,
+        inner: Sequence[InnerScope] = (),
     ) -> Target | None:
         """The target of a name or a chain of attributes (``a.b.c``) evaluated in ``scope``;
         None for any other expression."""
         name = dotted(expression)
-        return None if name is None else self.resolve_dotted(module, scope, name, node=node)
+        if name is None:
+            return None
+        return self.resolve_dotted(module, scope, name, node=node, inner=inner)
 
     def resolve_dotted(
-        self, module: Module, scope: Symbol, name: str, *, node: ScopeNode | None = None
+        self,
+        module: Module,
+        scope: Symbol,
+        name: str,
+        *,
+        node: ScopeNode | None = None,
+        inner: Sequence[InnerScope] = (),
     ) -> Target:
         """The target of a dotted name (``m.f``, ``pkg.mod.Class.method``) used in ``scope``."""
         first, *rest = name.split(".")
-        target = self.resolve_name(module, scope, first, node=node)
+        target = self.resolve_name(module, scope, first, node=node, inner=inner)
         for attribute in rest:
             target = self.member(target, attribute)
         return target
 
     def resolve_name(
-        self, module: Module, scope: Symbol, name: str, *, node: ScopeNode | None = None
+        self,
+        module: Module,
+        scope: Symbol,
+        name: str,
+        *,
+        node: ScopeNode | None = None,
+        inner: Sequence[InnerScope] = (),
     ) -> Target:
-        """The target of ``name`` used in ``scope``, a symbol of ``module``. ``node`` is the part
-        of a folded symbol the name is used in, such as one accessor of a property (by default the
-        symbol's node). A class scope is visible only to the code directly in its body."""
+        """The target of ``name`` used in ``scope``, a symbol of ``module``.
+
+        ``node`` is the part of a folded symbol the name is used in, such as one accessor of a
+        property (by default the symbol's node). ``inner`` are the lambdas and comprehensions
+        between that node and the use, outermost first, as symbols.scope_code() gives them: their
+        names come first, as values. A class scope is visible only to the code directly in its
+        body, so not inside a lambda or a comprehension there either.
+        """
+        for scope_node in reversed(inner):
+            if name in module.inner_names(scope_node):
+                return _value(name)
         symbol: Symbol | None = scope
         current: ScopeNode | None = scope.node if node is None else node
-        first = True
+        first = not hides_class_scopes(inner)
         while symbol is not None and current is not None and symbol.kind != "module":
             if symbol.kind != "class" or first:
                 names = module.names(current)
