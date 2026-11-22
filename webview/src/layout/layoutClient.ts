@@ -6,13 +6,19 @@
 // - A newer layout supersedes the waiting one at once and the running one when it finishes: the
 //   running layout's result is discarded, because ELK cannot be interrupted.
 // - The worker is terminated and restarted only when a superseded layout has run for 750 ms, or
-//   when any job reaches the 10 s timeout. The restarted worker warms up unless a layout waits.
+//   when a layout reaches the 10 s timeout. The restarted worker warms up unless a layout waits.
+// - A warm-up that reaches the timeout, or crashes, is reported once and not repeated; neither is
+//   a start that fails. prewarm() then waits for the next layout to try again, so setBusy, which
+//   the host sends with every indexing progress update, cannot start one worker after another.
 import type { ElkNode } from 'elkjs/lib/elk-api';
 import { describeError } from '../text';
 import type { StartLayoutWorker, WorkerConnection, WorkerStartResult } from '../workerCheck';
 import { isLayoutWorkerResponse, type LayoutWorkerRequest } from './layoutProtocol';
 
-/** A layout, or a warm-up, that runs longer fails and gets the worker restarted. */
+/**
+ * A layout that runs longer fails and gets the worker restarted; a warm-up that runs longer is
+ * reported and its worker stopped.
+ */
 export const LAYOUT_TIMEOUT_MS = 10_000;
 
 /** How long a superseded layout may run before the worker is restarted to drop it. */
@@ -72,6 +78,11 @@ export class LayoutClient {
   private warmUpWanted = false;
   /** Whether the current worker has finished a warm-up or a layout. */
   private warm = false;
+  /**
+   * Set when a start failed or a warm-up did not finish: prewarm() then does nothing until the
+   * next layout, which tries again.
+   */
+  private prewarmBlocked = false;
   private nextId = 1;
   private disposed = false;
   private starts = 0;
@@ -97,6 +108,7 @@ export class LayoutClient {
       resolve(SUPERSEDED);
       return promise;
     }
+    this.prewarmBlocked = false;
     this.waiting?.resolve(SUPERSEDED);
     this.waiting = { graph, resolve };
     const running = this.active;
@@ -114,9 +126,12 @@ export class LayoutClient {
     return promise;
   }
 
-  /** Starts the worker ahead of the first layout and warms it up (setBusy). */
+  /**
+   * Starts the worker ahead of the first layout and warms it up (setBusy). Does nothing after a
+   * failed start or warm-up until the next layout.
+   */
   prewarm(): void {
-    if (this.disposed || this.warm) {
+    if (this.disposed || this.warm || this.prewarmBlocked) {
       return;
     }
     this.warmUpWanted = true;
@@ -214,8 +229,9 @@ export class LayoutClient {
         if (!result.ok) {
           this.slot = { state: 'none' };
           this.warmUpWanted = false;
+          // Not retried on its own, nor by prewarm(); the next layout tries again.
+          this.prewarmBlocked = true;
           this.options.onWorkerError?.(result.message);
-          // Not retried on its own; the next layout tries again.
           const waiting = this.waiting;
           this.waiting = undefined;
           waiting?.resolve({ status: 'failed', reason: 'workerFailed', message: result.message });
@@ -255,6 +271,18 @@ export class LayoutClient {
   }
 
   private timedOut(job: Job): void {
+    if (job.kind === 'warmUp') {
+      // Restarting would only run into the next warm-up; the next layout gets a new worker.
+      this.options.onWorkerError?.(
+        `The layout worker did not finish its warm-up within ${this.timeoutMs} ms.`,
+      );
+      this.prewarmBlocked = true;
+      this.stopWorker();
+      this.warmUpWanted = false;
+      // A layout that waits for the warm-up gets a new worker at once.
+      this.pump();
+      return;
+    }
     job.request?.resolve({
       status: 'failed',
       reason: 'timeout',
@@ -275,6 +303,9 @@ export class LayoutClient {
     this.options.onWorkerError?.(message);
     const job = this.active;
     job?.request?.resolve({ status: 'failed', reason: 'workerFailed', message });
+    if (job?.kind === 'warmUp') {
+      this.prewarmBlocked = true;
+    }
     this.stopWorker();
     // A waiting layout gets one new worker; a crashed warm-up is not repeated.
     this.warmUpWanted = false;

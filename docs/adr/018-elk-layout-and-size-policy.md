@@ -74,11 +74,14 @@ without the input's `layoutOptions`. Without the elkjs part it answers every req
 - A newer layout supersedes a waiting one at once. A running layout cannot be interrupted: it
   finishes and its result is discarded.
 - The worker is terminated and restarted only when a superseded layout has run for 750 ms, or when a
-  job reaches the 10 s timeout, which fails its layout. The restarted worker warms up unless a
-  layout waits; that layout then goes first and warms it up.
+  layout reaches the 10 s timeout, which fails it. The restarted worker warms up unless a layout
+  waits; that layout then goes first and warms it up.
+- A warm-up that reaches the timeout stops its worker without a restart into the next warm-up; a
+  layout that waited for it gets a new worker.
 - A worker that crashes fails its layout; a waiting layout gets one new worker, a crash is not
-  retried on its own. A start that fails is reported once as `workerError` and retried with the
-  next layout.
+  retried on its own. A start that fails and a warm-up that times out or crashes are reported once
+  as `workerError`, and only the next layout tries again: `setBusy`, which the host sends with
+  every indexing progress update, does not.
 
 **Layout options (`webview/src/graph/elk/options.ts`).** Base: layered, orthogonal edges,
 `spacing.nodeNode` 24, `layered.spacing.nodeNodeBetweenLayers` 48 and `BRANDES_KOEPF` node
@@ -162,6 +165,9 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
 - `layoutDone` gains `cached`, so that a test can tell a worker layout from a cached one.
 - A restarted worker warms up only when no layout waits (measured above); the plan says "restarted
   (with a warm-up)" without that condition.
+- A warm-up that reaches the 10 s timeout is not restarted: restarting it with a warm-up, as the
+  plan's rule reads, would restart a worker that never finishes one every 10 s, each time fetching
+  1.6 MB and constructing ELK again.
 - The worker also drops the input's `layoutOptions` from results, which keeps transfers and the
   cache small; the page has the input.
 - The per-view and nested options live in `options.ts` next to the base and the fast variant, so the

@@ -204,6 +204,79 @@ describe('LayoutClient', () => {
     expect(onlyWorker(starter).posted.map((message) => message.type)).toEqual(['warmUp']);
   });
 
+  it('reports a warm-up that never finishes once and does not restart into another one', async () => {
+    const { client, starter, failed } = setup();
+    client.prewarm();
+    await tick();
+    const first = onlyWorker(starter);
+    expect(first.posted.map((message) => message.type)).toEqual(['warmUp']);
+    await tick(LAYOUT_TIMEOUT_MS);
+    expect(failed).toHaveBeenCalledExactlyOnceWith(
+      'The layout worker did not finish its warm-up within 10000 ms.',
+    );
+    expect(first.terminated).toBe(true);
+    for (let round = 0; round < 6; round++) {
+      client.prewarm();
+      await tick(LAYOUT_TIMEOUT_MS);
+    }
+    expect(client.workerStarts).toBe(1);
+    expect(failed).toHaveBeenCalledOnce();
+    // The next layout tries again, with a new worker and without a warm-up first.
+    const layout = track(client.layout(graph('g')));
+    await tick();
+    const second = onlyWorker(starter);
+    expect(second).not.toBe(first);
+    expect(second.posted.map((message) => message.type)).toEqual(['layout']);
+    second.answer(second.posted[0] ?? { type: 'ping', id: 0 });
+    await tick();
+    expect(layout.outcome).toMatchObject({ status: 'done' });
+  });
+
+  it('gives a layout that waits for a stuck warm-up a new worker at the timeout', async () => {
+    const { client, starter, failed } = setup();
+    client.prewarm();
+    await tick();
+    const first = onlyWorker(starter);
+    const layout = track(client.layout(graph('g')));
+    await tick(LAYOUT_TIMEOUT_MS);
+    expect(failed).toHaveBeenCalledOnce();
+    expect(first.terminated).toBe(true);
+    const second = onlyWorker(starter);
+    expect(second.posted.map((message) => message.type)).toEqual(['layout']);
+    second.answer(second.posted[0] ?? { type: 'ping', id: 0 });
+    await tick();
+    expect(layout.outcome).toMatchObject({ status: 'done' });
+  });
+
+  it('stops after the warm-up of a worker restarted for a timed-out layout times out too', async () => {
+    const { client, starter, failed } = setup();
+    const layout = track(client.layout(graph('slow')));
+    await tick();
+    await tick(LAYOUT_TIMEOUT_MS);
+    expect(layout.outcome).toMatchObject({ status: 'failed', reason: 'timeout' });
+    expect(onlyWorker(starter).posted.map((message) => message.type)).toEqual(['warmUp']);
+    await tick(LAYOUT_TIMEOUT_MS);
+    expect(failed).toHaveBeenCalledOnce();
+    await tick(5 * LAYOUT_TIMEOUT_MS);
+    expect(client.workerStarts).toBe(2);
+    expect(starter.workers.every((worker) => worker.terminated)).toBe(true);
+  });
+
+  it('does not repeat a warm-up that crashed on prewarm, only for the next layout', async () => {
+    const { client, starter, failed } = setup();
+    client.prewarm();
+    await tick();
+    onlyWorker(starter).handlers.onError('The layout worker failed: out of memory');
+    await tick();
+    expect(failed).toHaveBeenCalledOnce();
+    client.prewarm();
+    await tick();
+    expect(client.workerStarts).toBe(1);
+    track(client.layout(graph('g')));
+    await tick();
+    expect(client.workerStarts).toBe(2);
+  });
+
   it('gives a waiting layout the restarted worker after a timeout', async () => {
     const { client, starter } = setup();
     track(client.layout(graph('slow')));
@@ -276,6 +349,25 @@ describe('LayoutClient', () => {
     await tick(10_000);
     expect(client.workerStarts).toBe(1);
     track(client.layout(graph('b')));
+    await tick();
+    expect(client.workerStarts).toBe(2);
+  });
+
+  it('retries a failed start with the next layout, not with every prewarm', async () => {
+    const { client, failed } = setup({ failWith: 'Fetching elkjs failed with HTTP status 404.' });
+    // The host sends setBusy with every indexing progress update.
+    for (let update = 0; update < 20; update++) {
+      client.prewarm();
+      await tick(100);
+    }
+    expect(client.workerStarts).toBe(1);
+    expect(failed).toHaveBeenCalledOnce();
+    const layout = track(client.layout(graph('a')));
+    await tick();
+    expect(layout.outcome).toMatchObject({ status: 'failed', reason: 'workerFailed' });
+    expect(client.workerStarts).toBe(2);
+    expect(failed).toHaveBeenCalledTimes(2);
+    client.prewarm();
     await tick();
     expect(client.workerStarts).toBe(2);
   });
