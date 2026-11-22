@@ -314,7 +314,8 @@ def test_an_elif_chain_of_imports_needs_no_recursion() -> None:
     assert names == [f"a{i}" for i in range(LONG_CHAIN)]
     assert all(binding.conditional for binding in module.imports.bindings)
     deepest = module.imports.bindings[-1].branch
-    assert len(deepest) == LONG_CHAIN
+    assert deepest is not None
+    assert (deepest.key, deepest.depth) == ("body", LONG_CHAIN)
     assert module.imports.all_names == ("a0",)  # found in the innermost else block
 
 

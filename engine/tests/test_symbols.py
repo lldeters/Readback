@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ast
+import random
 import sys
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -666,6 +668,99 @@ def test_exclusive_branches() -> None:
     assert exclusive("case_one", "case_other")
     assert not exclusive("top", "if_body")
     assert not exclusive("if_body", "try_body")
+
+
+def test_places_from_different_walks_compare_by_their_statements() -> None:
+    module = Module(
+        ModuleName("m"),
+        source.parse(FILE, "try:\n    from x import f\nexcept ImportError:\n    def f(): pass\n"),
+    )
+    [binding] = module.imports.bindings
+    assert symbols.exclusive(binding.branch, get(module.symbols, "py:m.f").branch)
+
+
+def _random_block(rng: random.Random, depth: int, indent: str) -> list[str]:
+    """Statements with definitions of f in randomly nested compound statements."""
+    lines: list[str] = []
+    for _ in range(rng.randint(1, 3)):
+        if depth >= 4 or rng.random() < 0.35:
+            lines.append(f"{indent}def f(): pass")
+        else:
+            compound = rng.choice(_COMPOUND)
+            lines += compound(rng, lambda: _random_block(rng, depth + 1, indent + "    "), indent)
+    return lines
+
+
+_Nested = Callable[[], list[str]]
+
+
+def _random_if(rng: random.Random, block: _Nested, indent: str) -> list[str]:
+    lines = [f"{indent}if a:", *block()]
+    for _ in range(rng.randint(0, 2)):
+        lines += [f"{indent}elif b:", *block()]
+    return lines + ([f"{indent}else:", *block()] if rng.random() < 0.5 else [])
+
+
+def _random_try(rng: random.Random, block: _Nested, indent: str) -> list[str]:
+    lines = [f"{indent}try:", *block()]
+    for _ in range(rng.randint(1, 3)):
+        lines += [f"{indent}except E:", *block()]
+    if rng.random() < 0.4:
+        lines += [f"{indent}else:", *block()]
+    return lines + ([f"{indent}finally:", *block()] if rng.random() < 0.4 else [])
+
+
+def _random_loop(rng: random.Random, block: _Nested, indent: str) -> list[str]:
+    lines = [f"{indent}for x in y:", *block()]
+    return lines + ([f"{indent}else:", *block()] if rng.random() < 0.5 else [])
+
+
+def _random_match(rng: random.Random, block: _Nested, indent: str) -> list[str]:
+    lines = [f"{indent}match v:"]
+    for case in range(rng.randint(1, 3)):
+        # The case bodies are indented twice: re-indent the block one level deeper.
+        lines += [f"{indent}    case {case}:", *(f"    {line}" for line in block())]
+    return lines
+
+
+def _random_with(_: random.Random, block: _Nested, indent: str) -> list[str]:
+    return [f"{indent}with c:", *block()]
+
+
+_COMPOUND = (_random_if, _random_try, _random_loop, _random_match, _random_with)
+
+
+@pytest.mark.parametrize("seed", range(200))
+def test_alternatives_to_later_definitions_agree_with_pairwise_checks(seed: int) -> None:
+    rng = random.Random(seed)  # noqa: S311 - reproducible test data, not secrets
+    text = "\n".join(_random_block(rng, 0, "")) + "\n"
+    group = [symbol for symbol in build(text) if symbol.name == "f"]
+    places = [symbol.branch for symbol in group]
+    expected = [
+        all(symbols.exclusive(place, later) for later in places[index + 1 :])
+        for index, place in enumerate(places)
+    ]
+    assert symbols.alternatives_to_later(places) == expected, text
+
+
+def test_an_elif_chain_of_definitions_takes_linear_work() -> None:
+    """2,500 branches with one definition each: pairwise checks would take about 2.6e9 steps."""
+    branches = 2_500
+    text = "if x == 0:\n    def handler(): pass\n" + "".join(
+        f"elif x == {i}:\n    def handler(): pass\n" for i in range(1, branches)
+    )
+    table = build(text)
+    diagnostics = table.diagnostics()
+    assert len(diagnostics) == branches - 1
+    assert {d["severity"] for d in diagnostics} == {"information"}
+    # The places share the blocks around them instead of copying the whole path.
+    second, third = get(table, "py:m.handler#2").branch, get(table, "py:m.handler#3").branch
+    assert second is not None and third is not None and third.parent is not None
+    assert (second.depth, third.depth) == (2, 3)
+    assert third.parent.parent is second.parent
+    live = get(table, "py:m.handler").branch
+    assert live is not None
+    assert live.depth == branches
 
 
 def test_a_plain_redefinition_replaces_a_property() -> None:

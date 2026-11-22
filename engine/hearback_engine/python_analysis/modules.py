@@ -58,8 +58,10 @@ from hearback_engine.python_analysis.symbols import (
     Symbol,
     SymbolTable,
     attribute_id,
+    blocks,
     dotted,
     dotted_id,
+    enter,
     module_id,
     scope_names,
 )
@@ -389,7 +391,7 @@ class _ImportCollector:
         """Visit every statement in source order. The walk keeps its own stack: an elif chain
         nests each If node in the orelse of the one before, without the indentation limit that
         bounds every other nesting, and a recursive walk would exceed the recursion limit."""
-        stack = [_Pending(tree.body, 0, tree, frozenset(), (), in_function=False)]
+        stack = [_Pending(tree.body, 0, tree, frozenset(), None, in_function=False)]
         while stack:
             pending = stack.pop()
             if pending.index >= len(pending.body):
@@ -407,17 +409,16 @@ class _ImportCollector:
             return []
         if isinstance(statement, FUNCTION_TYPES):
             flags = (where.flags - _CONDITIONAL) | _DEFERRED
-            return [_Pending(statement.body, 0, statement, flags, (), in_function=True)]
+            return [_Pending(statement.body, 0, statement, flags, None, in_function=True)]
         if isinstance(statement, ast.ClassDef):
-            return [_Pending(statement.body, 0, statement, where.flags, (), where.in_function)]
+            return [_Pending(statement.body, 0, statement, where.flags, None, where.in_function)]
         if isinstance(where.scope, ast.Module):
             self.dunder_all(statement)
-        return [
-            replace(
-                where, body=body, index=0, flags=flags, branch=(*where.branch, (statement, key))
-            )
-            for key, body, flags in _branches(statement, where.flags, where.in_function)
-        ]
+        nested: list[_Pending] = []
+        for index, key, body, flags in _branches(statement, where.flags, where.in_function):
+            branch = enter(where.branch, statement, key, index)
+            nested.append(replace(where, body=body, index=0, flags=flags, branch=branch))
+        return nested
 
     def imports(
         self,
@@ -493,27 +494,26 @@ class _ImportCollector:
 
 def _branches(
     statement: ast.stmt, flags: frozenset[ImportFlag], in_function: bool
-) -> Iterator[tuple[str, list[ast.stmt], frozenset[ImportFlag]]]:
-    """The blocks of a compound statement with the flags of the imports in them."""
+) -> Iterator[tuple[int, str, list[ast.stmt], frozenset[ImportFlag]]]:
+    """The blocks of a compound statement (symbols.blocks()) with their index and the flags of
+    the imports in them."""
     conditional = flags if in_function else flags | _CONDITIONAL
-    if isinstance(statement, ast.If):
-        typed = _type_checking(statement.test)
-        yield "body", statement.body, flags | _TYPE_ONLY if typed else conditional
-        yield "orelse", statement.orelse, conditional
-    elif isinstance(statement, (ast.For, ast.AsyncFor, ast.While)):
-        yield "body", statement.body, flags
-        yield "orelse", statement.orelse, flags
-    elif isinstance(statement, (ast.With, ast.AsyncWith)):
-        yield "body", statement.body, flags
-    elif isinstance(statement, TRY_TYPES):
-        yield "body", statement.body, conditional
-        for index, handler in enumerate(statement.handlers):
-            yield f"handler{index}", handler.body, conditional
-        yield "orelse", statement.orelse, conditional
-        yield "finalbody", statement.finalbody, flags
-    elif isinstance(statement, ast.Match):
-        for index, case in enumerate(statement.cases):
-            yield f"case{index}", case.body, conditional
+    typed = isinstance(statement, ast.If) and _type_checking(statement.test)
+    for index, (key, body) in enumerate(blocks(statement)):
+        if typed and key == "body":
+            yield index, key, body, flags | _TYPE_ONLY
+        elif _guarded(statement, key):
+            yield index, key, body, conditional
+        else:
+            yield index, key, body, flags
+
+
+def _guarded(statement: ast.stmt, key: str) -> bool:
+    """The block runs on some paths through its statement only: a branch of an if or match
+    statement, or a block of a try statement other than its finally block."""
+    if isinstance(statement, TRY_TYPES):
+        return key != "finalbody"
+    return isinstance(statement, (ast.If, ast.Match))
 
 
 def _string(value: ast.expr | None) -> str | None:

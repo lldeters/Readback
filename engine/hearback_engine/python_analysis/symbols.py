@@ -30,6 +30,7 @@ import ast
 import builtins
 import copy
 import hashlib
+import itertools
 import re
 import sys
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
@@ -56,9 +57,26 @@ FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 DefinitionNode = ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
 # The nodes whose bodies are scopes with symbols of their own.
 ScopeNode = ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
-# Where a definition sits inside its scope: the compound statements around it and the branch of
-# each (body, orelse, handler0, case1, ...), outermost first.
-Branch = tuple[tuple[ast.stmt, str], ...]
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Block:
+    """One block of a compound statement: ``key`` names it (body, orelse, handler0, finalbody,
+    case1, ...), ``index`` is its place among the statement's blocks in source order (blocks()),
+    and ``parent`` is the block around the statement, None in the scope's own body."""
+
+    statement: ast.stmt
+    key: str
+    index: int
+    parent: Block | None
+    # 1 for a block of a statement in the scope's own body, one more for each block around it.
+    depth: int
+
+
+# Where a definition or an import sits inside its scope: the innermost block around it, None in
+# the scope's own body. Each block links to the one around it, so the places in a long elif chain
+# share their outer blocks instead of each holding a copy of the whole path.
+Branch = Block | None
 # Maps a decorator's dotted name as written to the name it refers to, through the module's
 # imports: overload -> typing.overload, property -> builtins.property (ImportTable.canonical).
 Canonical = Callable[[str], str]
@@ -262,7 +280,7 @@ class Symbol:
     # The @overload stubs folded into ``node``, in source order.
     overloads: list[FunctionNode] = field(default_factory=list)
     children: list[Symbol] = field(default_factory=list)
-    branch: Branch = ()
+    branch: Branch = None
     # The definitions in ``nodes`` with their ranges; empty for the module.
     parts: tuple[Part, ...] = ()
     _assigned: frozenset[str] | None = field(default=None, repr=False)
@@ -524,28 +542,117 @@ def _type_parameters(node: ast.AST) -> Iterator[str]:
 # --- Alternatives -------------------------------------------------------------------------------
 
 
+def blocks(statement: ast.stmt) -> Iterator[tuple[str, list[ast.stmt]]]:
+    """The blocks of a compound statement in source order, each with its key; Block.index counts
+    them."""
+    if isinstance(statement, (ast.If, ast.For, ast.AsyncFor, ast.While)):
+        yield "body", statement.body
+        yield "orelse", statement.orelse
+    elif isinstance(statement, (ast.With, ast.AsyncWith)):
+        yield "body", statement.body
+    elif isinstance(statement, TRY_TYPES):
+        yield "body", statement.body
+        for index, handler in enumerate(statement.handlers):
+            yield f"handler{index}", handler.body
+        yield "orelse", statement.orelse
+        yield "finalbody", statement.finalbody
+    elif isinstance(statement, ast.Match):
+        for index, case in enumerate(statement.cases):
+            yield f"case{index}", case.body
+
+
+def enter(branch: Branch, statement: ast.stmt, key: str, index: int) -> Block:
+    """The block ``key`` of ``statement``, the ``index``-th of blocks(statement), inside
+    ``branch``."""
+    return Block(statement, key, index, branch, 1 if branch is None else branch.depth + 1)
+
+
 def exclusive(first: Branch, second: Branch) -> bool:
     """The two places never both run: different branches of one if or match statement, or of one
     try statement where one of them is a handler and the other the try body, its else or another
-    handler. A loop's body and its else, or anything and a finally, can both run."""
-    for (statement, key), (other, other_key) in zip(first, second, strict=False):
-        if statement is not other:
+    handler. A loop's body and its else, or anything and a finally, can both run. Places from
+    different walks of one tree compare by their statements."""
+    for block, other in zip(_path(first), _path(second), strict=False):
+        if block.statement is not other.statement:
             return False
-        if key != other_key:
-            return _alternatives(statement, key, other_key)
+        if block.index != other.index:
+            low, high = sorted((block.index, other.index))
+            return high in _later_alternatives(block.statement, low)
     return False
 
 
-def _alternatives(statement: ast.stmt, key: str, other: str) -> bool:
-    if isinstance(statement, (ast.If, ast.Match)):
-        return True
+def _path(branch: Branch) -> list[Block]:
+    """The blocks from the scope's own body down to ``branch``, outermost first."""
+    path: list[Block] = []
+    while branch is not None:
+        path.append(branch)
+        branch = branch.parent
+    path.reverse()
+    return path
+
+
+def _later_alternatives(statement: ast.stmt, index: int) -> range:
+    """The blocks of ``statement`` after its block ``index`` that never run together with that
+    one: the later branches of an if or match statement; for a try statement the handlers after
+    its body, and the later handlers and the else block after a handler."""
+    if isinstance(statement, ast.If):
+        return range(index + 1, 2)
+    if isinstance(statement, ast.Match):
+        return range(index + 1, len(statement.cases))
     if isinstance(statement, TRY_TYPES):
-        handlers = [k for k in (key, other) if k.startswith("handler")]
-        rest = {key, other}.difference(handlers)
-        return len(handlers) == len({key, other}) or (
-            len(handlers) == 1 and rest <= {"body", "orelse"}
-        )
-    return False
+        handlers = len(statement.handlers)
+        if index == 0:
+            return range(1, handlers + 1)
+        if index <= handlers:
+            return range(index + 1, handlers + 2)
+    return range(0)
+
+
+def alternatives_to_later(places: Sequence[Branch]) -> list[bool]:
+    """For each of ``places`` (from one walk of a scope, in source order), whether it is
+    exclusive() with every later one.
+
+    In linear time: it counts the places inside the later blocks that exclude a block, for each
+    block around a place, instead of comparing every pair, which costs n**3 / 6 steps for the n
+    branches of an elif chain.
+    """
+    own: dict[Block, int] = {}
+    order: list[Block] = []  # every block around a place, each once
+    seen: set[Block] = set()
+    for branch in places:
+        if branch is not None:
+            own[branch] = own.get(branch, 0) + 1
+        block = branch
+        while block is not None and block not in seen:
+            seen.add(block)
+            order.append(block)
+            block = block.parent
+    order.sort(key=lambda block: block.depth)
+    inside = dict(own)  # the places in a block, nested blocks included
+    for block in reversed(order):
+        if block.parent is not None:
+            inside[block.parent] = inside.get(block.parent, 0) + inside.get(block, 0)
+    # Per statement, the places in its blocks by block index, then as prefix sums.
+    counts: dict[int, list[int]] = {}
+    for block in order:
+        known = counts.get(id(block.statement))
+        if known is None:
+            known = counts[id(block.statement)] = [0] * sum(1 for _ in blocks(block.statement))
+        known[block.index] = inside.get(block, 0)
+    sums = {key: [0, *itertools.accumulate(known)] for key, known in counts.items()}
+    # The later places that exclude a place in a block: those in the later blocks that exclude
+    # the block, and those that exclude the blocks around it.
+    excluding: dict[Block, int] = {}
+    for block in order:  # outer blocks first
+        span = _later_alternatives(block.statement, block.index)
+        total = sums[id(block.statement)]
+        outer = 0 if block.parent is None else excluding[block.parent]
+        excluding[block] = outer + (total[span.stop] - total[span.start] if span else 0)
+    last = len(places) - 1
+    return [
+        (0 if branch is None else excluding[branch]) == last - position
+        for position, branch in enumerate(places)
+    ]
 
 
 # --- Building the table -------------------------------------------------------------------------
@@ -678,9 +785,8 @@ class _Builder:
         """duplicate-definition for each definition that a later one of the same function or
         class body replaces. Alternatives in exclusive branches (if/else, try/except, match) and
         the throwaway name _ get the severity information instead of warning."""
-        for index, symbol in enumerate(symbols[:-1]):
-            later = symbols[index + 1 :]
-            alternative = all(exclusive(symbol.branch, other.branch) for other in later)
+        alternatives = alternatives_to_later([symbol.branch for symbol in symbols])
+        for symbol, alternative in zip(symbols[:-1], alternatives, strict=False):
             severity: Severity = "information" if alternative or symbol.name == "_" else "warning"
             self.diagnostics.append(
                 {
@@ -697,35 +803,22 @@ class _Builder:
 def _definitions(body: Sequence[ast.stmt]) -> Iterator[tuple[DefinitionNode, Branch]]:
     """The definitions of one scope in source order, inside compound statements too, with the
     branch each one sits in; nested scopes are left to their own symbols."""
-    stack: list[tuple[Sequence[ast.stmt], int, Branch]] = [(body, 0, ())]
+    stack: list[tuple[Sequence[ast.stmt], int, Branch]] = [(body, 0, None)]
     while stack:
-        block, index, branch = stack.pop()
-        if index >= len(block):
+        statements, index, branch = stack.pop()
+        if index >= len(statements):
             continue
-        statement = block[index]
-        stack.append((block, index + 1, branch))
+        statement = statements[index]
+        if index + 1 < len(statements):
+            stack.append((statements, index + 1, branch))
         if isinstance(statement, DEFINITION_TYPES):
             yield statement, branch
             continue
-        for key, inner in reversed(list(_blocks(statement))):
-            stack.append((inner, 0, (*branch, (statement, key))))
-
-
-def _blocks(statement: ast.stmt) -> Iterator[tuple[str, list[ast.stmt]]]:
-    if isinstance(statement, (ast.If, ast.For, ast.AsyncFor, ast.While)):
-        yield "body", statement.body
-        yield "orelse", statement.orelse
-    elif isinstance(statement, (ast.With, ast.AsyncWith)):
-        yield "body", statement.body
-    elif isinstance(statement, TRY_TYPES):
-        yield "body", statement.body
-        for index, handler in enumerate(statement.handlers):
-            yield f"handler{index}", handler.body
-        yield "orelse", statement.orelse
-        yield "finalbody", statement.finalbody
-    elif isinstance(statement, ast.Match):
-        for index, case in enumerate(statement.cases):
-            yield f"case{index}", case.body
+        nested = [
+            (inner, 0, enter(branch, statement, key, position))
+            for position, (key, inner) in enumerate(blocks(statement))
+        ]
+        stack.extend(reversed(nested))
 
 
 def _point(where: Position) -> tuple[int, int]:
