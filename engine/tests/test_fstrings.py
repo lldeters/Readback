@@ -142,6 +142,25 @@ def test_triggers(message: str, expected: bool) -> None:
     assert fstrings.triggered(message) is expected
 
 
+def field_error(text: str, offset: int = 2) -> SyntaxError:
+    return SyntaxError("f-string: invalid syntax", ("<unknown>", 1, offset, text, 1, offset + 1))
+
+
+def test_the_field_an_error_of_3_10_and_3_11_lies_in() -> None:
+    line = 'x = f"{c}"; y = f"{a b}"'
+    assert fstrings.field_column(line, field_error("(a b)\n")) == 18
+    # The field's first line of several, and an expression that ends in ")".
+    assert fstrings.field_column('y = f"""{a b +', field_error("(a b +")) == 8
+    assert fstrings.field_column('y = f"{g(a b)}"', field_error("(g(a b))\n")) == 6
+    # The file's own line, a further line of a field and a field that is not there.
+    assert fstrings.field_column(line, field_error(line + "\n")) is None
+    assert fstrings.field_column("  a b}", field_error("  a b)\n")) is None
+    assert fstrings.field_column(line, field_error("(x y)\n")) is None
+    assert fstrings.field_column(line, field_error("()\n")) is None
+    no_text = SyntaxError("f-string: invalid syntax")
+    assert fstrings.field_column(line, no_text) is None
+
+
 def test_normalize_newlines() -> None:
     assert fstrings.normalize_newlines("a\r\nb\rc\n") == "a\nb\nc\n"
     text = "a\nb\n"

@@ -12,17 +12,21 @@ from __future__ import annotations
 import ast
 import hashlib
 import platform
+import sys
 import warnings
 from dataclasses import dataclass
 from typing import Final
 
 from hearback_engine.graph import Diagnostic, position, text_range
-from hearback_engine.python_analysis import syntax
+from hearback_engine.python_analysis import fstrings, syntax
 from hearback_engine.python_analysis.positions import LineIndex, strip_bom
 from hearback_engine.workspace import FileProblem
 
 # Shown when a deeply nested file exhausts the parser without a message of its own (3.10, 3.11).
 _TOO_DEEP: Final = "the source is nested too deeply to parse"
+# Python 3.10 and 3.11 parse the expression of a replacement field on its own and count the
+# columns of an error in it from the field (fstrings.field_column()).
+_FIELD_COLUMNS: Final = sys.version_info < (3, 12)
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,9 +159,19 @@ def _syntax_problem(text: str, lines: LineIndex, error: SyntaxError) -> SyntaxPr
         return _problem_at(lines, error.msg, max(text.find("\0"), 0))
     # SyntaxError columns are 1-based code points; the end is exclusive and may be missing or
     # lie before the start (TabError reports 0).
-    start = lines.from_codepoint(error.lineno, (error.offset or 1) - 1)
+    column, end_column = (error.offset or 1) - 1, (error.end_offset or 0) - 1
     end_lineno = error.end_lineno or error.lineno
-    end = lines.from_codepoint(end_lineno, (error.end_offset or 0) - 1)
+    if _FIELD_COLUMNS and error.msg.startswith("f-string"):
+        line = lines.line(error.lineno - 1)
+        brace = fstrings.field_column(line, error)
+        if brace is not None:
+            column += brace
+            end_column = end_column + brace if end_lineno == error.lineno else 0
+        elif (error.text or "").rstrip("\r\n") != line:
+            # A further line of a field, whose columns the error does not tell: its start.
+            column, end_lineno, end_column = 0, error.lineno, 0
+    start = lines.from_codepoint(error.lineno, column)
+    end = lines.from_codepoint(end_lineno, end_column)
     if (end["line"], end["character"]) < (start["line"], start["character"]):
         end = start
     marker = syntax.detect(text, error)

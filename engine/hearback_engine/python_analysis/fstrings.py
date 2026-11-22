@@ -60,6 +60,29 @@ def triggered(message: str) -> bool:
     return message.startswith(TRIGGER_PREFIXES)
 
 
+def field_column(line: str, error: SyntaxError) -> int | None:
+    """Where the replacement field that ``error`` lies in starts on ``line``, the line of the file
+    it reports, for an error that Python 3.10 or 3.11 counts from the field.
+
+    These parse the expression of a field on its own, as "(" + expression + ")", and report an
+    error in it ("f-string: invalid syntax", ...) with the columns it has in that text, which is
+    the error's ``text``. On the field's first line those count from the "(", which stands where
+    the field's "{" is: the result is the column of that "{". None when the error does not lie on
+    the first line of a field on ``line``; in its further lines the columns are shifted by an
+    amount the error does not tell.
+    """
+    text = (error.text or "").rstrip("\r\n")
+    if not text.startswith("("):
+        return None
+    # The expression's first line, with the ")" that closes it when it ends there. The first
+    # field that holds it is the one Python reports: the fields are compiled in order.
+    for expression in (text[1:], text[1:-1] if text.endswith(")") else ""):
+        brace = line.find("{" + expression) if expression else -1
+        if brace >= 0:
+            return brace
+    return None
+
+
 def normalize_newlines(text: str) -> str:
     """``text`` with CRLF and CR line breaks as LF: the same lines and columns, simpler to scan."""
     return text.replace("\r\n", "\n").replace("\r", "\n") if "\r" in text else text

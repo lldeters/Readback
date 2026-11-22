@@ -6,6 +6,7 @@ import ast
 import builtins
 import hashlib
 import random
+import sys
 from typing import Any, cast
 
 import pytest
@@ -64,6 +65,37 @@ def test_syntax_errors_in_crlf_and_cr_sources(separator: str) -> None:
     assert "\r" in text
     diagnostic = only_diagnostic(source.parse(FILE, text))
     assert diagnostic["range"]["start"] == {"line": 2, "character": 16}
+
+
+# Errors in the expression of a replacement field, with the range that Python 3.12 and later
+# report. 3.10 and 3.11 count those columns from the field; the parse moves them to the same place.
+FIELD_ERRORS = {
+    "after non-ASCII text": ('s = "😀"; y = f"{a b}"\n', (0, 17), (0, 20)),
+    "in a later field": ('x = 1; y = f"{c} and {a b}"\n', (0, 22), (0, 25)),
+    "in a later f-string": ('x = f"{c}"; y = f"{a b}"\n', (0, 19), (0, 22)),
+    "in a call": ('x = 1; y = f"{g(a b)}"\n', (0, 16), (0, 19)),
+    "after blanks": ('x = 1; y = f"{ a b }"\n', (0, 15), (0, 18)),
+    "in a format spec": ('x = 1; y = f"{v:{a b}}"\n', (0, 17), (0, 20)),
+    "in a triple-quoted f-string": ('x = 1\ny = f"""\nabc {a b}\n"""\n', (2, 5), (2, 8)),
+}
+
+
+@pytest.mark.parametrize(("text", "start", "end"), FIELD_ERRORS.values(), ids=FIELD_ERRORS)
+def test_errors_in_a_replacement_field_point_into_the_field(
+    text: str, start: tuple[int, int], end: tuple[int, int]
+) -> None:
+    for variant in (text, text.replace("\n", "\r\n")):
+        where = only_diagnostic(source.parse(FILE, variant))["range"]
+        assert (where["start"]["line"], where["start"]["character"]) == start, variant
+        assert (where["end"]["line"], where["end"]["character"]) == end, variant
+
+
+@pytest.mark.skipif(sys.version_info >= (3, 12), reason="3.12 reports the columns in the file")
+def test_errors_on_further_lines_of_a_field_point_at_their_line() -> None:
+    """3.10 and 3.11 shift the columns there by an amount the error does not tell."""
+    text = 'y = f"""abc\n   {\n  b c}"""\n'
+    where = only_diagnostic(source.parse(FILE, text))["range"]
+    assert where["start"] == where["end"] == {"line": 2, "character": 0}
 
 
 def test_a_base_version_reports_base_syntax_error(graph_schema: dict[str, Any]) -> None:
