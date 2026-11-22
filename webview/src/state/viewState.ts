@@ -4,7 +4,12 @@
 // reads them back with getState when the panel is shown again (ADR 018).
 import type { ElkNode } from 'elkjs/lib/elk-api';
 import type { Confidence, EdgeKind, ViewKind } from '../../../src/shared/generated/graph';
-import { isViewKind } from '../../../src/shared/webviewProtocol';
+import {
+  MAX_HOPS,
+  MIN_HOPS,
+  isViewKind,
+  type WebviewSettings,
+} from '../../../src/shared/webviewProtocol';
 import type { HostApi } from '../hostApi';
 
 /** setState is called at most this often. */
@@ -46,8 +51,11 @@ export interface ViewState {
   /** The target the state belongs to, from targetKey(root, nodeId). */
   readonly target: string | undefined;
   readonly filters: ViewFilters;
-  /** k of the focus mode and of the changed-neighbors filter. */
-  readonly hops: number;
+  /**
+   * k of the focus mode and of the changed-neighbors filter, once the user has chosen one;
+   * undefined follows hearback.graph.defaultHops, also when the setting changes (see hopsOf).
+   */
+  readonly hops: number | undefined;
   /** The node of the focus mode, while it is on. */
   readonly focus: string | undefined;
   /** Groups the user collapsed (true) or expanded (false), overriding the automatic choice. */
@@ -68,11 +76,19 @@ export const DEFAULT_VIEW_STATE: ViewState = Object.freeze({
   view: undefined,
   target: undefined,
   filters: DEFAULT_FILTERS,
-  hops: 2,
+  hops: undefined,
   focus: undefined,
   collapsed: Object.freeze({}),
   viewport: undefined,
 });
+
+/** The k a view uses: the user's choice, else hearback.graph.defaultHops (P1-123). */
+export function hopsOf(
+  state: Pick<ViewState, 'hops'>,
+  settings: Pick<WebviewSettings, 'defaultHops'>,
+): number {
+  return state.hops ?? settings.defaultHops;
+}
 
 /** The key of a panel target (spec: history and caches are keyed by root and node id). */
 export function targetKey(root: string, nodeId: string | undefined): string {
@@ -404,10 +420,10 @@ export function sanitizeViewState(value: unknown): ViewState {
     filters: sanitizeFilters(value.filters),
     hops:
       Number.isSafeInteger(value.hops) &&
-      (value.hops as number) >= 1 &&
-      (value.hops as number) <= 10
+      (value.hops as number) >= MIN_HOPS &&
+      (value.hops as number) <= MAX_HOPS
         ? (value.hops as number)
-        : DEFAULT_VIEW_STATE.hops,
+        : undefined,
     focus: optionalString(value.focus),
     collapsed: sanitizeCollapsed(value.collapsed),
     viewport: sanitizeViewport(value.viewport),

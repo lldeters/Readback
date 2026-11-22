@@ -156,9 +156,11 @@ alone is larger is not cached. Adding a layout serializes it and every kept layo
 rejecting a 1.9 MB layout (5,000 nodes) next to 45 cached ones took 308 ms while shorter and
 shorter lists were tried, and takes 23 ms this way (Vitest). The cache is kept as a string and
 serialized only after a layout, so viewport changes save the small view state next to an unchanged
-string. For another target the focus, collapse choices and
-viewport start over, while filters and hops stay. A reloaded page lays out from the cache without
-starting the worker.
+string. For another target the focus, collapse choices and viewport start over, while filters and
+hops stay. The hops are stored only once the user chooses a number; until then the views follow
+`hearback.graph.defaultHops` from the latest `setGraph` or `settings` message (`hopsOf`), so that
+a change of the setting applies at once (P1-123) without overriding a choice. A reloaded page lays
+out from the cache without starting the worker.
 
 **Performance gate.** A Vitest project `perf` (`npm run test:perf`) lays out four pinned corpora
 from `scripts/gen-perf-graphs.mjs` through the worker's request loop with real ELK and the shipped

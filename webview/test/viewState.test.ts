@@ -8,6 +8,7 @@ import {
   SAVED_STATE_VERSION,
   ViewStateStore,
   browserSaveScheduler,
+  hopsOf,
   layoutCacheKey,
   sanitizeViewState,
   targetKey,
@@ -316,6 +317,33 @@ describe('ViewStateStore', () => {
   });
 });
 
+describe('hopsOf', () => {
+  it('follows hearback.graph.defaultHops until the user chooses, also when it changes', () => {
+    const { store: views } = store();
+    expect(views.state.hops).toBeUndefined();
+    expect(hopsOf(views.state, { defaultHops: 2 })).toBe(2);
+    // A live change of the setting applies while the user has chosen nothing.
+    expect(hopsOf(views.state, { defaultHops: 4 })).toBe(4);
+    views.update({ hops: 3 });
+    expect(hopsOf(views.state, { defaultHops: 4 })).toBe(3);
+    expect(hopsOf(views.state, { defaultHops: 1 })).toBe(3);
+    // Choosing nothing again follows the setting again.
+    views.update({ hops: undefined });
+    expect(hopsOf(views.state, { defaultHops: 1 })).toBe(1);
+  });
+
+  it('keeps the choice across a reload, and nothing when there was none', () => {
+    const { host, store: views } = store();
+    views.flush();
+    views.update({ viewport: { x: 1, y: 1, zoom: 1 } });
+    views.flush();
+    expect(new ViewStateStore(host, new FakeScheduler()).state.hops).toBeUndefined();
+    views.update({ hops: 6 });
+    views.flush();
+    expect(new ViewStateStore(host, new FakeScheduler()).state.hops).toBe(6);
+  });
+});
+
 describe('sanitizeViewState', () => {
   it('keeps valid fields and replaces invalid ones', () => {
     expect(
@@ -344,11 +372,15 @@ describe('sanitizeViewState', () => {
         minConfidence: 'unresolved',
         changedOnly: true,
       },
-      hops: 2,
+      // An invalid count is no choice: the view follows hearback.graph.defaultHops.
+      hops: undefined,
       focus: undefined,
       collapsed: { a: true, c: false },
       viewport: undefined,
     });
+    expect(sanitizeViewState({ hops: 10 }).hops).toBe(10);
+    expect(sanitizeViewState({ hops: 0 }).hops).toBeUndefined();
+    expect(sanitizeViewState({ hops: 2.5 }).hops).toBeUndefined();
   });
 
   it('keeps node ids that look like object internals as plain keys', () => {
