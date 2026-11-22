@@ -5,7 +5,7 @@ import type { WebviewToHostMessage } from '../../src/shared/webviewProtocol';
 import { buildGeneric } from '../src/graph/elk/buildGeneric';
 import {
   GraphLayoutController,
-  afterNextAnimationFrame,
+  afterNextPaint,
   type GraphLayoutSnapshot,
 } from '../src/layout/graphLayoutController';
 import type { LayoutOutcome } from '../src/layout/layoutClient';
@@ -33,7 +33,7 @@ function setup(options: { longTasks?: number[] | undefined; build?: () => ElkNod
     store,
     report: (message) => reports.push(message),
     now: () => time,
-    afterNextFrame: (callback) => frames.push(callback),
+    afterNextPaint: (callback) => frames.push(callback),
     longTasksSince: () => ('longTasks' in options ? options.longTasks : [61]),
     ...(options.build ? { build: options.build } : {}),
   });
@@ -242,21 +242,26 @@ describe('GraphLayoutController', () => {
   });
 });
 
-describe('afterNextAnimationFrame', () => {
+describe('afterNextPaint', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
-  it('waits for the next animation frame', () => {
+  it('waits for the next animation frame and then for the task after it', () => {
+    vi.useFakeTimers();
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
       frames.push(callback),
     );
     const callback = vi.fn();
-    afterNextAnimationFrame(callback);
+    afterNextPaint(callback);
+    vi.advanceTimersByTime(100);
     expect(callback).not.toHaveBeenCalled();
+    // Style, layout and paint of the frame run after its animation frame callbacks.
     frames[0]?.(0);
+    expect(callback).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(0);
     expect(callback).toHaveBeenCalledOnce();
   });
 
@@ -264,7 +269,7 @@ describe('afterNextAnimationFrame', () => {
     vi.useFakeTimers();
     vi.stubGlobal('requestAnimationFrame', undefined);
     const callback = vi.fn();
-    afterNextAnimationFrame(callback);
+    afterNextPaint(callback);
     vi.advanceTimersByTime(0);
     expect(callback).toHaveBeenCalledOnce();
   });

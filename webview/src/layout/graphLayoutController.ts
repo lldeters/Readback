@@ -30,9 +30,12 @@ export interface GraphLayoutControllerOptions {
   /** Posts a message to the host. */
   readonly report: (message: WebviewToHostMessage) => void;
   readonly now: () => number;
-  /** Runs the callback once the next frame, which shows the committed state, is drawn. */
-  readonly afterNextFrame: (callback: () => void) => void;
-  /** Durations of the long tasks since a time, or undefined where they cannot be observed. */
+  /** Runs the callback once the next frame, which shows the committed state, has been drawn. */
+  readonly afterNextPaint: (callback: () => void) => void;
+  /**
+   * Durations of the long tasks that ended after a time (a task running at that time included),
+   * or undefined where they cannot be observed.
+   */
   readonly longTasksSince: (since: number) => number[] | undefined;
   /** Builds the ELK graph of a document; the view builders replace buildGeneric. */
   readonly build?: (document: GraphDocument) => ElkNode;
@@ -40,11 +43,16 @@ export interface GraphLayoutControllerOptions {
 
 const EMPTY: GraphLayoutSnapshot = Object.freeze({ status: 'empty' });
 
-/** In the browser: after the next animation frame (jsdom without rAF: after a timeout). */
-export function afterNextAnimationFrame(callback: () => void): void {
+/**
+ * In the browser: in the first task after the next frame has been drawn. Animation frame
+ * callbacks run before that frame's style, layout and paint, in the same task, so the callback
+ * waits one more task; by then the frame is drawn and its long task, if any, has been reported.
+ * Without requestAnimationFrame (jsdom): after a timeout.
+ */
+export function afterNextPaint(callback: () => void): void {
   if (typeof requestAnimationFrame === 'function') {
     requestAnimationFrame(() => {
-      callback();
+      setTimeout(callback, 0);
     });
   } else {
     setTimeout(callback, 0);
@@ -73,7 +81,10 @@ export class GraphLayoutController {
 
   readonly getSnapshot = (): GraphLayoutSnapshot => this.snapshot;
 
-  /** Shows the document of a setGraph message that arrived at `receivedAt`. */
+  /**
+   * Shows the document of a setGraph message. `receivedAt` is the time its message event began to
+   * be handled; the first view and the long tasks of the report are measured from it.
+   */
   show(message: SetGraphMessage, receivedAt: number): void {
     if (this.disposed) {
       return;
@@ -155,8 +166,12 @@ export class GraphLayoutController {
     this.options.report({ type: 'error', message: truncate(message) });
   }
 
+  /**
+   * Reports the layout once the frame that shows it has been drawn: the first view then includes
+   * the rendering, and the long tasks include the frame's own (style, layout and paint).
+   */
   private reportDone(sequence: number, receivedAt: number, layoutMs: number, cached: boolean) {
-    this.options.afterNextFrame(() => {
+    this.options.afterNextPaint(() => {
       if (sequence !== this.sequence || this.disposed) {
         return;
       }

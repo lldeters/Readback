@@ -23,10 +23,10 @@ export interface AppProps {
 export function App({ host, boot, layout }: AppProps) {
   const { colorMode } = useThemeKind();
   const shown = useSyncExternalStore(layout.subscribe, layout.getSnapshot);
-  useHostConnection(host, (message: HostToWebviewMessage) => {
+  useHostConnection(host, (message: HostToWebviewMessage, receivedAt: number) => {
     switch (message.type) {
       case 'setGraph':
-        layout.show(message, performance.now());
+        layout.show(message, receivedAt);
         return;
       case 'setBusy':
         // Start the layout worker while the engine analyses.

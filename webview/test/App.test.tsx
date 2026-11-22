@@ -8,10 +8,7 @@ import {
   type WebviewBootData,
 } from '../../src/shared/webviewProtocol';
 import { App } from '../src/App';
-import {
-  GraphLayoutController,
-  afterNextAnimationFrame,
-} from '../src/layout/graphLayoutController';
+import { GraphLayoutController, afterNextPaint } from '../src/layout/graphLayoutController';
 import { LayoutClient } from '../src/layout/layoutClient';
 import { ViewStateStore } from '../src/state/viewState';
 import { MAX_REPORTED_LENGTH, truncate } from '../src/text';
@@ -61,7 +58,7 @@ function renderApp(
       host.postMessage(message);
     },
     now: () => performance.now(),
-    afterNextFrame: afterNextAnimationFrame,
+    afterNextPaint,
     longTasksSince: () => undefined,
   });
   const view = render(<App host={host} boot={options.boot ?? bootData()} layout={layout} />);

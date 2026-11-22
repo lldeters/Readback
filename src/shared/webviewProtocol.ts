@@ -254,11 +254,14 @@ export interface LayoutDoneMessage {
   /** Whether the layout came from the page's layout cache instead of the worker. */
   readonly cached: boolean;
   /**
-   * Only for the first graph a page shows: time from receiving the document to the first frame
-   * that shows it, the worker start included.
+   * Only for the first graph a page shows: time from receiving the document until the frame that
+   * shows the layout has been drawn, the worker start included.
    */
   readonly firstViewMs?: number;
-  /** Durations of main-thread long tasks while the layout ran, at most MAX_LONG_TASKS. */
+  /**
+   * Durations of the main-thread long tasks from receiving the document until that frame was
+   * drawn, the receiving task and the frame's rendering included; at most MAX_LONG_TASKS.
+   */
   readonly longTasks?: readonly number[];
 }
 

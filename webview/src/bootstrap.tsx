@@ -11,7 +11,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ViewError } from './components/ViewError';
 import { installDiagnostics, isStylesheetApplied } from './diagnostics';
 import type { HostApi } from './hostApi';
-import { GraphLayoutController, afterNextAnimationFrame } from './layout/graphLayoutController';
+import { GraphLayoutController, afterNextPaint } from './layout/graphLayoutController';
 import { LayoutClient } from './layout/layoutClient';
 import { recordLongTasks } from './layout/longTasks';
 import { ViewStateStore } from './state/viewState';
@@ -80,7 +80,7 @@ export function bootstrap({
         host.postMessage(message);
       },
       now: () => performance.now(),
-      afterNextFrame: afterNextAnimationFrame,
+      afterNextPaint,
       longTasksSince: longTasks.since,
     });
     // A hidden panel loses its page; save what is pending before that.

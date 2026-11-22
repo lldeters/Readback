@@ -26,6 +26,10 @@ The research for the Phase 1 plan and the measurements of this work package foun
   the blob), so a graph must come from the realm that runs ELK. Worker messages are structured
   clones made in the worker, so the real worker is not affected.
 - ELK ignores unknown option ids and enum values without a warning.
+- In Chromium, the task that delivers a message begins before its handler can read the clock, and
+  `requestAnimationFrame` callbacks run before the frame's style, layout and paint, in the same
+  task. In the production page, a 148 ms rendering task and a 302 ms receiving task were missing
+  from `layoutDone` until the report waited for the painted frame and counted overlapping tasks.
 - Module 4 of `elk.bundled.js` is `dist/browser/index.cjs` of web-worker 1.4.1 (Apache-2.0), an
   exact devDependency of elkjs that is not installed; the file is byte-identical in web-worker
   1.5.0.
@@ -113,10 +117,13 @@ reject unknown types, unknown keys and oversized values.
   `Uint8Array` up to 64 MB), `copyText` (up to 1 MB), `compareWithLanguageServer` and
   `layoutDone{layoutMs, cached, firstViewMs?, longTasks?}`. The page sends node ids only. Texts stay
   capped at 2,000 characters.
-- `layoutDone` reports every layout, also one from the cache (`cached`, `layoutMs` 0).
-  `firstViewMs` belongs to the first graph of a page: from receiving the document to the next
-  animation frame after the layout, the worker start included. `longTasks` lists at most 100
-  main-thread long tasks (Long Tasks API) since the document arrived.
+- `layoutDone` reports every layout, also one from the cache (`cached`, `layoutMs` 0), once the
+  frame that shows it has been drawn. Animation frame callbacks run before that frame's style,
+  layout and paint, in the same task, so the report waits for the next animation frame and then for
+  one more task. `firstViewMs` belongs to the first graph of a page: from the start of the handler
+  that receives the document to that point, the worker start included. `longTasks` lists at most
+  100 main-thread long tasks (Long Tasks API) that ended after the document arrived: the task that
+  received it, which began before its handler read the clock, and the frame's rendering count.
 - Boot data adds `elkUri` and `testMode`, and the page a localized `<title>`. The Content Security
   Policy stays exactly as in ADR 008.
 - The panel records `layoutDone` for the tests, and `hearback._test.showDocument` (registered only

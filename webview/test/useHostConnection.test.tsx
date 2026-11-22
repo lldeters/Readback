@@ -39,4 +39,28 @@ describe('useHostConnection', () => {
     postFromHost(EMPTY_GRAPH_MESSAGE);
     expect(received).toHaveLength(1);
   });
+
+  it('passes the time at which a message began to be handled, read before its data', () => {
+    const host = new FakeHost();
+    const received: [HostToWebviewMessage, number][] = [];
+    renderHook(() => {
+      useHostConnection(host, (message, receivedAt) => {
+        received.push([message, receivedAt]);
+      });
+    });
+    const clock = [40.5, 99];
+    vi.spyOn(performance, 'now').mockImplementation(() => clock.shift() ?? 1000);
+    const event = new MessageEvent('message', { data: EMPTY_GRAPH_MESSAGE });
+    const read: number[] = [];
+    Object.defineProperty(event, 'data', {
+      get: () => {
+        read.push(performance.now());
+        return EMPTY_GRAPH_MESSAGE;
+      },
+    });
+    window.dispatchEvent(event);
+    expect(received).toEqual([[EMPTY_GRAPH_MESSAGE, 40.5]]);
+    // The data was read after the clock: deserializing it counts as receiving.
+    expect(read).toEqual([99]);
+  });
 });

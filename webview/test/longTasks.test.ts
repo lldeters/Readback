@@ -50,18 +50,34 @@ describe('recordLongTasks', () => {
     expect(observer?.disconnected).toBe(true);
   });
 
+  it('counts a task that was already running at the time', () => {
+    const { observerClass, instances } = fakeObserverClass();
+    const recorder = recordLongTasks(observerClass);
+    // The task that delivers a document starts before its handler reads the clock (at 176.8).
+    instances[0]?.callback({ getEntries: () => [entry(120, 50), entry(175.3, 301)] });
+    expect(recorder.since(176.8)).toEqual([301]);
+    // A task that ended exactly at the time, or earlier, does not count.
+    expect(recorder.since(170)).toEqual([301]);
+    expect(recorder.since(476.3)).toEqual([]);
+  });
+
   it('keeps a bounded number of tasks and reports at most the protocol limit', () => {
     const { observerClass, instances } = fakeObserverClass();
     const recorder = recordLongTasks(observerClass);
     const total = MAX_KEPT_LONG_TASKS + 50;
     instances[0]?.callback({
-      getEntries: () => Array.from({ length: total }, (_, index) => entry(index, 60 + index)),
+      getEntries: () =>
+        Array.from({ length: total }, (_, index) => entry(index * 1000, 60 + index)),
     });
     const all = recorder.since(0) ?? [];
     expect(all).toHaveLength(MAX_LONG_TASKS);
     // The 50 oldest tasks were dropped.
     expect(all[0]).toBe(60 + 50);
-    expect(recorder.since(total - 3)).toEqual([60 + total - 3, 60 + total - 2, 60 + total - 1]);
+    expect(recorder.since((total - 3) * 1000)).toEqual([
+      60 + total - 3,
+      60 + total - 2,
+      60 + total - 1,
+    ]);
   });
 
   it('reports nothing where long tasks cannot be observed', () => {
