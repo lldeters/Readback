@@ -398,9 +398,54 @@ def test_namespace_packages_resolve() -> None:
     package = found.resolve_module("nsroot.plugins")
     assert summary(package) == ("package", "py:nsroot.plugins", "certain")
     assert summary(found.member(package, "csv_export")) == summary(module)
-    assert reason(found.member(package, "missing")) == (
+    # Another portion of the namespace outside the workspace may provide it.
+    missing = found.member(package, "missing")
+    assert summary(missing) == ("external", "py:nsroot", "inferred")
+    assert (missing.name, missing.group) == ("nsroot.plugins.missing", "thirdParty")
+
+
+def test_namespace_directories_lose_to_the_standard_library(tmp_path: Path) -> None:
+    """A directory without __init__.py is a namespace portion, which loses to every regular
+    module of its name wherever it lies on sys.path (PEP 420), the standard library's too."""
+    write(tmp_path, "types/models.py", "code/x.py", "calendar/y.py")
+    (tmp_path / "app.py").write_text(
+        "import types\nimport code\nimport types.models\nfrom types import SimpleNamespace\n"
+        "from calendar import *\n",
+        encoding="utf-8",
+    )
+    found = resolver(tmp_path)
+    assert not found.modules.owns("types")
+    for name in ("types", "types.SimpleNamespace", "SimpleNamespace", "code.interact"):
+        target = resolve(found, "app", name)
+        assert (target.kind, target.group, target.confidence) == ("external", "stdlib", "certain")
+    assert resolve(found, "app", "types").id == "py:types"
+    # Python finds the standard library's types module, which has no submodule models.
+    assert resolve(found, "app", "types.models").id == "py:types"
+    monthrange = resolve(found, "app", "monthrange")
+    assert summary(monthrange) == ("external", "py:calendar", "inferred")
+
+
+def test_modules_below_a_namespace_package_may_come_from_other_portions(tmp_path: Path) -> None:
+    write(tmp_path, "google/myapp/x.py", "pkg/__init__.py", "pkg/ns/y.py")
+    (tmp_path / "app.py").write_text(
+        "import google.protobuf\nfrom google.protobuf import message\nimport google.myapp.x\n"
+        "from google.protobuf.text_format import *\nimport pkg.ns.gone\n",
+        encoding="utf-8",
+    )
+    found = resolver(tmp_path)
+    for name in ("google.protobuf", "message", "Parse"):
+        target = resolve(found, "app", name)
+        assert summary(target) == ("external", "py:google", "inferred"), name
+        assert target.group == "thirdParty"
+    assert summary(resolve(found, "app", "google.myapp.x")) == (
+        "module",
+        "py:google.myapp.x",
+        "certain",
+    )
+    # Below a regular package nothing else adds modules.
+    assert reason(found.resolve_module("pkg.ns.gone")) == (
         "module-not-found",
-        {"module": "nsroot.plugins.missing"},
+        {"module": "pkg.ns.gone"},
     )
 
 

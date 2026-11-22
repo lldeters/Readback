@@ -24,8 +24,10 @@ Resolution (spec 6.1.3 steps 1 and 2, D05): a name is looked up in its scope, th
 function scopes (class scopes are skipped, as in Python), the module (definitions, imports,
 variables, star imports) and the builtins. Results are certain; star imports and alternative
 imports in if/else or try/except branches are inferred. Workspace modules come before the standard
-library, except for the interpreter's builtin modules; everything else outside the workspace is
-external and collapses into one node per top-level package. The engine never imports any of it.
+library, except for the interpreter's builtin modules, and the standard library before workspace
+directories without ``__init__.py`` of its names (namespace portions lose to regular modules);
+everything else outside the workspace is external and collapses into one node per top-level
+package. The engine never imports any of it.
 """
 
 from __future__ import annotations
@@ -239,7 +241,15 @@ class ModuleMap:
             self._packages.update(".".join(parts[:end]) for end in range(1, len(parts)))
             if name.is_package:
                 self._packages.add(name.name)
-        self._tops = {top_level(name) for name in (*self._files, *self._packages)}
+        # Top-level names the workspace provides. Directories without __init__.py are namespace
+        # portions, which lose to every regular module of their name wherever it lies on the
+        # path (PEP 420), so a standard library module of the name takes them over.
+        self._tops = {name for name in self._files if "." not in name}
+        self._tops.update(
+            top
+            for top in (top_level(name) for name in self._packages)
+            if top not in STDLIB_MODULES and top not in BUILTIN_MODULES
+        )
 
     @classmethod
     def of(cls, workspace: Workspace) -> ModuleMap:
@@ -272,8 +282,15 @@ class ModuleMap:
         return module in self._packages and module not in self._files
 
     def owns(self, module: str) -> bool:
-        """The workspace provides the top-level package of ``module``."""
+        """The workspace provides the top-level package of ``module``: a module or regular
+        package of that name, or namespace directories that no standard library module of the
+        name takes over."""
         return top_level(module) in self._tops
+
+    def regular(self, module: str) -> bool:
+        """The top-level package of ``module`` is a module or regular package of the workspace,
+        so nothing outside the workspace adds submodules to it."""
+        return top_level(module) in self._files
 
 
 def top_level(module: str) -> str:
@@ -705,18 +722,26 @@ class Resolver:
         return None if path is None else self.module_at(path)
 
     def resolve_module(self, name: str, *, written: str | None = None) -> Target:
-        """The target of an absolute module name; ``written`` is how the import spells it."""
+        """The target of an absolute module name; ``written`` is how the import spells it.
+
+        As at run time: the interpreter's builtin modules first, then the workspace, whose
+        namespace directories lose to a standard library module of their name (owns()). A module
+        that a regular workspace package lacks is not found; one below a namespace package may
+        come from a portion outside the workspace, so it is an inferred external target.
+        """
         top = top_level(name)
-        if top in BUILTIN_MODULES:
-            return Target("external", name, id=dotted_id(top), group="stdlib")
+        if top in BUILTIN_MODULES or not self.modules.owns(name):
+            return Target("external", name, id=dotted_id(top), group=external_group(name))
         loaded = self.module(name)
         if loaded is not None:
             return Target("module", name, id=module_id(name), module=loaded)
         if self.modules.namespace(name):
             return Target("package", name, id=module_id(name))
-        if self.modules.owns(name):
+        if self.modules.regular(name):
             return _not_found(written or name)
-        return Target("external", name, id=dotted_id(top), group=external_group(name))
+        return Target(
+            "external", name, id=dotted_id(top), confidence="inferred", group=external_group(name)
+        )
 
     # -- names ------------------------------------------------------------------------------
 
@@ -853,10 +878,8 @@ class Resolver:
         elif base.kind != "package":
             return self.member(base, name)
         submodule = f"{base.name}.{name}"
-        if submodule in self.modules or self.modules.namespace(submodule):
+        if base.kind == "package" or submodule in self.modules or self.modules.namespace(submodule):
             return self.resolve_module(submodule).weaker(base.confidence)
-        if base.kind == "package":
-            return _not_found(submodule)
         return _undefined(name, base.name)
 
     def _global(self, module: Module, name: str, depth: int) -> Target | None:
@@ -899,9 +922,10 @@ class Resolver:
         """A name that a star import from outside the workspace may bind (inferred); the last
         such import wins. Builtins come first, because the exported names are unknown."""
         for star in reversed(module.imports.stars(module.tree)):
-            if star.module is not None and not self.modules.owns(star.module):
+            if star.module is not None:
                 target = self.resolve_module(star.module, written=star.written)
-                return self.member(target, name).weaker("inferred")
+                if target.kind == "external":
+                    return self.member(target, name).weaker("inferred")
         return None
 
     def _symbol(self, module: Module, symbol: Symbol) -> Target:

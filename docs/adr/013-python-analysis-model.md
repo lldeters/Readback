@@ -209,10 +209,16 @@ Spec 6.1.3 exactly (D05). The engine never imports or runs any code it resolves.
 4. **The language-server comparison, as an explicit action: inferred,** with `resolvedBy`
    `languageServer`.
 
-Modules are looked up in this order: the interpreter's builtin modules (`sys.builtin_module_names`),
-then workspace modules and namespace packages, then, when the top-level package is a workspace
-package, `module-not-found`; then the standard library (`sys.stdlib_module_names`, group `stdlib`)
-and everything else (group `thirdParty`), both external. Builtins (`print`, `TimeoutError`, and the
+Modules are looked up as Python finds them: the interpreter's builtin modules
+(`sys.builtin_module_names`) first, then workspace modules and regular packages, then the standard
+library (`sys.stdlib_module_names`, group `stdlib`), then the workspace's namespace packages, and
+everything else (group `thirdParty`); the standard library and everything else are external. A
+workspace directory without `__init__.py` is a namespace portion, which loses to every regular
+module of its name wherever it lies on the path (PEP 420), so a workspace `types/` directory does
+not hide the standard library's `types`. A module that a regular workspace package lacks is
+`module-not-found`. One that a namespace package of the workspace lacks is an inferred external
+target, because a portion outside the workspace may provide it: a workspace `google/` directory
+leaves `google.protobuf` to the installed package. Builtins (`print`, `TimeoutError`, and the
 six names the `site` module adds) are no call targets; the views list them in
 `FunctionProps.builtinCalls`. A name that a star import from outside the workspace may bind, and
 nothing else binds, is an inferred external target. Anything else becomes an unresolved node with
