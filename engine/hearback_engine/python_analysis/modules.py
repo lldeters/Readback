@@ -329,6 +329,10 @@ class ImportBinding:
     branch: Branch
     # Position among the module's import bindings, in source order.
     index: int
+    # In a block of its scope that runs on some paths only: a branch of an if or match
+    # statement, or a block of a try statement but its finally block (not under
+    # TYPE_CHECKING). Like the flag conditional, but in every scope, functions included.
+    guarded: bool = False
 
     @property
     def conditional(self) -> bool:
@@ -392,6 +396,7 @@ class _Pending:
     flags: frozenset[ImportFlag]
     branch: Branch
     in_function: bool
+    guarded: bool = False
 
 
 class _ImportCollector:
@@ -422,7 +427,7 @@ class _ImportCollector:
         """Record what ``statement`` imports or adds to ``__all__``; returns the blocks nested in
         it, in source order."""
         if isinstance(statement, (ast.Import, ast.ImportFrom)):
-            self.imports(statement, where.scope, where.flags, where.branch)
+            self.imports(statement, where)
             return []
         if isinstance(statement, FUNCTION_TYPES):
             flags = (where.flags - _CONDITIONAL) | _DEFERRED
@@ -432,18 +437,15 @@ class _ImportCollector:
         if isinstance(where.scope, ast.Module):
             self.dunder_all(statement)
         nested: list[_Pending] = []
-        for index, key, body, flags in _branches(statement, where.flags, where.in_function):
+        for index, key, body, flags, guarded in _branches(statement, where):
             branch = enter(where.branch, statement, key, index)
-            nested.append(replace(where, body=body, index=0, flags=flags, branch=branch))
+            nested.append(
+                replace(where, body=body, index=0, flags=flags, branch=branch, guarded=guarded)
+            )
         return nested
 
-    def imports(
-        self,
-        statement: ast.Import | ast.ImportFrom,
-        scope: ScopeNode,
-        flags: frozenset[ImportFlag],
-        branch: Branch,
-    ) -> None:
+    def imports(self, statement: ast.Import | ast.ImportFrom, where: _Pending) -> None:
+        flags = where.flags
         if getattr(statement, "is_lazy", 0):  # PEP 810, Python 3.15 and later
             flags = flags | _LAZY
 
@@ -454,11 +456,12 @@ class _ImportCollector:
                 member=member,
                 bound=bound,
                 written=written,
-                scope=scope,
+                scope=where.scope,
                 statement=statement,
                 flags=flags | _STAR if name == "*" else flags,
-                branch=branch,
+                branch=where.branch,
                 index=len(self.bindings),
+                guarded=where.guarded,
             )
             self.bindings.append(binding)
 
@@ -510,19 +513,20 @@ class _ImportCollector:
 
 
 def _branches(
-    statement: ast.stmt, flags: frozenset[ImportFlag], in_function: bool
-) -> Iterator[tuple[int, str, list[ast.stmt], frozenset[ImportFlag]]]:
-    """The blocks of a compound statement (symbols.blocks()) with their index and the flags of
-    the imports in them."""
-    conditional = flags if in_function else flags | _CONDITIONAL
+    statement: ast.stmt, where: _Pending
+) -> Iterator[tuple[int, str, list[ast.stmt], frozenset[ImportFlag], bool]]:
+    """The blocks of a compound statement (symbols.blocks()) with their index, the flags of the
+    imports in them, and whether they run on some paths only (ImportBinding.guarded)."""
+    flags = where.flags
+    conditional = flags if where.in_function else flags | _CONDITIONAL
     typed = isinstance(statement, ast.If) and _type_checking(statement.test)
     for index, (key, body) in enumerate(blocks(statement)):
         if typed and key == "body":
-            yield index, key, body, flags | _TYPE_ONLY
+            yield index, key, body, flags | _TYPE_ONLY, where.guarded
         elif _guarded(statement, key):
-            yield index, key, body, conditional
+            yield index, key, body, conditional, True
         else:
-            yield index, key, body, flags
+            yield index, key, body, flags, where.guarded
 
 
 def _guarded(statement: ast.stmt, key: str) -> bool:
@@ -842,8 +846,9 @@ class Resolver:
         self, module: Module, symbol: Symbol, node: ScopeNode, name: str, depth: int
     ) -> Target | None:
         """A definition or an import of ``name`` in the scope ``node``, whichever comes last in
-        source order. Alternative imports (the last one is conditional) resolve to the first one
-        that names workspace code, otherwise to the first one that resolves, and are inferred."""
+        source order. Alternative imports, whose last one sits in a branch that may not run
+        (ImportBinding.guarded, in any scope), resolve to the first one that names workspace
+        code, otherwise to the first one that resolves, and are inferred."""
         definition = symbol.child(name, enclosing=node)
         imports = module.imports.named(node, name)
         if definition is not None and (
@@ -853,7 +858,7 @@ class Resolver:
         if not imports:
             return None
         last = imports[-1]
-        if not last.conditional:
+        if not last.guarded:
             return self._import(last, depth)
         candidates = [self._import(binding, depth) for binding in imports]
         resolved = next((t for t in candidates if t.resolved), candidates[0])

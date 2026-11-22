@@ -6,6 +6,7 @@ import ast
 import importlib.util
 import itertools
 import sys
+import textwrap
 from pathlib import Path
 from typing import Any
 
@@ -505,6 +506,82 @@ def test_star_imports_are_inferred() -> None:
 def test_alternative_imports_prefer_workspace_code_and_are_inferred() -> None:
     target = resolve(resolver(IMPORTS), "pkg.user", "speedup", "py:pkg.user.main")
     assert summary(target) == ("symbol", "py:pkg.slow.speedup", "inferred")
+
+
+ALTERNATIVES = (
+    "try:\n    from ._speedups import impl\nexcept ImportError:\n    from ._pure import impl\n"
+)
+
+
+def test_alternative_imports_in_a_function_resolve_as_at_module_level(tmp_path: Path) -> None:
+    write(tmp_path, "pkg/__init__.py")
+    (tmp_path / "pkg" / "_speedups.py").write_text("def impl(): pass\n", encoding="utf-8")
+    (tmp_path / "pkg" / "_pure.py").write_text("def impl(): pass\n", encoding="utf-8")
+    nested = "".join(f"    {line}\n" for line in ALTERNATIVES.splitlines())
+    (tmp_path / "pkg" / "use.py").write_text(
+        ALTERNATIVES
+        + f"def run():\n{nested}    impl()\n"
+        + "def plain():\n    from ._pure import impl\n    impl()\n"
+        + "def maybe():\n    if fast:\n        from ._pure import impl\n    return impl\n"
+        + "def typed():\n    if TYPE_CHECKING:\n        from ._pure import impl\n    return impl\n",
+        encoding="utf-8",
+    )
+    found = resolver(tmp_path)
+    alternative = ("symbol", "py:pkg._speedups.impl", "inferred")
+    assert summary(resolve(found, "pkg.use", "impl")) == alternative
+    assert summary(resolve(found, "pkg.use", "impl", "py:pkg.use.run")) == alternative
+    pure = "py:pkg._pure.impl"
+    assert summary(resolve(found, "pkg.use", "impl", "py:pkg.use.plain")) == (
+        "symbol",
+        pure,
+        "certain",
+    )
+    # The only binding may not run, so the name may be unbound: inferred.
+    assert summary(resolve(found, "pkg.use", "impl", "py:pkg.use.maybe")) == (
+        "symbol",
+        pure,
+        "inferred",
+    )
+    assert summary(resolve(found, "pkg.use", "impl", "py:pkg.use.typed")) == (
+        "symbol",
+        pure,
+        "certain",
+    )
+
+
+def test_guarded_imports_in_every_scope() -> None:
+    blocks = (
+        "if a:\n    import a1\nelse:\n    import a2\n"
+        "try:\n    import b1\nexcept E:\n    import b2\nelse:\n    import b3\n"
+        "finally:\n    import b4\n"
+        "match v:\n    case 1:\n        import c1\n"
+        "for x in y:\n    import d1\nwith c:\n    import d2\n"
+        "if TYPE_CHECKING:\n    import e1\nelse:\n    import e2\n"
+        "if a:\n    for x in y:\n        import f1\n"
+    )
+    names = ["a1", "a2", "b1", "b2", "b3", "b4", "c1", "d1", "d2", "e1", "e2", "f1"]
+    expected = {name: name in {"a1", "a2", "b1", "b2", "b3", "c1", "e2", "f1"} for name in names}
+    text = (
+        blocks
+        + "def f():\n"
+        + textwrap.indent(blocks, "    ")
+        + "class C:\n"
+        + textwrap.indent(blocks, "    ")
+        + "if a:\n    class D:\n"
+        + textwrap.indent(blocks, "        ")
+    )
+    module = module_of(text)
+    by_scope: dict[str, dict[str, bool]] = {}
+    for binding in module.imports.bindings:
+        scope = getattr(binding.scope, "name", "module")
+        by_scope.setdefault(scope, {})[binding.name] = binding.guarded
+    # A class body is a scope of its own: the if around class D guards none of its imports.
+    assert by_scope == {"module": expected, "f": expected, "C": expected, "D": expected}
+    # The flag conditional keeps its meaning of the schema: outside functions only.
+    in_f = [
+        binding for binding in module.imports.bindings if getattr(binding.scope, "name", "") == "f"
+    ]
+    assert not any(binding.conditional for binding in in_f)
 
 
 def test_type_checking_imports_are_certain() -> None:

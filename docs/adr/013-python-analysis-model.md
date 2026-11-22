@@ -200,9 +200,11 @@ Spec 6.1.3 exactly (D05). The engine never imports or runs any code it resolves.
    submodule `p.x` otherwise, as Python does. Imports under `TYPE_CHECKING` resolve certain. Star
    imports from workspace modules bind the names of their `__all__`, or their public names, and
    are inferred. Of a definition and an import of one name in one scope, the later one in source
-   order wins. Alternative imports, whose last binding is conditional (an import in `try` with a
-   fallback in `except ImportError`), resolve to the first one that names workspace code,
-   otherwise to the first one that resolves, and are inferred.
+   order wins. Alternative imports, whose last binding sits in a branch that may not run (an import
+   in `try` with a fallback in `except ImportError`), resolve to the first one that names
+   workspace code, otherwise to the first one that resolves, and are inferred. This holds in every
+   scope, functions included, although the flag `conditional` marks such imports outside
+   functions only; a branch under `if TYPE_CHECKING:` and a `finally` block count as running.
 3. **Jedi, optional (`hearback.engine.useJedi`): inferred,** with `CallEdgeProps.resolvedBy`
    `jedi`, only for `obj.method()` sites that steps 1 and 2 leave open; its safe configuration
    gets a record of its own (D08).
