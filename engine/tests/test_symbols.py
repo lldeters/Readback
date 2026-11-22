@@ -828,9 +828,13 @@ def test_folded_symbols_keep_the_range_of_each_part() -> None:
 
 
 def test_deep_expressions_do_not_break_the_scope_walks() -> None:
-    """3.10 parses a 20,000-term sum; recursive walks would exceed the recursion limit."""
-    text = "def f(a):\n    x = " + " + ".join(["a"] * 20_000) + "\n    return x\n"
-    module = Module(ModuleName("m"), source.parse(FILE, text))
+    """A sum of 2,500 terms nests deeper than the recursion limit of 1,000, so recursive walks
+    would fail, and every supported Python parses it inside pytest: 3.11 builds no tree beyond
+    about 2,990 terms, 3.12 and 3.13 none beyond about 9,990."""
+    text = "def f(a):\n    x = " + " + ".join(["a"] * 2_500) + "\n    return x\n"
+    parsed = source.parse(FILE, text)
+    assert parsed.tree is not None, parsed.diagnostics()
+    module = Module(ModuleName("m"), parsed)
     function = get(module.symbols, "py:m.f")
     assert module.names(function.node).bound == {"a", "x"}
     assert isinstance(function.node, ast.FunctionDef)

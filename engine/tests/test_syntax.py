@@ -9,16 +9,18 @@ parses.
 
 from __future__ import annotations
 
+import ast
 import platform
 import sys
 import tokenize
+import warnings
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 import support
 
-from hearback_engine.python_analysis import source, syntax
+from hearback_engine.python_analysis import fstrings, source, syntax
 from hearback_engine.python_analysis.syntax import Feature
 
 FIXTURES = support.ENGINE_DIR / "tests" / "fixtures" / "python" / "syntax"
@@ -126,6 +128,39 @@ def test_type_aliases_pep_695_and_pep_701_below_3_12(name: str) -> None:
     diagnostic = only_diagnostic(parse_fixture(name))
     assert diagnostic["code"] == "newer-syntax"
     assert diagnostic["args"]["requiredVersion"] == "3.12"
+
+
+# What Python 3.10 and 3.11 report for each PEP 701 fixture (the same on both). Only these
+# messages start the PEP 701 check, so if a patch release changed one, its fixture would turn
+# into a plain syntax error without any other test noticing on the two CI versions.
+PEP_701_MESSAGES = {
+    "fstring_backslash.py": "f-string expression part cannot include a backslash",
+    "fstring_comment.py": "f-string expression part cannot include '#'",
+    "fstring_multiline.py": "unterminated string literal (detected at line 5)",
+    "fstring_nesting.py": "f-string: expecting '}'",
+    "fstring_quote_in_call.py": "f-string: unmatched '('",
+    "fstring_quote_in_subscript.py": "f-string: unmatched '['",
+}
+
+
+def test_every_pep_701_fixture_has_its_message() -> None:
+    assert set(PEP_701_MESSAGES) == {
+        name for name, (feature, _) in NEWER.items() if feature is syntax.FSTRINGS
+    }
+
+
+@pytest.mark.skipif(RUNNING >= (3, 12), reason="Python 3.12 parses PEP 701 f-strings")
+@pytest.mark.parametrize("name", sorted(PEP_701_MESSAGES))
+def test_the_messages_that_start_the_pep_701_check(name: str) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(SyntaxError) as raised:
+            ast.parse((FIXTURES / name).read_text(encoding="utf-8"))
+    assert raised.value.msg == PEP_701_MESSAGES[name]
+    assert fstrings.triggered(raised.value.msg)
+    problem = parse_fixture(name).problem
+    assert isinstance(problem, source.SyntaxProblem)
+    assert (problem.detail, problem.feature) == (PEP_701_MESSAGES[name], syntax.FSTRINGS)
 
 
 @pytest.mark.skipif(RUNNING >= (3, 14), reason="these features parse from Python 3.14 on")
