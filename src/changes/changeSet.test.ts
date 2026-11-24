@@ -262,6 +262,7 @@ describe('changesSinceCommit', () => {
       'linux',
     );
     expect(changes).toEqual([
+      { file: '/repo/both_deleted.py', path: 'both_deleted.py', kind: 'deleted', conflict: true },
       { file: '/repo/branch_only.py', path: 'branch_only.py', kind: 'modified' },
       { file: '/repo/conflicted.py', path: 'conflicted.py', kind: 'modified', conflict: true },
       { file: '/repo/feature.py', path: 'feature.py', kind: 'added' },
@@ -275,6 +276,37 @@ describe('changesSinceCommit', () => {
       },
       { file: '/repo/scratch.py', path: 'scratch.py', kind: 'added' },
       { file: '/repo/separate.py', path: 'separate.py', kind: 'added' },
+    ]);
+  });
+
+  it('guesses the kind of a conflict against the merge base from its state', () => {
+    expect(
+      changesSinceCommit(
+        root,
+        [],
+        {
+          workingTreeChanges: [],
+          untrackedChanges: [],
+          mergeChanges: [
+            change(Status.ADDED_BY_US, 'added_by_us.py'),
+            change(Status.ADDED_BY_THEM, 'added_by_them.py'),
+            change(Status.BOTH_ADDED, 'both_added.py'),
+            change(Status.DELETED_BY_US, 'deleted_by_us.py'),
+            change(Status.DELETED_BY_THEM, 'deleted_by_them.py'),
+            change(Status.BOTH_MODIFIED, 'both_modified.py'),
+            change(Status.BOTH_DELETED, 'both_deleted.py'),
+          ],
+        },
+        'linux',
+      ).map(({ path, kind, conflict }) => [path, kind, conflict]),
+    ).toEqual([
+      ['added_by_them.py', 'added', true],
+      ['added_by_us.py', 'added', true],
+      ['both_added.py', 'added', true],
+      ['both_deleted.py', 'deleted', true],
+      ['both_modified.py', 'modified', true],
+      ['deleted_by_them.py', 'modified', true],
+      ['deleted_by_us.py', 'modified', true],
     ]);
   });
 

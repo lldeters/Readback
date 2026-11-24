@@ -22,7 +22,11 @@ export interface FileChange {
   readonly baseFile?: string;
   /** Repository-relative path in the base when it differs from path. */
   readonly basePath?: string;
-  /** The file has unresolved merge conflicts. */
+  /**
+   * The file has unresolved merge conflicts. Against HEAD ("us") the kind is exact. Against the
+   * merge base it is a guess from the conflict state, because the merge or rebase in progress may
+   * have another base: whether the base has the file decides (ChangeTracker reads it).
+   */
   readonly conflict?: true;
 }
 
@@ -73,7 +77,7 @@ interface Classified {
 }
 
 /** A conflict relative to HEAD, which is "us": only files that exist neither side are skipped. */
-function classifyConflict(status: GitStatus): Classified | undefined {
+function classifyHeadConflict(status: GitStatus): Classified | undefined {
   switch (status) {
     case Status.BOTH_DELETED:
       return undefined;
@@ -87,7 +91,7 @@ function classifyConflict(status: GitStatus): Classified | undefined {
 
 function classifyHead(state: PathState): Classified | undefined {
   if (state.conflict !== undefined) {
-    return classifyConflict(state.conflict);
+    return classifyHeadConflict(state.conflict);
   }
   const { index, worktree } = state;
   let inBase: boolean;
@@ -122,6 +126,23 @@ function classifyHead(state: PathState): Classified | undefined {
     return baseFile === state.file ? { kind: 'deleted' } : { kind: 'deleted', baseFile };
   }
   return inWorkingTree ? { kind: 'added' } : undefined;
+}
+
+/**
+ * A conflict relative to the merge base, guessed as if the merge in progress had that base: added
+ * on either side means the base lacks the file, deleted on both sides means it had it.
+ */
+function classifyMergeBaseConflict(status: GitStatus): FileChangeKind {
+  switch (status) {
+    case Status.ADDED_BY_US:
+    case Status.ADDED_BY_THEM:
+    case Status.BOTH_ADDED:
+      return 'added';
+    case Status.BOTH_DELETED:
+      return 'deleted';
+    default:
+      return 'modified';
+  }
 }
 
 function classifyDiff(status: GitStatus): FileChangeKind | undefined {
@@ -293,9 +314,7 @@ export function changesSinceCommit(
     }
   }
   for (const change of groups.mergeChanges) {
-    if (change.status !== Status.BOTH_DELETED) {
-      add(change.uri.fsPath, { kind: 'modified', conflict: true });
-    }
+    add(change.uri.fsPath, { kind: classifyMergeBaseConflict(change.status), conflict: true });
   }
   return pythonChanges(root, classified, platform);
 }

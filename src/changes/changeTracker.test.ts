@@ -696,6 +696,91 @@ describe('comparison', () => {
   });
 });
 
+describe('conflicts against the merge base', () => {
+  async function merging(conflicts: readonly [GitStatus, string][], inBase: readonly string[]) {
+    const repo = repository();
+    repo.mergeBases.set('main', MERGE_BASE);
+    repo.state.mergeChanges = conflicts.map(([status, file]) => change(status, file));
+    for (const file of inBase) {
+      repo.texts.set(`${MERGE_BASE}:${file}`, `# ${file}\n`);
+    }
+    const { tracker, settings } = setup({ repositories: [repo] });
+    settings.set('/repo', { base: 'mergeBase', mainBranch: 'main' });
+    await settle(tracker);
+    return tracker;
+  }
+
+  it('compares a file added by them, which the merge base lacks, as added', async () => {
+    const tracker = await merging([[Status.ADDED_BY_THEM, '/repo/theirs.py']], []);
+    expect(tracker.state().repositories[0]?.changes).toEqual([
+      { file: '/repo/theirs.py', path: 'theirs.py', kind: 'added', conflict: true },
+    ]);
+    await expect(tracker.baseFor('/repo/theirs.py', { dirty: false })).resolves.toEqual({
+      kind: 'base',
+      base: { revision: MERGE_BASE, text: null },
+    });
+  });
+
+  it('lets the merge base decide what a conflict is', async () => {
+    const tracker = await merging(
+      [
+        // A rebase onto main, which deleted the file: the merge base (main) lacks it.
+        [Status.DELETED_BY_US, '/repo/rebased.py'],
+        // A merge of main, which deleted it: the merge base has it.
+        [Status.DELETED_BY_US, '/repo/merged.py'],
+        // Added on our side after the merge base, or not: the base decides.
+        [Status.ADDED_BY_US, '/repo/ours.py'],
+        [Status.BOTH_DELETED, '/repo/both_gone.py'],
+        [Status.BOTH_DELETED, '/repo/never.py'],
+      ],
+      ['/repo/merged.py', '/repo/ours.py', '/repo/both_gone.py'],
+    );
+    const base = (file: string) => tracker.baseFor(file, { dirty: false });
+    await expect(base('/repo/rebased.py')).resolves.toEqual({
+      kind: 'base',
+      base: { revision: MERGE_BASE, text: null },
+    });
+    await expect(base('/repo/merged.py')).resolves.toEqual({
+      kind: 'base',
+      base: { revision: MERGE_BASE, text: '# /repo/merged.py\n' },
+    });
+    await expect(base('/repo/ours.py')).resolves.toEqual({
+      kind: 'base',
+      base: { revision: MERGE_BASE, text: '# /repo/ours.py\n' },
+    });
+    await expect(
+      tracker.comparison('/repo', ['/repo/merged.py', '/repo/ours.py', '/repo/rebased.py'], []),
+    ).resolves.toEqual({
+      kind: 'compared',
+      comparison: {
+        baseRevision: MERGE_BASE,
+        bases: [
+          // Gone on both sides but in the base: a ghost. never.py is in neither: nothing.
+          {
+            file: '/repo/both_gone.py',
+            base: { revision: MERGE_BASE, text: '# /repo/both_gone.py\n' },
+          },
+          { file: '/repo/merged.py', base: { revision: MERGE_BASE, text: '# /repo/merged.py\n' } },
+          { file: '/repo/ours.py', base: { revision: MERGE_BASE, text: '# /repo/ours.py\n' } },
+          { file: '/repo/rebased.py', base: { revision: MERGE_BASE, text: null } },
+        ],
+      },
+    });
+  });
+
+  it('keeps a conflict against HEAD exact, without reading the base of an added file', async () => {
+    const repo = repository();
+    repo.state.mergeChanges = [change(Status.ADDED_BY_THEM, '/repo/theirs.py')];
+    const { tracker } = setup({ repositories: [repo] });
+    await settle(tracker);
+    await expect(tracker.baseFor('/repo/theirs.py', { dirty: false })).resolves.toEqual({
+      kind: 'base',
+      base: { revision: SHA, text: null },
+    });
+    expect(repo.calls.filter((call) => call.startsWith('show'))).toEqual([]);
+  });
+});
+
 describe('comparison with nested repositories', () => {
   const NESTED = '5'.repeat(40);
 

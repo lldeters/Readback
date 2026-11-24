@@ -27,7 +27,12 @@ import { CHANGE_SETTINGS, type ChangeSettings } from '../engine/settings';
 import type { BaseVersion, FileBase } from '../shared/generated/engineProtocol';
 import type { GitUnavailableReason } from '../shared/generated/graph';
 import { errorMessage, safeLogger, type Logger } from '../util/log';
-import { resolveBase, type BaseProblem, type BaseResolution } from './baseResolver';
+import {
+  resolveBase,
+  type BaseProblem,
+  type BaseResolution,
+  type ResolvedBase,
+} from './baseResolver';
 import { changesSinceCommit, changesSinceHead, repositoryPath, type FileChange } from './changeSet';
 import type { GitAcquisition, GitApi, GitRepository, GitSource } from './gitAccess';
 import { pathUnavailableReason, type ExtensionUnavailableReason } from './gitAvailability';
@@ -257,6 +262,13 @@ interface BaseJob {
   readonly revision: string;
   /** undefined for a dirty document that Git reports as unchanged. */
   readonly change?: FileChange;
+  /** A conflict against the merge base, whose kind is a guess: the base text decides. */
+  readonly uncertain?: true;
+}
+
+/** Whether change is a conflict whose kind is a guess (changesSinceCommit). */
+function uncertainKind(change: FileChange, base: ResolvedBase): boolean {
+  return change.conflict === true && base.kind === 'mergeBase';
 }
 
 function sameSnapshot(a: RepositorySnapshot | undefined, b: RepositorySnapshot): boolean {
@@ -438,12 +450,19 @@ export class ChangeTracker {
         ? { kind: 'base', base: { revision, text: read.text } }
         : { kind: 'omitted', revision };
     }
-    if (change.kind === 'added') {
+    const uncertain = uncertainKind(change, base.base);
+    if (change.kind === 'added' && !uncertain) {
       return { kind: 'base', base: { revision, text: null } };
     }
     const read = await this.baseText(snapshot.root, revision, change.baseFile ?? change.file);
     if (options.token?.isCancellationRequested === true) {
       return { kind: 'cancelled' };
+    }
+    if (read === undefined && uncertain) {
+      // A conflicted file that the merge base lacks: added, or gone on both sides.
+      return change.kind === 'deleted'
+        ? { kind: 'unchanged', revision }
+        : { kind: 'base', base: { revision, text: null } };
     }
     if (read === undefined || !('text' in read)) {
       return { kind: 'omitted', revision };
@@ -515,7 +534,13 @@ export class ChangeTracker {
           continue;
         }
         covered.add(key(file));
-        jobs.push({ file, root: snapshot.root, revision, change });
+        jobs.push({
+          file,
+          root: snapshot.root,
+          revision,
+          change,
+          ...(uncertainKind(change, snapshot.base.base) ? { uncertain: true as const } : {}),
+        });
       }
     }
     for (const document of dirty) {
@@ -672,7 +697,8 @@ export class ChangeTracker {
    * The bases of jobs, in their order, within budget bytes of JSON; undefined when the token was
    * cancelled. A job gets its FileBase, or goes to the omitted files (changed files whose base
    * was not read, is unreadable or does not fit), or drops out (a dirty document whose file the
-   * base lacks, such as an ignored file: there is nothing to compare with).
+   * base lacks, such as an ignored file: there is nothing to compare with). A conflict against
+   * the merge base is read even when it looks added: the base text decides its kind.
    *
    * The budget is spent once a text does not fit what is left (a text takes at most a few MiB as
    * JSON, so little is left then); from there on nothing is read. Before reading, a file whose
@@ -711,7 +737,7 @@ export class ChangeTracker {
         if (entry === undefined) {
           break;
         }
-        if (entry.job.change?.kind === 'added') {
+        if (entry.job.change?.kind === 'added' && entry.job.uncertain !== true) {
           outcomes[entry.index] = base(entry.job, null);
         } else if (spent) {
           // Listed without reading.
@@ -751,7 +777,10 @@ export class ChangeTracker {
       );
       reads.forEach(({ job, index }, position) => {
         const read = texts[position];
-        if (read === undefined) {
+        if (read === undefined && job.uncertain === true) {
+          // A conflicted file that the merge base lacks: added, or gone on both sides.
+          outcomes[index] = job.change?.kind === 'deleted' ? 'dropped' : base(job, null);
+        } else if (read === undefined) {
           outcomes[index] = job.change === undefined ? 'dropped' : 'omitted';
         } else if (!('text' in read)) {
           // Above the engine's limit: it could not use it.
