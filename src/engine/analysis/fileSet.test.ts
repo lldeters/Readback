@@ -189,4 +189,16 @@ describe('pathKey', () => {
     expect(pathKey('/A/b.py', 'darwin')).toBe('/a/b.py');
     expect(pathKey('C:\\A\\b.py', 'win32')).toBe('c:\\a\\b.py');
   });
+
+  it('ignores Unicode normalization on macOS only', () => {
+    const composed = '/ws/Caf\u00e9/m\u00f6del.py';
+    const decomposed = '/ws/Cafe\u0301/mo\u0308del.py';
+    expect(composed).not.toBe(decomposed);
+    expect(pathKey(decomposed, 'darwin')).toBe(pathKey(composed, 'darwin'));
+    // APFS and HFS+ ignore the normalization; ext4 and NTFS keep both names apart.
+    expect(pathKey(decomposed, 'linux')).not.toBe(pathKey(composed, 'linux'));
+    expect(pathKey(decomposed, 'win32')).not.toBe(pathKey(composed, 'win32'));
+    expect(isAnalyzedFile('/ws/Cafe\u0301', '/ws/caf\u00e9/x.py', 'darwin')).toBe(true);
+    expect(isAnalyzedFile('/ws/Cafe\u0301', '/ws/Caf\u00e9/x.py', 'linux')).toBe(false);
+  });
 });

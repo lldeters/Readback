@@ -37,9 +37,15 @@ function pathApi(platform: NodeJS.Platform): path.PlatformPath {
   return platform === 'win32' ? path.win32 : path.posix;
 }
 
-/** Compares file paths the way the platform's default file system does. */
+/**
+ * Compares file paths the way the platform's default file system does: case-insensitively on
+ * Windows and macOS, and on macOS also regardless of Unicode normalization, as APFS and HFS+ do.
+ * Git on macOS reports precomposed (NFC) names (core.precomposeUnicode), while a path from the
+ * editor keeps the form the file was created in, which may be decomposed (NFD).
+ */
 export function pathKey(file: string, platform: NodeJS.Platform = process.platform): string {
-  return caseInsensitive(platform) ? file.toLowerCase() : file;
+  const form = platform === 'darwin' ? file.normalize('NFC') : file;
+  return caseInsensitive(platform) ? form.toLowerCase() : form;
 }
 
 /** Whether a Python file below root lies outside every excluded and hidden directory. */
@@ -54,7 +60,8 @@ export function isAnalyzedFile(
   if ((fold ? extension.toLowerCase() : extension) !== '.py') {
     return false;
   }
-  const relative = api.relative(root, file);
+  // Compared like pathKey, so that a root and a file spelled differently still match.
+  const relative = api.relative(pathKey(root, platform), pathKey(file, platform));
   if (relative === '' || relative.startsWith('..') || api.isAbsolute(relative)) {
     return false;
   }

@@ -536,10 +536,15 @@ export class ChangeTracker {
     return this.platform === 'win32' ? '\\' : '/';
   }
 
-  /** file with the folder's spelling of its prefix, where the file system ignores case. */
+  /**
+   * file with the folder's spelling of its prefix, where the file system ignores case (and, on
+   * macOS, Unicode normalization: both are compared precomposed).
+   */
   private respell(file: string, folder: string): string {
-    return pathKey(file.slice(0, folder.length), this.platform) === pathKey(folder, this.platform)
-      ? folder + file.slice(folder.length)
+    const form = (path: string) => (this.platform === 'darwin' ? path.normalize('NFC') : path);
+    const [formed, prefix] = [form(file), form(folder)];
+    return pathKey(formed.slice(0, prefix.length), this.platform) === pathKey(prefix, this.platform)
+      ? folder + formed.slice(prefix.length)
       : file;
   }
 

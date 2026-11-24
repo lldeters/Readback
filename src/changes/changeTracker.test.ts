@@ -643,6 +643,36 @@ describe('comparison', () => {
     });
   });
 
+  it("matches Git's precomposed names with the editor's decomposed ones on macOS", async () => {
+    const repo = repository('/repo');
+    const composed = '/repo/Caf\u00e9.py';
+    // The editor's spelling: another case, and a decomposed é.
+    const decomposed = '/repo/cafe\u0301.py';
+    repo.state.workingTreeChanges = [
+      change(Status.MODIFIED, composed),
+      change(Status.DELETED, '/repo/gel\u00f6scht.py'),
+    ];
+    repo.texts.set(`${SHA}:${composed}`, '# caf\u00e9\n');
+    repo.texts.set(`${SHA}:/repo/gel\u00f6scht.py`, '# deleted\n');
+    const { tracker } = setup({ repositories: [repo], ports: { platform: 'darwin' } });
+    await settle(tracker);
+    const base = { revision: SHA, text: '# caf\u00e9\n' };
+    await expect(tracker.baseFor(decomposed, { dirty: false })).resolves.toEqual({
+      kind: 'base',
+      base,
+    });
+    await expect(tracker.comparison('/repo', [decomposed], [])).resolves.toEqual({
+      kind: 'compared',
+      comparison: {
+        baseRevision: SHA,
+        bases: [
+          { file: decomposed, base },
+          { file: '/repo/gel\u00f6scht.py', base: { revision: SHA, text: '# deleted\n' } },
+        ],
+      },
+    });
+  });
+
   it('gives no comparison for a folder outside every repository', async () => {
     const { tracker } = await workspace();
     await expect(tracker.comparison('/elsewhere', ['/elsewhere/a.py'], [])).resolves.toEqual({
