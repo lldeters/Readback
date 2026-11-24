@@ -6,6 +6,7 @@ import {
 } from '../engineConnection';
 import type { ResolutionResult } from '../interpreter/types';
 import {
+  RequestTooLargeError,
   classifyFailure,
   failureBanner,
   notifiesUser,
@@ -96,6 +97,16 @@ describe('classifyFailure', () => {
         requestFailure: error,
       });
     }
+  });
+
+  it('reports a request that was too large to send as an engine error', () => {
+    const error = new RequestTooLargeError('python/moduleGraph', 60_000_000, 50_331_648);
+    expect(classifyFailure(error)).toEqual({
+      kind: 'engineError',
+      message:
+        'python/moduleGraph was not sent: its params take 60000000 bytes, more than the limit of 50331648 bytes.',
+      tooLarge: { bytes: 60_000_000, limit: 50_331_648 },
+    });
   });
 
   it('treats anything else as an engine error', () => {

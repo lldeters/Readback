@@ -8,14 +8,18 @@ import type { FileOverlay, IndexFilesParams } from '../../shared/generated/engin
 import type { Diagnostic, IndexResult } from '../../shared/generated/graph';
 import type { AnalysisClient, AnalysisHandle } from './analysisClient';
 import type { AnalysisFailure } from './failureState';
-import { pathKey, utf8Length } from './fileSet';
+import {
+  ENGINE_FILE_LIMIT,
+  fileTooLargeDiagnostic,
+  jsonStringBytes,
+  pathKey,
+  utf8Length,
+} from './fileSet';
 import type { AnalysisRequestType } from './requests';
 import type { DropReason } from './scheduler';
 
 export const MAX_BATCH_FILES = 250;
 export const MAX_BATCH_BYTES = 4 * 1024 * 1024;
-/** The engine skips larger files without reading them (file-too-large). */
-const ENGINE_FILE_LIMIT = 1024 * 1024;
 
 export interface BatchLimits {
   readonly files: number;
@@ -26,8 +30,13 @@ export const DEFAULT_BATCH_LIMITS: BatchLimits = { files: MAX_BATCH_FILES, bytes
 
 export interface SizedFile {
   readonly file: string;
-  /** Bytes the engine reads: the overlay's text, else the file on disk. */
+  /**
+   * What the file costs: its overlay's text as sent (JSON), else the bytes the engine reads from
+   * disk, at most ENGINE_FILE_LIMIT (it skips larger files without reading them).
+   */
   readonly bytes: number;
+  /** The overlay is sent with the batch, so its whole size counts. */
+  readonly overlay?: boolean;
 }
 
 /** Splits files into batches in order; a batch holds at least one file. */
@@ -39,7 +48,8 @@ export function planBatches(
   let current: SizedFile[] = [];
   let bytes = 0;
   for (const file of files) {
-    const cost = Math.min(Math.max(file.bytes, 0), ENGINE_FILE_LIMIT);
+    const size = Math.max(file.bytes, 0);
+    const cost = file.overlay === true ? size : Math.min(size, ENGINE_FILE_LIMIT);
     if (current.length > 0 && (current.length >= limits.files || bytes + cost > limits.bytes)) {
       batches.push(current);
       current = [];
@@ -59,7 +69,10 @@ export interface IndexInput {
   readonly root: string;
   /** Its analyzed files (selectPythonFiles). */
   readonly files: readonly string[];
-  /** The dirty documents among them. */
+  /**
+   * The dirty documents among them. One above ENGINE_FILE_LIMIT is not indexed: the engine would
+   * refuse its text, so it gets a host file-too-large diagnostic.
+   */
   readonly overlays: readonly FileOverlay[];
 }
 
@@ -160,17 +173,28 @@ export class WorkspaceIndexer {
   ): Promise<IndexOutcome> {
     const overlays = new Map(input.overlays.map((overlay) => [pathKey(overlay.file), overlay]));
     const sizeOf = this.options.sizeOf ?? sizeOnDisk;
+    const diagnostics: Diagnostic[] = [];
+    const indexed = input.files.filter((file) => {
+      const overlay = overlays.get(pathKey(file));
+      const size = overlay === undefined ? 0 : utf8Length(overlay.text);
+      if (size > ENGINE_FILE_LIMIT) {
+        diagnostics.push(fileTooLargeDiagnostic(file, size));
+        return false;
+      }
+      return true;
+    });
     const sized = await Promise.all(
-      input.files.map(async (file): Promise<SizedFile> => {
+      indexed.map(async (file): Promise<SizedFile> => {
         const overlay = overlays.get(pathKey(file));
-        return { file, bytes: overlay ? utf8Length(overlay.text) : await sizeOf(file) };
+        return overlay
+          ? { file, bytes: jsonStringBytes(overlay.text), overlay: true }
+          : { file, bytes: await sizeOf(file) };
       }),
     );
     const total = sized.length;
     let done = 0;
     let parsed = 0;
     let reused = 0;
-    const diagnostics: Diagnostic[] = [];
     options.onProgress?.({ root: input.root, done, total });
     for (const batch of planBatches(sized, this.options.limits)) {
       const stopped = run.stopReason();

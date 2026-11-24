@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { FileBase } from '../../shared/generated/engineProtocol';
 import {
+  ENGINE_FILE_LIMIT,
   EXCLUDED_DIRECTORIES,
   EXCLUDED_UNLESS_PACKAGE,
   MAX_BASE_BYTES,
   MAX_FILES_PER_ROOT,
   capBases,
+  fileTooLargeDiagnostic,
   isAnalyzedFile,
+  jsonStringBytes,
   overlaysFor,
   pathKey,
   selectPythonFiles,
@@ -144,6 +147,35 @@ describe('selectPythonFiles', () => {
 });
 
 describe('payload limits', () => {
+  it('counts a text as JSON.stringify sends it', () => {
+    const samples = [
+      '',
+      'x = 1\n',
+      'say("hi")\t\\path\r\n',
+      '\u0000\u0001\u001f\u007f\u00e9\u20ac\u2028',
+      '\ud83d\ude00 pair, lone \ud83d and \ude00, end \ud83d',
+      '\b\f\v',
+    ];
+    let random = 7;
+    for (let round = 0; round < 200; round++) {
+      let text = '';
+      for (let index = 0; index < 40; index++) {
+        random = (random * 1103515245 + 12345) % 2 ** 31;
+        // Mostly ASCII and control characters, some BMP and surrogate code units.
+        const choice = random % 10;
+        text += String.fromCharCode(
+          choice < 6 ? random % 0x80 : choice < 8 ? random % 0x800 : 0xd700 + (random % 0x900),
+        );
+      }
+      samples.push(text);
+    }
+    for (const text of samples) {
+      expect(jsonStringBytes(text), JSON.stringify(text)).toBe(
+        Buffer.byteLength(JSON.stringify(text), 'utf8'),
+      );
+    }
+  });
+
   it('sends overlays for dirty documents among the files, within the budget', () => {
     const files = ['/ws/a.py', '/ws/b.py', '/ws/c.py'];
     const dirty = [
@@ -157,37 +189,59 @@ describe('payload limits', () => {
         { file: '/ws/c.py', text: 'éééééé' },
       ],
       omitted: [],
+      tooLarge: [],
     });
-    // 'é' takes two bytes in UTF-8: twelve bytes do not fit into the six left.
+    // As JSON, "x = 1\n" takes 9 bytes and the six 'é' 14: they do not fit into the 3 left.
     expect(overlaysFor(files, dirty, { platform: 'linux', budget: 12 })).toEqual({
       overlays: [{ file: '/ws/a.py', text: 'x = 1\n' }],
       omitted: ['/ws/c.py'],
+      tooLarge: [],
     });
     expect(
       overlaysFor(['C:\\ws\\a.py'], [{ file: 'c:\\ws\\A.py', text: 'y' }], { platform: 'win32' }),
-    ).toEqual({ overlays: [{ file: 'C:\\ws\\a.py', text: 'y' }], omitted: [] });
+    ).toEqual({ overlays: [{ file: 'C:\\ws\\a.py', text: 'y' }], omitted: [], tooLarge: [] });
   });
 
-  it('caps bases at 16 MB in total and lists the rest as omitted', () => {
+  it('never sends a dirty document above the engine limit, nor charges it', () => {
+    const huge = 'h'.repeat(ENGINE_FILE_LIMIT + 1);
+    expect(
+      overlaysFor(
+        ['/ws/huge.py', '/ws/small.py'],
+        [
+          { file: '/ws/huge.py', text: huge },
+          { file: '/ws/small.py', text: 'ok' },
+        ],
+        { platform: 'linux', budget: 10 },
+      ),
+    ).toEqual({
+      overlays: [{ file: '/ws/small.py', text: 'ok' }],
+      omitted: [],
+      tooLarge: [{ file: '/ws/huge.py', size: ENGINE_FILE_LIMIT + 1 }],
+    });
+  });
+
+  it('caps bases by their size as JSON and omits those above the engine limit', () => {
     const base = (file: string, text: string | null): FileBase => ({
       file,
       base: { revision: 'abc', text },
     });
-    const big = 'x'.repeat(MAX_BASE_BYTES - 10);
     const bases = [
-      base('/ws/big.py', big),
-      base('/ws/too-much.py', 'y'.repeat(20)),
+      base('/ws/huge.py', 'x'.repeat(ENGINE_FILE_LIMIT + 1)),
+      base('/ws/first.py', 'a'.repeat(60)),
+      base('/ws/too-much.py', 'b'.repeat(40)),
       base('/ws/added.py', null),
-      base('/ws/small.py', 'z'.repeat(10)),
+      base('/ws/small.py', 'c'.repeat(10)),
     ];
-    expect(capBases(bases)).toEqual({
-      bases: [bases[0], bases[2], bases[3]],
-      omitted: ['/ws/too-much.py'],
+    // 62 + 12 bytes fit into 100; the 42 of too-much.py do not.
+    expect(capBases(bases, { budget: 100 })).toEqual({
+      bases: [bases[1], bases[3], bases[4]],
+      omitted: ['/ws/huge.py', '/ws/too-much.py'],
     });
-    expect(capBases(bases, { maxItems: 1 })).toEqual({
-      bases: [bases[0]],
-      omitted: ['/ws/too-much.py'],
+    expect(capBases(bases, { budget: 100, maxItems: 1 })).toEqual({
+      bases: [bases[1]],
+      omitted: ['/ws/huge.py'],
     });
+    expect(MAX_BASE_BYTES).toBe(16 * 1024 * 1024);
   });
 
   it('builds WorkspaceFiles with or without a comparison', () => {
@@ -195,8 +249,9 @@ describe('payload limits', () => {
     expect(workspaceFiles(fileSet, [], undefined, 'linux')).toEqual({
       workspace: { root, files: ['/ws/a.py', '/ws/b.py'] },
       omittedOverlays: [],
+      diagnostics: [],
     });
-    const huge = 'q'.repeat(MAX_BASE_BYTES + 1);
+    const huge = 'q'.repeat(ENGINE_FILE_LIMIT + 1);
     const result = workspaceFiles(
       fileSet,
       [{ file: '/ws/a.py', text: 'new' }],
@@ -221,6 +276,41 @@ describe('payload limits', () => {
     expect(
       workspaceFiles(fileSet, [], { baseRevision: 'abc123', bases: [] }, 'linux').workspace,
     ).toEqual({ root, files: ['/ws/a.py', '/ws/b.py'], baseRevision: 'abc123' });
+  });
+
+  it('leaves a dirty document above the engine limit out, with its base', () => {
+    const fileSet = selectPythonFiles(root, ['/ws/a.py', '/ws/big.py', '/ws/c.py'], {
+      platform: 'linux',
+    });
+    const size = ENGINE_FILE_LIMIT + 3;
+    const result = workspaceFiles(
+      fileSet,
+      [{ file: '/ws/big.py', text: 'b'.repeat(size) }],
+      {
+        baseRevision: 'abc123',
+        bases: [{ file: '/ws/big.py', base: { revision: 'abc123', text: 'old' } }],
+        omittedBases: ['/ws/big.py', '/ws/c.py'],
+      },
+      'linux',
+    );
+    // A base without its file would read as a deleted file, so it goes too.
+    expect(result).toEqual({
+      workspace: {
+        root,
+        files: ['/ws/a.py', '/ws/c.py'],
+        baseRevision: 'abc123',
+        omittedBases: ['/ws/c.py'],
+      },
+      omittedOverlays: [],
+      diagnostics: [fileTooLargeDiagnostic('/ws/big.py', size)],
+    });
+    expect(fileTooLargeDiagnostic('/ws/big.py', size)).toEqual({
+      severity: 'error',
+      code: 'file-too-large',
+      message: `The file is too large to analyze: ${String(size)} bytes, the limit is 1048576 bytes.`,
+      args: { size, limit: ENGINE_FILE_LIMIT },
+      file: '/ws/big.py',
+    });
   });
 
   it('keeps the bases the change tracker could not read as omitted, before the capped ones', () => {

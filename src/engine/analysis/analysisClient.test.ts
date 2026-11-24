@@ -71,7 +71,7 @@ vi.mock('@vscode/python-extension', () => ({
 }));
 
 const { EngineService } = await import('../engineService');
-const { AnalysisClient } = await import('./analysisClient');
+const { AnalysisClient, MAX_REQUEST_BYTES } = await import('./analysisClient');
 const { FailureNotifications } = await import('./editorAdapters');
 
 const fakeEngine = fileURLToPath(new URL('../../../test/fixtures/fakeEngine.cjs', import.meta.url));
@@ -446,6 +446,7 @@ describe('live settings (P1-125)', () => {
   function client(
     values: Map<string, unknown>,
     rulesProblemText?: (problem: RulesFileProblem) => string,
+    maxRequestBytes?: number,
   ) {
     const { sent, connection } = recordingEngine();
     const lines: string[] = [];
@@ -458,6 +459,7 @@ describe('live settings (P1-125)', () => {
       notifier: { notify: () => undefined },
       log: { trace: write, debug: write, info: write, warn: write, error: write },
       ...(rulesProblemText ? { rulesProblemText } : {}),
+      ...(maxRequestBytes === undefined ? {} : { maxRequestBytes }),
     });
     const callGraph = () =>
       analysis.request({
@@ -589,6 +591,18 @@ describe('live settings (P1-125)', () => {
     expect(lines.filter((line) => line.startsWith('Side-effect rules not used'))).toEqual([
       `Side-effect rules not used: The side-effect rules file ${file} cannot be used: The file does not exist. The built-in rules still apply.`,
     ]);
+    analysis.dispose();
+  });
+
+  it('does not send a request whose params exceed the size limit', async () => {
+    const { analysis, sent, callGraph } = client(new Map(), undefined, 100);
+    const outcome = await callGraph();
+    expect(outcome).toMatchObject({
+      status: 'failed',
+      failure: { kind: 'engineError', tooLarge: { limit: 100 } },
+    });
+    expect(sent).toEqual([]);
+    expect(MAX_REQUEST_BYTES).toBe(48 * 1024 * 1024);
     analysis.dispose();
   });
 

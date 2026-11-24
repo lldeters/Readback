@@ -106,6 +106,13 @@ export function describeAnalysisFailure(failure: AnalysisFailure): string {
     case 'noInterpreter':
     case 'crashLoop':
     case 'engineError':
+      if (failure.tooLarge) {
+        return vscode.l10n.t(
+          'The Hearback analysis was not sent: the request takes {0} bytes, more than the limit of {1} bytes.',
+          failure.tooLarge.bytes,
+          failure.tooLarge.limit,
+        );
+      }
       return failure.requestFailure
         ? vscode.l10n.t(
             'The Hearback analysis failed: {0}',
@@ -147,8 +154,9 @@ export class FailureNotifications implements FailureNotifier {
         }
         break;
       case 'engineError':
-        // A broken installation (engine files, protocol) does not get better by retrying.
-        if (retry && failure.engineFailure === undefined) {
+        // A broken installation (engine files, protocol) does not get better by retrying, nor
+        // does a request that is too large to send.
+        if (retry && failure.engineFailure === undefined && failure.tooLarge === undefined) {
           actions.push(again);
         }
         break;

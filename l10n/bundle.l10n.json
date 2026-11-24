@@ -158,6 +158,7 @@
   "The Hearback analysis did not finish within {0} ms (hearback.engine.timeoutMs).": "The Hearback analysis did not finish within {0} ms (hearback.engine.timeoutMs).",
   "The Hearback engine stopped during the analysis.": "The Hearback engine stopped during the analysis.",
   "The Hearback analysis was cancelled.": "The Hearback analysis was cancelled.",
+  "The Hearback analysis was not sent: the request takes {0} bytes, more than the limit of {1} bytes.": "The Hearback analysis was not sent: the request takes {0} bytes, more than the limit of {1} bytes.",
   "The Hearback analysis failed: {0}": "The Hearback analysis failed: {0}",
   "Retry": "Retry",
   "Changes are not shown: the repository has no commits yet.": "Changes are not shown: the repository has no commits yet.",

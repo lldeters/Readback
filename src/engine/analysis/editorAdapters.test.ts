@@ -209,6 +209,14 @@ describe('FailureNotifications', () => {
         'The Hearback engine does not match this version of the extension. Reinstall Hearback.',
       actions: ['Show Log'],
     });
+
+    // Nor does a request that is too large to send.
+    mock.shown = [];
+    const tooLarge = await notify(
+      { kind: 'engineError', message: 'too large', tooLarge: { bytes: 2, limit: 1 } },
+      () => undefined,
+    );
+    expect(tooLarge.notification?.actions).toEqual(['Show Log']);
   });
 });
 
@@ -232,6 +240,15 @@ describe('describeAnalysisFailure', () => {
     ).toBe('The Hearback analysis failed: engine error -32602');
     expect(describeAnalysisFailure({ kind: 'engineError', message: 'disposed' })).toBe(
       'The Hearback analysis failed: disposed',
+    );
+    expect(
+      describeAnalysisFailure({
+        kind: 'engineError',
+        message: 'too large',
+        tooLarge: { bytes: 60_000_000, limit: 50_331_648 },
+      }),
+    ).toBe(
+      'The Hearback analysis was not sent: the request takes 60000000 bytes, more than the limit of 50331648 bytes.',
     );
   });
 });

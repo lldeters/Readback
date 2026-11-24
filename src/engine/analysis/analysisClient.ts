@@ -12,7 +12,12 @@ import type { Diagnostic } from '../../shared/generated/graph';
 import { errorMessage, safeLogger, type Logger } from '../../util/log';
 import { EngineRequestFailure, type RequestOptions } from '../engineConnection';
 import { ANALYSIS_SETTINGS, readAnalysisSettings, type AnalysisSettings } from '../settings';
-import { classifyFailure, notifiesUser, type AnalysisFailure } from './failureState';
+import {
+  RequestTooLargeError,
+  classifyFailure,
+  notifiesUser,
+  type AnalysisFailure,
+} from './failureState';
 import type { AnalysisParams, AnalysisRequestType, AnalysisResult } from './requests';
 import {
   RulesFileReader,
@@ -21,6 +26,13 @@ import {
   type RulesFileResult,
 } from './rulesFile';
 import { Scheduler, type DropReason, type JobOutcome, type Priority } from './scheduler';
+
+/**
+ * The largest params a request carries, as JSON: well below the engine's 64 MiB message limit
+ * (MAX_CONTENT_LENGTH in engine/hearback_engine/rpc.py), whose excess stops the engine. The
+ * payload budgets (fileSet.ts) keep workspace-wide requests far below it; this is the last guard.
+ */
+export const MAX_REQUEST_BYTES = 48 * 1024 * 1024;
 
 /** The part of EngineConnection the client uses. */
 export interface AnalysisConnection {
@@ -121,6 +133,8 @@ export interface AnalysisClientPorts {
    * diagnostic (P1-011); without it the detail stays English. The log always gets English.
    */
   readonly rulesProblemText?: (problem: RulesFileProblem) => string;
+  /** MAX_REQUEST_BYTES unless a test sets another limit. */
+  readonly maxRequestBytes?: number;
 }
 
 export interface AnalysisClientState {
@@ -231,6 +245,11 @@ export class AnalysisClient {
       ...(rules.kind === 'ok' ? { sideEffectRules: rules.source } : {}),
     };
     const params = { ...request.params(settings), options } as P;
+    const limit = this.ports.maxRequestBytes ?? MAX_REQUEST_BYTES;
+    const bytes = Buffer.byteLength(JSON.stringify(params), 'utf8');
+    if (bytes > limit) {
+      throw new RequestTooLargeError(method, bytes, limit);
+    }
     const timeoutMs = this.ports.engine.timeoutMs();
     sent.timeoutMs = timeoutMs;
     this.log.debug(`${method} sent (${request.key.owner}, ${request.priority}).`);

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { EngineConnection } from '../engineConnection';
 import { AnalysisClient } from './analysisClient';
+import { fileTooLargeDiagnostic } from './fileSet';
 import { analysisRequest } from './requests';
 import {
   MAX_BATCH_BYTES,
@@ -29,6 +30,15 @@ describe('planBatches', () => {
     // Larger files are skipped by the engine without reading; they cost no more than 1 MiB.
     expect(planBatches(files(5, 50 * MiB)).map((batch) => batch.length)).toEqual([4, 1]);
     expect(MAX_BATCH_BYTES).toBe(4 * MiB);
+  });
+
+  it('counts an overlay with all the bytes it sends', () => {
+    const overlays = Array.from({ length: 3 }, (_, index) => ({
+      file: `/ws/o${String(index)}.py`,
+      bytes: 3 * MiB,
+      overlay: true,
+    }));
+    expect(planBatches(overlays).map((batch) => batch.length)).toEqual([1, 1, 1]);
   });
 
   it('keeps file order and puts a file larger than the limit into a batch of its own', () => {
@@ -117,6 +127,27 @@ describe('WorkspaceIndexer', () => {
     ]);
     const second = await indexer.index(input, { userAction: false }).outcome;
     expect(second).toMatchObject({ status: 'ok', parsed: 0, reused: 7 });
+  }, 15_000);
+
+  it('does not index a dirty document above the engine limit, which it reports', async () => {
+    const { indexer, events } = await setup();
+    const size = 1024 * 1024 + 1;
+    const outcome = await indexer.index(
+      {
+        root: '/ws',
+        files: files('a.py', 'huge.py'),
+        overlays: [{ file: '/ws/huge.py', text: 'h'.repeat(size) }],
+      },
+      { userAction: false },
+    ).outcome;
+    expect(outcome).toEqual({
+      status: 'ok',
+      files: 1,
+      parsed: 1,
+      reused: 0,
+      diagnostics: [fileTooLargeDiagnostic('/ws/huge.py', size)],
+    });
+    expect(events('batch')).toEqual(['batch 1 files 0 overlays']);
   }, 15_000);
 
   it('resumes from the summaries the engine kept when a batch timed out', async () => {

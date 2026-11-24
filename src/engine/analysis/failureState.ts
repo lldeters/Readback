@@ -24,6 +24,25 @@ export interface AnalysisFailure {
   readonly requestFailure?: EngineRequestFailure;
   /** The timeout that passed, for timeout. */
   readonly timeoutMs?: number;
+  /** An engineError: the request was too large to send (RequestTooLargeError). */
+  readonly tooLarge?: { readonly bytes: number; readonly limit: number };
+}
+
+/**
+ * A request whose params, as JSON, exceed the host's limit. It is not sent: a message above the
+ * engine's 64 MiB limit would stop the engine as a protocol error.
+ */
+export class RequestTooLargeError extends Error {
+  constructor(
+    readonly method: string,
+    readonly bytes: number,
+    readonly limit: number,
+  ) {
+    super(
+      `${method} was not sent: its params take ${String(bytes)} bytes, more than the limit of ${String(limit)} bytes.`,
+    );
+    this.name = 'RequestTooLargeError';
+  }
 }
 
 /**
@@ -94,6 +113,13 @@ export function classifyFailure(error: unknown, timeoutMs?: number): AnalysisFai
       kind: engineFailureKind(engineFailure),
       message: engineFailureMessage(engineFailure),
       engineFailure,
+    };
+  }
+  if (error instanceof RequestTooLargeError) {
+    return {
+      kind: 'engineError',
+      message: error.message,
+      tooLarge: { bytes: error.bytes, limit: error.limit },
     };
   }
   if (error instanceof EngineRequestFailure) {
