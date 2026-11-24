@@ -3,10 +3,18 @@
 // EngineService implement.
 //
 // Every request goes through the scheduler, so at most one is in flight and its deadline starts
-// when it is sent. Params are built at dispatch from the settings current then, so a changed
+// when it is sent. What a request needs from Git or the file system (the folder's files, their
+// bases) is gathered by its prepare step first, outside the engine slot and superseded together
+// with the request. Params are built at dispatch from the settings current then, so a changed
 // setting applies to the next request without a reload. Only user actions start the engine
 // interactively and may show one notification; background work never shows a popup.
-import { Emitter, type CancellationToken, type Event, type RequestType } from 'vscode-jsonrpc/node';
+import {
+  CancellationTokenSource,
+  Emitter,
+  type CancellationToken,
+  type Event,
+  type RequestType,
+} from 'vscode-jsonrpc/node';
 import type { AnalysisOptions, EngineErrorData } from '../../shared/generated/engineProtocol';
 import type { Diagnostic } from '../../shared/generated/graph';
 import { errorMessage, safeLogger, type Logger } from '../../util/log';
@@ -80,23 +88,45 @@ function ownerOf(key: string): string | undefined {
   return Array.isArray(parts) && typeof parts[0] === 'string' ? parts[0] : undefined;
 }
 
-export interface AnalysisRequest<P extends AnalysisParams, R extends AnalysisResult> {
+export interface AnalysisRequest<
+  P extends AnalysisParams,
+  R extends AnalysisResult,
+  Prepared = undefined,
+> {
   readonly type: AnalysisRequestType<P, R>;
   readonly key: RequestKey;
   readonly priority: Priority;
   /**
    * Whether the user triggered it (command, CodeLens, tree click, Retry): the engine may then ask
-   * to confirm a workspace interpreter, and a failure shows one notification.
+   * to confirm a workspace interpreter, and a failure shows one notification. Only one request of
+   * a user action should carry it, or a failure can show two notifications.
    */
   readonly userAction: boolean;
   /** The workspace folder whose resource settings apply; undefined outside every folder. */
   readonly folder?: string;
   /**
-   * Builds the params at dispatch from the settings and documents current then; the client adds
-   * options. P is inferred from type alone. TypeScript widens a literal returned here, such as
-   * direction: 'outgoing', before it knows P: pass a typed value or write it `as const`.
+   * Gathers what the params need, such as the folder's files and the bases of their changes,
+   * before the request joins the queue and outside the engine slot, so other requests run
+   * meanwhile. A newer request with the same key replaces this one at once, also its queued or
+   * in-flight predecessor; the token is then cancelled and the request dropped, as it is by
+   * cancel() and cancelOwner(). A rejection fails the request as an engine error.
    */
-  readonly params: (settings: AnalysisSettings) => NoInfer<Omit<P, 'options'>>;
+  readonly prepare?: (token: CancellationToken) => Promise<Prepared>;
+  /**
+   * Builds the params at dispatch from the settings and documents current then and from what
+   * prepare gathered; the client adds options. P is inferred from type alone. TypeScript widens a
+   * literal returned here, such as direction: 'outgoing', before it knows P: pass a typed value
+   * or write it `as const`.
+   */
+  readonly params: (
+    settings: AnalysisSettings,
+    prepared: NoInfer<Prepared>,
+  ) => NoInfer<Omit<P, 'options'>>;
+  /**
+   * Problems that prepare found, such as workspaceFiles().diagnostics; the outcome lists them
+   * among its hostDiagnostics.
+   */
+  readonly hostDiagnostics?: (prepared: NoInfer<Prepared>) => readonly Diagnostic[];
   /** The notification's Retry action for a failed user action. */
   readonly retry?: () => void;
 }
@@ -141,6 +171,13 @@ export interface AnalysisClientState {
   readonly inFlight: string | undefined;
   readonly busy: boolean;
   readonly queued: readonly string[];
+  /** The keys of requests that are still preparing. */
+  readonly preparing: readonly string[];
+}
+
+/** A request whose prepare step still runs. */
+interface Preparation {
+  drop(reason: DropReason): void;
 }
 
 interface Dispatched<R> {
@@ -156,6 +193,8 @@ function throwIfCancelled(token: CancellationToken, method: string): void {
 
 export class AnalysisClient {
   private readonly scheduler = new Scheduler();
+  private readonly preparations = new Map<string, Preparation>();
+  private disposed = false;
   private readonly rules: RulesFileReader;
   private readonly log: Logger;
   private readonly settingsEmitter = new Emitter<SettingsChange>();
@@ -172,27 +211,28 @@ export class AnalysisClient {
     return readAnalysisSettings((key) => this.ports.settings.get(key, folder));
   }
 
-  request<P extends AnalysisParams, R extends AnalysisResult>(
-    request: AnalysisRequest<P, R>,
+  request<P extends AnalysisParams, R extends AnalysisResult, Prepared = undefined>(
+    request: AnalysisRequest<P, R, Prepared>,
   ): AnalysisHandle<R> {
     const key = requestKey(request.key);
-    // The timeout of the latest dispatch, for the failure text.
-    const sent: { timeoutMs?: number } = {};
-    const job = this.scheduler.schedule<Dispatched<R>>({
-      key,
-      priority: request.priority,
-      run: (token) => this.dispatch(request, token, sent),
-    });
-    return {
-      outcome: job.outcome.then((outcome) => this.settle(request, outcome, sent.timeoutMs)),
-      cancel: () => {
-        job.cancel();
-      },
-    };
+    // A newer request replaces one of the same key that is still preparing.
+    this.preparations.get(key)?.drop('superseded');
+    const prepare = request.prepare;
+    if (prepare === undefined || this.disposed) {
+      return this.schedule(request, key, undefined as Prepared);
+    }
+    // The queued or in-flight request of the key would only give a result about to be replaced.
+    this.scheduler.supersede(key);
+    return this.prepareAndSchedule(request, key, prepare);
   }
 
   /** Drops every request of an owner, e.g. of a panel that was closed. */
   cancelOwner(owner: string): void {
+    for (const [key, preparation] of [...this.preparations]) {
+      if (ownerOf(key) === owner) {
+        preparation.drop('cancelled');
+      }
+    }
     this.scheduler.cancelWhere((key) => ownerOf(key) === owner);
   }
 
@@ -214,18 +254,112 @@ export class AnalysisClient {
       inFlight: snapshot.inFlight?.key,
       busy: snapshot.busy,
       queued: snapshot.queued.map((entry) => entry.key),
+      preparing: [...this.preparations.keys()],
     };
   }
 
   dispose(): void {
+    this.disposed = true;
+    for (const preparation of [...this.preparations.values()]) {
+      preparation.drop('disposed');
+    }
     this.scheduler.dispose();
     this.settingsEmitter.dispose();
   }
 
-  private async dispatch<P extends AnalysisParams, R extends AnalysisResult>(
-    request: AnalysisRequest<P, R>,
+  private schedule<P extends AnalysisParams, R extends AnalysisResult, Prepared>(
+    request: AnalysisRequest<P, R, Prepared>,
+    key: string,
+    prepared: Prepared,
+  ): AnalysisHandle<R> {
+    // The timeout of the latest dispatch, for the failure text.
+    const sent: { timeoutMs?: number } = {};
+    const job = this.scheduler.schedule<Dispatched<R>>({
+      key,
+      priority: request.priority,
+      run: (token) => this.dispatch(request, token, sent, prepared),
+    });
+    return {
+      outcome: job.outcome.then((outcome) => this.settle(request, outcome, sent.timeoutMs)),
+      cancel: () => {
+        job.cancel();
+      },
+    };
+  }
+
+  /** Runs prepare outside the engine slot, then schedules the request with what it gathered. */
+  private prepareAndSchedule<P extends AnalysisParams, R extends AnalysisResult, Prepared>(
+    request: AnalysisRequest<P, R, Prepared>,
+    key: string,
+    prepare: (token: CancellationToken) => Promise<Prepared>,
+  ): AnalysisHandle<R> {
+    const method = request.type.method;
+    const source = new CancellationTokenSource();
+    let job: AnalysisHandle<R> | undefined;
+    let finished = false;
+    let resolve: (outcome: AnalysisOutcome<R>) => void = () => undefined;
+    const outcome = new Promise<AnalysisOutcome<R>>((settle) => {
+      resolve = settle;
+    });
+    const forget = () => {
+      if (this.preparations.get(key) === preparation) {
+        this.preparations.delete(key);
+      }
+    };
+    const preparation: Preparation = {
+      drop: (reason) => {
+        if (finished || job !== undefined) {
+          return;
+        }
+        finished = true;
+        forget();
+        source.cancel();
+        this.log.debug(`${method} dropped while it prepared (${reason}).`);
+        resolve({ status: 'dropped', reason });
+      },
+    };
+    this.preparations.set(key, preparation);
+    const prepared = (async () => prepare(source.token))();
+    prepared.then(
+      (value) => {
+        source.dispose();
+        if (finished) {
+          return;
+        }
+        forget();
+        job = this.schedule(request, key, value);
+        void job.outcome.then((result) => {
+          finished = true;
+          resolve(result);
+        });
+      },
+      (error: unknown) => {
+        source.dispose();
+        if (finished) {
+          return;
+        }
+        finished = true;
+        forget();
+        resolve(this.failed(request, error, undefined));
+      },
+    );
+    return {
+      outcome,
+      cancel: () => {
+        if (job !== undefined) {
+          job.cancel();
+        } else {
+          preparation.drop('cancelled');
+        }
+      },
+    };
+  }
+
+  private async dispatch<P extends AnalysisParams, R extends AnalysisResult, Prepared>(
+    request: AnalysisRequest<P, R, Prepared>,
     token: CancellationToken,
     sent: { timeoutMs?: number },
+    prepared: Prepared,
   ): Promise<Dispatched<R>> {
     const method = request.type.method;
     const connection = await this.ports.engine.ensureStarted({ interactive: request.userAction });
@@ -233,7 +367,7 @@ export class AnalysisClient {
     const settings = this.settings(request.folder);
     const rules = await this.rules.read(settings.rulesFile, request.folder);
     throwIfCancelled(token, method);
-    const hostDiagnostics: Diagnostic[] = [];
+    const hostDiagnostics: Diagnostic[] = [...(request.hostDiagnostics?.(prepared) ?? [])];
     if (rules.kind === 'invalid') {
       // Only the path and the problem: the contents are never logged.
       this.log.warn(`Side-effect rules not used: ${rules.diagnostic.message}`);
@@ -244,7 +378,7 @@ export class AnalysisClient {
       maxNodes: settings.maxNodes,
       ...(rules.kind === 'ok' ? { sideEffectRules: rules.source } : {}),
     };
-    const params = { ...request.params(settings), options } as P;
+    const params = { ...request.params(settings, prepared), options } as P;
     const limit = this.ports.maxRequestBytes ?? MAX_REQUEST_BYTES;
     const bytes = Buffer.byteLength(JSON.stringify(params), 'utf8');
     if (bytes > limit) {
@@ -272,34 +406,42 @@ export class AnalysisClient {
     }
   }
 
-  private settle<P extends AnalysisParams, R extends AnalysisResult>(
-    request: AnalysisRequest<P, R>,
+  private settle<P extends AnalysisParams, R extends AnalysisResult, Prepared>(
+    request: AnalysisRequest<P, R, Prepared>,
     outcome: JobOutcome<Dispatched<R>>,
     timeoutMs: number | undefined,
   ): AnalysisOutcome<R> {
-    const method = request.type.method;
     switch (outcome.status) {
       case 'done':
         return { status: 'ok', ...outcome.value };
       case 'dropped':
-        this.log.debug(`${method} dropped (${outcome.reason}).`);
+        this.log.debug(`${request.type.method} dropped (${outcome.reason}).`);
         return outcome;
-      case 'error': {
-        const failure = classifyFailure(outcome.error, timeoutMs);
-        if (failure.kind === 'cancelled') {
-          this.log.debug(`${method} cancelled: ${failure.message}`);
-        } else {
-          this.log.warn(`${method} failed (${failure.kind}): ${failure.message}`);
-        }
-        if (notifiesUser(failure, request.userAction)) {
-          try {
-            this.ports.notifier.notify(failure, request.retry);
-          } catch (error) {
-            this.log.error(`Notification failed: ${errorMessage(error)}`);
-          }
-        }
-        return { status: 'failed', failure };
+      case 'error':
+        return this.failed(request, outcome.error, timeoutMs);
+    }
+  }
+
+  /** The failed outcome of a request, with its one notification for a user action. */
+  private failed<P extends AnalysisParams, R extends AnalysisResult, Prepared>(
+    request: AnalysisRequest<P, R, Prepared>,
+    error: unknown,
+    timeoutMs: number | undefined,
+  ): AnalysisOutcome<R> {
+    const method = request.type.method;
+    const failure = classifyFailure(error, timeoutMs);
+    if (failure.kind === 'cancelled') {
+      this.log.debug(`${method} cancelled: ${failure.message}`);
+    } else {
+      this.log.warn(`${method} failed (${failure.kind}): ${failure.message}`);
+    }
+    if (notifiesUser(failure, request.userAction)) {
+      try {
+        this.ports.notifier.notify(failure, request.retry);
+      } catch (notifyError) {
+        this.log.error(`Notification failed: ${errorMessage(notifyError)}`);
       }
     }
+    return { status: 'failed', failure };
   }
 }

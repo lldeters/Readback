@@ -5,7 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
-import type { GraphDocument } from '../../shared/generated/graph';
+import type { Diagnostic, GraphDocument } from '../../shared/generated/graph';
+import { nullLogger } from '../../util/log';
 import { EngineConnection, type EngineLaunchOptions } from '../engineConnection';
 import type { ResolutionResult } from '../interpreter/types';
 import { RestartPolicy } from '../restartPolicy';
@@ -17,6 +18,7 @@ import {
   USE_JEDI_SETTING,
 } from '../settings';
 import type { AnalysisConnection, AnalysisOutcome, SettingsChange } from './analysisClient';
+import type { AnalysisFailure } from './failureState';
 import { analysisRequest } from './requests';
 import type { RulesFileProblem } from './rulesFile';
 
@@ -608,7 +610,266 @@ describe('live settings (P1-125)', () => {
 
   it('reports its queue for the test commands', () => {
     const { analysis } = client(new Map());
-    expect(analysis.state()).toEqual({ inFlight: undefined, busy: false, queued: [] });
+    expect(analysis.state()).toEqual({
+      inFlight: undefined,
+      busy: false,
+      queued: [],
+      preparing: [],
+    });
+    analysis.dispose();
+  });
+});
+
+describe('preparing a request (outside the engine slot)', () => {
+  interface Deferred<T> {
+    readonly promise: Promise<T>;
+    resolve(value: T): void;
+    reject(error: unknown): void;
+  }
+
+  function deferred<T>(): Deferred<T> {
+    let resolve: (value: T) => void = () => undefined;
+    let reject: (error: unknown) => void = () => undefined;
+    const promise = new Promise<T>((onResolve, onReject) => {
+      resolve = onResolve;
+      reject = onReject;
+    });
+    return { promise, resolve, reject };
+  }
+
+  /** An engine whose answers the test releases one by one. */
+  function heldEngine() {
+    const sent: { method: string; params: Record<string, unknown> }[] = [];
+    const answers: Deferred<unknown>[] = [];
+    const connection: AnalysisConnection = {
+      request: (type, params) => {
+        sent.push({ method: type.method, params: params as Record<string, unknown> });
+        const answer = deferred<unknown>();
+        answers.push(answer);
+        return answer.promise as never;
+      },
+    };
+    const notified: AnalysisFailure[] = [];
+    const analysis = new AnalysisClient({
+      engine: { ensureStarted: () => Promise.resolve(connection), timeoutMs: () => 1_000 },
+      settings: { get: () => undefined },
+      notifier: {
+        notify: (failure) => {
+          notified.push(failure);
+        },
+      },
+      log: nullLogger,
+    });
+    const document = (view: GraphDocument['view']): GraphDocument => ({
+      schemaVersion: 2,
+      view,
+      nodes: [],
+      edges: [],
+      diagnostics: [],
+      meta: { engineVersion: '0.0.1', durationMs: 0 },
+    });
+    return { analysis, sent, answers, notified, document };
+  }
+
+  const tooLarge: Diagnostic = {
+    severity: 'error',
+    code: 'file-too-large',
+    message: 'The file is too large to analyze.',
+    args: { size: 2_000_000, limit: 1_048_576 },
+    file: '/ws/big.py',
+  };
+
+  async function flush(): Promise<void> {
+    for (let index = 0; index < 10; index++) {
+      await Promise.resolve();
+    }
+  }
+
+  it('builds the params from what prepare gathered and keeps its diagnostics', async () => {
+    const { analysis, sent, answers, document } = heldEngine();
+    const handle = analysis.request({
+      type: ClassAnatomy,
+      key: { owner: 'panel', view: 'classAnatomy' },
+      priority: 'foreground',
+      userAction: false,
+      prepare: () => Promise.resolve({ files: ['/ws/a.py'], diagnostics: [tooLarge] }),
+      params: (_settings, prepared) => ({
+        source: { file: '/ws/a.py' },
+        workspace: { root: '/ws', files: prepared.files },
+      }),
+      hostDiagnostics: (prepared) => prepared.diagnostics,
+    });
+    await flush();
+    expect(sent[0]?.params.workspace).toEqual({ root: '/ws', files: ['/ws/a.py'] });
+    answers[0]?.resolve(document('classAnatomy'));
+    await expect(handle.outcome).resolves.toMatchObject({
+      status: 'ok',
+      hostDiagnostics: [tooLarge],
+    });
+    analysis.dispose();
+  });
+
+  it('prepares while another request is in flight, and queues behind it', async () => {
+    const { analysis, sent, answers, document } = heldEngine();
+    const first = analysis.request({
+      type: ClassAnatomy,
+      key: { owner: 'panel', view: 'classAnatomy', file: '/ws/a.py' },
+      priority: 'foreground',
+      userAction: false,
+      params: () => ({ source: { file: '/ws/a.py' } }),
+    });
+    await flush();
+    let prepared = false;
+    const second = analysis.request({
+      type: ClassAnatomy,
+      key: { owner: 'tree', view: 'classAnatomy', file: '/ws/b.py' },
+      priority: 'foreground',
+      userAction: false,
+      prepare: () => {
+        prepared = true;
+        return Promise.resolve('/ws/b.py');
+      },
+      params: (_settings, file) => ({ source: { file } }),
+    });
+    await flush();
+    expect(prepared).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect(analysis.state().queued).toHaveLength(1);
+    answers[0]?.resolve(document('classAnatomy'));
+    await expect(first.outcome).resolves.toMatchObject({ status: 'ok' });
+    await flush();
+    expect(sent.map(({ params }) => params.source)).toEqual([
+      { file: '/ws/a.py' },
+      { file: '/ws/b.py' },
+    ]);
+    answers[1]?.resolve(document('classAnatomy'));
+    await expect(second.outcome).resolves.toMatchObject({ status: 'ok' });
+    analysis.dispose();
+  });
+
+  it('drops a preparing request that a newer one of its key replaces', async () => {
+    const { analysis, sent, answers, document } = heldEngine();
+    const gathering = deferred<string>();
+    let token: { isCancellationRequested: boolean } | undefined;
+    const old = analysis.request({
+      type: ClassAnatomy,
+      key: { owner: 'panel', view: 'classAnatomy' },
+      priority: 'foreground',
+      userAction: false,
+      prepare: (cancellation) => {
+        token = cancellation;
+        return gathering.promise;
+      },
+      params: (_settings, file) => ({ source: { file } }),
+    });
+    expect(analysis.state().preparing).toHaveLength(1);
+    const newer = analysis.request({
+      type: ClassAnatomy,
+      key: { owner: 'panel', view: 'classAnatomy' },
+      priority: 'foreground',
+      userAction: false,
+      params: () => ({ source: { file: '/ws/new.py' } }),
+    });
+    await expect(old.outcome).resolves.toEqual({ status: 'dropped', reason: 'superseded' });
+    expect(token?.isCancellationRequested).toBe(true);
+    // Its late preparation is ignored.
+    gathering.resolve('/ws/old.py');
+    await flush();
+    expect(sent.map(({ params }) => params.source)).toEqual([{ file: '/ws/new.py' }]);
+    answers[0]?.resolve(document('classAnatomy'));
+    await expect(newer.outcome).resolves.toMatchObject({ status: 'ok' });
+    expect(analysis.state().preparing).toEqual([]);
+    analysis.dispose();
+  });
+
+  it('replaces the queued request of its key at once, before it is sent', async () => {
+    const { analysis, sent, answers, document } = heldEngine();
+    const blocker = analysis.request({
+      type: ClassAnatomy,
+      key: { owner: 'index', view: 'indexFiles' },
+      priority: 'foreground',
+      userAction: false,
+      params: () => ({ source: { file: '/ws/blocker.py' } }),
+    });
+    await flush();
+    const queued = analysis.request({
+      type: ClassAnatomy,
+      key: { owner: 'panel', view: 'classAnatomy' },
+      priority: 'foreground',
+      userAction: false,
+      params: () => ({ source: { file: '/ws/stale.py' } }),
+    });
+    const gathering = deferred<string>();
+    const newer = analysis.request({
+      type: ClassAnatomy,
+      key: { owner: 'panel', view: 'classAnatomy' },
+      priority: 'foreground',
+      userAction: false,
+      prepare: () => gathering.promise,
+      params: (_settings, file) => ({ source: { file } }),
+    });
+    await expect(queued.outcome).resolves.toEqual({ status: 'dropped', reason: 'superseded' });
+    answers[0]?.resolve(document('classAnatomy'));
+    await expect(blocker.outcome).resolves.toMatchObject({ status: 'ok' });
+    await flush();
+    expect(sent).toHaveLength(1);
+    gathering.resolve('/ws/fresh.py');
+    await flush();
+    expect(sent.map(({ params }) => params.source)).toEqual([
+      { file: '/ws/blocker.py' },
+      { file: '/ws/fresh.py' },
+    ]);
+    answers[1]?.resolve(document('classAnatomy'));
+    await expect(newer.outcome).resolves.toMatchObject({ status: 'ok' });
+    analysis.dispose();
+  });
+
+  it('cancels a preparation through its handle, its owner and dispose', async () => {
+    const { analysis, sent } = heldEngine();
+    const tokens: { isCancellationRequested: boolean }[] = [];
+    const preparing = (owner: string) =>
+      analysis.request({
+        type: ClassAnatomy,
+        key: { owner, view: 'classAnatomy' },
+        priority: 'foreground',
+        userAction: true,
+        prepare: (token) => {
+          tokens.push(token);
+          return new Promise<string>(() => undefined);
+        },
+        params: (_settings, file) => ({ source: { file } }),
+      });
+    const byHandle = preparing('panel');
+    byHandle.cancel();
+    await expect(byHandle.outcome).resolves.toEqual({ status: 'dropped', reason: 'cancelled' });
+    const byOwner = preparing('tree');
+    analysis.cancelOwner('tree');
+    await expect(byOwner.outcome).resolves.toEqual({ status: 'dropped', reason: 'cancelled' });
+    const byDispose = preparing('panel');
+    analysis.dispose();
+    await expect(byDispose.outcome).resolves.toEqual({ status: 'dropped', reason: 'disposed' });
+    expect(tokens.map((token) => token.isCancellationRequested)).toEqual([true, true, true]);
+    expect(sent).toEqual([]);
+  });
+
+  it('fails a request whose preparation fails, with one notification for a user action', async () => {
+    const { analysis, sent, notified } = heldEngine();
+    const failing = (userAction: boolean) =>
+      analysis.request({
+        type: ClassAnatomy,
+        key: { owner: 'panel', view: 'classAnatomy', file: String(userAction) },
+        priority: 'foreground',
+        userAction,
+        prepare: () => Promise.reject(new Error('git show failed')),
+        params: () => ({ source: { file: '/ws/a.py' } }),
+      }).outcome;
+    await expect(failing(true)).resolves.toEqual({
+      status: 'failed',
+      failure: { kind: 'engineError', message: 'git show failed' },
+    });
+    await expect(failing(false)).resolves.toMatchObject({ status: 'failed' });
+    expect(notified).toHaveLength(1);
+    expect(sent).toEqual([]);
     analysis.dispose();
   });
 });

@@ -253,6 +253,33 @@ describe('Scheduler', () => {
     await expect(keptHandle.outcome).resolves.toEqual({ status: 'done', value: 'tree' });
   });
 
+  it('supersedes the queued and the in-flight job of a key on request', async () => {
+    const scheduler = new Scheduler();
+    const running = controlled('panel');
+    const queued = controlled('panel', 'background');
+    const other = controlled('tree');
+    const runningHandle = scheduler.schedule(running.job);
+    await settle();
+    const otherHandle = scheduler.schedule(other.job);
+    scheduler.supersede('panel');
+    await expect(runningHandle.outcome).resolves.toEqual({
+      status: 'dropped',
+      reason: 'superseded',
+    });
+    expect(running.runs[0]?.token.isCancellationRequested).toBe(true);
+    const queuedHandle = scheduler.schedule(queued.job);
+    scheduler.supersede('panel');
+    await expect(queuedHandle.outcome).resolves.toEqual({
+      status: 'dropped',
+      reason: 'superseded',
+    });
+    running.runs[0]?.reject(new EngineRequestFailure('cancelled', 'cancelled'));
+    await settle();
+    other.runs[0]?.resolve('tree');
+    await expect(otherHandle.outcome).resolves.toEqual({ status: 'done', value: 'tree' });
+    expect(queued.runs).toHaveLength(0);
+  });
+
   it('reports failures, also of runs that throw synchronously', async () => {
     const scheduler = new Scheduler();
     const error = new Error('boom');

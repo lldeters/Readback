@@ -145,6 +145,19 @@ export class Scheduler {
     return handle;
   }
 
+  /**
+   * Drops the queued or in-flight job of a key as superseded, before its successor is scheduled:
+   * e.g. while the successor still gathers its params.
+   */
+  supersede(key: string): void {
+    for (const entry of this.queue.filter((queued) => queued.key === key)) {
+      this.drop(entry, 'superseded');
+    }
+    if (this.active?.entry.key === key) {
+      this.drop(this.active.entry, 'superseded');
+    }
+  }
+
   /** Drops every queued or in-flight job whose key matches, e.g. all jobs of a closed panel. */
   cancelWhere(matches: (key: string) => boolean): void {
     for (const entry of this.queue.filter((queued) => matches(queued.key))) {
