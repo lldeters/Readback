@@ -826,7 +826,7 @@ THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 - Source: https://github.com/developit/web-worker
 - Included in: `dist/webview/elkjs/elk.bundled.js`
 
-elkjs 0.12.1 embeds this package in `lib/elk.bundled.js` (browserify module 4, the package's `dist/browser/index.cjs`); it is not installed separately.
+elkjs 0.12.1 embeds this package in `lib/elk.bundled.js` (browserify module 4, the package's `dist/browser/index.cjs`); it is not installed separately. Copyright 2020 Google LLC, as the package's source file `src/browser/index.js` states.
 
 `LICENSE` (copied from the web-worker 1.4.1 package, https://registry.npmjs.org/web-worker/-/web-worker-1.4.1.tgz):
 

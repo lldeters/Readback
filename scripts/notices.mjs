@@ -370,7 +370,8 @@ export const EMBEDDED_PACKAGES = Object.freeze([
     ].join('\n'),
     note:
       'elkjs {hostVersion} embeds this package in `lib/elk.bundled.js` (browserify module 4, the ' +
-      "package's `dist/browser/index.cjs`); it is not installed separately.",
+      "package's `dist/browser/index.cjs`); it is not installed separately. Copyright 2020 Google " +
+      "LLC, as the package's source file `src/browser/index.js` states.",
     licenseText: {
       file: 'LICENSE',
       url: 'https://registry.npmjs.org/web-worker/-/web-worker-1.4.1.tgz',

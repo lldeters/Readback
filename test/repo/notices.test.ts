@@ -207,6 +207,9 @@ describe('elkjs and the code it embeds (ADR 018)', () => {
       source: 'https://github.com/developit/web-worker',
     });
     expect(notices.licenseProblem('npm', 'web-worker', webWorker?.license)).toBeUndefined();
+    // The copyright line of src/browser/index.js in web-worker-1.4.1.tgz; the embedded
+    // dist/browser/index.cjs carries no header.
+    expect(webWorker?.note).toContain('Copyright 2020 Google LLC');
   });
 
   it('pins the shim to the installed elkjs, which contains it exactly once', () => {
