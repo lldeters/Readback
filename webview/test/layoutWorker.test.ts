@@ -115,6 +115,30 @@ describe('serveLayouts', () => {
     expect(posted).toEqual([{ type: 'pong', id: 4 }]);
   });
 
+  it('keeps serving requests after an answer could not be posted', async () => {
+    const { scope, posted, deliver } = fakeScope();
+    let failures = 2;
+    scope.postMessage = (message) => {
+      // The answer, and then the failure that reports it, cannot be cloned.
+      if (failures > 0) {
+        failures -= 1;
+        throw new DOMException('The object could not be cloned.', 'DataCloneError');
+      }
+      posted.push(message);
+    };
+    serveLayouts(
+      scope,
+      () => fakeEngine({ time: 0 }),
+      () => 0,
+    );
+    deliver({ type: 'ping', id: 1 });
+    deliver({ type: 'ping', id: 2 });
+    await vi.waitFor(() => {
+      expect(posted).toEqual([{ type: 'pong', id: 2 }]);
+    });
+    expect(failures).toBe(0);
+  });
+
   it('lays out a graph and measures the time inside the worker', async () => {
     const clock = { time: 100 };
     const { scope, posted, deliver } = fakeScope();

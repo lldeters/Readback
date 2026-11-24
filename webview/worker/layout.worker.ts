@@ -195,12 +195,14 @@ export function serveLayouts(
     }
   };
 
-  // One request at a time, so that layoutMs measures only that layout.
+  // One request at a time, so that layoutMs measures only that layout. answer() rejects only when
+  // postMessage throws for its answer and for the failure that reports it; that request then goes
+  // unanswered (the page times it out), but a rejected queue must not drop every later request.
   let queue = Promise.resolve();
   scope.addEventListener('message', (event) => {
     const request = event.data;
     if (isLayoutWorkerRequest(request)) {
-      queue = queue.then(() => answer(request));
+      queue = queue.then(() => answer(request)).catch(() => undefined);
     }
   });
 }
