@@ -577,9 +577,18 @@ describe('comparison', () => {
       change(Status.DELETED, '/repo/src/removed.py'),
       change(Status.UNTRACKED, '/repo/src/added.py'),
       change(Status.MODIFIED, '/repo/build/generated.py'),
+      // Deleted build output is no ghost: build/ is no package of the folder.
+      change(Status.DELETED, '/repo/build/stale.py'),
       change(Status.MODIFIED, '/repo/excluded.py'),
     ];
-    for (const name of ['src/changed', 'src/removed', 'src/clean', 'build/generated', 'excluded']) {
+    for (const name of [
+      'src/changed',
+      'src/removed',
+      'src/clean',
+      'build/generated',
+      'build/stale',
+      'excluded',
+    ]) {
       repo.texts.set(`${SHA}:/repo/${name}.py`, `# ${name}\n`);
     }
     const nested = repository('/repo/vendor/lib', '4'.repeat(40));

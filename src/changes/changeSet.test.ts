@@ -176,10 +176,22 @@ describe('changesSinceHead', () => {
           change(Status.MODIFIED, 'stubs.pyi'),
           change(Status.MODIFIED, '.venv/lib/site.py'),
           change(Status.MODIFIED, '.github/scripts/release.py'),
+          change(Status.MODIFIED, 'lib/site-packages/vendored.py'),
           change(Status.MODIFIED, 'src/app.py'),
         ],
       }),
     ).toEqual(['src/app.py modified']);
+  });
+
+  it('keeps tracked files below build, dist, env and venv, such as the package src/build', () => {
+    expect(
+      kinds({
+        workingTreeChanges: [
+          change(Status.MODIFIED, 'src/build/__main__.py'),
+          change(Status.MODIFIED, 'config/env/prod.py'),
+        ],
+      }),
+    ).toEqual(['config/env/prod.py modified', 'src/build/__main__.py modified']);
   });
 
   it('treats a rename across file types as an added or a deleted Python file', () => {

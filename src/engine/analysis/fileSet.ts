@@ -12,22 +12,30 @@ export const MAX_OVERLAY_BYTES = 16 * 1024 * 1024;
 export const MAX_BASE_BYTES = 16 * 1024 * 1024;
 
 /**
- * Directories that hold environments, dependencies, build output or caches rather than the
- * workspace's own code. Hidden directories are excluded as well.
+ * Directories that hold environments, dependencies or caches rather than the workspace's own code,
+ * skipped at any depth. Hidden directories (a leading dot: .venv, .tox, .nox, .hearback, .git and
+ * the like) are skipped as well; hidden files are not.
  */
 export const EXCLUDED_DIRECTORIES: readonly string[] = [
   '.venv',
-  'venv',
-  'env',
   '.tox',
   '.nox',
+  '.hearback',
+  '__pycache__',
   'site-packages',
   'node_modules',
-  'build',
-  'dist',
-  '__pycache__',
-  '.hearback',
 ];
+
+/**
+ * Names that usually hold a virtual environment (venv, env, also a conda prefix) or build output
+ * (build, dist). They are skipped at any depth unless they are a regular package, that is, hold an
+ * __init__.py: pypa/build keeps its code in src/build/, while setuptools writes build/lib/ and a
+ * virtual environment has no __init__.py. Without that knowledge, as for the files Git tracks,
+ * these names skip nothing.
+ */
+export const EXCLUDED_UNLESS_PACKAGE: readonly string[] = ['build', 'dist', 'env', 'venv'];
+
+const PACKAGE_INIT = '__init__.py';
 
 function caseInsensitive(platform: NodeJS.Platform): boolean {
   return platform === 'win32' || platform === 'darwin';
@@ -48,11 +56,16 @@ export function pathKey(file: string, platform: NodeJS.Platform = process.platfo
   return caseInsensitive(platform) ? form.toLowerCase() : form;
 }
 
-/** Whether a Python file below root lies outside every excluded and hidden directory. */
+/**
+ * Whether a Python file below root lies outside every excluded and hidden directory. packages
+ * holds the path keys (pathKey) of the directories that are packages (packageDirectories); with
+ * it, a directory named in EXCLUDED_UNLESS_PACKAGE skips its files unless it is one of them.
+ */
 export function isAnalyzedFile(
   root: string,
   file: string,
   platform: NodeJS.Platform = process.platform,
+  packages?: ReadonlySet<string>,
 ): boolean {
   const api = pathApi(platform);
   const fold = caseInsensitive(platform);
@@ -61,35 +74,68 @@ export function isAnalyzedFile(
     return false;
   }
   // Compared like pathKey, so that a root and a file spelled differently still match.
-  const relative = api.relative(pathKey(root, platform), pathKey(file, platform));
+  const base = pathKey(root, platform);
+  const relative = api.relative(base, pathKey(file, platform));
   if (relative === '' || relative.startsWith('..') || api.isAbsolute(relative)) {
     return false;
   }
   const excluded = new Set(EXCLUDED_DIRECTORIES);
-  return relative
-    .split(api.sep)
-    .slice(0, -1)
-    .every((directory) => {
-      const name = fold ? directory.toLowerCase() : directory;
-      return !name.startsWith('.') && !excluded.has(name);
-    });
+  const unlessPackage = new Set(EXCLUDED_UNLESS_PACKAGE);
+  let directory = base;
+  for (const name of relative.split(api.sep).slice(0, -1)) {
+    directory = api.join(directory, name);
+    if (name.startsWith('.') || excluded.has(name)) {
+      return false;
+    }
+    if (packages !== undefined && unlessPackage.has(name) && !packages.has(directory)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** The path keys of the directories among files' parents that hold an __init__.py. */
+export function packageDirectories(
+  files: Iterable<string>,
+  platform: NodeJS.Platform = process.platform,
+): Set<string> {
+  const api = pathApi(platform);
+  const packages = new Set<string>();
+  for (const file of files) {
+    const key = pathKey(file, platform);
+    // The key is lowercase where the file system ignores case.
+    if (api.basename(key) === PACKAGE_INIT) {
+      packages.add(api.dirname(key));
+    }
+  }
+  return packages;
 }
 
 export interface FileSet {
   readonly root: string;
   /** Sorted, at most MAX_FILES_PER_ROOT. */
   readonly files: readonly string[];
-  /** The number of analyzed files before the cap. */
+  /** The number of analyzed files before the cap; a lower bound when searchLimited is set. */
   readonly total: number;
-  /** Whether the folder has more files than the cap; the panel shows a banner. */
+  /** Whether the folder has, or may have, more files than files holds; the panel shows a banner. */
   readonly capped: boolean;
+  /**
+   * The file search stopped at its own result limit, so files and total may miss some of the
+   * folder's files (capped is set too).
+   */
+  readonly searchLimited?: true;
 }
 
 /** The analyzed files among candidates, e.g. the results of findFiles('**\/*.py'). */
 export function selectPythonFiles(
   root: string,
   candidates: Iterable<string>,
-  options: { readonly platform?: NodeJS.Platform; readonly cap?: number } = {},
+  options: {
+    readonly platform?: NodeJS.Platform;
+    readonly cap?: number;
+    /** The candidates are the first results of a search that had more. */
+    readonly searchLimited?: boolean;
+  } = {},
 ): FileSet {
   const platform = options.platform ?? process.platform;
   const cap = options.cap ?? MAX_FILES_PER_ROOT;
@@ -100,12 +146,17 @@ export function selectPythonFiles(
       unique.set(key, file);
     }
   }
-  const files = [...unique.values()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const packages = packageDirectories(unique.values(), platform);
+  const files = [...unique.values()]
+    .filter((file) => isAnalyzedFile(root, file, platform, packages))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const searchLimited = options.searchLimited === true;
   return {
     root,
     files: files.slice(0, cap),
     total: files.length,
-    capped: files.length > cap,
+    capped: files.length > cap || searchLimited,
+    ...(searchLimited ? { searchLimited: true as const } : {}),
   };
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import * as vscode from 'vscode';
+import { nullLogger } from '../../util/log';
 import { EngineRequestFailure, EngineStartFailure } from '../engineConnection';
 import type { AnalysisFailure } from './failureState';
 
@@ -76,7 +77,9 @@ vi.mock('vscode', async () => {
 });
 
 const {
+  FIND_EXCLUDE,
   FailureNotifications,
+  MAX_FIND_RESULTS,
   describeAnalysisFailure,
   dirtyDocuments,
   findPythonFiles,
@@ -262,15 +265,37 @@ describe('editor adapters', () => {
     mock.found = [
       { scheme: 'file', fsPath: '/ws/app.py' },
       { scheme: 'file', fsPath: '/ws/.venv/lib/site.py' },
+      { scheme: 'file', fsPath: '/ws/venv/bin/activate_this.py' },
       { scheme: 'vscode-remote', fsPath: '/ws/remote.py' },
     ];
     const folder = { uri: vscode.Uri.file('/ws'), name: 'ws', index: 0 };
     const set = await findPythonFiles(folder);
     expect(set).toEqual({ root: '/ws', files: ['/ws/app.py'], total: 1, capped: false });
-    const [pattern, exclude] = mock.findArguments as [{ pattern: string }, unknown];
+    const [pattern, exclude, maxResults] = mock.findArguments as [
+      { pattern: string },
+      unknown,
+      unknown,
+    ];
     expect(pattern.pattern).toBe('**/*.py');
-    // undefined keeps files.exclude.
-    expect(exclude).toBeUndefined();
+    // A string exclude keeps files.exclude; it leaves out hidden and environment directories.
+    expect(exclude).toBe('**/{.*,__pycache__,site-packages,node_modules}/**/*');
+    expect(exclude).toBe(FIND_EXCLUDE);
+    expect(maxResults).toBe(MAX_FIND_RESULTS);
+  });
+
+  it('marks the file set as capped and logs when the search reached its limit', async () => {
+    mock.found = Array.from({ length: MAX_FIND_RESULTS }, (_, index) => ({
+      scheme: 'file',
+      fsPath: `/ws/pkg${String(index % 100)}/m${String(index)}.py`,
+    }));
+    const warnings: string[] = [];
+    const log = { ...nullLogger, warn: (message: string) => warnings.push(message) };
+    const folder = { uri: vscode.Uri.file('/ws'), name: 'ws', index: 0 };
+    const set = await findPythonFiles(folder, { log });
+    expect(set).toMatchObject({ capped: true, searchLimited: true, total: MAX_FIND_RESULTS });
+    expect(set.files).toHaveLength(5_000);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('stopped at 100000 results');
   });
 
   it('sends only dirty Python files as overlays', () => {

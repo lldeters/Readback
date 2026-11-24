@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FileBase } from '../../shared/generated/engineProtocol';
 import {
   EXCLUDED_DIRECTORIES,
+  EXCLUDED_UNLESS_PACKAGE,
   MAX_BASE_BYTES,
   MAX_FILES_PER_ROOT,
   capBases,
@@ -22,7 +23,7 @@ describe('isAnalyzedFile', () => {
     expect(isAnalyzedFile(root, '/ws/.config.py', 'linux')).toBe(true);
   });
 
-  it('skips environments, dependencies, build output, caches and hidden directories', () => {
+  it('skips environments, dependencies, caches and hidden directories at any depth', () => {
     for (const directory of EXCLUDED_DIRECTORIES) {
       expect(isAnalyzedFile(root, `/ws/${directory}/lib/mod.py`, 'linux'), directory).toBe(false);
       expect(isAnalyzedFile(root, `/ws/src/${directory}/mod.py`, 'linux'), directory).toBe(false);
@@ -35,6 +36,30 @@ describe('isAnalyzedFile', () => {
     expect(isAnalyzedFile(root, '/ws/environment/x.py', 'linux')).toBe(true);
   });
 
+  it('skips build, dist, env and venv directories that are no package', () => {
+    const packages = new Set(['/ws/src/build', '/ws/config/env']);
+    for (const directory of EXCLUDED_UNLESS_PACKAGE) {
+      expect(isAnalyzedFile(root, `/ws/${directory}/lib/mod.py`, 'linux', packages)).toBe(false);
+      expect(isAnalyzedFile(root, `/ws/src/${directory}/mod.py`, 'linux', new Set())).toBe(false);
+      // Without knowing the packages, as for the files Git tracks, the names skip nothing.
+      expect(isAnalyzedFile(root, `/ws/${directory}/mod.py`, 'linux')).toBe(true);
+    }
+    expect(isAnalyzedFile(root, '/ws/src/build/util.py', 'linux', packages)).toBe(true);
+    expect(isAnalyzedFile(root, '/ws/config/env/prod.py', 'linux', packages)).toBe(true);
+    // A package below a skipped directory stays skipped.
+    expect(
+      isAnalyzedFile(root, '/ws/build/lib/pkg/mod.py', 'linux', new Set(['/ws/build/lib/pkg'])),
+    ).toBe(false);
+    expect(
+      isAnalyzedFile(
+        'C:\\ws',
+        'C:\\ws\\Src\\Build\\x.py',
+        'win32',
+        new Set(['c:\\ws\\src\\build']),
+      ),
+    ).toBe(true);
+  });
+
   it('skips other files and files outside the folder', () => {
     expect(isAnalyzedFile(root, '/ws/stub.pyi', 'linux')).toBe(false);
     expect(isAnalyzedFile(root, '/ws/notebook.ipynb', 'linux')).toBe(false);
@@ -43,11 +68,11 @@ describe('isAnalyzedFile', () => {
   });
 
   it('compares names case-insensitively on Windows and macOS only', () => {
-    expect(isAnalyzedFile('C:\\ws', 'C:\\ws\\Build\\x.PY', 'win32')).toBe(false);
+    expect(isAnalyzedFile('C:\\ws', 'C:\\ws\\Build\\x.PY', 'win32', new Set())).toBe(false);
     expect(isAnalyzedFile('C:\\ws', 'C:\\ws\\src\\x.PY', 'win32')).toBe(true);
     expect(isAnalyzedFile('C:\\ws', 'D:\\ws\\src\\x.py', 'win32')).toBe(false);
     expect(isAnalyzedFile(root, '/ws/Node_Modules/x.py', 'darwin')).toBe(false);
-    expect(isAnalyzedFile(root, '/ws/Build/x.py', 'linux')).toBe(true);
+    expect(isAnalyzedFile(root, '/ws/Build/x.py', 'linux', new Set())).toBe(true);
     expect(isAnalyzedFile(root, '/ws/x.PY', 'linux')).toBe(false);
   });
 });
@@ -75,6 +100,39 @@ describe('selectPythonFiles', () => {
       files: ['/ws/pkg/m00000.py', '/ws/pkg/m00001.py'],
       capped: true,
     });
+  });
+
+  it('keeps the packages named like build output or an environment', () => {
+    const set = selectPythonFiles(
+      root,
+      [
+        // pypa/build keeps its package in src/build/.
+        '/ws/src/build/__init__.py',
+        '/ws/src/build/env.py',
+        // setuptools' output, a virtual environment, a conda prefix and a dist folder.
+        '/ws/build/lib/build/__init__.py',
+        '/ws/venv/lib/python3.12/site-packages/pkg/x.py',
+        '/ws/venv/bin/activate_this.py',
+        '/ws/env/lib/python3.12/os.py',
+        '/ws/dist/x.py',
+        // A package called env, deeper down.
+        '/ws/config/env/__init__.py',
+        '/ws/config/env/prod.py',
+      ],
+      { platform: 'linux' },
+    );
+    expect(set.files).toEqual([
+      '/ws/config/env/__init__.py',
+      '/ws/config/env/prod.py',
+      '/ws/src/build/__init__.py',
+      '/ws/src/build/env.py',
+    ]);
+  });
+
+  it('marks a set as capped when the search stopped at its own limit', () => {
+    expect(
+      selectPythonFiles(root, ['/ws/a.py'], { platform: 'linux', searchLimited: true }),
+    ).toEqual({ root, files: ['/ws/a.py'], total: 1, capped: true, searchLimited: true });
   });
 
   it('treats paths that differ in case as one file on Windows', () => {

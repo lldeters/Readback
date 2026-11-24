@@ -4,17 +4,31 @@
 import * as vscode from 'vscode';
 import { MANAGE_TRUST_COMMAND } from '../failureUi';
 import { describeFailure, describeRequestFailure } from '../messages';
+import type { Logger } from '../../util/log';
 import { SETTING_SECTION } from '../settings';
 import type { AnalysisClient, FailureNotifier, SettingsSource } from './analysisClient';
 import type { AnalysisFailure } from './failureState';
-import { MAX_FILES_PER_ROOT, selectPythonFiles, type DirtyDocument, type FileSet } from './fileSet';
+import {
+  EXCLUDED_DIRECTORIES,
+  MAX_FILES_PER_ROOT,
+  selectPythonFiles,
+  type DirtyDocument,
+  type FileSet,
+} from './fileSet';
 
 /**
- * findFiles results before filtering. Generous, because environments and dependencies that
- * files.exclude does not hide are only filtered afterwards; it bounds time and memory in huge
- * folders.
+ * findFiles results before filtering. Generous, because directories such as build or venv are
+ * filtered afterwards (only those that are no package); it bounds time and memory in huge folders.
  */
-const MAX_FIND_RESULTS = 20 * MAX_FILES_PER_ROOT;
+export const MAX_FIND_RESULTS = 20 * MAX_FILES_PER_ROOT;
+
+/**
+ * What findFiles leaves out: the files inside hidden directories and inside EXCLUDED_DIRECTORIES,
+ * at any depth, so that ripgrep does not walk environments and their files cannot push the
+ * folder's own files beyond MAX_FIND_RESULTS. Hidden files themselves stay (the trailing '/**\/*'
+ * needs a path below the directory). VS Code's globs do not nest braces.
+ */
+export const FIND_EXCLUDE = `**/{.*,${EXCLUDED_DIRECTORIES.filter((name) => !name.startsWith('.')).join(',')}}/**/*`;
 
 /** hearback.* settings; resource-scoped ones (the rules file) for the given folder. */
 export const vscodeSettings: SettingsSource = {
@@ -32,23 +46,33 @@ export function watchAnalysisSettings(client: AnalysisClient): vscode.Disposable
 }
 
 /**
- * The Python files of a workspace folder: findFiles honors files.exclude, then environments,
- * dependencies, build output and hidden directories are filtered out, at most 5,000 files.
+ * The Python files of a workspace folder: findFiles honors files.exclude and FIND_EXCLUDE, then
+ * selectPythonFiles filters environments and build output and caps the set at 5,000 files. A
+ * search that reached MAX_FIND_RESULTS may have missed files: the set is marked capped.
  */
 export async function findPythonFiles(
   folder: vscode.WorkspaceFolder,
-  token?: vscode.CancellationToken,
+  options: { readonly token?: vscode.CancellationToken; readonly log?: Logger } = {},
 ): Promise<FileSet> {
-  // Without an exclude argument, findFiles applies files.exclude (but not search.exclude).
+  // A string exclude keeps files.exclude: findFiles drops the default excludes only for null
+  // (extHostWorkspace.findFiles, the same in release/1.85, 1.94 and 1.105). search.exclude and
+  // .gitignore do not apply.
   const found = await vscode.workspace.findFiles(
     new vscode.RelativePattern(folder, '**/*.py'),
-    undefined,
+    FIND_EXCLUDE,
     MAX_FIND_RESULTS,
-    token,
+    options.token,
   );
+  const searchLimited = found.length >= MAX_FIND_RESULTS;
+  if (searchLimited) {
+    options.log?.warn(
+      `The file search in ${folder.uri.fsPath} stopped at ${String(MAX_FIND_RESULTS)} results; some Python files may be missing from the workspace-wide views.`,
+    );
+  }
   return selectPythonFiles(
     folder.uri.fsPath,
     found.filter((uri) => uri.scheme === 'file').map((uri) => uri.fsPath),
+    { searchLimited },
   );
 }
 

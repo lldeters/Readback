@@ -12,6 +12,7 @@ import {
   isAnalyzedFile,
   MAX_BASE_BYTES,
   MAX_FILES_PER_ROOT,
+  packageDirectories,
   pathKey,
   utf8Length,
   type Comparison,
@@ -408,6 +409,9 @@ export class ChangeTracker {
     }
     const jobs: Job[] = [];
     const covered = new Set<string>();
+    // A deleted file counts when the folder would analyze it, also below build or venv only when
+    // that directory is still a package.
+    const packages = packageDirectories(files, this.platform);
     for (const snapshot of snapshots) {
       if (snapshot.base?.status !== 'resolved') {
         continue;
@@ -417,7 +421,7 @@ export class ChangeTracker {
         let file = spelled.get(key(change.file));
         if (change.kind === 'deleted') {
           const respelled = this.respell(change.file, folder);
-          if (file !== undefined || !isAnalyzedFile(folder, respelled, this.platform)) {
+          if (file !== undefined || !isAnalyzedFile(folder, respelled, this.platform, packages)) {
             continue;
           }
           file = respelled;
