@@ -1031,6 +1031,31 @@ def test_unresolved_targets_make_valid_placeholders(graph_schema: dict[str, Any]
         assert "expression" not in target.reason.props()
 
 
+@pytest.mark.parametrize(
+    ("name", "kind", "confidence", "edge"),
+    [
+        ("g", "symbol", "certain", "certain"),
+        ("speedup", "symbol", "inferred", "inferred"),  # alternative imports
+        ("fmt", "symbol", "inferred", "inferred"),  # through a star import
+        ("json.dumps", "external", "certain", "certain"),
+        ("print", "builtin", "certain", "certain"),
+        ("TimeoutError", "builtin", "certain", "certain"),  # raises and catches edges
+        ("handler", "value", "certain", "unresolved"),  # a parameter, surely local
+        ("handler.method", "value", "certain", "unresolved"),
+        ("loop", "unresolved", "certain", "unresolved"),  # surely undefined
+        ("Engine.missing", "unresolved", "certain", "unresolved"),
+    ],
+)
+def test_edges_to_placeholders_are_unresolved(
+    name: str, kind: str, confidence: str, edge: str
+) -> None:
+    """Target.confidence says how sure the lookup is; an edge to a value or an unresolved name
+    leads to a placeholder, so its confidence is unresolved whatever the lookup found."""
+    target = resolve(resolver(IMPORTS), "pkg.user", name, "py:pkg.user.main")
+    assert (target.kind, target.confidence, target.edge_confidence) == (kind, confidence, edge)
+    assert target.weaker("inferred").edge_confidence == ("inferred" if target.resolved else edge)
+
+
 def test_a_deleted_module_is_not_loaded() -> None:
     workspace = Workspace(
         SourceCache(),

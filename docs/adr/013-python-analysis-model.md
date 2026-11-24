@@ -237,7 +237,10 @@ six names the `site` module adds) are no call targets; the views list them in
 `FunctionProps.builtinCalls`. A name that a star import from outside the workspace may bind, and
 nothing else binds, is an inferred external target. Anything else becomes an unresolved node with
 `reason` and `props.reasonCode`, for example `undefined-name`, `module-not-found`, `local-value`,
-`dynamic-call` or `type-resolution-off` when step 3 is off.
+`dynamic-call` or `type-resolution-off` when step 3 is off. An edge takes its confidence from its
+target (`Target.edge_confidence`): `unresolved` when it leads to such a placeholder, a value of
+unknown type included, otherwise the target's `certain` or `inferred`. `Target.confidence` says
+only how sure the lookup is, which is `certain` for a parameter or a name that nothing defines too.
 
 ### The workspace index and cache
 

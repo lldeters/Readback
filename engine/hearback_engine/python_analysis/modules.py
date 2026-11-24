@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 
 from hearback_engine.graph import (
+    Confidence,
     ExternalGroup,
     FactConfidence,
     ImportFlag,
@@ -654,6 +655,9 @@ class Target:
     - builtin: a builtin such as print or TimeoutError, named builtins.<name>.
     - value: a variable or parameter whose value is unknown, or an attribute of one.
     - unresolved: ``reason`` says why.
+
+    ``confidence`` says how sure the lookup is, so it is certain for a parameter or a name that
+    nothing defines too. An edge to the target takes ``edge_confidence`` instead.
     """
 
     kind: TargetKind
@@ -670,6 +674,13 @@ class Target:
     @property
     def resolved(self) -> bool:
         return self.kind in RESOLVED_KINDS
+
+    @property
+    def edge_confidence(self) -> Confidence:
+        """Edge.confidence for an edge to this target: unresolved for a value of unknown type and
+        for an unresolved name, whose edges lead to placeholder nodes (spec 5.3), otherwise
+        ``confidence``."""
+        return self.confidence if self.resolved else "unresolved"
 
     def weaker(self, confidence: FactConfidence) -> Target:
         """This target with the weaker of its confidence and ``confidence``."""
