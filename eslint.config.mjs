@@ -7,6 +7,9 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 const TEXT_ONLY = 'Render identifiers from analysed code as text only (spec 5.5).';
+const NO_PROCESSES =
+  'Change detection and the views start no processes: Git is read through the vscode.git API only (P1-038).';
+const CHILD_PROCESS = '/^(node:)?child_process$/';
 
 export default defineConfig(
   globalIgnores([
@@ -20,6 +23,8 @@ export default defineConfig(
     'node_modules/',
     // Temporary git worktrees of AI coding agents.
     '.claude/worktrees/',
+    // A copy of the Git extension's API types that keeps upstream's formatting.
+    'src/changes/git.d.ts',
   ]),
   js.configs.recommended,
   {
@@ -42,6 +47,28 @@ export default defineConfig(
       '@typescript-eslint/no-unused-vars': [
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
+      ],
+    },
+  },
+  {
+    files: ['src/changes/**/*.ts', 'src/views/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'child_process', message: NO_PROCESSES },
+            { name: 'node:child_process', message: NO_PROCESSES },
+          ],
+        },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        { selector: `ImportExpression[source.value=${CHILD_PROCESS}]`, message: NO_PROCESSES },
+        {
+          selector: `CallExpression[callee.name='require'][arguments.0.value=${CHILD_PROCESS}]`,
+          message: NO_PROCESSES,
+        },
       ],
     },
   },

@@ -75,6 +75,8 @@ export class EngineRequestFailure extends Error {
     message: string,
     readonly code?: number,
     readonly data?: EngineErrorData,
+    /** The engine ignored the cancellation at the deadline and was killed (kind 'timeout'). */
+    readonly engineKilled = false,
   ) {
     super(message);
     this.name = 'EngineRequestFailure';
@@ -111,6 +113,8 @@ export interface EngineLaunchOptions {
   readonly spawnProcess?: typeof spawn;
   /** Bytecode cache outside the extension folder, for read-only installations. */
   readonly pycachePrefix?: string;
+  /** A directory owned by Hearback for the engine's caches (Jedi), created by the caller. */
+  readonly storageDirectory?: string;
 }
 
 export interface RequestOptions {
@@ -272,6 +276,9 @@ export class EngineConnection {
       logLevel: options.logLevel,
       workspaceTrusted: options.workspaceTrusted,
       locale: options.locale,
+      ...(options.storageDirectory === undefined
+        ? {}
+        : { storageDirectory: options.storageDirectory }),
     };
 
     const kill = (): void => {
@@ -403,7 +410,7 @@ export class EngineConnection {
       source.cancel();
     });
     // An object, because a plain boolean assigned in the timer callback would be narrowed to false.
-    const deadline = { passed: false };
+    const deadline = { passed: false, killed: false };
     let killTimer: NodeJS.Timeout | undefined;
     const timeoutTimer = setTimeout(() => {
       deadline.passed = true;
@@ -411,9 +418,19 @@ export class EngineConnection {
       // Cancellation is cooperative; a request stuck in one long call never answers.
       killTimer = setTimeout(() => {
         this.logger.error(`Engine did not answer ${type.method} after cancellation; killing it.`);
+        deadline.killed = true;
         this.kill('hung');
       }, CANCEL_GRACE_MS);
     }, timerSafeTimeout(options.timeoutMs));
+    // Whatever ends a request after its deadline, the user waited too long: a timeout.
+    const timedOut = (): EngineRequestFailure =>
+      new EngineRequestFailure(
+        'timeout',
+        `${type.method} timed out after ${String(options.timeoutMs)} ms.`,
+        undefined,
+        undefined,
+        deadline.killed,
+      );
     try {
       // The typed overloads above keep call sites type-safe; the method-name form avoids
       // vscode-jsonrpc's conditional parameter types, which do not accept a generic P.
@@ -427,23 +444,20 @@ export class EngineConnection {
         const data = error.data as EngineErrorData | undefined;
         if (error.code === ErrorCodes.requestCancelled) {
           throw deadline.passed
-            ? new EngineRequestFailure(
-                'timeout',
-                `${type.method} timed out after ${String(options.timeoutMs)} ms.`,
-              )
+            ? timedOut()
             : new EngineRequestFailure('cancelled', `${type.method} was cancelled.`);
         }
         if (error.code > -32100 && error.code < -32000) {
-          // vscode-jsonrpc's own codes (e.g. PendingResponseRejected): the connection is gone.
-          throw new EngineRequestFailure('unavailable', error.message, error.code);
+          // vscode-jsonrpc's own codes (e.g. PendingResponseRejected): the connection is gone,
+          // killed after the deadline or crashed.
+          throw deadline.killed
+            ? timedOut()
+            : new EngineRequestFailure('unavailable', error.message, error.code);
         }
         throw new EngineRequestFailure('engineError', error.message, error.code, data);
       }
       if (deadline.passed) {
-        throw new EngineRequestFailure(
-          'timeout',
-          `${type.method} timed out after ${String(options.timeoutMs)} ms.`,
-        );
+        throw timedOut();
       }
       throw new EngineRequestFailure('unavailable', errorMessage(error));
     } finally {

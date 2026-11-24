@@ -195,20 +195,32 @@ describe('EngineConnection', () => {
       .request(PingRequest, { timeoutMs: 100 })
       .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(EngineRequestFailure);
-    expect(failure).toMatchObject({ kind: 'timeout' });
+    expect(failure).toMatchObject({ kind: 'timeout', engineKilled: false });
     expect(connection.isRunning).toBe(true);
   });
 
-  it('kills an engine that ignores cancellation', async () => {
+  it('kills an engine that ignores cancellation and still reports a timeout', async () => {
     const connection = await launch('hang').started;
+    const started = Date.now();
     const failure = await connection
       .request(PingRequest, { timeoutMs: 100 })
       .catch((error: unknown) => error);
-    expect(failure).toMatchObject({ kind: 'unavailable' });
+    // The user waited past the deadline: a timeout (P1-023), not a crash.
+    expect(failure).toMatchObject({ kind: 'timeout', engineKilled: true });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(2_000);
     const exit = await connection.exited;
     // A hung engine counts as a crash so the service restarts it with backoff.
     expect(exit).toMatchObject({ expected: false, hung: true });
   }, 10_000);
+
+  it('passes the storage directory to the engine, and nothing when there is none', async () => {
+    const { started, logger } = launch('normal', { storageDirectory: '/storage/engine' });
+    await started;
+    expect(logger.lines).toContain('info: engine: storage /storage/engine');
+    const plain = launch('normal');
+    await plain.started;
+    expect(plain.logger.lines.some((line) => line.includes('engine: storage'))).toBe(false);
+  });
 
   it('maps engine errors with their data', async () => {
     const connection = await launch('error').started;

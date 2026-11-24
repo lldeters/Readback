@@ -3,5 +3,11 @@
   "compilerOptions": {
     "types": ["node", "mocha"]
   },
-  "include": ["integration/**/*.ts", "untrusted/**/*.ts", "stubs/**/*.ts"]
+  "include": [
+    "integration/**/*.ts",
+    "changes/**/*.ts",
+    "multiroot/**/*.ts",
+    "untrusted/**/*.ts",
+    "stubs/**/*.ts"
+  ]
 }
