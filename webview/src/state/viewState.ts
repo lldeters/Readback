@@ -165,8 +165,9 @@ export const browserSaveScheduler: SaveScheduler = {
 
 /**
  * Holds the view state and the layout cache of one page and saves them through the host API:
- * at most every SAVE_INTERVAL_MS and when the page is idle. The cache is serialized only when a
- * layout is added, so viewport changes save the small view state next to an unchanged string.
+ * at most every SAVE_INTERVAL_MS and when the page is idle. The page serializes the cache only
+ * when a layout is added and passes the unchanged string with every other save; VS Code's
+ * setState still stringifies the whole state, that string included (ADR 018).
  */
 export class ViewStateStore {
   private current: ViewState;

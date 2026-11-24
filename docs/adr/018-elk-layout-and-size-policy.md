@@ -167,13 +167,19 @@ node id), filters, hops, focus, collapse choices and viewport, plus a cache of f
 whole cache stays under 512 KB of JSON: the least recently used layouts go first, and one that
 alone is larger is not cached. Adding a layout serializes it and every kept layout once:
 rejecting a 1.9 MB layout (5,000 nodes) next to 45 cached ones took 308 ms while shorter and
-shorter lists were tried, and takes 23 ms this way (Vitest). The cache is kept as a string and
-serialized only after a layout, so viewport changes save the small view state next to an unchanged
-string. For another target the focus, collapse choices and viewport start over, while filters and
-hops stay. The hops are stored only once the user chooses a number; until then the views follow
-`hearback.graph.defaultHops` from the latest `setGraph` or `settings` message (`hopsOf`), so that
-a change of the setting applies at once (P1-123) without overriding a choice. A reloaded page lays
-out from the cache without starting the worker.
+shorter lists were tried, and takes 23 ms this way (Vitest). The page keeps the cache as a string
+and serializes it only after a layout, so a viewport change does not serialize the layouts again in
+the page. VS Code's `setState` still runs `JSON.stringify` on the whole state with every call and
+posts the text to the workbench (`pre/index.html` of VS Code 1.105), so every save copies the cache
+string with its quotes escaped: with three 300-node layouts cached (419,000 characters), a save
+stringifies 496,000 characters, 1.2 ms in Node, at most every 500 ms and when the page is idle. If
+the measurements in VS Code of the toolbar package (WP23) show a cost, the cache leaves the
+viewport saves, for example to the host or to a less frequent save. For another target the focus,
+collapse choices and viewport start over, while filters and hops stay. The hops are stored only
+once the user chooses a number; until then the views follow `hearback.graph.defaultHops` from the
+latest `setGraph` or `settings` message (`hopsOf`), so that a change of the setting applies at once
+(P1-123) without overriding a choice. A reloaded page lays out from the cache without starting the
+worker.
 
 **Performance gate.** A Vitest project `perf` (`npm run test:perf`) lays out four pinned corpora
 from `scripts/gen-perf-graphs.mjs` through the worker's request loop with real ELK and the shipped
@@ -217,6 +223,10 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   ports, so the value on the root changed no layout; it is left out, and the builders need no
   self-loop option for cards with fixed ports.
 - The report-only corpus runs once per round instead of five times (about 5 s each).
+- The plan writes the layout cache "only after a layout, the viewport separately". The page does,
+  but VS Code's `setState` serializes the whole state with every call, so a viewport save copies
+  the cache string as well (measured above); the cache stays in `setState` unless WP23 measures a
+  cost in VS Code.
 
 ## Consequences
 
@@ -240,5 +250,9 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
 - **Always warm up a restarted worker:** delays the waiting layout by the warm-up.
 - **Switch to the fast variant by box count only:** misses dense port graphs (30 cards, 600 ports).
 - **NETWORK_SIMPLEX placement:** 5 to 7 times slower on 300-node call graphs and control flows.
-- **Persist the layout cache as objects:** every viewport save would copy and serialize it again.
+- **Persist the layout cache as objects:** the reason given first, that every viewport save would
+  serialize them again, holds for the string as well, since VS Code's `setState` stringifies the
+  whole state: for the three layouts above, objects took 1.29 ms and 419,000 characters, the
+  string 1.23 ms and 496,000. The string stays; whether the cache leaves the viewport saves is
+  WP23's decision with the measurements in VS Code.
 - **retainContextWhenHidden:** keeps every hidden page in memory (ADR 008).
