@@ -61,7 +61,7 @@ suite('Engine', function () {
     assert.ok(statSync(directory).isDirectory());
   });
 
-  test('resets the restart policy in test mode only', async () => {
+  test('resets the restart policy through a command that is not contributed', async () => {
     const result = await command<{ state: string; recentCrashes: number }>(
       'hearback._test.resetRestartPolicy',
     );

@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { ChangeTracker } from './changes/changeTracker';
 import { VscodeGitSource, watchChangeSettings } from './changes/gitAccess';
+import { changeTrackerTestState, type ChangeTrackerTestOptions } from './changes/testState';
 import { AnalysisClient } from './engine/analysis/analysisClient';
 import {
   FailureNotifications,
@@ -15,16 +16,11 @@ import { registerGraphPanel } from './views/graphPanel';
 /** Not contributed, Test mode only: kill tests reset it, so later suites get a usable engine. */
 const RESET_RESTART_POLICY_COMMAND = 'hearback._test.resetRestartPolicy';
 /**
- * Not contributed: the change tracker's state. With { start: true } it acquires Git like a view
- * request does and waits for it to settle; with { baseOf, dirty } it adds that file's base.
+ * Not contributed: the change tracker's state. In ExtensionMode.Test only, { start: true } also
+ * acquires Git like a view request does and waits for it to settle, and { baseOf, dirty } adds
+ * that file's base (D19: acting test hooks exist in Test mode only).
  */
 const CHANGE_TRACKER_STATE_COMMAND = 'hearback._test.changeTrackerState';
-
-interface ChangeTrackerStateOptions {
-  readonly start?: unknown;
-  readonly baseOf?: unknown;
-  readonly dirty?: unknown;
-}
 
 let engine: EngineService | undefined;
 let log: vscode.LogOutputChannel | undefined;
@@ -67,17 +63,12 @@ export function activate(context: vscode.ExtensionContext): void {
     watchChangeSettings(changes),
     vscode.commands.registerCommand(
       CHANGE_TRACKER_STATE_COMMAND,
-      async (options?: ChangeTrackerStateOptions) => {
-        if (options?.start === true) {
-          await changes.ready();
-        }
-        const file = options?.baseOf;
-        const base =
-          typeof file === 'string'
-            ? await changes.baseFor(file, { dirty: options?.dirty === true })
-            : undefined;
-        return { ...changes.state(), ...(base === undefined ? {} : { base }) };
-      },
+      (options?: ChangeTrackerTestOptions) =>
+        changeTrackerTestState(
+          changes,
+          options,
+          context.extensionMode === vscode.ExtensionMode.Test,
+        ),
     ),
     registerEngineCommands(service, log),
     registerGraphPanel(context, log),
