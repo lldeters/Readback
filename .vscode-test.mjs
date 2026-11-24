@@ -1,6 +1,6 @@
 // @ts-check
 import { defineConfig } from '@vscode/test-cli';
-import { createChangesRepository, createSandbox } from './scripts/git-fixture.mjs';
+import { createChangesRepository, createSandbox, gitAvailable } from './scripts/git-fixture.mjs';
 
 // CI sets VSCODE_TEST_VERSION to the minimum supported version (engines.vscode) or 'stable'.
 const version = process.env.VSCODE_TEST_VERSION ?? 'stable';
@@ -31,24 +31,35 @@ const runs = (label) =>
 /**
  * The 'changes' label opens a temporary repository that scripts/git-fixture.mjs creates
  * hermetically, and VS Code's Git extension gets the same hermetic environment. The repository
- * is removed when the test run ends. Only created when the label runs.
- * @returns {import('@vscode/test-cli').TestConfiguration}
+ * is removed when the test run ends. Only created when the label runs. Without git on PATH the
+ * label is skipped with a message, so the other labels still run; asked for by name, it fails.
+ * @returns {import('@vscode/test-cli').TestConfiguration[]}
  */
 function changes() {
+  if (!gitAvailable()) {
+    const message = "The 'changes' test label needs git on PATH.";
+    if (labels.includes('changes')) {
+      throw new Error(message);
+    }
+    console.warn(`${message} It is skipped.`);
+    return [];
+  }
   const sandbox = createSandbox();
   process.on('exit', () => {
     sandbox.dispose();
   });
   const repository = createChangesRepository(sandbox);
-  return {
-    label: 'changes',
-    files: 'out/test/changes/**/*.test.js',
-    version,
-    workspaceFolder: repository.root,
-    launchArgs: ['--disable-extensions'],
-    env: { ...sandbox.env, HEARBACK_GIT_FIXTURE: JSON.stringify(repository) },
-    mocha: { ui: 'tdd', timeout: 30000 },
-  };
+  return [
+    {
+      label: 'changes',
+      files: 'out/test/changes/**/*.test.js',
+      version,
+      workspaceFolder: repository.root,
+      launchArgs: ['--disable-extensions'],
+      env: { ...sandbox.env, HEARBACK_GIT_FIXTURE: JSON.stringify(repository) },
+      mocha: { ui: 'tdd', timeout: 30000 },
+    },
+  ];
 }
 
 export default defineConfig({
@@ -63,6 +74,6 @@ export default defineConfig({
       launchArgs: ['--disable-extensions'],
       mocha: { ui: 'tdd', timeout: 30000 },
     },
-    ...(runs('changes') ? [changes()] : []),
+    ...(runs('changes') ? changes() : []),
   ],
 });

@@ -58,6 +58,19 @@ const IDENTITY = {
 const inheritedGit = (key) => /^GIT_/i.test(key);
 
 /**
+ * Whether a git executable is on PATH; the labels that need a repository are skipped otherwise.
+ * @returns {boolean}
+ */
+export function gitAvailable() {
+  try {
+    execFileSync('git', ['--version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * @typedef {object} Sandbox
  * @property {string} directory Real path of the sandbox; repositories go below it.
  * @property {string} globalConfig The empty global Git configuration.
@@ -65,7 +78,9 @@ const inheritedGit = (key) => /^GIT_/i.test(key);
  *   GIT_* variables removed (undefined removes a variable in @vscode/test-electron).
  * @property {(cwd: string, ...args: string[]) => string} git Runs git hermetically in cwd and
  *   returns its trimmed output.
- * @property {() => void} dispose Removes the sandbox.
+ * @property {() => void} dispose Removes the sandbox. Never throws, so it is safe in a process
+ *   'exit' handler: a folder that a child process still holds (EBUSY on Windows) is only
+ *   reported.
  */
 
 /**
@@ -101,7 +116,13 @@ export function createSandbox(prefix = 'hearback-git-') {
         stdio: ['ignore', 'pipe', 'pipe'],
       }).trim(),
     dispose: () => {
-      rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      try {
+        rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      } catch (error) {
+        console.warn(
+          `The Git fixture ${directory} could not be removed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     },
   };
 }
