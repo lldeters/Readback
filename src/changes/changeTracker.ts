@@ -41,8 +41,15 @@ import { pathUnavailableReason, type ExtensionUnavailableReason } from './gitAva
 export const SNAPSHOT_DEBOUNCE_MS = 500;
 /** Base texts kept in memory. */
 export const BASE_CACHE_BYTES = 32 * 1024 * 1024;
-/** How long lookups wait for Git to settle before they answer 'pending'. */
+/** How long ready() waits for Git to settle before it answers false. */
 export const READY_WAIT_MS = 5_000;
+/**
+ * How long a lookup waits for Git's first answer (the API initialized, a snapshot of every
+ * repository) before it answers 'pending'. Once there is a snapshot, lookups answer from it at
+ * once, also while a newer one is being computed: it is at most one git status old, and
+ * onDidChange tells when to ask again.
+ */
+export const LOOKUP_WAIT_MS = 1_000;
 /** Base texts read at the same time (Repository.show runs one git process each). */
 export const PARALLEL_READS = 8;
 
@@ -72,7 +79,7 @@ async function sizeOnDisk(file: string): Promise<number | undefined> {
 
 /** What a lookup waits for, and how long. */
 export interface LookupOptions {
-  /** How long to wait for Git to settle; READY_WAIT_MS by default. */
+  /** How long to wait for Git's first answer; LOOKUP_WAIT_MS by default. */
   readonly waitMs?: number;
   /** Ends the wait and the reading early: the lookup then answers 'cancelled'. */
   readonly token?: CancellationToken;
@@ -143,6 +150,11 @@ export type BaseLookup =
 /** What a workspace-wide request compares a folder with. */
 export type ComparisonLookup =
   { readonly kind: 'compared'; readonly comparison: Comparison } | NoBase;
+
+interface Waiter {
+  readonly condition: () => boolean;
+  readonly finish: (met: boolean) => void;
+}
 
 interface Tracked {
   readonly key: string;
@@ -311,7 +323,7 @@ export class ChangeTracker {
   /** Counts the requests to acquire; one that arrives while acquiring repeats it. */
   private acquireRequests = 0;
   private readonly tracked = new Map<string, Tracked>();
-  private readonly waiters = new Set<(settled: boolean) => void>();
+  private readonly waiters = new Set<Waiter>();
   private readonly texts: BaseTexts;
   private readonly sizeOf: (file: string) => Promise<number | undefined>;
   private disposed = false;
@@ -342,28 +354,7 @@ export class ChangeTracker {
    * up-to-date snapshot; false when waitMs ran out or the token was cancelled first.
    */
   ready(waitMs = READY_WAIT_MS, token?: CancellationToken): Promise<boolean> {
-    if (this.disposed || token?.isCancellationRequested === true) {
-      return Promise.resolve(false);
-    }
-    this.start();
-    if (this.isSettled()) {
-      return Promise.resolve(true);
-    }
-    return new Promise((resolve) => {
-      const finish = (settled: boolean) => {
-        clearTimeout(timer);
-        cancellation?.dispose();
-        this.waiters.delete(finish);
-        resolve(settled);
-      };
-      const timer = setTimeout(() => {
-        finish(false);
-      }, waitMs);
-      const cancellation = token?.onCancellationRequested(() => {
-        finish(false);
-      });
-      this.waiters.add(finish);
-    });
+    return this.wait(() => this.isSettled(), waitMs, token);
   }
 
   state(): ChangeTrackerState {
@@ -381,7 +372,7 @@ export class ChangeTracker {
 
   /** The repository of a file or folder, or why it has none. */
   async lookup(file: string, options: LookupOptions = {}): Promise<RepositoryLookup> {
-    await this.ready(options.waitMs, options.token);
+    await this.wait(() => this.answerable(), options.waitMs ?? LOOKUP_WAIT_MS, options.token);
     if (options.token?.isCancellationRequested === true) {
       return { kind: 'cancelled' };
     }
@@ -608,8 +599,8 @@ export class ChangeTracker {
     this.disposed = true;
     this.availability?.dispose();
     this.detach();
-    for (const finish of [...this.waiters]) {
-      finish(false);
+    for (const waiter of [...this.waiters]) {
+      waiter.finish(false);
     }
     this.emitter.dispose();
   }
@@ -1064,7 +1055,41 @@ export class ChangeTracker {
     this.settle();
   }
 
-  private isSettled(): boolean {
+  /** Starts tracking if needed and waits until condition holds; false on timeout or cancel. */
+  private wait(
+    condition: () => boolean,
+    waitMs: number,
+    token: CancellationToken | undefined,
+  ): Promise<boolean> {
+    if (this.disposed || token?.isCancellationRequested === true) {
+      return Promise.resolve(false);
+    }
+    this.start();
+    if (condition()) {
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      const waiter: Waiter = {
+        condition,
+        finish: (met) => {
+          clearTimeout(timer);
+          cancellation?.dispose();
+          this.waiters.delete(waiter);
+          resolve(met);
+        },
+      };
+      const timer = setTimeout(() => {
+        waiter.finish(false);
+      }, waitMs);
+      const cancellation = token?.onCancellationRequested(() => {
+        waiter.finish(false);
+      });
+      this.waiters.add(waiter);
+    });
+  }
+
+  /** Git gave its answer: unavailable, or every repository has a snapshot (maybe one old). */
+  private answerable(): boolean {
     if (this.status === 'unavailable') {
       return true;
     }
@@ -1072,7 +1097,20 @@ export class ChangeTracker {
       return false;
     }
     for (const tracked of this.tracked.values()) {
-      if (tracked.snapshot === undefined || tracked.computing || tracked.timer !== undefined) {
+      if (tracked.snapshot === undefined) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Every snapshot is up to date: no change event waits, nothing is being computed. */
+  private isSettled(): boolean {
+    if (!this.answerable()) {
+      return false;
+    }
+    for (const tracked of this.tracked.values()) {
+      if (tracked.computing || tracked.timer !== undefined) {
         return false;
       }
     }
@@ -1080,11 +1118,10 @@ export class ChangeTracker {
   }
 
   private settle(): void {
-    if (this.waiters.size === 0 || !this.isSettled()) {
-      return;
-    }
-    for (const finish of [...this.waiters]) {
-      finish(true);
+    for (const waiter of [...this.waiters]) {
+      if (waiter.condition()) {
+        waiter.finish(true);
+      }
     }
   }
 }

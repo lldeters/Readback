@@ -6,7 +6,12 @@ import { CancellationTokenSource } from 'vscode-jsonrpc/node';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nullLogger } from '../util/log';
 import { DEFAULT_CHANGE_SETTINGS, type ChangeSettings } from '../engine/settings';
-import { ChangeTracker, SNAPSHOT_DEBOUNCE_MS, type ChangeTrackerPorts } from './changeTracker';
+import {
+  ChangeTracker,
+  LOOKUP_WAIT_MS,
+  SNAPSHOT_DEBOUNCE_MS,
+  type ChangeTrackerPorts,
+} from './changeTracker';
 import type { APIState, Branch, Change, Status as GitStatus } from './git';
 import type {
   GitAcquisition,
@@ -480,9 +485,42 @@ describe('lookup', () => {
   it('answers pending when Git does not settle in time', async () => {
     const { api, tracker } = setup();
     api.state = 'uninitialized';
-    const lookup = tracker.lookup('/repo/a.py', { waitMs: 1_000 });
-    await vi.advanceTimersByTimeAsync(1_000);
+    const lookup = tracker.lookup('/repo/a.py', { waitMs: 3_000 });
+    await vi.advanceTimersByTimeAsync(3_000);
     await expect(lookup).resolves.toEqual({ kind: 'pending' });
+    // A view request waits one second by default.
+    const view = tracker.baseFor('/repo/a.py', { dirty: false });
+    let answered = false;
+    void view.then(() => {
+      answered = true;
+    });
+    await vi.advanceTimersByTimeAsync(LOOKUP_WAIT_MS - 1);
+    expect(answered).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(view).resolves.toEqual({ kind: 'pending' });
+  });
+
+  it('answers from the last snapshot while a newer one is computed', async () => {
+    const repo = repository();
+    repo.state.workingTreeChanges = [change(Status.MODIFIED, '/repo/a.py')];
+    repo.texts.set(`${SHA}:/repo/a.py`, '# a\n');
+    const { tracker, events } = setup({ repositories: [repo] });
+    await settle(tracker);
+    // A git status ran, e.g. after a save: the snapshot is recomputed 500 ms later.
+    repo.state.workingTreeChanges = [];
+    repo.changed();
+    const before = events();
+    await expect(tracker.baseFor('/repo/a.py', { dirty: false })).resolves.toEqual({
+      kind: 'base',
+      base: { revision: SHA, text: '# a\n' },
+    });
+    // The newer snapshot fires onDidChange, so views ask again.
+    await vi.advanceTimersByTimeAsync(SNAPSHOT_DEBOUNCE_MS);
+    expect(events()).toBe(before + 1);
+    await expect(tracker.baseFor('/repo/a.py', { dirty: false })).resolves.toEqual({
+      kind: 'unchanged',
+      revision: SHA,
+    });
   });
 });
 
