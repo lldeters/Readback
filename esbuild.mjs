@@ -5,7 +5,6 @@
 //   node esbuild.mjs --watch         incremental rebuilds (F5 pre-launch task)
 //   node esbuild.mjs --tests         additionally bundles the VS Code integration tests into out/test
 import * as esbuild from 'esbuild';
-import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 
 const args = new Set(process.argv.slice(2));
@@ -114,6 +113,8 @@ const builds = [
 ];
 
 if (tests) {
+  // Loaded here, so that the test build's changes stay within this block.
+  const { existsSync } = await import('node:fs');
   // One folder per test label of .vscode-test.mjs, plus the Restricted Mode suite. esbuild rejects
   // a pattern whose folder does not exist, so folders that a later work package adds are skipped.
   const testEntries = [
