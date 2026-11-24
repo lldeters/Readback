@@ -268,14 +268,17 @@ Reported to the owner:
 
 - Package chains for roots that are packages, and `src/` with an `__init__.py` as an ordinary
   package; NFKC-normalized module names; the precedence when two files claim one module; builtin
-  modules before workspace files of the same name, and workspace files before other standard
-  library modules, as at run time.
+  modules before workspace files of the same name, workspace files before other standard library
+  modules, and the standard library before workspace directories without `__init__.py`, as at run
+  time; a module that a namespace package of the workspace lacks as an inferred external target.
 - Relative imports follow `importlib` strictly, so a top-level module's `from . import x` is
   `module-not-found` with the module as written (`.`).
 - The resolution details of step 2 above: name before submodule in from-imports, the later of a
-  definition and an import, alternative imports and external star imports as inferred targets,
-  `TYPE_CHECKING` imports as certain. `conditional` also covers `match` cases, beyond the `if` and
-  `try` of the schema's description.
+  definition and an import, alternative imports (in every scope) and external star imports as
+  inferred targets, `TYPE_CHECKING` imports as certain. `conditional` also covers `match` cases,
+  beyond the `if` and `try` of the schema's description.
+- Step 1 treats lambdas and comprehensions as the scopes they are at run time and leaves
+  annotations out of the code it resolves, on every Python version (`symbols.scope_code()`).
 - `duplicate-definition` has the severity `warning`, and `information` for alternatives in
   exclusive branches (`if`/`else`, `try`/`except`, `match` cases) and for the throwaway name `_`
   (for example `functools.singledispatch` registrations). Definitions in different accessors of

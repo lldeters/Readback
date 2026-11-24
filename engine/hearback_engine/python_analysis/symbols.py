@@ -585,8 +585,11 @@ def scope_code(node: ScopeNode) -> Iterator[tuple[ast.AST, InnerScopes]]:
     them. A nested function or class counts with what runs where it is defined (decorators,
     defaults, and a class's bases and keywords, which see its type parameters), not with its
     body, which is a scope of its own. Annotations and the bounds of type parameters are left
-    out: Python evaluates them lazily (PEP 649, PEP 695), keeps annotations as strings (PEP 563)
-    or, in a function body, ignores them.
+    out, so that the code is the same for every Python version: from 3.14 on, Python evaluates
+    annotations only on demand (PEP 649), ``from __future__ import annotations`` keeps them as
+    strings (PEP 563), a function body never evaluates those of its variables, and the bounds
+    are evaluated lazily (PEP 695). Before 3.14, the annotations of a definition and of module
+    and class variables run where they stand; they are left out all the same.
     """
     stack: list[tuple[ast.AST, InnerScopes]] = [(item, ()) for item in reversed(node.body)]
     while stack:
