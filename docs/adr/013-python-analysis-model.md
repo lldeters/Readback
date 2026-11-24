@@ -309,6 +309,13 @@ Reported to the owner:
   `src` folders needs one workspace folder per project; a file outside every workspace folder
   resolves no imports of its neighbors; the names in a folder that is itself part of a package
   depend on the `__init__.py` files above the folder.
+- A file that imports cannot reach shares its ids: `shop.py` next to `shop/__init__.py` has the
+  ids of the package, and a workspace module named like one of the interpreter's builtin modules
+  has the id of the external node that its imports reach (`sys.py` is `py:sys`; which modules are
+  builtin depends on the build, on Windows `math.py` and `zlib.py` among them).
+  `ModuleMap.reachable()` names such files, and the call graph and the module graph merge their
+  nodes or tell them apart. The fixtures avoid them, and the names of the standard library and
+  the builtin modules too, which a test checks.
 - The standard library and builtin names come from the running interpreter, so a module or builtin
   that exists only in some versions (`tomllib`, `ExceptionGroup`) is classified per version; the
   snapshot fixtures avoid them.

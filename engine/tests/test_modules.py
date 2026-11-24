@@ -175,6 +175,52 @@ def test_a_module_map_prefers_packages_then_the_deeper_root(tmp_path: Path) -> N
     assert mapped.name_of(str(tmp_path / "elsewhere.py")) == ModuleName("elsewhere")
 
 
+def test_files_that_imports_cannot_reach(tmp_path: Path) -> None:
+    """Their ids equal those of the file or the external node that imports reach (ADR 013), so
+    the call graph and the module graph have to know them."""
+    paths = write(
+        tmp_path,
+        "shop.py",
+        "shop/__init__.py",
+        "sys.py",
+        "sys_tools/run.py",
+        "types/models.py",
+        "google/portion.py",
+        "app.py",
+    )
+    module_file, package_init, builtin, *_ = paths
+    mapped = ModuleMap(SourceRoots(str(tmp_path)), paths)
+    reached = {
+        Path(path).relative_to(tmp_path).as_posix(): mapped.reachable(path) for path in paths
+    }
+    assert reached == {
+        "shop.py": False,  # the package wins
+        "shop/__init__.py": True,
+        "sys.py": False,  # the builtin module wins
+        "sys_tools/run.py": True,
+        "types/models.py": False,  # the standard library's types wins over the directory
+        "google/portion.py": True,
+        "app.py": True,
+    }
+    assert mapped.name_of(module_file).id == mapped.name_of(package_init).id == "py:shop"
+    found = Resolver(mapped, lambda path: None)
+    assert found.resolve_module("sys").id == mapped.name_of(builtin).id == "py:sys"
+    assert not mapped.reachable(str(tmp_path / "elsewhere.py"))  # not in the file set
+
+
+def test_the_fixtures_hold_no_modules_that_share_ids() -> None:
+    """The fixtures avoid files that imports cannot reach, and the names of the standard library
+    and the builtin modules, which differ between Python versions and builds."""
+    reserved = modules.STDLIB_MODULES | modules.BUILTIN_MODULES
+    for folder in sorted(path for path in PYTHON.iterdir() if path.is_dir()):
+        paths = files(folder)
+        mapped = ModuleMap(SourceRoots(str(folder)), paths)
+        for path in paths:
+            assert mapped.reachable(path), path
+            assert modules.top_level(mapped.name_of(path).name) not in reserved, path
+    assert not {path.stem for path in PYTHON.glob("*.py")} & reserved
+
+
 def test_the_workspace_paths_leave_out_deleted_files() -> None:
     workspace = Workspace(
         SourceCache(),

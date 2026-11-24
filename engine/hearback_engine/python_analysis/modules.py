@@ -228,6 +228,7 @@ class ModuleMap:
     The file set is the host's file list plus the files it sent texts for, without deleted files
     (Workspace.paths). When two files claim one module, imports reach the one Python finds
     first: a package's ``__init__.py`` before a module, the deeper root first, then path order.
+    reachable() tells the files that imports never reach, whose ids are not their own.
     """
 
     def __init__(self, roots: SourceRoots, files: Iterable[str]) -> None:
@@ -296,6 +297,23 @@ class ModuleMap:
         """The top-level package of ``module`` is a module or regular package of the workspace,
         so nothing outside the workspace adds submodules to it."""
         return top_level(module) in self._files
+
+    def reachable(self, path: str) -> bool:
+        """Imports reach the module in ``path``: it is the file that provides its module (a
+        package's ``__init__.py`` wins over a module of its name), no builtin module of the
+        interpreter takes its top-level name, and no standard library module takes over the
+        namespace directories above it.
+
+        A file that imports cannot reach shares its ids with the file or the external node that
+        they reach: ``shop.py`` next to ``shop/__init__.py`` has the ids of the package, and
+        ``sys.py`` is ``py:sys`` like the builtin module. The call graph and the module graph
+        merge such nodes or tell them apart (ADR 013)."""
+        name = self.name_of(path).name
+        return (
+            self._files.get(name) == path
+            and self.owns(name)
+            and top_level(name) not in BUILTIN_MODULES
+        )
 
 
 def top_level(module: str) -> str:
