@@ -3,7 +3,9 @@
 SourceCache keeps parsed sources by (file path, SHA-256 of the text, engine version) in a bounded
 LRU map, so a repeated request parses nothing again and a one-byte edit parses that file once more.
 For files on disk, a (size, mtime_ns) pre-check skips unchanged files without reading or hashing
-them. Nothing is persisted: the caches live and die with the engine process.
+them, and unchanged_digest() gives the workspace index the digest of an unchanged file from that
+signature alone, also after its parse left the map. Nothing is persisted: the caches live and die
+with the engine process.
 """
 
 from __future__ import annotations
@@ -179,6 +181,24 @@ class SourceCache:
                 path, FileProblem("file-too-large", size=len(encoded), limit=self.limit)
             )
         return self._parsed(path, text, self._hash(encoded))
+
+    def unchanged_digest(self, path: str) -> str | None:
+        """The SHA-256 of the text of ``path`` on disk when its (size, mtime_ns) signature still
+        equals the one remembered when the cache last read it, so that an index can key what it
+        keeps by (folder, path, digest, engine version) without reading or hashing the file
+        again, also after its parse left the cache. Only stats the file. None when the cache
+        knows no signature for it (never read, read less than 2 s after a change, unreadable on
+        its last use, or forgotten among more than STAMP_CAPACITY files), or the file changed
+        since."""
+        stamp = self._stamps.get(path)
+        if stamp is None:
+            return None
+        try:
+            signature = stat_file(path, limit=self.limit)
+        except FileError:
+            self._stamps.pop(path)
+            return None
+        return stamp.digest if signature == stamp.signature else None
 
     def _load_file(self, path: str) -> ParsedSource:
         try:

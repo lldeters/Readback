@@ -159,6 +159,34 @@ def test_an_unchanged_file_whose_parse_was_evicted_is_read_again(tmp_path: Path)
     assert (cache.stats.reads, cache.stats.parses, cache.stats.unchanged) == (3, 3, 0)
 
 
+def test_the_digest_of_an_unchanged_file_comes_from_its_signature(tmp_path: Path) -> None:
+    """An index keys its summaries by the digest without reading the file again, also after the
+    file's parse left the cache."""
+    cache = SourceCache(store=source_store(capacity=1), clock=late)
+    first = write(tmp_path / "a.py", "x = 1\n")
+    assert cache.unchanged_digest(first) is None  # never read
+    cache.load(first)
+    cache.load(write(tmp_path / "b.py", "y = 1\n"))  # evicts the parse of a.py
+    assert cache.unchanged_digest(first) == text_digest("x = 1\n")
+    assert (cache.stats.reads, cache.stats.hashes) == (2, 2)
+    # A changed signature, or a file that went away, gives no digest.
+    write(tmp_path / "a.py", "x = 2\n", mtime_ns=1_700_000_001_000_000_000)
+    assert cache.unchanged_digest(first) is None
+    cache.load(first)
+    Path(first).unlink()
+    assert cache.unchanged_digest(first) is None
+    write(tmp_path / "a.py", "x = 2\n", mtime_ns=1_700_000_001_000_000_000)
+    assert cache.unchanged_digest(first) is None  # forgotten when the file was gone
+
+
+def test_a_recently_changed_file_has_no_digest_from_its_signature(tmp_path: Path) -> None:
+    mtime = 1_700_000_000_000_000_000
+    cache = SourceCache(clock=lambda: mtime + RACY_WINDOW_NS - 1)
+    path = write(tmp_path / "a.py", "x = 1\n", mtime_ns=mtime)
+    cache.load(path)
+    assert cache.unchanged_digest(path) is None
+
+
 def test_a_one_byte_edit_on_disk_parses_again(tmp_path: Path) -> None:
     cache = SourceCache(clock=late)
     path = write(tmp_path / "a.py", "x = 1\n")

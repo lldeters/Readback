@@ -98,6 +98,9 @@ parse. For files on disk a (size, mtime_ns) signature, remembered for 20,000 fil
 unchanged files without reading or hashing them. A file changed less than 2 s before it was read
 is read and hashed again on its next use, because a same-size edit within one timestamp tick (2 s
 on FAT, 1 s on HFS+) would otherwise keep a stale parse; its parse is reused when the hash matches.
+The signatures outlive the parses: `SourceCache.unchanged_digest()` gives the digest of an
+unchanged file from its signature alone, after only an `os.stat()`, also when its parse has left
+the map, and nothing when the cache knows no signature for the file or the file changed since.
 Nothing is persisted.
 
 ### The analysis requests
@@ -244,7 +247,8 @@ call sites, which the call graph and the module graph read:
 - In memory only, like the parse cache: a restarted engine starts cold and the host's next batches
   fill it again. The summaries are never written to disk.
 - Keyed by (workspace folder, path, SHA-256 of the text, engine version), with the parse cache's
-  (size, mtime_ns) pre-check in front, so unchanged files are neither read nor hashed again.
+  (size, mtime_ns) pre-check in front (`SourceCache.unchanged_digest()`), so unchanged files are
+  neither read nor hashed again, also when the parse cache no longer holds their parses.
 - At most 5,000 files per folder (`WorkspaceFiles.files`); the host sends them in batches of at
   most 250 files or 4 MB (`WorkspaceBatch` allows 500), each within `hearback.engine.timeoutMs`.
   Summaries built before a cancellation stay in the cache, so Retry resumes from them
