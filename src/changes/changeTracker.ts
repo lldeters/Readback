@@ -4,12 +4,17 @@
 // and gets its first snapshot once Git reports a HEAD. After that, every change event of the
 // repository recomputes its snapshot 500 ms after the last one, and onDidChange fires only when
 // a snapshot differs. Base texts come from Repository.show and are cached by (revision, path).
+// A comparison reads them in a fixed order, a few at a time, and stops once its budget is spent,
+// so a large diff never reads more than it can send; a cancelled request stops reading.
 // vscode-free: Git comes in through GitSource (gitAccess.ts), the settings through a callback
 // that reads them per repository root.
+import { stat } from 'node:fs/promises';
 import type { Uri } from 'vscode';
-import { Emitter, type Event } from 'vscode-jsonrpc/node';
+import { Emitter, type CancellationToken, type Event } from 'vscode-jsonrpc/node';
 import {
+  ENGINE_FILE_LIMIT,
   isAnalyzedFile,
+  jsonStringBytes,
   MAX_BASE_BYTES,
   MAX_FILES_PER_ROOT,
   packageDirectories,
@@ -33,7 +38,7 @@ export const BASE_CACHE_BYTES = 32 * 1024 * 1024;
 /** How long lookups wait for Git to settle before they answer 'pending'. */
 export const READY_WAIT_MS = 5_000;
 /** Base texts read at the same time (Repository.show runs one git process each). */
-const PARALLEL_READS = 8;
+export const PARALLEL_READS = 8;
 
 export interface ChangeTrackerPorts {
   readonly git: GitSource;
@@ -43,6 +48,28 @@ export interface ChangeTrackerPorts {
   readonly platform?: NodeJS.Platform;
   readonly debounceMs?: number;
   readonly cacheBytes?: number;
+  /**
+   * The size of a file in the working tree, undefined when it has none: an estimate of its base's
+   * size that lets a comparison skip bases it could not send without reading them. fs.stat by
+   * default.
+   */
+  readonly sizeOf?: (file: string) => Promise<number | undefined>;
+}
+
+async function sizeOnDisk(file: string): Promise<number | undefined> {
+  try {
+    return (await stat(file)).size;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What a lookup waits for, and how long. */
+export interface LookupOptions {
+  /** How long to wait for Git to settle; READY_WAIT_MS by default. */
+  readonly waitMs?: number;
+  /** Ends the wait and the reading early: the lookup then answers 'cancelled'. */
+  readonly token?: CancellationToken;
 }
 
 /**
@@ -84,12 +111,15 @@ export type RepositoryLookup =
   | { readonly kind: 'repository'; readonly snapshot: RepositorySnapshot }
   | { readonly kind: 'unavailable'; readonly reason: GitUnavailableReason }
   /** Git has not settled yet; ask again after onDidChange. */
-  | { readonly kind: 'pending' };
+  | { readonly kind: 'pending' }
+  /** The caller's token was cancelled. */
+  | { readonly kind: 'cancelled' };
 
 type NoBase =
   | { readonly kind: 'problem'; readonly problem: BaseProblem }
   | { readonly kind: 'unavailable'; readonly reason: GitUnavailableReason }
-  | { readonly kind: 'pending' };
+  | { readonly kind: 'pending' }
+  | { readonly kind: 'cancelled' };
 
 /** What a single-file request compares its source file with. */
 export type BaseLookup =
@@ -97,7 +127,10 @@ export type BaseLookup =
   | { readonly kind: 'base'; readonly base: BaseVersion }
   /** The file equals its base: no base text is needed (WorkspaceFiles.baseRevision). */
   | { readonly kind: 'unchanged'; readonly revision: string }
-  /** The base text could not be read: no change status (changes-partial). */
+  /**
+   * The base text could not be read, or is larger than the engine accepts (ENGINE_FILE_LIMIT): no
+   * change status (changes-partial).
+   */
   | { readonly kind: 'omitted'; readonly revision: string }
   | NoBase;
 
@@ -117,10 +150,22 @@ interface Tracked {
   requests: number;
 }
 
-/** Base texts by (revision, path): the text of a revision never changes. Least recent go first. */
+/** A base text as read: its text, oversized when it exceeds ENGINE_FILE_LIMIT, undefined if none. */
+type BaseText = { readonly text: string } | { readonly oversized: number } | undefined;
+
+/** What one comparison has stored in the cache, so that it never flushes the cache by itself. */
+interface Scan {
+  stored: number;
+}
+
+/**
+ * Base texts by (revision, path): the text of a revision never changes. Least recent go first.
+ * Texts above ENGINE_FILE_LIMIT are never sent; only their size is remembered.
+ */
 class BaseTexts {
   private readonly entries = new Map<string, { readonly text: string; readonly bytes: number }>();
-  private readonly reading = new Map<string, Promise<string | undefined>>();
+  private readonly oversized = new Map<string, number>();
+  private readonly reading = new Map<string, Promise<BaseText>>();
   private bytes = 0;
 
   constructor(
@@ -128,20 +173,33 @@ class BaseTexts {
     private readonly log: Logger,
   ) {}
 
-  read(key: string, show: () => Promise<string>, what: string): Promise<string | undefined> {
+  read(key: string, show: () => Promise<string>, what: string, scan?: Scan): Promise<BaseText> {
     const cached = this.entries.get(key);
     if (cached !== undefined) {
       this.entries.delete(key);
       this.entries.set(key, cached);
-      return Promise.resolve(cached.text);
+      if (scan !== undefined) {
+        // Part of the scan's footprint: storing more would evict it.
+        scan.stored += cached.bytes;
+      }
+      return Promise.resolve({ text: cached.text });
+    }
+    const size = this.oversized.get(key);
+    if (size !== undefined) {
+      return Promise.resolve({ oversized: size });
     }
     let pending = this.reading.get(key);
     if (pending === undefined) {
       pending = show()
         .then(
-          (text) => {
-            this.store(key, text);
-            return text;
+          (text): BaseText => {
+            const bytes = utf8Length(text);
+            if (bytes > ENGINE_FILE_LIMIT) {
+              this.rememberOversized(key, bytes);
+              return { oversized: bytes };
+            }
+            this.store(key, text, bytes, scan);
+            return { text };
           },
           (error: unknown) => {
             this.log.debug(`The base version of ${what} cannot be read: ${errorMessage(error)}`);
@@ -156,10 +214,27 @@ class BaseTexts {
     return pending;
   }
 
-  private store(key: string, text: string): void {
-    const bytes = utf8Length(text);
+  private rememberOversized(key: string, bytes: number): void {
+    this.oversized.set(key, bytes);
+    if (this.oversized.size > MAX_FILES_PER_ROOT) {
+      const [oldest] = this.oversized.keys();
+      if (oldest !== undefined) {
+        this.oversized.delete(oldest);
+      }
+    }
+  }
+
+  private store(key: string, text: string, bytes: number, scan: Scan | undefined): void {
     if (bytes > this.budget) {
       return;
+    }
+    // A scan larger than the cache would only evict its own first texts: it stops storing once
+    // what it read and found reaches the cache's size.
+    if (scan !== undefined) {
+      if (scan.stored + bytes > this.budget) {
+        return;
+      }
+      scan.stored += bytes;
     }
     this.entries.set(key, { text, bytes });
     this.bytes += bytes;
@@ -173,21 +248,14 @@ class BaseTexts {
   }
 }
 
-async function mapLimited<T, R>(
-  items: readonly T[],
-  limit: number,
-  run: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await run(items[index] as T);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
+/** One file whose base a comparison needs. */
+interface BaseJob {
+  /** The file as the folder spells it. */
+  readonly file: string;
+  readonly root: string;
+  readonly revision: string;
+  /** undefined for a dirty document that Git reports as unchanged. */
+  readonly change?: FileChange;
 }
 
 function sameSnapshot(a: RepositorySnapshot | undefined, b: RepositorySnapshot): boolean {
@@ -232,6 +300,7 @@ export class ChangeTracker {
   private readonly tracked = new Map<string, Tracked>();
   private readonly waiters = new Set<(settled: boolean) => void>();
   private readonly texts: BaseTexts;
+  private readonly sizeOf: (file: string) => Promise<number | undefined>;
   private disposed = false;
 
   constructor(private readonly ports: ChangeTrackerPorts) {
@@ -239,6 +308,7 @@ export class ChangeTracker {
     this.platform = ports.platform ?? process.platform;
     this.debounceMs = ports.debounceMs ?? SNAPSHOT_DEBOUNCE_MS;
     this.texts = new BaseTexts(ports.cacheBytes ?? BASE_CACHE_BYTES, this.log);
+    this.sizeOf = ports.sizeOf ?? sizeOnDisk;
   }
 
   /** Acquires Git and starts following its repositories, once; later calls do nothing. */
@@ -256,10 +326,10 @@ export class ChangeTracker {
 
   /**
    * Starts tracking if needed and waits until Git is unavailable or every repository has an
-   * up-to-date snapshot; false when waitMs ran out first.
+   * up-to-date snapshot; false when waitMs ran out or the token was cancelled first.
    */
-  ready(waitMs = READY_WAIT_MS): Promise<boolean> {
-    if (this.disposed) {
+  ready(waitMs = READY_WAIT_MS, token?: CancellationToken): Promise<boolean> {
+    if (this.disposed || token?.isCancellationRequested === true) {
       return Promise.resolve(false);
     }
     this.start();
@@ -269,12 +339,16 @@ export class ChangeTracker {
     return new Promise((resolve) => {
       const finish = (settled: boolean) => {
         clearTimeout(timer);
+        cancellation?.dispose();
         this.waiters.delete(finish);
         resolve(settled);
       };
       const timer = setTimeout(() => {
         finish(false);
       }, waitMs);
+      const cancellation = token?.onCancellationRequested(() => {
+        finish(false);
+      });
       this.waiters.add(finish);
     });
   }
@@ -293,8 +367,11 @@ export class ChangeTracker {
   }
 
   /** The repository of a file or folder, or why it has none. */
-  async lookup(file: string, waitMs?: number): Promise<RepositoryLookup> {
-    await this.ready(waitMs);
+  async lookup(file: string, options: LookupOptions = {}): Promise<RepositoryLookup> {
+    await this.ready(options.waitMs, options.token);
+    if (options.token?.isCancellationRequested === true) {
+      return { kind: 'cancelled' };
+    }
     if (this.status === 'unavailable') {
       return { kind: 'unavailable', reason: this.reason ?? 'gitMissing' };
     }
@@ -321,9 +398,9 @@ export class ChangeTracker {
    */
   async baseFor(
     file: string,
-    options: { readonly dirty: boolean; readonly waitMs?: number },
+    options: LookupOptions & { readonly dirty: boolean },
   ): Promise<BaseLookup> {
-    const found = await this.lookup(file, options.waitMs);
+    const found = await this.lookup(file, options);
     if (found.kind !== 'repository') {
       return found;
     }
@@ -342,17 +419,26 @@ export class ChangeTracker {
       if (!options.dirty) {
         return { kind: 'unchanged', revision };
       }
-      const text = await this.baseText(snapshot.root, revision, file);
+      const read = await this.baseText(snapshot.root, revision, file);
+      if (options.token?.isCancellationRequested === true) {
+        return { kind: 'cancelled' };
+      }
       // Not in the base at all (an ignored file): there is nothing to compare with.
-      return text === undefined
-        ? { kind: 'unchanged', revision }
-        : { kind: 'base', base: { revision, text } };
+      if (read === undefined) {
+        return { kind: 'unchanged', revision };
+      }
+      return 'text' in read
+        ? { kind: 'base', base: { revision, text: read.text } }
+        : { kind: 'omitted', revision };
     }
     if (change.kind === 'added') {
       return { kind: 'base', base: { revision, text: null } };
     }
-    const text = await this.baseText(snapshot.root, revision, change.baseFile ?? change.file);
-    if (text === undefined) {
+    const read = await this.baseText(snapshot.root, revision, change.baseFile ?? change.file);
+    if (options.token?.isCancellationRequested === true) {
+      return { kind: 'cancelled' };
+    }
+    if (read === undefined || !('text' in read)) {
       return { kind: 'omitted', revision };
     }
     return {
@@ -360,7 +446,7 @@ export class ChangeTracker {
       base: {
         revision,
         ...(change.baseFile !== undefined ? { file: change.baseFile } : {}),
-        text,
+        text: read.text,
       },
     };
   }
@@ -368,15 +454,18 @@ export class ChangeTracker {
   /**
    * The comparison of a workspace folder for WorkspaceFiles: the bases of its changed files in
    * files, of its deleted files, and of its dirty documents that Git reports as unchanged, within
-   * MAX_BASE_BYTES. Repositories nested in the folder contribute their own changes and revisions.
+   * budget bytes of JSON (MAX_BASE_BYTES). Repositories nested in the folder contribute their own
+   * changes and revisions. The bases are read in a fixed order, PARALLEL_READS at a time; once the
+   * budget is spent, the remaining changed files are listed in omittedBases without being read,
+   * and so are those whose working-tree size already exceeds what is left or the engine's limit.
    */
   async comparison(
     folder: string,
     files: readonly string[],
     dirty: readonly string[],
-    options: { readonly waitMs?: number; readonly budget?: number } = {},
+    options: LookupOptions & { readonly budget?: number } = {},
   ): Promise<ComparisonLookup> {
-    const found = await this.lookup(folder, options.waitMs);
+    const found = await this.lookup(folder, options);
     if (found.kind !== 'repository') {
       return found;
     }
@@ -401,13 +490,7 @@ export class ChangeTracker {
         snapshot.base?.status === 'resolved' &&
         (snapshot === primary || inside(folder, snapshot.root)),
     );
-    interface Job {
-      readonly file: string;
-      readonly root: string;
-      readonly revision: string;
-      readonly change?: FileChange;
-    }
-    const jobs: Job[] = [];
+    const jobs: BaseJob[] = [];
     const covered = new Set<string>();
     // A deleted file counts when the folder would analyze it, also below build or venv only when
     // that directory is still a package.
@@ -446,50 +529,16 @@ export class ChangeTracker {
         jobs.push({ file, root: owner.root, revision: owner.base.base.revision });
       }
     }
-    const texts = await mapLimited(jobs.slice(0, MAX_FILES_PER_ROOT), PARALLEL_READS, (job) =>
-      job.change?.kind === 'added'
-        ? Promise.resolve(null)
-        : this.baseText(
-            job.root,
-            job.revision,
-            job.change?.baseFile ?? job.change?.file ?? job.file,
-          ),
-    );
-    const bases: FileBase[] = [];
-    const omittedBases: string[] = [];
-    let budget = options.budget ?? MAX_BASE_BYTES;
-    jobs.forEach((job, index) => {
-      const text = index < texts.length ? texts[index] : undefined;
-      if (text === undefined) {
-        // A changed file without a readable base gets no status; a dirty file Git reports as
-        // unchanged but cannot show is not in the base at all (an ignored file).
-        if (job.change !== undefined || index >= texts.length) {
-          omittedBases.push(job.file);
-        }
-        return;
-      }
-      const bytes = text === null ? 0 : utf8Length(text);
-      if (bytes > budget) {
-        omittedBases.push(job.file);
-        return;
-      }
-      budget -= bytes;
-      const baseFile = job.change?.baseFile;
-      bases.push({
-        file: job.file,
-        base: {
-          revision: job.revision,
-          ...(baseFile !== undefined ? { file: baseFile } : {}),
-          text,
-        },
-      });
-    });
+    const read = await this.readBases(jobs, options.budget ?? MAX_BASE_BYTES, options.token);
+    if (read === undefined) {
+      return { kind: 'cancelled' };
+    }
     return {
       kind: 'compared',
       comparison: {
         baseRevision: primary.base.base.revision,
-        bases,
-        ...(omittedBases.length > 0 ? { omittedBases } : {}),
+        bases: read.bases,
+        ...(read.omitted.length > 0 ? { omittedBases: read.omitted } : {}),
       },
     };
   }
@@ -552,7 +601,120 @@ export class ChangeTracker {
       : file;
   }
 
-  private baseText(root: string, revision: string, file: string): Promise<string | undefined> {
+  /**
+   * The bases of jobs, in their order, within budget bytes of JSON; undefined when the token was
+   * cancelled. A job gets its FileBase, or goes to the omitted files (changed files whose base
+   * was not read, is unreadable or does not fit), or drops out (a dirty document whose file the
+   * base lacks, such as an ignored file: there is nothing to compare with).
+   *
+   * The budget is spent once a text does not fit what is left (a text takes at most a few MiB as
+   * JSON, so little is left then); from there on nothing is read. Before reading, a file whose
+   * working-tree size exceeds the engine's limit or what is left is skipped.
+   */
+  private async readBases(
+    jobs: readonly BaseJob[],
+    budget: number,
+    token: CancellationToken | undefined,
+  ): Promise<{ readonly bases: FileBase[]; readonly omitted: string[] } | undefined> {
+    const outcomes: (FileBase | 'omitted' | 'dropped')[] = [];
+    const base = (job: BaseJob, text: string | null): FileBase => {
+      const baseFile = job.change?.baseFile;
+      return {
+        file: job.file,
+        base: {
+          revision: job.revision,
+          ...(baseFile !== undefined ? { file: baseFile } : {}),
+          text,
+        },
+      };
+    };
+    const scan: Scan = { stored: 0 };
+    let remaining = budget;
+    let spent = remaining <= 0;
+    const end = Math.min(jobs.length, MAX_FILES_PER_ROOT);
+    const pending = jobs.slice(0, end).map((job, index) => ({ job, index }));
+    let next = 0;
+    while (next < pending.length) {
+      if (token?.isCancellationRequested === true) {
+        return undefined;
+      }
+      const chunk: { readonly job: BaseJob; readonly index: number }[] = [];
+      while (next < pending.length && chunk.length < PARALLEL_READS) {
+        const entry = pending[next++];
+        if (entry === undefined) {
+          break;
+        }
+        if (entry.job.change?.kind === 'added') {
+          outcomes[entry.index] = base(entry.job, null);
+        } else if (spent) {
+          // Listed without reading.
+          outcomes[entry.index] = 'omitted';
+        } else {
+          chunk.push(entry);
+        }
+      }
+      if (chunk.length === 0) {
+        continue;
+      }
+      // The working-tree size estimates the base's; a deleted file has none.
+      const sizes = await Promise.all(
+        chunk.map(({ job }) =>
+          job.change?.kind === 'deleted' ? Promise.resolve(undefined) : this.sizeOf(job.file),
+        ),
+      );
+      let planned = 0;
+      const reads = chunk.filter(({ index }, position) => {
+        const estimate = sizes[position] ?? 0;
+        if (estimate > ENGINE_FILE_LIMIT || planned + estimate > remaining) {
+          outcomes[index] = 'omitted';
+          return false;
+        }
+        planned += estimate;
+        return true;
+      });
+      const texts = await Promise.all(
+        reads.map(({ job }) =>
+          this.baseText(
+            job.root,
+            job.revision,
+            job.change?.baseFile ?? job.change?.file ?? job.file,
+            scan,
+          ),
+        ),
+      );
+      reads.forEach(({ job, index }, position) => {
+        const read = texts[position];
+        if (read === undefined) {
+          outcomes[index] = job.change === undefined ? 'dropped' : 'omitted';
+        } else if (!('text' in read)) {
+          // Above the engine's limit: it could not use it.
+          outcomes[index] = 'omitted';
+        } else {
+          const bytes = jsonStringBytes(read.text);
+          if (spent || bytes > remaining) {
+            outcomes[index] = 'omitted';
+            spent = true;
+          } else {
+            remaining -= bytes;
+            outcomes[index] = base(job, read.text);
+          }
+        }
+      });
+    }
+    const bases: FileBase[] = [];
+    const omitted: string[] = [];
+    jobs.forEach((job, index) => {
+      const outcome = index < end ? outcomes[index] : 'omitted';
+      if (outcome === 'omitted') {
+        omitted.push(job.file);
+      } else if (outcome !== undefined && outcome !== 'dropped') {
+        bases.push(outcome);
+      }
+    });
+    return { bases, omitted: omitted.slice(0, MAX_FILES_PER_ROOT) };
+  }
+
+  private baseText(root: string, revision: string, file: string, scan?: Scan): Promise<BaseText> {
     const tracked = this.tracked.get(pathKey(root, this.platform));
     if (tracked === undefined) {
       return Promise.resolve(undefined);
@@ -562,6 +724,7 @@ export class ChangeTracker {
       `${revision}:${pathKey(relative, this.platform)}`,
       () => tracked.repository.show(revision, file),
       `${file} at ${revision.slice(0, 12)}`,
+      scan,
     );
   }
 

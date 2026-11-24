@@ -2,6 +2,7 @@
 // git.d.ts), with fake timers for the 500 ms debounce. EventEmitter and Uri come from the vscode
 // stub; the tracker itself never loads vscode.
 import { EventEmitter, Uri } from 'vscode';
+import { CancellationTokenSource } from 'vscode-jsonrpc/node';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nullLogger } from '../util/log';
 import { DEFAULT_CHANGE_SETTINGS, type ChangeSettings } from '../engine/settings';
@@ -475,7 +476,7 @@ describe('lookup', () => {
   it('answers pending when Git does not settle in time', async () => {
     const { api, tracker } = setup();
     api.state = 'uninitialized';
-    const lookup = tracker.lookup('/repo/a.py', 1_000);
+    const lookup = tracker.lookup('/repo/a.py', { waitMs: 1_000 });
     await vi.advanceTimersByTimeAsync(1_000);
     await expect(lookup).resolves.toEqual({ kind: 'pending' });
   });
@@ -688,6 +689,143 @@ describe('comparison', () => {
       kind: 'unavailable',
       reason: 'noRepository',
     });
+  });
+});
+
+describe('comparison within its budget', () => {
+  const MiB = 1024 * 1024;
+
+  /** A repository with count modified files whose bases take bytes each. */
+  function changedFiles(count: number, bytes: number, prefix = 'm') {
+    const repo = repository();
+    const files: string[] = [];
+    for (let index = 0; index < count; index++) {
+      const file = `/repo/${prefix}${String(index).padStart(3, '0')}.py`;
+      files.push(file);
+      repo.state.workingTreeChanges.push(change(Status.MODIFIED, file));
+      repo.texts.set(`${SHA}:${file}`, 'x'.repeat(bytes));
+    }
+    const shows = () => repo.calls.filter((call) => call.startsWith('show')).length;
+    return { repo, files, shows };
+  }
+
+  it('stops reading once the budget is spent and lists the rest unread', async () => {
+    const { repo, files, shows } = changedFiles(100, MiB);
+    const { tracker } = setup({ repositories: [repo] });
+    await settle(tracker);
+    const result = await tracker.comparison('/repo', files, [], { budget: 16 * MiB });
+    // As JSON a base takes 1 MiB + 2 bytes: 15 fit, the 16th does not, and nothing more is read.
+    expect(result).toMatchObject({ kind: 'compared' });
+    if (result.kind === 'compared') {
+      expect(result.comparison.bases.map(({ file }) => file)).toEqual(files.slice(0, 15));
+      expect(result.comparison.omittedBases).toEqual(files.slice(15));
+    }
+    expect(shows()).toBe(16);
+  });
+
+  it('keeps a second comparison of the same files in the cache', async () => {
+    const { repo, files, shows } = changedFiles(40, MiB);
+    const { tracker } = setup({ repositories: [repo] });
+    await settle(tracker);
+    const first = await tracker.comparison('/repo', files, []);
+    const read = shows();
+    expect(read).toBe(16);
+    await expect(tracker.comparison('/repo', files, [])).resolves.toEqual(first);
+    expect(shows()).toBe(read);
+  });
+
+  it('does not let a scan larger than the cache evict its own texts', async () => {
+    const { repo, files, shows } = changedFiles(10, 10);
+    const { tracker } = setup({ repositories: [repo], ports: { cacheBytes: 50 } });
+    await settle(tracker);
+    await tracker.comparison('/repo', files, []);
+    expect(shows()).toBe(10);
+    await tracker.comparison('/repo', files, []);
+    // The first five stayed cached; a plain LRU would have kept the last five, then missed all.
+    expect(shows()).toBe(15);
+    await tracker.comparison('/repo', files, []);
+    expect(shows()).toBe(20);
+  });
+
+  it('skips bases by the working-tree size without reading them', async () => {
+    const { repo, files, shows } = changedFiles(4, 100);
+    const sizes = new Map([
+      [files[0], 100],
+      [files[1], MiB + 1],
+      [files[2], 5_000],
+      [files[3], 100],
+    ]);
+    const { tracker } = setup({
+      repositories: [repo],
+      ports: { sizeOf: (file) => Promise.resolve(sizes.get(file)) },
+    });
+    await settle(tracker);
+    const result = await tracker.comparison('/repo', files, [], { budget: 1_000 });
+    expect(result).toMatchObject({
+      kind: 'compared',
+      comparison: {
+        bases: [{ file: files[0] }, { file: files[3] }],
+        // Above the engine's limit, and more than the budget left.
+        omittedBases: [files[1], files[2]],
+      },
+    });
+    expect(shows()).toBe(2);
+  });
+
+  it('omits a base above the engine limit without using the budget', async () => {
+    const repo = repository();
+    repo.state.workingTreeChanges = [
+      change(Status.DELETED, '/repo/a_huge.py'),
+      change(Status.DELETED, '/repo/b_small.py'),
+    ];
+    repo.texts.set(`${SHA}:/repo/a_huge.py`, 'h'.repeat(MiB + 1));
+    repo.texts.set(`${SHA}:/repo/b_small.py`, 'small');
+    const { tracker } = setup({ repositories: [repo] });
+    await settle(tracker);
+    await expect(tracker.comparison('/repo', [], [], { budget: 100 })).resolves.toEqual({
+      kind: 'compared',
+      comparison: {
+        baseRevision: SHA,
+        bases: [{ file: '/repo/b_small.py', base: { revision: SHA, text: 'small' } }],
+        omittedBases: ['/repo/a_huge.py'],
+      },
+    });
+    // Its size is remembered: it is not read again, and a single-file request omits it too.
+    await expect(tracker.baseFor('/repo/a_huge.py', { dirty: false })).resolves.toEqual({
+      kind: 'omitted',
+      revision: SHA,
+    });
+    expect(repo.calls.filter((call) => call.includes('a_huge'))).toHaveLength(1);
+  });
+
+  it('stops between two reads when the request is cancelled', async () => {
+    const { repo, files, shows } = changedFiles(20, 10);
+    const source = new CancellationTokenSource();
+    const show = repo.show.bind(repo);
+    vi.spyOn(repo, 'show').mockImplementation((ref, path) => {
+      source.cancel();
+      return show(ref, path);
+    });
+    const { tracker } = setup({ repositories: [repo] });
+    await settle(tracker);
+    await expect(tracker.comparison('/repo', files, [], { token: source.token })).resolves.toEqual({
+      kind: 'cancelled',
+    });
+    // The first chunk was under way; nothing after it was read.
+    expect(shows()).toBe(8);
+    await expect(
+      tracker.baseFor(files[0] ?? '', { dirty: false, token: source.token }),
+    ).resolves.toEqual({ kind: 'cancelled' });
+  });
+
+  it('ends the wait for Git when the request is cancelled', async () => {
+    const { api, tracker } = setup();
+    api.state = 'uninitialized';
+    const source = new CancellationTokenSource();
+    const lookup = tracker.lookup('/repo/a.py', { token: source.token });
+    await vi.advanceTimersByTimeAsync(100);
+    source.cancel();
+    await expect(lookup).resolves.toEqual({ kind: 'cancelled' });
   });
 });
 

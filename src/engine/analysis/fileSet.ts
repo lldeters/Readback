@@ -298,7 +298,10 @@ export interface Comparison {
   readonly baseRevision: string;
   /** The base versions of the changed files, deleted files included. */
   readonly bases: readonly FileBase[];
-  /** Changed files whose base could not be read: no change status, changes-partial. */
+  /**
+   * Changed files whose base was not read (the budget was spent), could not be read or is larger
+   * than the engine accepts: no change status, changes-partial.
+   */
   readonly omittedBases?: readonly string[];
 }
 
