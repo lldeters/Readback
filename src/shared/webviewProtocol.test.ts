@@ -34,6 +34,15 @@ const DOCUMENT: GraphDocument = {
 const TEXT = 'x'.repeat(MAX_TEXT_LENGTH);
 const TOO_LONG = 'x'.repeat(MAX_TEXT_LENGTH + 1);
 
+/** A setGraph message with a document, for the cases that change one of its parts. */
+const GRAPH_MESSAGE = {
+  type: 'setGraph',
+  document: DOCUMENT,
+  target: { root: '/work/shop', nodeId: 'py:m.A' },
+  compare: null,
+  settings: EMPTY_GRAPH_MESSAGE.settings,
+} as const;
+
 describe('isWebviewToHostMessage', () => {
   const valid: readonly WebviewToHostMessage[] = [
     { type: 'ready' },
@@ -56,6 +65,11 @@ describe('isWebviewToHostMessage', () => {
     { type: 'exportFile', format: 'svg', suggestedName: 'RetryingClient', data: '<svg/>' },
     { type: 'exportFile', format: 'mermaid', suggestedName: 'g', data: 'classDiagram' },
     { type: 'exportFile', format: 'json', suggestedName: 'g', data: '{}' },
+    // Names the page may build from labels; the host still adapts them to its platform.
+    { type: 'exportFile', format: 'svg', suggestedName: 'RetryingClient.fetch', data: '' },
+    { type: 'exportFile', format: 'svg', suggestedName: '<lambda> (Größe)', data: '' },
+    { type: 'exportFile', format: 'svg', suggestedName: 'a..b', data: '' },
+    { type: 'exportFile', format: 'svg', suggestedName: '...', data: '' },
     {
       type: 'exportFile',
       format: 'png',
@@ -202,6 +216,22 @@ describe('isWebviewToHostMessage', () => {
   ])('rejects %s', (_name, message) => {
     expect(isWebviewToHostMessage(message)).toBe(false);
   });
+
+  it.each([
+    ['a slash', 'graphs/RetryingClient'],
+    ['a backslash', 'graphs\\RetryingClient'],
+    ['an absolute path', '/etc/passwd'],
+    ['a parent directory', '..'],
+    ['the current directory', '.'],
+    ['a line break', 'Retrying\nClient'],
+    ['a NUL character', 'Retrying\u0000Client'],
+    ['a DEL character', 'Retrying\u007fClient'],
+    ['a C1 control character', 'Retrying\u0085Client'],
+  ])('rejects an export name with %s', (_what, suggestedName) => {
+    const message = { type: 'exportFile', format: 'png', suggestedName, data: new Uint8Array(1) };
+    expect(isWebviewToHostMessage(message)).toBe(false);
+    expect(isWebviewToHostMessage({ ...message, suggestedName: 'RetryingClient' })).toBe(true);
+  });
 });
 
 describe('isHostToWebviewMessage', () => {
@@ -252,6 +282,10 @@ describe('isHostToWebviewMessage', () => {
     },
   );
 
+  it('starts the rejected setGraph cases from a valid message', () => {
+    expect(isHostToWebviewMessage(GRAPH_MESSAGE)).toBe(true);
+  });
+
   it.each([
     ['null', null],
     ['a page message', { type: 'ready' }],
@@ -260,17 +294,13 @@ describe('isHostToWebviewMessage', () => {
     ['a setGraph with an unknown key', { ...EMPTY_GRAPH_MESSAGE, extra: 1 }],
     [
       'a document of schema version 1',
-      { ...EMPTY_GRAPH_MESSAGE, document: { ...DOCUMENT, schemaVersion: 1 } },
+      { ...GRAPH_MESSAGE, document: { ...DOCUMENT, schemaVersion: 1 } },
     ],
-    [
-      'a document of an unknown view',
-      { ...EMPTY_GRAPH_MESSAGE, document: { ...DOCUMENT, view: 'x' } },
-    ],
-    [
-      'a document without nodes',
-      { ...EMPTY_GRAPH_MESSAGE, document: { ...DOCUMENT, nodes: undefined } },
-    ],
-    ['a target without a root', { ...EMPTY_GRAPH_MESSAGE, target: { nodeId: 'py:m.A' } }],
+    ['a document of an unknown view', { ...GRAPH_MESSAGE, document: { ...DOCUMENT, view: 'x' } }],
+    ['a document without nodes', { ...GRAPH_MESSAGE, document: { ...DOCUMENT, nodes: undefined } }],
+    ['a target without a root', { ...GRAPH_MESSAGE, target: { nodeId: 'py:m.A' } }],
+    ['a document without a target', { ...GRAPH_MESSAGE, target: null }],
+    ['a target without a document', { ...EMPTY_GRAPH_MESSAGE, target: { root: '/work/shop' } }],
     ['an unknown base', { ...EMPTY_GRAPH_MESSAGE, compare: { base: 'origin', revision: 'abc' } }],
     ['an empty revision', { ...EMPTY_GRAPH_MESSAGE, compare: { base: 'HEAD', revision: '' } }],
     ['too few maxNodes', { ...EMPTY_GRAPH_MESSAGE, settings: { maxNodes: 49, defaultHops: 2 } }],

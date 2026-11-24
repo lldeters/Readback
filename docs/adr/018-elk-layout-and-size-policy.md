@@ -129,7 +129,8 @@ since only a real worker shows the limit.
 reject unknown types, unknown keys and oversized values.
 
 - Host to page: `setGraph{document, target, compare, settings}` with the target
-  `{root, nodeId?}`, the base `{base, revision}` or null and the settings `{maxNodes, defaultHops}`;
+  `{root, nodeId?}`, null exactly when the document is null, the base `{base, revision}` or null
+  and the settings `{maxNodes, defaultHops}`;
   `setBusy{busy, progress?}` (also prewarms the worker); `setBanner{banner}` (the host's failure
   banner: kind, retry, selectInterpreter);
   `highlight{nodeId}` (null clears it), `focusNode{nodeId}`, `settings{settings}`, `focusSearch`,
@@ -140,7 +141,9 @@ reject unknown types, unknown keys and oversized values.
   Python views, 1 to 10 hops), `navigate{direction}` (back or forward), `retry`,
   `selectInterpreter`, `openDiagnostic{index}` (into the shown document's diagnostics),
   `exportFile{format, suggestedName, data}` (text up to 32 MB as UTF-16 code units, PNG bytes as a
-  `Uint8Array` up to 64 MB), `copyText` (up to 1 MB), `compareWithLanguageServer` and
+  `Uint8Array` up to 64 MB; the name is a file name without a directory part, so no `/`, `\`,
+  control characters, `.` or `..`, and the host still makes it valid on its platform), `copyText`
+  (up to 1 MB), `compareWithLanguageServer` and
   `layoutDone{layoutMs, cached, firstViewMs?, longTasks?}`. The page sends node ids only. Texts stay
   capped at 2,000 characters.
 - `layoutDone` reports every layout, also one from the cache (`cached`, `layoutMs` 0), once the

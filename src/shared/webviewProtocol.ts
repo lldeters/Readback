@@ -155,7 +155,7 @@ export interface CspViolation {
 export interface SetGraphMessage {
   readonly type: 'setGraph';
   readonly document: GraphDocument | null;
-  /** null together with a null document. */
+  /** null exactly when the document is null: a document always comes with its target. */
   readonly target: ViewTarget | null;
   /** null when the document was not compared with a base. */
   readonly compare: CompareInfo | null;
@@ -265,7 +265,11 @@ export interface LayoutDoneMessage {
   readonly longTasks?: readonly number[];
 }
 
-/** Text formats carry a string, PNG carries bytes (a Uint8Array arrives as one on the host). */
+/**
+ * Text formats carry a string, PNG carries bytes (a Uint8Array arrives as one on the host).
+ * suggestedName is a file name without a directory part: no '/', '\' or control characters,
+ * and not '.' or '..'. The host still makes it a valid file name on its platform.
+ */
 export type ExportFileMessage =
   | {
       readonly type: 'exportFile';
@@ -329,6 +333,20 @@ function isNodeId(value: unknown): value is string {
   return isText(value) && value !== '';
 }
 
+/** Path separators and control characters (C0, DEL and C1). */
+const NOT_IN_FILE_NAMES = /[/\\\p{Cc}]/u;
+
+/** A file name without a directory part (see ExportFileMessage). */
+function isFileName(value: unknown): value is string {
+  return (
+    isText(value) &&
+    value !== '' &&
+    value !== '.' &&
+    value !== '..' &&
+    !NOT_IN_FILE_NAMES.test(value)
+  );
+}
+
 function isDuration(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
@@ -387,8 +405,7 @@ function isExportFile(value: UnknownRecord): boolean {
   if (
     !hasOnlyKeys(value, ['type', 'format', 'suggestedName', 'data']) ||
     !isOneOf(EXPORT_FORMATS, format) ||
-    !isText(suggestedName) ||
-    suggestedName === ''
+    !isFileName(suggestedName)
   ) {
     return false;
   }
@@ -518,6 +535,8 @@ function isSetGraph(value: UnknownRecord): boolean {
     hasOnlyKeys(value, ['type', 'document', 'target', 'compare', 'settings']) &&
     (document === null || isGraphDocument(document)) &&
     (target === null || isViewTarget(target)) &&
+    // A document always comes with its target, the empty state without one.
+    (document === null) === (target === null) &&
     (compare === null || isCompareInfo(compare)) &&
     isWebviewSettings(settings)
   );
