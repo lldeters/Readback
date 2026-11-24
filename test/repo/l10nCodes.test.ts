@@ -66,6 +66,22 @@ const TABLES: readonly Table[] = [
     codes: enumOf('GitUnavailableReason'),
     args: noArgs,
   },
+  {
+    // The problems the host finds with hearback.sideEffects.rulesFile (RulesFileProblem in
+    // src/engine/analysis/rulesFile.ts, not a schema enum): the detail of rules-file-invalid.
+    file: HOST,
+    variable: 'RULES_FILE_PROBLEMS',
+    codes: [
+      'accessDenied',
+      'needsFolder',
+      'notFound',
+      'notRegular',
+      'notUtf8',
+      'readFailed',
+      'tooLarge',
+    ],
+    args: (code) => ({ tooLarge: ['limit'], readFailed: ['code'] })[code] ?? [],
+  },
 ];
 
 interface Message {

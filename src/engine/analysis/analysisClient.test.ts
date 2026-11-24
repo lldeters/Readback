@@ -18,6 +18,7 @@ import {
 } from '../settings';
 import type { AnalysisConnection, AnalysisOutcome, SettingsChange } from './analysisClient';
 import { analysisRequest } from './requests';
+import type { RulesFileProblem } from './rulesFile';
 
 interface Notification {
   readonly kind: 'error' | 'warning' | 'information';
@@ -442,7 +443,10 @@ function recordingEngine() {
 }
 
 describe('live settings (P1-125)', () => {
-  function client(values: Map<string, unknown>) {
+  function client(
+    values: Map<string, unknown>,
+    rulesProblemText?: (problem: RulesFileProblem) => string,
+  ) {
     const { sent, connection } = recordingEngine();
     const lines: string[] = [];
     const write = (message: string): void => {
@@ -453,6 +457,7 @@ describe('live settings (P1-125)', () => {
       settings: { get: (key) => values.get(key) },
       notifier: { notify: () => undefined },
       log: { trace: write, debug: write, info: write, warn: write, error: write },
+      ...(rulesProblemText ? { rulesProblemText } : {}),
     });
     const callGraph = () =>
       analysis.request({
@@ -564,6 +569,26 @@ describe('live settings (P1-125)', () => {
       ],
     });
     expect(sent[0]?.params.options).not.toHaveProperty('sideEffectRules');
+    analysis.dispose();
+  });
+
+  it('gives a rules-file problem its detail in the display language, the log English', async () => {
+    const values = new Map<string, unknown>([['sideEffects.rulesFile', 'missing.json']]);
+    const { analysis, lines, callGraph } = client(values, (problem) => `«${problem.reason}»`);
+    const file = path.join(scratch, 'missing.json');
+    await expect(callGraph()).resolves.toMatchObject({
+      status: 'ok',
+      hostDiagnostics: [
+        {
+          code: 'rules-file-invalid',
+          message: `The side-effect rules file ${file} cannot be used: The file does not exist. The built-in rules still apply.`,
+          args: { path: file, detail: '«notFound»' },
+        },
+      ],
+    });
+    expect(lines.filter((line) => line.startsWith('Side-effect rules not used'))).toEqual([
+      `Side-effect rules not used: The side-effect rules file ${file} cannot be used: The file does not exist. The built-in rules still apply.`,
+    ]);
     analysis.dispose();
   });
 

@@ -2,6 +2,7 @@
 // message in «…», so text outside the markers would be hard-coded English; the args must appear in
 // the text, not as raw placeholders.
 import { describe, expect, it, vi } from 'vitest';
+import type { RulesFileProblem } from '../engine/analysis/rulesFile';
 import type {
   DiagnosticArgsByCode,
   DiagnosticCode,
@@ -22,8 +23,13 @@ vi.mock('vscode', async () => {
   };
 });
 
-const { diagnosticText, gitUnavailableReasonText, unreadableReasonText, unresolvedReasonText } =
-  await import('./diagnosticText');
+const {
+  diagnosticText,
+  gitUnavailableReasonText,
+  rulesFileProblemText,
+  unreadableReasonText,
+  unresolvedReasonText,
+} = await import('./diagnosticText');
 
 /** One example per code; the mapped types make the lists complete at compile time. */
 const DIAGNOSTIC_ARGS: { readonly [C in DiagnosticCode]: DiagnosticArgsByCode[C] } = {
@@ -144,6 +150,30 @@ describe('diagnosticText', () => {
     ).toBe('The file could not be read.');
     expect(diagnosticText({ code: 'not-a-code' as DiagnosticCode, message: 'Fallback.' })).toBe(
       'Fallback.',
+    );
+  });
+});
+
+describe('rulesFileProblemText', () => {
+  it('localizes every problem the host finds with the rules file', () => {
+    const problems: readonly RulesFileProblem[] = [
+      { reason: 'notFound' },
+      { reason: 'notRegular' },
+      { reason: 'tooLarge', limit: 1_048_576 },
+      { reason: 'notUtf8' },
+      { reason: 'accessDenied' },
+      { reason: 'needsFolder' },
+      { reason: 'readFailed', code: 'EIO' },
+      { reason: 'readFailed' },
+    ];
+    for (const problem of problems) {
+      expectLocalized(rulesFileProblemText(problem));
+    }
+    expect(rulesFileProblemText({ reason: 'tooLarge', limit: 1_048_576 })).toBe(
+      '«It is larger than 1048576 bytes.»',
+    );
+    expect(rulesFileProblemText({ reason: 'readFailed', code: 'EIO' })).toBe(
+      '«The file could not be read (EIO).»',
     );
   });
 });

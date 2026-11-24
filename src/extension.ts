@@ -11,6 +11,7 @@ import {
 import { registerEngineCommands } from './engine/commands';
 import { EngineService } from './engine/engineService';
 import { readChangeSettings } from './engine/settings';
+import { rulesFileProblemText } from './views/diagnosticText';
 import { registerGraphPanel } from './views/graphPanel';
 
 /** Not contributed, Test mode only: kill tests reset it, so later suites get a usable engine. */
@@ -38,6 +39,7 @@ export function activate(context: vscode.ExtensionContext): void {
     settings: vscodeSettings,
     notifier: new FailureNotifications(log),
     log,
+    rulesProblemText: rulesFileProblemText,
   });
   // Change detection; creating it acquires nothing, Git is reached on the first start() (D10).
   const git = new VscodeGitSource(log);

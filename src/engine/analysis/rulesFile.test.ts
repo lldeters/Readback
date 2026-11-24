@@ -7,9 +7,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   MAX_RULES_FILE_BYTES,
   RulesFileReader,
+  describeRulesProblem,
   nodeRulesFileSystem,
   readRulesFile,
   resolveRulesPath,
+  rulesFileDiagnostic,
+  type RulesFileProblem,
   type RulesFileSystem,
 } from './rulesFile';
 
@@ -49,7 +52,7 @@ describe('resolveRulesPath', () => {
 
   it('needs a folder for a relative path', () => {
     expect(resolveRulesPath('rules.json', undefined)).toEqual({
-      problem: 'A relative path needs a workspace folder.',
+      problem: { reason: 'needsFolder' },
     });
   });
 });
@@ -70,38 +73,38 @@ describe('readRulesFile', () => {
     const file = path.join(folder, 'big.json');
     await writeFile(file, Buffer.alloc(MAX_RULES_FILE_BYTES + 1, 0x20));
     await expect(quickly(file)).resolves.toEqual({
-      problem: `It is larger than ${String(MAX_RULES_FILE_BYTES)} bytes.`,
+      problem: { reason: 'tooLarge', limit: MAX_RULES_FILE_BYTES },
     });
   });
 
   it('reports a missing file and a directory', async () => {
     await expect(readRulesFile(path.join(folder, 'missing.json'))).resolves.toEqual({
-      problem: 'The file does not exist.',
+      problem: { reason: 'notFound' },
     });
     const directory = path.join(folder, 'dir.json');
     await mkdir(directory);
     await expect(readRulesFile(directory)).resolves.toEqual({
-      problem: 'It is not a regular file.',
+      problem: { reason: 'notRegular' },
     });
   });
 
   it('refuses bytes that are not UTF-8 without echoing them', async () => {
     const file = path.join(folder, 'latin1.json');
     await writeFile(file, Buffer.from([0x7b, 0xe4, 0x7d]));
-    await expect(readRulesFile(file)).resolves.toEqual({ problem: 'It is not valid UTF-8.' });
+    await expect(readRulesFile(file)).resolves.toEqual({ problem: { reason: 'notUtf8' } });
   });
 
   it.runIf(posix)('refuses /dev/zero and a symlink to it without blocking', async () => {
-    await expect(quickly('/dev/zero')).resolves.toEqual({ problem: 'It is not a regular file.' });
+    await expect(quickly('/dev/zero')).resolves.toEqual({ problem: { reason: 'notRegular' } });
     const link = path.join(folder, 'zero.json');
     await symlink('/dev/zero', link);
-    await expect(quickly(link)).resolves.toEqual({ problem: 'It is not a regular file.' });
+    await expect(quickly(link)).resolves.toEqual({ problem: { reason: 'notRegular' } });
   });
 
   it.runIf(posix)('refuses a FIFO without blocking', async () => {
     const fifo = path.join(folder, 'fifo.json');
     execFileSync('mkfifo', [fifo]);
-    await expect(quickly(fifo)).resolves.toEqual({ problem: 'It is not a regular file.' });
+    await expect(quickly(fifo)).resolves.toEqual({ problem: { reason: 'notRegular' } });
   });
 
   it.runIf(process.platform === 'win32')('refuses the NUL device without blocking', async () => {
@@ -132,7 +135,7 @@ describe('readRulesFile', () => {
         });
       },
     };
-    await expect(quickly(file, swapped)).resolves.toEqual({ problem: 'It is not a regular file.' });
+    await expect(quickly(file, swapped)).resolves.toEqual({ problem: { reason: 'notRegular' } });
     expect(closed).toBe(1);
     if (posix) {
       expect(opened & fsPromises.constants.O_NONBLOCK).toBe(fsPromises.constants.O_NONBLOCK);
@@ -158,7 +161,7 @@ describe('readRulesFile', () => {
         }),
     };
     await expect(quickly(file, growing)).resolves.toEqual({
-      problem: `It is larger than ${String(MAX_RULES_FILE_BYTES)} bytes.`,
+      problem: { reason: 'tooLarge', limit: MAX_RULES_FILE_BYTES },
     });
     expect(requested).toBe(MAX_RULES_FILE_BYTES + 1);
   });
@@ -210,19 +213,55 @@ describe('RulesFileReader', () => {
     expect(outcome).toMatchObject({
       kind: 'invalid',
       path: file,
+      problem: { reason: 'tooLarge', limit: MAX_RULES_FILE_BYTES },
       diagnostic: {
         severity: 'warning',
         code: 'rules-file-invalid',
+        message: `The side-effect rules file ${file} cannot be used: It is larger than ${String(MAX_RULES_FILE_BYTES)} bytes. The built-in rules still apply.`,
         args: { path: file, detail: `It is larger than ${String(MAX_RULES_FILE_BYTES)} bytes.` },
       },
     });
     expect(JSON.stringify(outcome)).not.toContain('secret');
     await expect(reader.read('rules.json', undefined)).resolves.toMatchObject({
       kind: 'invalid',
+      problem: { reason: 'needsFolder' },
       diagnostic: {
         args: { path: 'rules.json', detail: 'A relative path needs a workspace folder.' },
       },
     });
+  });
+
+  it('keeps the English message when the detail is localized', () => {
+    expect(rulesFileDiagnostic('/ws/x.json', { reason: 'notFound' }, 'Die Datei fehlt.')).toEqual({
+      severity: 'warning',
+      code: 'rules-file-invalid',
+      message:
+        'The side-effect rules file /ws/x.json cannot be used: The file does not exist. The built-in rules still apply.',
+      args: { path: '/ws/x.json', detail: 'Die Datei fehlt.' },
+    });
+  });
+
+  it('describes every problem in English', () => {
+    const problems: RulesFileProblem[] = [
+      { reason: 'notFound' },
+      { reason: 'notRegular' },
+      { reason: 'tooLarge', limit: 10 },
+      { reason: 'notUtf8' },
+      { reason: 'accessDenied' },
+      { reason: 'needsFolder' },
+      { reason: 'readFailed', code: 'EIO' },
+      { reason: 'readFailed' },
+    ];
+    expect(problems.map(describeRulesProblem)).toEqual([
+      'The file does not exist.',
+      'It is not a regular file.',
+      'It is larger than 10 bytes.',
+      'It is not valid UTF-8.',
+      'Access to the file was denied.',
+      'A relative path needs a workspace folder.',
+      'The file could not be read (EIO).',
+      'The file could not be read.',
+    ]);
   });
 
   it('forgets a file that became unusable', async () => {

@@ -3,6 +3,7 @@
 // typed by the schema's mappings, so a code or argument that the schema renames or adds fails the
 // typecheck; test/repo/l10nCodes.test.ts checks the placeholders and the German bundle.
 import * as vscode from 'vscode';
+import type { RulesFileProblem, RulesFileProblemReason } from '../engine/analysis/rulesFile';
 import type {
   CycleKind,
   Diagnostic,
@@ -32,6 +33,27 @@ const GIT_UNAVAILABLE_REASONS: Readonly<Record<GitUnavailableReason, () => strin
   gitMissing: () => vscode.l10n.t('no Git executable was found'),
   noRepository: () => vscode.l10n.t('the file is in no Git repository'),
   notOpened: () => vscode.l10n.t('its Git repository is not opened'),
+};
+
+/**
+ * Why the host could not use the side-effect rules file: the detail of its rules-file-invalid
+ * diagnostic, a sentence that the diagnostic's own text embeds.
+ */
+const RULES_FILE_PROBLEMS: {
+  readonly [Reason in RulesFileProblemReason]: (
+    problem: Extract<RulesFileProblem, { readonly reason: Reason }>,
+  ) => string;
+} = {
+  notFound: () => vscode.l10n.t('The file does not exist.'),
+  notRegular: () => vscode.l10n.t('It is not a regular file.'),
+  tooLarge: ({ limit }) => vscode.l10n.t('It is larger than {limit} bytes.', { limit }),
+  notUtf8: () => vscode.l10n.t('It is not valid UTF-8.'),
+  accessDenied: () => vscode.l10n.t('Access to the file was denied.'),
+  needsFolder: () => vscode.l10n.t('A relative path needs a workspace folder.'),
+  readFailed: ({ code }) =>
+    code === undefined
+      ? vscode.l10n.t('The file could not be read.')
+      : vscode.l10n.t('The file could not be read ({code}).', { code }),
 };
 
 const IMPORT_CYCLES: Readonly<
@@ -195,4 +217,9 @@ export function unreadableReasonText(reason: UnreadableReason): string {
 
 export function gitUnavailableReasonText(reason: GitUnavailableReason): string {
   return GIT_UNAVAILABLE_REASONS[reason]();
+}
+
+/** The detail of a rules-file problem the host found, in the display language. */
+export function rulesFileProblemText(problem: RulesFileProblem): string {
+  return (RULES_FILE_PROBLEMS[problem.reason] as (problem: RulesFileProblem) => string)(problem);
 }

@@ -14,7 +14,12 @@ import { EngineRequestFailure, type RequestOptions } from '../engineConnection';
 import { ANALYSIS_SETTINGS, readAnalysisSettings, type AnalysisSettings } from '../settings';
 import { classifyFailure, notifiesUser, type AnalysisFailure } from './failureState';
 import type { AnalysisParams, AnalysisRequestType, AnalysisResult } from './requests';
-import { RulesFileReader } from './rulesFile';
+import {
+  RulesFileReader,
+  rulesFileDiagnostic,
+  type RulesFileProblem,
+  type RulesFileResult,
+} from './rulesFile';
 import { Scheduler, type DropReason, type JobOutcome, type Priority } from './scheduler';
 
 /** The part of EngineConnection the client uses. */
@@ -111,6 +116,11 @@ export interface AnalysisClientPorts {
   readonly notifier: FailureNotifier;
   readonly log: Logger;
   readonly rules?: RulesFileReader;
+  /**
+   * A rules-file problem in the display language, for the detail of its rules-file-invalid
+   * diagnostic (P1-011); without it the detail stays English. The log always gets English.
+   */
+  readonly rulesProblemText?: (problem: RulesFileProblem) => string;
 }
 
 export interface AnalysisClientState {
@@ -213,7 +223,7 @@ export class AnalysisClient {
     if (rules.kind === 'invalid') {
       // Only the path and the problem: the contents are never logged.
       this.log.warn(`Side-effect rules not used: ${rules.diagnostic.message}`);
-      hostDiagnostics.push(rules.diagnostic);
+      hostDiagnostics.push(this.rulesDiagnostic(rules));
     }
     const options: AnalysisOptions = {
       useJedi: settings.useJedi,
@@ -227,6 +237,20 @@ export class AnalysisClient {
     // The deadline starts here, at dispatch, not when the request was queued.
     const result = await connection.request(request.type, params, { token, timeoutMs });
     return { result, hostDiagnostics };
+  }
+
+  /** The rules-file-invalid diagnostic with its detail in the display language. */
+  private rulesDiagnostic(rules: Extract<RulesFileResult, { kind: 'invalid' }>): Diagnostic {
+    const text = this.ports.rulesProblemText;
+    if (text === undefined) {
+      return rules.diagnostic;
+    }
+    try {
+      return rulesFileDiagnostic(rules.path, rules.problem, text(rules.problem));
+    } catch (error) {
+      this.log.error(`The rules-file problem could not be localized: ${errorMessage(error)}`);
+      return rules.diagnostic;
+    }
   }
 
   private settle<P extends AnalysisParams, R extends AnalysisResult>(
