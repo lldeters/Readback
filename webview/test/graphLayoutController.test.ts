@@ -1,0 +1,291 @@
+import type { ElkNode } from 'elkjs/lib/elk-api';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { EMPTY_GRAPH_MESSAGE } from '../../src/shared/webviewProtocol';
+import type { WebviewToHostMessage } from '../../src/shared/webviewProtocol';
+import { buildGeneric } from '../src/graph/elk/buildGeneric';
+import {
+  GraphLayoutController,
+  afterNextPaint,
+  type GraphLayoutSnapshot,
+} from '../src/layout/graphLayoutController';
+import type { LayoutOutcome } from '../src/layout/layoutClient';
+import { ViewStateStore, layoutCacheKey, targetKey } from '../src/state/viewState';
+import { DOCUMENT, FakeHost, fakeLayout, graphMessage } from './fakes';
+
+function setup(options: { longTasks?: number[] | undefined; build?: () => ElkNode } = {}) {
+  const pending: { graph: ElkNode; resolve: (outcome: LayoutOutcome) => void }[] = [];
+  const client = {
+    layout: vi.fn(
+      (graph: ElkNode) =>
+        new Promise<LayoutOutcome>((resolve) => {
+          pending.push({ graph, resolve });
+        }),
+    ),
+    prewarm: vi.fn(),
+  };
+  const store = new ViewStateStore(new FakeHost());
+  const select = vi.spyOn(store, 'select');
+  const reports: WebviewToHostMessage[] = [];
+  const frames: (() => void)[] = [];
+  let time = 1000;
+  const controller = new GraphLayoutController({
+    client,
+    store,
+    report: (message) => reports.push(message),
+    now: () => time,
+    afterNextPaint: (callback) => frames.push(callback),
+    longTasksSince: () => ('longTasks' in options ? options.longTasks : [61]),
+    ...(options.build ? { build: options.build } : {}),
+  });
+  const snapshots: GraphLayoutSnapshot[] = [];
+  controller.subscribe(() => snapshots.push(controller.getSnapshot()));
+  return {
+    controller,
+    client,
+    store,
+    select,
+    reports,
+    snapshots,
+    pending,
+    /** Draws the pending frames. */
+    paint: () => {
+      for (const frame of frames.splice(0)) {
+        frame();
+      }
+    },
+    advance: (ms: number) => {
+      time += ms;
+    },
+  };
+}
+
+async function settle(): Promise<void> {
+  for (let round = 0; round < 5; round++) {
+    await Promise.resolve();
+  }
+}
+
+describe('GraphLayoutController', () => {
+  it('starts empty and shows the empty state for a null document', () => {
+    const { controller, snapshots } = setup();
+    expect(controller.getSnapshot()).toEqual({ status: 'empty' });
+    controller.show(EMPTY_GRAPH_MESSAGE, 0);
+    expect(snapshots).toEqual([{ status: 'empty' }]);
+  });
+
+  it('lays out a document in the worker and reports it once the frame is drawn', async () => {
+    const { controller, client, reports, snapshots, pending, paint, advance, select } = setup();
+    controller.show(graphMessage(), 1000);
+    expect(select).toHaveBeenCalledExactlyOnceWith('callGraph', targetKey('/work', 'py:m.f'));
+    expect(client.layout).toHaveBeenCalledExactlyOnceWith(buildGeneric(DOCUMENT));
+    expect(snapshots).toEqual([{ status: 'pending', document: DOCUMENT }]);
+
+    advance(380);
+    pending[0]?.resolve({
+      status: 'done',
+      graph: fakeLayout(buildGeneric(DOCUMENT)),
+      layoutMs: 210.5,
+    });
+    await settle();
+    expect(snapshots.at(-1)).toEqual({
+      status: 'done',
+      document: DOCUMENT,
+      graph: fakeLayout(buildGeneric(DOCUMENT)),
+      cached: false,
+    });
+    expect(reports).toEqual([]);
+    advance(20);
+    paint();
+    expect(reports).toEqual([
+      { type: 'layoutDone', layoutMs: 210.5, cached: false, firstViewMs: 400, longTasks: [61] },
+    ]);
+  });
+
+  it('reports the first view only once per page', async () => {
+    const { controller, reports, pending, paint } = setup();
+    controller.show(graphMessage(), 1000);
+    pending[0]?.resolve({ status: 'done', graph: { id: 'r' }, layoutMs: 5 });
+    await settle();
+    paint();
+    const other = { ...DOCUMENT, nodes: DOCUMENT.nodes.slice(0, 1), edges: [] };
+    controller.show(graphMessage(other), 1000);
+    pending[1]?.resolve({ status: 'done', graph: { id: 'r' }, layoutMs: 6 });
+    await settle();
+    paint();
+    expect(reports.map((report) => 'firstViewMs' in report)).toEqual([true, false]);
+  });
+
+  it('takes a layout from the cache without the worker', async () => {
+    const { controller, client, store, reports, snapshots, paint } = setup({
+      longTasks: undefined,
+    });
+    const graph = buildGeneric(DOCUMENT);
+    store.putLayout(layoutCacheKey(graph), fakeLayout(graph));
+    controller.show(graphMessage(), 1000);
+    expect(client.layout).not.toHaveBeenCalled();
+    expect(snapshots).toEqual([
+      { status: 'done', document: DOCUMENT, graph: fakeLayout(graph), cached: true },
+    ]);
+    paint();
+    await settle();
+    expect(reports).toEqual([{ type: 'layoutDone', layoutMs: 0, cached: true, firstViewMs: 0 }]);
+  });
+
+  it('puts finished layouts into the cache', async () => {
+    const { controller, store, pending } = setup();
+    controller.show(graphMessage(), 0);
+    pending[0]?.resolve({ status: 'done', graph: { id: 'laid-out' }, layoutMs: 1 });
+    await settle();
+    expect(store.layout(layoutCacheKey(buildGeneric(DOCUMENT)))).toEqual({ id: 'laid-out' });
+  });
+
+  it('drops the result for a document that a newer one replaced', async () => {
+    const { controller, reports, snapshots, pending, paint } = setup();
+    controller.show(graphMessage(), 0);
+    controller.show(EMPTY_GRAPH_MESSAGE, 0);
+    pending[0]?.resolve({ status: 'done', graph: { id: 'stale' }, layoutMs: 1 });
+    await settle();
+    paint();
+    expect(snapshots.at(-1)).toEqual({ status: 'empty' });
+    expect(reports).toEqual([]);
+  });
+
+  it('drops a report whose document was replaced before the frame was drawn', async () => {
+    const { controller, reports, pending, paint } = setup();
+    controller.show(graphMessage(), 0);
+    pending[0]?.resolve({ status: 'done', graph: { id: 'r' }, layoutMs: 1 });
+    await settle();
+    controller.show(EMPTY_GRAPH_MESSAGE, 0);
+    paint();
+    expect(reports).toEqual([]);
+  });
+
+  it('shows the failure and reports a rejected layout', async () => {
+    const { controller, reports, snapshots, pending } = setup();
+    controller.show(graphMessage(), 0);
+    pending[0]?.resolve({
+      status: 'failed',
+      reason: 'timeout',
+      message: 'The layout did not finish within 10000 ms.',
+    });
+    await settle();
+    expect(snapshots.at(-1)).toEqual({ status: 'failed', document: DOCUMENT });
+    expect(reports).toEqual([
+      { type: 'error', message: 'The layout failed: The layout did not finish within 10000 ms.' },
+    ]);
+  });
+
+  it('marks a graph too large for ELK and reports it', async () => {
+    const { controller, reports, snapshots, pending } = setup();
+    controller.show(graphMessage(), 0);
+    pending[0]?.resolve({
+      status: 'failed',
+      reason: 'tooLarge',
+      message: 'RangeError: Maximum call stack size exceeded',
+    });
+    await settle();
+    expect(snapshots.at(-1)).toEqual({ status: 'failed', document: DOCUMENT, reason: 'tooLarge' });
+    expect(reports).toEqual([
+      { type: 'error', message: 'The layout failed: RangeError: Maximum call stack size exceeded' },
+    ]);
+  });
+
+  it('leaves the report of a failed worker to the worker client', async () => {
+    const { controller, reports, snapshots, pending } = setup();
+    controller.show(graphMessage(), 0);
+    pending[0]?.resolve({ status: 'failed', reason: 'workerFailed', message: 'crashed' });
+    await settle();
+    expect(snapshots.at(-1)).toEqual({ status: 'failed', document: DOCUMENT });
+    expect(reports).toEqual([]);
+  });
+
+  it('ignores a superseded layout', async () => {
+    const { controller, reports, snapshots, pending } = setup();
+    controller.show(graphMessage(), 0);
+    pending[0]?.resolve({ status: 'superseded' });
+    await settle();
+    expect(snapshots).toEqual([{ status: 'pending', document: DOCUMENT }]);
+    expect(reports).toEqual([]);
+  });
+
+  it('reports a builder that throws', () => {
+    const { controller, reports, snapshots } = setup({
+      build: () => {
+        throw new RangeError('too deep');
+      },
+    });
+    controller.show(graphMessage(), 0);
+    expect(snapshots).toEqual([{ status: 'failed', document: DOCUMENT }]);
+    expect(reports).toEqual([
+      { type: 'error', message: 'Building the layout input failed: RangeError: too deep' },
+    ]);
+  });
+
+  it('keeps the view state when the target is unknown', () => {
+    const { controller, select } = setup();
+    controller.show({ ...graphMessage(), target: null }, 0);
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it('knows which nodes the shown document has', () => {
+    const { controller } = setup();
+    expect(controller.hasNode('py:m.f')).toBe(false);
+    controller.show(graphMessage(), 0);
+    expect(controller.hasNode('py:m.f')).toBe(true);
+    expect(controller.hasNode('py:m.missing')).toBe(false);
+  });
+
+  it('prewarms the worker and stops after dispose', () => {
+    const { controller, client, snapshots } = setup();
+    controller.prewarm();
+    expect(client.prewarm).toHaveBeenCalledOnce();
+    controller.dispose();
+    controller.prewarm();
+    controller.show(graphMessage(), 0);
+    expect(client.prewarm).toHaveBeenCalledOnce();
+    expect(client.layout).not.toHaveBeenCalled();
+    expect(snapshots).toEqual([]);
+  });
+
+  it('stops notifying an unsubscribed listener', () => {
+    const { controller } = setup();
+    const listener = vi.fn();
+    const unsubscribe = controller.subscribe(listener);
+    unsubscribe();
+    controller.show(EMPTY_GRAPH_MESSAGE, 0);
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe('afterNextPaint', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('waits for the next animation frame and then for the task after it', () => {
+    vi.useFakeTimers();
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    );
+    const callback = vi.fn();
+    afterNextPaint(callback);
+    vi.advanceTimersByTime(100);
+    expect(callback).not.toHaveBeenCalled();
+    // Style, layout and paint of the frame run after its animation frame callbacks.
+    frames[0]?.(0);
+    expect(callback).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(0);
+    expect(callback).toHaveBeenCalledOnce();
+  });
+
+  it('falls back to a timeout without requestAnimationFrame', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('requestAnimationFrame', undefined);
+    const callback = vi.fn();
+    afterNextPaint(callback);
+    vi.advanceTimersByTime(0);
+    expect(callback).toHaveBeenCalledOnce();
+  });
+});

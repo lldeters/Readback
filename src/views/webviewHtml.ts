@@ -17,6 +17,8 @@ export interface WebviewHtmlOptions {
   readonly boot: WebviewBootData;
   /** Language tag for <html lang>, normally vscode.env.language. */
   readonly lang: string;
+  /** Localized document title, read by screen readers. */
+  readonly title: string;
 }
 
 // Base64 alphabet only, so a nonce can never end the CSP source expression or the attribute early.
@@ -54,7 +56,7 @@ export function contentSecurityPolicy(cspSource: string, nonce: string): string 
   return `${directives.join('; ')};`;
 }
 
-/** Escapes text for a quoted HTML attribute value. */
+/** Escapes text for a quoted HTML attribute value (also safe as element text). */
 export function escapeHtmlAttribute(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ATTRIBUTE_ESCAPES[character] ?? character);
 }
@@ -64,7 +66,7 @@ export function escapeHtmlAttribute(value: string): string {
  * HTML-escaped JSON in a data attribute and main.js reads it synchronously at startup.
  */
 export function renderWebviewHtml(options: WebviewHtmlOptions): string {
-  const { cspSource, nonce, scriptUri, styleUri, boot, lang } = options;
+  const { cspSource, nonce, scriptUri, styleUri, boot, lang, title } = options;
   if (!NONCE_PATTERN.test(nonce)) {
     throw new Error('The CSP nonce must be a base64 string (use createNonce()).');
   }
@@ -76,6 +78,8 @@ export function renderWebviewHtml(options: WebviewHtmlOptions): string {
     '<meta charset="utf-8">',
     `<meta http-equiv="Content-Security-Policy" content="${attribute(contentSecurityPolicy(cspSource, nonce))}">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    // The escapes keep the text inside <title>, whose content ends only at </title>.
+    `<title>${attribute(title)}</title>`,
     `<link rel="stylesheet" href="${attribute(styleUri)}">`,
     `<meta id="${BOOT_ELEMENT_ID}" data-boot="${attribute(JSON.stringify(boot))}">`,
     '</head>',

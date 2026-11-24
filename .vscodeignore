@@ -9,6 +9,9 @@
 !dist/extension.js
 !dist/webview/*.js
 !dist/webview/*.css
+# elkjs ships unmodified with its license text (ADR 009, ADR 018).
+!dist/webview/elkjs/elk.bundled.js
+!dist/webview/elkjs/LICENSE.md
 !engine/run_engine.py
 !engine/hearback_engine/**/*.py
 !engine/vendor/**

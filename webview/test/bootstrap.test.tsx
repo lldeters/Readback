@@ -1,12 +1,14 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WebviewBootData } from '../../src/shared/webviewProtocol';
+import { isWebviewToHostMessage, type WebviewBootData } from '../../src/shared/webviewProtocol';
 import { BOOT_ELEMENT_ID } from '../src/bootData';
 import { ROOT_ELEMENT_ID, bootstrap, type RunningWebview } from '../src/bootstrap';
 import { STYLESHEET_MARKER } from '../src/diagnostics';
-import type { WorkerCheck } from '../src/workerCheck';
-import { FakeHost, bootData, fixedWorkerCheck } from './fakes';
+import { SAVED_STATE_VERSION } from '../src/state/viewState';
+import { MAX_REPORTED_LENGTH } from '../src/text';
+import type { StartLayoutWorker, WorkerScripts } from '../src/workerCheck';
+import { FakeHost, bootData, fakeWorkerStarter, graphMessage, postFromHost } from './fakes';
 
 let host: FakeHost;
 let running: RunningWebview | undefined;
@@ -27,15 +29,29 @@ function preparePage(boot: WebviewBootData | string | undefined, withRoot = true
   document.documentElement.style.setProperty(STYLESHEET_MARKER, 'loaded');
 }
 
-async function start(checkWorker: WorkerCheck = fixedWorkerCheck({ ok: true, roundTripMs: 2 })) {
+let starter: ReturnType<typeof fakeWorkerStarter>;
+let scripts: WorkerScripts[];
+
+async function start(createStarter?: (scripts: WorkerScripts) => StartLayoutWorker) {
   await act(async () => {
-    running = bootstrap({ view: window, host, checkWorker });
+    running = bootstrap({
+      view: window,
+      host,
+      createWorkerStarter:
+        createStarter ??
+        ((given) => {
+          scripts.push(given);
+          return starter;
+        }),
+    });
     await Promise.resolve();
   });
 }
 
 beforeEach(() => {
   host = new FakeHost();
+  starter = fakeWorkerStarter();
+  scripts = [];
 });
 
 afterEach(() => {
@@ -51,15 +67,74 @@ afterEach(() => {
 });
 
 describe('bootstrap', () => {
-  it('renders the graph view and reports ready and the worker result', async () => {
+  it('renders the graph view and reports ready, starting no worker before a graph', async () => {
     preparePage(bootData());
     await start();
     expect(screen.getByRole('status').textContent).toContain('No graph to show yet.');
-    await waitFor(() => {
-      expect(host.types().at(-1)).toBe('workerReady');
-    });
     // StrictMode mounts effects twice in development builds, so 'ready' may come twice.
-    expect(new Set(host.types().slice(0, -1))).toEqual(new Set(['ready']));
+    expect(new Set(host.types())).toEqual(new Set(['ready']));
+    expect(starter.workers).toHaveLength(0);
+  });
+
+  it('starts the worker from both scripts of the boot data and reports the layout', async () => {
+    preparePage(bootData());
+    await start();
+    act(() => {
+      postFromHost(graphMessage());
+    });
+    await waitFor(() => {
+      expect(host.types().at(-1)).toBe('layoutDone');
+    });
+    expect(scripts).toEqual([bootData()]);
+    expect(host.ofType('workerReady')).toHaveLength(1);
+    expect(host.ofType('layoutDone')[0]).toMatchObject({ layoutMs: 12, cached: false });
+  });
+
+  it('saves the view state and the layout cache before the page is hidden', async () => {
+    preparePage(bootData());
+    await start();
+    act(() => {
+      postFromHost(graphMessage());
+    });
+    await waitFor(() => {
+      expect(host.ofType('layoutDone')).toHaveLength(1);
+    });
+    window.dispatchEvent(new Event('pagehide'));
+    expect(host.state).toMatchObject({
+      version: SAVED_STATE_VERSION,
+      view: { view: 'callGraph' },
+    });
+    expect((host.state as { layouts: string }).layouts).toContain('py:m.f');
+  });
+
+  it('lays out a reloaded page from the saved layout cache without a worker', async () => {
+    preparePage(bootData());
+    await start();
+    act(() => {
+      postFromHost(graphMessage());
+    });
+    await waitFor(() => {
+      expect(host.ofType('layoutDone')).toHaveLength(1);
+    });
+    act(() => {
+      running?.dispose();
+    });
+    // VS Code keeps the state while the panel is hidden and gives it to the new page.
+    const saved = host.state;
+    host = new FakeHost(saved);
+    starter = fakeWorkerStarter();
+    document.head.replaceChildren();
+    document.body.replaceChildren();
+    preparePage(bootData());
+    await start();
+    act(() => {
+      postFromHost(graphMessage());
+    });
+    await waitFor(() => {
+      expect(host.ofType('layoutDone')).toHaveLength(1);
+    });
+    expect(host.ofType('layoutDone')[0]).toMatchObject({ layoutMs: 0, cached: true });
+    expect(starter.workers).toHaveLength(0);
   });
 
   it('configures l10n from the boot data before rendering', async () => {
@@ -128,12 +203,34 @@ describe('bootstrap', () => {
     ]);
   });
 
+  it('reports CSP violations of the layout worker like its own', async () => {
+    preparePage(bootData());
+    await start();
+    act(() => {
+      postFromHost(graphMessage());
+    });
+    await waitFor(() => {
+      expect(starter.workers).toHaveLength(1);
+    });
+    starter.workers[0]?.handlers.onMessage({
+      type: 'cspViolation',
+      directive: 'script-src',
+      blockedUri: 'x'.repeat(5000),
+    });
+    const [violation] = host.ofType('cspViolation');
+    expect(violation?.directive).toBe('script-src');
+    expect(violation?.blockedUri).toHaveLength(MAX_REPORTED_LENGTH);
+    expect(isWebviewToHostMessage(violation)).toBe(true);
+  });
+
   it('replaces a crashed view with the error message and reports the error', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    preparePage(bootData());
-    await start(() => {
+    // The theme hook reads the body's classes while rendering.
+    vi.spyOn(DOMTokenList.prototype, 'contains').mockImplementation(() => {
       throw new Error('render bug');
     });
+    preparePage(bootData());
+    await start();
     expect(screen.getByRole('alert')).toBeTruthy();
     // StrictMode runs the failing effect twice in development builds.
     const reports = host.ofType('error').map((message) => message.message);

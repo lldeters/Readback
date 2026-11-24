@@ -1,5 +1,6 @@
 {
   "Hearback": "Hearback",
+  "Hearback graph view": "Hearback graph view",
   "it is not a regular file": "it is not a regular file",
   "it does not exist": "it does not exist",
   "access was denied": "access was denied",
@@ -165,6 +166,8 @@
   "Changes are not shown: \"{value}\" is not a valid branch name (hearback.diff.mainBranch).": "Changes are not shown: \"{value}\" is not a valid branch name (hearback.diff.mainBranch).",
   "Changes are not shown: the main branch \"{branch}\" was not found or has no history in common with HEAD (hearback.diff.mainBranch).": "Changes are not shown: the main branch \"{branch}\" was not found or has no history in common with HEAD (hearback.diff.mainBranch).",
   "Changes are not shown: none of {candidates} has a history in common with HEAD. Set hearback.diff.mainBranch.": "Changes are not shown: none of {candidates} has a history in common with HEAD. Set hearback.diff.mainBranch.",
+  "This graph is too large to lay out.": "This graph is too large to lay out.",
+  "Lower the setting hearback.graph.maxNodes to show a smaller part of it.": "Lower the setting hearback.graph.maxNodes to show a smaller part of it.",
   "Hearback could not display this view. See the Hearback log for details.": "Hearback could not display this view. See the Hearback log for details.",
   "Graph canvas": "Graph canvas",
   "Press Enter or Space to select a node.": "Press Enter or Space to select a node.",

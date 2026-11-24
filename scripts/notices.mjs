@@ -1,11 +1,13 @@
 // @ts-check
 // Generates THIRD_PARTY_NOTICES.md and enforces the license policy (docs/adr/009-license-policy.md)
-// for all third-party code in the VSIX: the npm packages esbuild bundled (found through the
-// metafiles in out/meta/) and the Python packages vendored into engine/vendor/ (VENDOR.json).
+// for all third-party code in the VSIX: the npm packages esbuild bundled or esbuild.mjs copied
+// (found through the metafiles in out/meta/), the code those packages embed (EMBEDDED_PACKAGES)
+// and the Python packages vendored into engine/vendor/ (VENDOR.json).
 //   node scripts/notices.mjs           write THIRD_PARTY_NOTICES.md
 //   node scripts/notices.mjs --check   fail if the file is out of date or a license is not allowed
 // Options (relative paths are resolved against the current directory):
-//   --metafiles <a.json,b.json>  esbuild metafiles, default out/meta/{extension,webview,worker}.json
+//   --metafiles <a.json,b.json>  esbuild metafiles, default
+//                                out/meta/{extension,webview,worker,elkjs}.json
 //                                (environment: HEARBACK_NOTICES_METAFILES)
 //   --vendor <VENDOR.json>       vendored Python packages, default engine/vendor/VENDOR.json
 //                                (environment: HEARBACK_NOTICES_VENDOR)
@@ -23,6 +25,8 @@ export const DEFAULT_METAFILES = Object.freeze([
   'out/meta/extension.json',
   'out/meta/webview.json',
   'out/meta/worker.json',
+  // Written by esbuild.mjs for the elkjs files it copies unmodified (ADR 018).
+  'out/meta/elkjs.json',
 ]);
 export const DEFAULT_VENDOR = 'engine/vendor/VENDOR.json';
 export const DEFAULT_OUT = 'THIRD_PARTY_NOTICES.md';
@@ -118,6 +122,263 @@ export const SUPPLEMENTARY_LICENSE_TEXTS = new Map([
       ].join('\n'),
     },
   ],
+]);
+
+/** web-worker 1.4.1's LICENSE file from its npm tarball, verbatim (no final line break). */
+const WEB_WORKER_LICENSE = `                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "[]"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright [yyyy] [name of copyright owner]
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.`;
+
+/**
+ * @typedef {object} EmbeddedPackage
+ * @property {string} host  The shipped npm package that carries the code inside one of its files.
+ * @property {string} hostVersion  The version of the host package whose file was reviewed.
+ * @property {string} file  The host package's file that contains the code, relative to its root.
+ * @property {string} name
+ * @property {string} version
+ * @property {string} license  SPDX expression, checked like a bundled package's license.
+ * @property {string} source
+ * @property {string} code  The embedded code, verbatim; the shipped file must contain it.
+ * @property {string} note  Text for the entry.
+ * @property {{ file: string, url: string, text: string }} licenseText  Copied verbatim.
+ */
+
+/**
+ * Third-party code inside the files of a shipped npm package, which no metafile input points at.
+ * elkjs's lib/elk.bundled.js is a browserify bundle whose module 4 is the browser entry of
+ * web-worker, an exact devDependency of elkjs that is not installed. An entry applies only to the
+ * reviewed version of its host package, and the gate checks that the shipped file still contains
+ * the code, so an elkjs update fails the gate until the entry is reviewed again.
+ * @type {readonly EmbeddedPackage[]}
+ */
+export const EMBEDDED_PACKAGES = Object.freeze([
+  {
+    host: 'elkjs',
+    hostVersion: '0.12.1',
+    file: 'lib/elk.bundled.js',
+    name: 'web-worker',
+    version: '1.4.1',
+    license: 'Apache-2.0',
+    source: 'https://github.com/developit/web-worker',
+    // dist/browser/index.cjs of web-worker 1.4.1 (SHA-256 006d3044…94a3), byte-identical in 1.5.0.
+    code: [
+      "'use strict';",
+      '',
+      '// src/browser/index.js',
+      'var browser_default = typeof Worker < "u" ? Worker : void 0;',
+      '',
+      'module.exports = browser_default;',
+      '',
+    ].join('\n'),
+    note:
+      'elkjs {hostVersion} embeds this package in `lib/elk.bundled.js` (browserify module 4, the ' +
+      "package's `dist/browser/index.cjs`); it is not installed separately. Copyright 2020 Google " +
+      "LLC, as the package's source file `src/browser/index.js` states.",
+    licenseText: {
+      file: 'LICENSE',
+      url: 'https://registry.npmjs.org/web-worker/-/web-worker-1.4.1.tgz',
+      // The package's LICENSE file, verbatim (SHA-256 43070e2d…79c1).
+      text: WEB_WORKER_LICENSE,
+    },
+  },
 ]);
 
 /** Matches LICENSE, LICENCE and COPYING, each optionally with .md or .txt, in any case. */
@@ -472,6 +733,8 @@ export function declaredNpmLicense(manifest) {
  * @property {string} file  File name or path shown above the text.
  * @property {string} text
  * @property {string} [origin]  URL the text was copied from when the package itself lacks it.
+ * @property {string} [embeddedFrom]  For embedded code: the package (name and version) whose
+ *   published file the text was copied from, at origin.
  */
 
 /**
@@ -498,15 +761,15 @@ export function declaredNpmLicense(manifest) {
  */
 
 /**
- * Collects the bundled npm packages and checks them against the policy.
+ * Collects the bundled npm packages, and the code they embed, and checks them against the policy.
  * @param {ReadonlyArray<{ file: string, metafile: unknown }>} metafiles
  * @param {string} root  directory the metafile input paths are relative to
  * @param {string[]} problems  receives one message per violation
  * @returns {Promise<NpmNotice[]>}
  */
 export async function collectNpmPackages(metafiles, root, problems) {
-  /** @type {Map<string, Set<string>>} */
-  const packageOutputs = new Map();
+  /** @type {Map<string, Map<string, Set<string>>>} package directory -> file in it -> outputs */
+  const packageFiles = new Map();
   for (const { file, metafile } of metafiles) {
     let inputs;
     try {
@@ -518,21 +781,20 @@ export async function collectNpmPackages(metafiles, root, problems) {
       const found = packageRootOf(input);
       if (found) {
         const directory = path.resolve(root, found.root);
-        const known = packageOutputs.get(directory) ?? new Set();
+        const files = packageFiles.get(directory) ?? new Map();
+        const inPackage = path.relative(directory, path.resolve(root, input)).replaceAll('\\', '/');
+        const known = files.get(inPackage) ?? new Set();
         outputs.forEach((output) => known.add(output));
-        packageOutputs.set(directory, known);
+        files.set(inPackage, known);
+        packageFiles.set(directory, files);
       }
     }
   }
 
   /** @type {Map<string, NpmNotice>} */
   const notices = new Map();
-  for (const directory of [...packageOutputs.keys()].sort(compareText)) {
-    const outputs = packageOutputs.get(directory) ?? new Set();
-    const notice = await readNpmPackage(directory, outputs, problems);
-    if (!notice) {
-      continue;
-    }
+  /** @param {NpmNotice} notice */
+  const add = (notice) => {
     // The same name and version installed twice (nested copies) is one notice.
     const key = `${notice.name}@${notice.version}`;
     const existing = notices.get(key);
@@ -542,8 +804,82 @@ export async function collectNpmPackages(metafiles, root, problems) {
         ? { ...existing, outputs: unique([...existing.outputs, ...notice.outputs]) }
         : notice,
     );
+  };
+  for (const directory of [...packageFiles.keys()].sort(compareText)) {
+    const files = packageFiles.get(directory) ?? new Map();
+    const outputs = new Set([...files.values()].flatMap((set) => [...set]));
+    const notice = await readNpmPackage(directory, outputs, problems);
+    if (!notice) {
+      continue;
+    }
+    add(notice);
+    for (const embedded of await readEmbeddedPackages(notice, directory, files, problems)) {
+      add(embedded);
+    }
   }
   return [...notices.values()];
+}
+
+/**
+ * The notices for the code a bundled package embeds (EMBEDDED_PACKAGES), after checking each entry
+ * against the version and the file that ship.
+ * @param {NpmNotice} host
+ * @param {string} directory  the host package's directory
+ * @param {ReadonlyMap<string, ReadonlySet<string>>} files  shipped files of the host -> outputs
+ * @param {string[]} problems
+ * @returns {Promise<NpmNotice[]>}
+ */
+async function readEmbeddedPackages(host, directory, files, problems) {
+  /** @type {NpmNotice[]} */
+  const found = [];
+  for (const entry of EMBEDDED_PACKAGES) {
+    const outputs = files.get(entry.file);
+    if (entry.host !== host.name || outputs === undefined) {
+      continue;
+    }
+    const label = `npm package ${host.name} ${host.version}`;
+    const embedded = `${entry.name} ${entry.version}`;
+    if (host.version !== entry.hostVersion) {
+      problems.push(
+        `${label}: ${entry.file} embeds ${embedded}, which was reviewed for ${entry.host} ${entry.hostVersion} only; check the file and update EMBEDDED_PACKAGES in scripts/notices.mjs`,
+      );
+      continue;
+    }
+    let content;
+    try {
+      content = await readFile(path.join(directory, entry.file), 'utf8');
+    } catch (error) {
+      problems.push(`${label}: cannot read ${entry.file}: ${errorText(error)}`);
+      continue;
+    }
+    if (!content.includes(entry.code)) {
+      problems.push(
+        `${label}: ${entry.file} no longer contains the code of ${embedded}; update EMBEDDED_PACKAGES in scripts/notices.mjs`,
+      );
+      continue;
+    }
+    const licenseError = licenseProblem('npm', entry.name, entry.license);
+    if (licenseError) {
+      problems.push(`embedded package ${embedded}: ${licenseError}`);
+    }
+    found.push({
+      name: entry.name,
+      version: entry.version,
+      license: entry.license,
+      source: entry.source,
+      outputs: [...outputs].sort(compareText),
+      note: entry.note.replaceAll('{hostVersion}', host.version),
+      texts: [
+        {
+          file: entry.licenseText.file,
+          text: normalizeText(entry.licenseText.text),
+          origin: entry.licenseText.url,
+          embeddedFrom: embedded,
+        },
+      ],
+    });
+  }
+  return found;
 }
 
 /**
@@ -766,11 +1102,13 @@ export function fenceFor(text) {
 function renderTexts(texts) {
   return [...texts]
     .sort((a, b) => compareText(a.file, b.file))
-    .flatMap(({ file, text, origin }) => {
+    .flatMap(({ file, text, origin, embeddedFrom }) => {
       const fence = fenceFor(text);
-      const heading = origin
-        ? `\`${file}\` (not included in the package; copied from ${origin}):`
-        : `\`${file}\`:`;
+      const heading = !origin
+        ? `\`${file}\`:`
+        : embeddedFrom
+          ? `\`${file}\` (copied from the ${embeddedFrom} package, ${origin}):`
+          : `\`${file}\` (not included in the package; copied from ${origin}):`;
       return [heading, '', `${fence}text`, text, fence, ''];
     });
 }
@@ -793,8 +1131,10 @@ function sortPackages(packages) {
 export function renderNotices({ npm, python }) {
   const lines = [...INTRO, '', '## Bundled JavaScript packages', ''];
   lines.push(
-    'esbuild compiles these packages into the extension bundles in `dist/`. The list is taken from',
-    'the bundles themselves, so it includes transitive dependencies and nothing that is not shipped.',
+    'esbuild compiles these packages into the extension bundles in `dist/`, and `esbuild.mjs` copies',
+    'the elkjs files to `dist/webview/elkjs/` unmodified. The list is taken from the bundles and the',
+    'copied files themselves, so it includes transitive dependencies and the code a package embeds,',
+    'and nothing that is not shipped.',
     '',
   );
   if (npm.length === 0) {

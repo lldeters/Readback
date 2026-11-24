@@ -1,5 +1,6 @@
 // Starts the webview app. main.tsx calls this with the real window and VS Code API; tests call it
-// with fakes.
+// with fakes. It also assembles the layout pipeline: view state, layout worker client and the
+// controller that the app subscribes to.
 import * as l10n from '@vscode/l10n';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -10,26 +11,31 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ViewError } from './components/ViewError';
 import { installDiagnostics, isStylesheetApplied } from './diagnostics';
 import type { HostApi } from './hostApi';
+import { GraphLayoutController, afterNextPaint } from './layout/graphLayoutController';
+import { LayoutClient } from './layout/layoutClient';
+import { recordLongTasks } from './layout/longTasks';
+import { ViewStateStore } from './state/viewState';
 import { describeError, truncate } from './text';
-import { checkLayoutWorkerInBrowser, type WorkerCheck } from './workerCheck';
+import { browserWorkerStarter, type StartLayoutWorker, type WorkerScripts } from './workerCheck';
 
 export { ROOT_ELEMENT_ID };
 
 export interface BootstrapOptions {
   readonly view: Window;
   readonly host: HostApi;
-  readonly checkWorker?: WorkerCheck;
+  /** Creates the starter of the layout worker; tests pass a fake (jsdom has no Worker). */
+  readonly createWorkerStarter?: (scripts: WorkerScripts) => StartLayoutWorker;
 }
 
 export interface RunningWebview {
-  /** Unmounts the app and removes the listeners (used by tests). */
+  /** Unmounts the app, stops the worker and removes the listeners (used by tests). */
   dispose(): void;
 }
 
 export function bootstrap({
   view,
   host,
-  checkWorker = checkLayoutWorkerInBrowser,
+  createWorkerStarter = browserWorkerStarter,
 }: BootstrapOptions): RunningWebview {
   // First of all, so that problems during startup are reported as well.
   const removeDiagnostics = installDiagnostics(view, host);
@@ -47,6 +53,7 @@ export function bootstrap({
     container = document.body.appendChild(document.createElement('div'));
   }
   const root = createRoot(container);
+  const cleanups: (() => void)[] = [];
 
   const boot = readBootData(document);
   if (boot.ok) {
@@ -54,6 +61,56 @@ export function bootstrap({
     if (boot.data.l10nBundle !== undefined) {
       l10n.config({ contents: boot.data.l10nBundle });
     }
+    const store = new ViewStateStore(host);
+    const longTasks = recordLongTasks();
+    // The worker starts with the first layout, or early on setBusy (ADR 018).
+    const client = new LayoutClient({
+      startWorker: createWorkerStarter(boot.data),
+      onWorkerReady: (roundTripMs) => {
+        host.postMessage({ type: 'workerReady', roundTripMs });
+      },
+      onWorkerError: (message) => {
+        host.postMessage({ type: 'workerError', message: truncate(message) });
+      },
+      // Reported like the page's own violations (diagnostics.ts).
+      onCspViolation: ({ directive, blockedUri }) => {
+        host.postMessage({
+          type: 'cspViolation',
+          directive: truncate(directive),
+          blockedUri: truncate(blockedUri),
+        });
+      },
+    });
+    const layout = new GraphLayoutController({
+      client,
+      store,
+      report: (message) => {
+        host.postMessage(message);
+      },
+      now: () => performance.now(),
+      afterNextPaint,
+      longTasksSince: longTasks.since,
+    });
+    // A hidden panel loses its page; save what is pending before that.
+    const save = (): void => {
+      store.flush();
+    };
+    const saveWhenHidden = (): void => {
+      if (document.visibilityState === 'hidden') {
+        store.flush();
+      }
+    };
+    view.addEventListener('pagehide', save);
+    document.addEventListener('visibilitychange', saveWhenHidden);
+    cleanups.push(() => {
+      view.removeEventListener('pagehide', save);
+      document.removeEventListener('visibilitychange', saveWhenHidden);
+      layout.dispose();
+      client.dispose();
+      longTasks.dispose();
+      store.flush();
+      store.dispose();
+    });
     root.render(
       <StrictMode>
         <ErrorBoundary
@@ -61,7 +118,7 @@ export function bootstrap({
             reportError(`Rendering failed: ${describeError(error)}`);
           }}
         >
-          <App host={host} boot={boot.data} checkWorker={checkWorker} />
+          <App host={host} boot={boot.data} layout={layout} />
         </ErrorBoundary>
       </StrictMode>,
     );
@@ -74,6 +131,9 @@ export function bootstrap({
   return {
     dispose: () => {
       root.unmount();
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
       removeDiagnostics();
     },
   };

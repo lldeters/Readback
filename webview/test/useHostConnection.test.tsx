@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { HostToWebviewMessage } from '../../src/shared/webviewProtocol';
+import { EMPTY_GRAPH_MESSAGE, type HostToWebviewMessage } from '../../src/shared/webviewProtocol';
 import { useHostConnection } from '../src/hooks/useHostConnection';
 import { FakeHost, postFromHost } from './fakes';
 
@@ -28,15 +28,39 @@ describe('useHostConnection', () => {
     });
     const added = messageListeners(add.mock.calls);
     expect(added).toHaveLength(1);
-    postFromHost({ type: 'setGraph', document: null });
-    expect(received).toEqual([{ type: 'setGraph', document: null }]);
+    postFromHost(EMPTY_GRAPH_MESSAGE);
+    expect(received).toEqual([EMPTY_GRAPH_MESSAGE]);
 
     unmount();
     const removed = messageListeners(remove.mock.calls);
     expect(removed).toHaveLength(1);
     expect(removed[0]).toBe(added[0]);
     // A page that is gone must not handle host messages any more.
-    postFromHost({ type: 'setGraph', document: null });
+    postFromHost(EMPTY_GRAPH_MESSAGE);
     expect(received).toHaveLength(1);
+  });
+
+  it('passes the time at which a message began to be handled, read before its data', () => {
+    const host = new FakeHost();
+    const received: [HostToWebviewMessage, number][] = [];
+    renderHook(() => {
+      useHostConnection(host, (message, receivedAt) => {
+        received.push([message, receivedAt]);
+      });
+    });
+    const clock = [40.5, 99];
+    vi.spyOn(performance, 'now').mockImplementation(() => clock.shift() ?? 1000);
+    const event = new MessageEvent('message', { data: EMPTY_GRAPH_MESSAGE });
+    const read: number[] = [];
+    Object.defineProperty(event, 'data', {
+      get: () => {
+        read.push(performance.now());
+        return EMPTY_GRAPH_MESSAGE;
+      },
+    });
+    window.dispatchEvent(event);
+    expect(received).toEqual([[EMPTY_GRAPH_MESSAGE, 40.5]]);
+    // The data was read after the clock: deserializing it counts as receiving.
+    expect(read).toEqual([99]);
   });
 });

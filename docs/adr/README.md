@@ -15,12 +15,13 @@ the only exception. [`docs/architecture.md`](../architecture.md) describes the r
 | [005](005-engine-protocol.md)                    | JSON-RPC 2.0 over stdio between extension and engine        | Accepted, amended by [012](012-contract-v2-and-analysis-requests.md)  |
 | [006](006-graph-schema.md)                       | Graph schema, positions and types on both sides             | Accepted, amended by [012](012-contract-v2-and-analysis-requests.md)  |
 | [007](007-vendoring.md)                          | Vendoring the engine's Python dependencies                  | Accepted                                                              |
-| [008](008-webview.md)                            | Webview: CSP, workers, theme and localization               | Accepted                                                              |
+| [008](008-webview.md)                            | Webview: CSP, workers, theme and localization               | Accepted, amended by [018](018-elk-layout-and-size-policy.md)         |
 | [009](009-license-policy.md)                     | License policy and the license gate                         | Accepted                                                              |
 | [010](010-product-name.md)                       | Product name Hearback                                       | Accepted                                                              |
 | [011](011-workspace-interpreter-confirmation.md) | Confirming workspace interpreters from the Python extension | Accepted                                                              |
 | [012](012-contract-v2-and-analysis-requests.md)  | Contract v2: graph schema, protocol, analysis requests      | Accepted                                                              |
 | [013](013-python-analysis-model.md)              | Python analysis model: ids, module names, resolution        | Accepted                                                              |
+| [018](018-elk-layout-and-size-policy.md)         | ELK packaging, layout worker and graph size policy          | Accepted                                                              |
 
 New records use the next number and this outline:
 

@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { GraphPanelState } from '../shared/webviewProtocol';
+import {
+  EMPTY_GRAPH_MESSAGE,
+  type GraphPanelState,
+  type SetGraphMessage,
+} from '../shared/webviewProtocol';
 import {
   CLOSED_PANEL_STATE,
   MAX_RECORDED_ENTRIES,
   handleWebviewMessage,
+  hiddenPanelState,
   openedPanelState,
 } from './graphPanelState';
 
@@ -20,6 +25,8 @@ describe('panel states', () => {
       workerRoundTripMs: undefined,
       cspViolations: [],
       errors: [],
+      layouts: 0,
+      lastLayout: undefined,
     });
     expect(Object.isFrozen(CLOSED_PANEL_STATE)).toBe(true);
   });
@@ -32,19 +39,115 @@ describe('panel states', () => {
 describe('handleWebviewMessage', () => {
   it('answers ready with an empty graph and records readiness', () => {
     const outcome = handleWebviewMessage(openedPanelState(), { type: 'ready' });
-    expect(outcome.reply).toEqual({ type: 'setGraph', document: null });
+    expect(outcome.reply).toBe(EMPTY_GRAPH_MESSAGE);
     expect(outcome.state.ready).toBe(true);
     expect(outcome.log.level).toBe('debug');
   });
 
-  it('forgets the previous worker result when the page reloads', () => {
+  it('answers ready with the graph the panel shows', () => {
+    const current: SetGraphMessage = {
+      type: 'setGraph',
+      document: {
+        schemaVersion: 2,
+        view: 'callGraph',
+        nodes: [],
+        edges: [],
+        diagnostics: [],
+        meta: { engineVersion: '0.0.1', durationMs: 0 },
+      },
+      target: { root: '/work', nodeId: 'py:m.f' },
+      compare: { base: 'HEAD', revision: '0123abc' },
+      settings: { maxNodes: 500, defaultHops: 3 },
+    };
+    expect(handleWebviewMessage(openedPanelState(), { type: 'ready' }, current).reply).toBe(
+      current,
+    );
+  });
+
+  it('forgets the previous worker and layout results when the page reloads', () => {
     const withWorker = handleWebviewMessage(readyState(), {
       type: 'workerReady',
       roundTripMs: 4,
     }).state;
-    const reloaded = handleWebviewMessage(withWorker, { type: 'ready' }).state;
+    const laidOut = handleWebviewMessage(withWorker, {
+      type: 'layoutDone',
+      layoutMs: 12,
+      cached: false,
+    }).state;
+    const reloaded = handleWebviewMessage(laidOut, { type: 'ready' }).state;
     expect(reloaded.workerReady).toBe(false);
     expect(reloaded.workerRoundTripMs).toBeUndefined();
+    expect(reloaded.lastLayout).toBeUndefined();
+    // The count goes on, so that a test can wait for the reloaded page's next layout.
+    expect(reloaded.layouts).toBe(1);
+    const next = handleWebviewMessage(reloaded, { type: 'layoutDone', layoutMs: 0, cached: true });
+    expect(next.state.layouts).toBe(2);
+  });
+
+  it('marks the page of a hidden panel as gone and keeps the history', () => {
+    const working = handleWebviewMessage(readyState(), { type: 'workerReady', roundTripMs: 3 });
+    const laidOut = handleWebviewMessage(working.state, {
+      type: 'layoutDone',
+      layoutMs: 7,
+      cached: false,
+    }).state;
+    const failed = handleWebviewMessage(laidOut, { type: 'error', message: 'x' }).state;
+    expect(hiddenPanelState(failed)).toEqual({
+      ...failed,
+      ready: false,
+      workerReady: false,
+      workerRoundTripMs: undefined,
+    });
+    expect(hiddenPanelState(failed)).toMatchObject({ open: true, layouts: 1, errors: ['x'] });
+  });
+
+  it('counts layouts and keeps the last report', () => {
+    let state = readyState();
+    state = handleWebviewMessage(state, {
+      type: 'layoutDone',
+      layoutMs: 830.4,
+      cached: false,
+      firstViewMs: 1210,
+      longTasks: [55, 61],
+    }).state;
+    const outcome = handleWebviewMessage(state, { type: 'layoutDone', layoutMs: 0, cached: true });
+    expect(outcome.state.layouts).toBe(2);
+    expect(outcome.state.lastLayout).toEqual({ layoutMs: 0, cached: true });
+    expect(outcome.log).toEqual({
+      level: 'debug',
+      message: 'Graph view: laid out from the layout cache.',
+    });
+    expect(state.lastLayout).toEqual({
+      layoutMs: 830.4,
+      cached: false,
+      firstViewMs: 1210,
+      longTasks: [55, 61],
+    });
+    expect(
+      handleWebviewMessage(readyState(), { type: 'layoutDone', layoutMs: 8.25, cached: false }).log
+        .message,
+    ).toBe('Graph view: laid out in 8.3 ms.');
+  });
+
+  it.each([
+    { type: 'openNode', nodeId: 'py:m.f', focusEditor: false },
+    { type: 'requestView', view: 'callGraph', nodeId: 'py:m.f', hops: 3 },
+    { type: 'navigate', direction: 'back' },
+    { type: 'retry' },
+    { type: 'selectInterpreter' },
+    { type: 'openDiagnostic', index: 0 },
+    { type: 'exportFile', format: 'svg', suggestedName: 'graph', data: '<svg/>' },
+    { type: 'copyText', text: 'classDiagram' },
+    { type: 'compareWithLanguageServer' },
+  ])('accepts $type without acting on it yet', (message) => {
+    const before = readyState();
+    const outcome = handleWebviewMessage(before, message);
+    expect(outcome.state).toBe(before);
+    expect(outcome.reply).toBeUndefined();
+    expect(outcome.log).toEqual({
+      level: 'debug',
+      message: `Graph view: '${message.type}' is not handled yet.`,
+    });
   });
 
   it('records a working layout worker', () => {
@@ -148,6 +251,13 @@ describe('handleWebviewMessage', () => {
     ['a missing type', { message: 'x' }, 'an object without a string type'],
     ['a negative round trip', { type: 'workerReady', roundTripMs: -1 }, 'type "workerReady"'],
     ['an oversized error', { type: 'error', message: 'x'.repeat(2001) }, 'type "error"'],
+    ['an unknown key', { type: 'ready', extra: true }, 'type "ready"'],
+    ['an openNode without an id', { type: 'openNode', focusEditor: false }, 'type "openNode"'],
+    [
+      'a layout report with a negative time',
+      { type: 'layoutDone', layoutMs: -1, cached: false },
+      'type "layoutDone"',
+    ],
     [
       'a CSP report without a directive',
       { type: 'cspViolation', blockedUri: 'x' },

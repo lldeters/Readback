@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOOT_ELEMENT_ID, parseBootData, readBootData } from '../src/bootData';
-import { WORKER_URI, bootData } from './fakes';
+import { ELK_URI, WORKER_URI, bootData } from './fakes';
 
 function documentWith(head: string): Document {
   return new DOMParser().parseFromString(
@@ -15,18 +15,20 @@ describe('readBootData', () => {
     const document = documentWith(
       `<meta id="${BOOT_ELEMENT_ID}" data-boot="{&quot;view&quot;:&quot;graph&quot;,` +
         `&quot;locale&quot;:&quot;de&quot;,&quot;l10nBundle&quot;:{&quot;&lt;/script&gt;&quot;:` +
-        `&quot;&#39;&amp;&quot;},&quot;workerUri&quot;:&quot;${WORKER_URI}&quot;}">`,
+        `&quot;&#39;&amp;&quot;},&quot;workerUri&quot;:&quot;${WORKER_URI}&quot;,` +
+        `&quot;elkUri&quot;:&quot;${ELK_URI}&quot;,&quot;testMode&quot;:true}">`,
     );
     expect(readBootData(document)).toEqual({
       ok: true,
-      data: bootData({ locale: 'de', l10nBundle: { '</script>': "'&" } }),
+      data: bootData({ locale: 'de', l10nBundle: { '</script>': "'&" }, testMode: true }),
     });
   });
 
   it('treats a missing bundle as English', () => {
     const document = documentWith(
       `<meta id="${BOOT_ELEMENT_ID}" data-boot="{&quot;view&quot;:&quot;graph&quot;,` +
-        `&quot;locale&quot;:&quot;en&quot;,&quot;workerUri&quot;:&quot;${WORKER_URI}&quot;}">`,
+        `&quot;locale&quot;:&quot;en&quot;,&quot;workerUri&quot;:&quot;${WORKER_URI}&quot;,` +
+        `&quot;elkUri&quot;:&quot;${ELK_URI}&quot;,&quot;testMode&quot;:false}">`,
     );
     const result = readBootData(document);
     expect(result).toEqual({ ok: true, data: bootData() });
@@ -73,6 +75,8 @@ describe('parseBootData', () => {
     ],
     ['no worker URI', { ...bootData(), workerUri: undefined }, 'the worker URI is missing'],
     ['an empty worker URI', { ...bootData(), workerUri: '' }, 'the worker URI is missing'],
+    ['no elkjs URI', { ...bootData(), elkUri: undefined }, 'the elkjs URI is missing'],
+    ['a numeric testMode', { ...bootData(), testMode: 1 }, 'testMode is not a boolean'],
   ])('rejects %s', (_name, value, reason) => {
     expect(parseBootData(value)).toEqual({ ok: false, reason });
   });
