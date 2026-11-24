@@ -17,6 +17,15 @@ import pytest  # noqa: E402
 import support  # noqa: E402
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        support.SNAPSHOT_UPDATE_OPTION,
+        action="store_true",
+        default=False,
+        help="write the JSON snapshots in tests/snapshots/ instead of comparing with them",
+    )
+
+
 @pytest.fixture(autouse=True)
 def _restore_logging() -> Iterator[None]:
     """Engines under test change the root log level and may install handlers; undo that."""
@@ -62,6 +71,14 @@ def protocol_schema() -> dict[str, Any]:
 def graph_schema() -> dict[str, Any]:
     schema: dict[str, Any] = support.load_json(support.GRAPH_SCHEMA)
     return schema
+
+
+@pytest.fixture
+def snapshot(request: pytest.FixtureRequest, graph_schema: dict[str, Any]) -> support.Snapshot:
+    """Compares results with tests/snapshots/<test module>/<name>.json (support.Snapshot)."""
+    update = bool(request.config.getoption(support.SNAPSHOT_UPDATE_OPTION))
+    directory = support.SNAPSHOT_DIR / request.path.stem
+    return support.Snapshot(directory, schema=graph_schema, update=update)
 
 
 @pytest.fixture(scope="session")

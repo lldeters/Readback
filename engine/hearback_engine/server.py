@@ -15,7 +15,16 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, NoReturn
 
-from . import ENGINE_VERSION, PROTOCOL_VERSION, SCHEMA_VERSION, logs, rpc, runtime_info, sandbox
+from . import (
+    ENGINE_VERSION,
+    PROTOCOL_VERSION,
+    SCHEMA_VERSION,
+    analysis,
+    logs,
+    rpc,
+    runtime_info,
+    sandbox,
+)
 from . import validation as check
 from .protocol import (
     FATAL_PREFIX,
@@ -56,6 +65,9 @@ class Engine:
         self.methods.add_request(Method.INITIALIZE, self._initialize)
         self.methods.add_request(Method.PING, self._ping)
         self.methods.add_request(Method.SHUTDOWN, self._shutdown)
+        # The analysis requests follow the engine/* requests (ADR 012); their code loads lazily.
+        self.session = analysis.Session(self)
+        analysis.register(self.methods, self.session)
         self.methods.add_notification(Method.EXIT, self._exit)
         self.methods.add_notification(Method.SET_LOG_LEVEL, self._set_log_level)
         self._connection = rpc.Connection(
@@ -65,10 +77,11 @@ class Engine:
         self._vendor_dir = vendor_dir
         self._initialized = False
         self._shutdown_requested = False
-        # Kept from engine/initialize for the analyses of later phases.
+        # Kept from engine/initialize for the analyses (analysis.Settings).
         self.client: ClientInfo | None = None
         self.workspace_trusted = False
         self.locale: str | None = None
+        self.storage_directory: str | None = None
 
     @property
     def reader_alive(self) -> bool:
@@ -131,6 +144,7 @@ class Engine:
         self.client = request["client"]
         self.workspace_trusted = request["workspaceTrusted"]
         self.locale = request.get("locale")
+        self.storage_directory = request.get("storageDirectory")
         log.info(
             "Initialized by %s %s (%s workspace).",
             self.client["name"],

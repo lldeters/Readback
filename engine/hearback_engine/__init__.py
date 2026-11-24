@@ -9,12 +9,17 @@ Modules:
     protocol      payload types and constants, mirroring the protocol schema
     validation    checks of incoming params
     graph         graph model, mirroring shared/graph-schema.json
+    analysis      registry of the analysis requests, their jobs and the shared session
+    cache         bounded in-memory caches (parsed sources by path, hash, engine version)
+    workspace     the bounded reader for files and the precedence of the host's texts
     logs          the stderr log format
     sandbox       audit hook against process creation, network and native code
     runtime_info  interpreter facts and vendored packages for engine/initialize
-    python_analysis, sql_analysis  analyses of later phases
+    python_analysis  positions, parsing, newer syntax, and the Python analyses
+    sql_analysis  SQL and dbt analyses of later phases
 
-Nothing here imports sqlglot or jedi at startup; analyses load them lazily.
+Nothing here imports sqlglot or jedi at startup, and the engine starts without any analysis
+code: the first analysis request loads it.
 """
 
 __all__ = ["ENGINE_VERSION", "MIN_PYTHON", "PROTOCOL_VERSION", "SCHEMA_VERSION"]

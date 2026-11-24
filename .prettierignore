@@ -7,6 +7,9 @@ coverage/
 node_modules/
 engine/vendor/
 engine/.venv/
+# Analysis inputs that must stay byte for byte, and the snapshots that pytest writes.
+engine/tests/fixtures/
+engine/tests/snapshots/
 package-lock.json
 l10n/bundle.l10n.json
 THIRD_PARTY_NOTICES.md
