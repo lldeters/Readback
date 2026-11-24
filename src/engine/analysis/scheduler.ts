@@ -5,9 +5,12 @@
 // - Foreground work goes first, then a tree file the user expanded, then background work.
 // - Jobs coalesce per key: a newer job drops a queued one before it is sent and cancels an
 //   in-flight one, whose late result is ignored.
-// - User-facing work arriving while background work is in flight cancels it; the background job
-//   runs again later unless it was dropped in the meantime.
+// - User-facing work arriving while background work is in flight cancels it. When the background
+//   job ends with that cancellation, it runs again later unless it was dropped in the meantime; a
+//   preempted job that timed out (the engine was killed) or crashed the engine settles with that
+//   error instead, so background work never restarts or kills the engine on its own.
 import { CancellationTokenSource, type CancellationToken } from 'vscode-jsonrpc/node';
+import { EngineRequestFailure } from '../engineConnection';
 
 /**
  * foreground: a visible panel, an explicit command, a CodeLens or tree click. expanded: a tree file
@@ -68,8 +71,18 @@ interface Entry {
 interface Active {
   readonly entry: Entry;
   readonly source: CancellationTokenSource;
-  /** Cancelled to let user-facing work go first; requeued when the run fails. */
+  /** Cancelled to let user-facing work go first; requeued if the run ends with the cancellation. */
   preempted: boolean;
+}
+
+/** Whether an error is the cancellation itself: EngineRequestFailure of kind 'cancelled'. */
+export function isCancellation(error: unknown): boolean {
+  return error instanceof EngineRequestFailure && error.kind === 'cancelled';
+}
+
+export interface SchedulerOptions {
+  /** Recognizes the error a run ends with when its token was cancelled; isCancellation by default. */
+  readonly isCancellation?: (error: unknown) => boolean;
 }
 
 export class Scheduler {
@@ -77,6 +90,11 @@ export class Scheduler {
   private active: Active | undefined;
   private sequence = 0;
   private disposed = false;
+  private readonly isCancellation: (error: unknown) => boolean;
+
+  constructor(options: SchedulerOptions = {}) {
+    this.isCancellation = options.isCancellation ?? isCancellation;
+  }
 
   schedule<T>(job: Job<T>): JobHandle<T> {
     let resolve: (outcome: JobOutcome<T>) => void = () => undefined;
@@ -228,8 +246,15 @@ export class Scheduler {
     this.active = undefined;
     active.source.dispose();
     if (!active.entry.settled) {
-      if (active.preempted && outcome.status === 'error' && !this.disposed) {
-        // Still wanted: it runs again once the user-facing work is done.
+      if (
+        active.preempted &&
+        outcome.status === 'error' &&
+        this.isCancellation(outcome.error) &&
+        !this.disposed
+      ) {
+        // Still wanted: it runs again once the user-facing work is done. Any other error, such as
+        // a timeout that got the engine killed or a crash, is its outcome: running it again would
+        // repeat the kill or the crash.
         this.enqueue(active.entry);
       } else {
         active.entry.settle(outcome);

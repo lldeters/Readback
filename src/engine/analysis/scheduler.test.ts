@@ -152,6 +152,49 @@ describe('Scheduler', () => {
     await expect(backgroundHandle.outcome).resolves.toEqual({ status: 'done', value: 'index' });
   });
 
+  it('settles preempted work that timed out or crashed instead of running it again', async () => {
+    const failures = [
+      // The engine ignored the cancellation and was killed 2 s after the deadline.
+      new EngineRequestFailure('timeout', 'timed out', undefined, undefined, true),
+      // The engine exited while answering.
+      new EngineRequestFailure('unavailable', 'The engine is not running.'),
+      // ensureStarted failed, e.g. no interpreter.
+      new Error('no interpreter'),
+    ];
+    for (const failure of failures) {
+      const scheduler = new Scheduler();
+      const background = controlled('index', 'background');
+      const handle = scheduler.schedule(background.job);
+      await settle();
+      const foreground = controlled('panel', 'foreground');
+      scheduler.schedule(foreground.job);
+      expect(background.runs[0]?.token.isCancellationRequested).toBe(true);
+      background.runs[0]?.reject(failure);
+      await expect(handle.outcome).resolves.toEqual({ status: 'error', error: failure });
+      foreground.runs[0]?.resolve('panel');
+      await settle();
+      expect(background.runs).toHaveLength(1);
+      expect(scheduler.snapshot()).toEqual({ inFlight: undefined, busy: false, queued: [] });
+    }
+  });
+
+  it('recognizes the cancellation through the given check', async () => {
+    const stopped = new Error('stopped');
+    const scheduler = new Scheduler({ isCancellation: (error) => error === stopped });
+    const background = controlled('index', 'background');
+    const handle = scheduler.schedule(background.job);
+    await settle();
+    const foreground = controlled('panel', 'foreground');
+    scheduler.schedule(foreground.job);
+    background.runs[0]?.reject(stopped);
+    await settle();
+    foreground.runs[0]?.resolve('panel');
+    await settle();
+    expect(background.runs).toHaveLength(2);
+    background.runs[1]?.resolve('index');
+    await expect(handle.outcome).resolves.toEqual({ status: 'done', value: 'index' });
+  });
+
   it('lets an expanded tree file preempt background work too, but nothing else', async () => {
     const scheduler = new Scheduler();
     const background = controlled('git', 'background');
