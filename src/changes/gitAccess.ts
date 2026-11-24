@@ -8,6 +8,13 @@
 // getConfig (read only), diffWith(ref), the state groups, getRepository and toGitUri. Never used:
 // getBranchBase (it writes .git/config), setConfig, fetch, hashObject, status() and state.refs
 // (always empty). Hearback starts no git process of its own.
+//
+// Read-only means no content, ref or configuration changes, not that .git stays untouched:
+// diffWith(ref) runs `git diff --name-status <commit>` against the working tree, and when files
+// were touched without changing their content, git refreshes their stat information in .git/index
+// and rewrites it under index.lock (measured with git 2.43, also with GIT_OPTIONAL_LOCKS=0; a
+// tree-to-tree diff such as diffBetween does not). It happens once per touch, as with git status
+// in a terminal; ChangeTracker calls diffWith only for mergeBase, once per snapshot.
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
@@ -42,7 +49,10 @@ export interface GitRepository {
   getMergeBase(ref1: string, ref2: string): Promise<string | undefined>;
   /** A local configuration value, '' when it is not set. Read only. */
   getConfig(key: string): Promise<string>;
-  /** The tracked files that differ between ref and the working tree (untracked files excluded). */
+  /**
+   * The tracked files that differ between ref and the working tree (untracked files excluded).
+   * May refresh the stat information in .git/index (see the header).
+   */
   diffWith(ref: string): Promise<Change[]>;
 }
 

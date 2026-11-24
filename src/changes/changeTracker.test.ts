@@ -358,6 +358,52 @@ describe('snapshots', () => {
     expect(repo.calls).toContain(`diffWith ${MERGE_BASE.slice(0, 7)}`);
   });
 
+  it('resolves the merge base once per HEAD and settings, again on refresh', async () => {
+    const repo = repository();
+    repo.mergeBases.set('origin/HEAD', MERGE_BASE);
+    const { tracker, settings } = setup({ repositories: [repo] });
+    settings.set('/repo', { base: 'mergeBase', mainBranch: '' });
+    await settle(tracker);
+    const count = (prefix: string) => repo.calls.filter((call) => call.startsWith(prefix)).length;
+    expect([count('config'), count('merge-base'), count('diffWith')]).toEqual([1, 1, 1]);
+    // Every git status recomputes the changes, but not the base.
+    for (let index = 0; index < 3; index++) {
+      repo.diff = [change(Status.MODIFIED, `/repo/m${String(index)}.py`)];
+      repo.changed();
+      await settle(tracker);
+    }
+    expect([count('config'), count('merge-base'), count('diffWith')]).toEqual([1, 1, 4]);
+    // A commit moves HEAD: the base is resolved again.
+    repo.head('3'.repeat(40));
+    repo.changed();
+    await settle(tracker);
+    expect([count('config'), count('merge-base')]).toEqual([2, 2]);
+    tracker.refresh();
+    await settle(tracker);
+    expect([count('config'), count('merge-base')]).toEqual([3, 3]);
+  });
+
+  it('keeps a base problem until HEAD, the settings or a refresh change it', async () => {
+    const repo = repository();
+    const { tracker, settings } = setup({ repositories: [repo] });
+    settings.set('/repo', { base: 'mergeBase', mainBranch: 'trunk' });
+    await settle(tracker);
+    const lookups = () => repo.calls.filter((call) => call.startsWith('merge-base')).length;
+    expect(lookups()).toBe(1);
+    repo.changed();
+    await settle(tracker);
+    expect(lookups()).toBe(1);
+    // The branch appears, e.g. after a fetch; Refresh Changes picks it up.
+    repo.mergeBases.set('trunk', MERGE_BASE);
+    tracker.refresh();
+    await settle(tracker);
+    expect(lookups()).toBe(2);
+    expect(tracker.state().repositories[0]?.base).toEqual({
+      status: 'resolved',
+      base: { kind: 'mergeBase', revision: MERGE_BASE, mainBranch: 'trunk', source: 'setting' },
+    });
+  });
+
   it('recomputes when hearback.diff changes, without a reload (P1-039)', async () => {
     const repo = repository();
     repo.mergeBases.set('main', MERGE_BASE);

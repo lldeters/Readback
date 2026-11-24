@@ -3,9 +3,11 @@
 // request), never in activate(). A repository is followed only once the Git API is initialized,
 // and gets its first snapshot once Git reports a HEAD. After that, every change event of the
 // repository recomputes its snapshot 500 ms after the last one, and onDidChange fires only when
-// a snapshot differs. Base texts come from Repository.show and are cached by (revision, path).
-// A comparison reads them in a fixed order, a few at a time, and stops once its budget is spent,
-// so a large diff never reads more than it can send; a cancelled request stops reading.
+// a snapshot differs. Against the merge base, the base is resolved once per HEAD and settings,
+// so a snapshot then only runs diffWith. Base texts come from Repository.show and are cached by
+// (revision, path). A comparison reads them in a fixed order, a few at a time, and stops once its
+// budget is spent, so a large diff never reads more than it can send; a cancelled request stops
+// reading.
 // vscode-free: Git comes in through GitSource (gitAccess.ts), the settings through a callback
 // that reads them per repository root.
 import { stat } from 'node:fs/promises';
@@ -166,6 +168,12 @@ interface Tracked {
   computing: boolean;
   /** Counts the requests to compute; one that arrives during a computation repeats it. */
   requests: number;
+  /**
+   * The merge base resolved for a HEAD and settings (key), reused until either changes or the
+   * user refreshes: resolving runs git config and up to six git merge-base processes, each with
+   * Source Control progress.
+   */
+  resolved: { readonly key: string; readonly resolution: BaseResolution } | undefined;
 }
 
 /** A base text as read: its text, oversized when it exceeds ENGINE_FILE_LIMIT, undefined if none. */
@@ -578,6 +586,8 @@ export class ChangeTracker {
       void this.acquire();
     }
     for (const tracked of this.tracked.values()) {
+      // A main branch may have appeared or moved: resolve the merge base again.
+      tracked.resolved = undefined;
       this.schedule(tracked, 0);
     }
   }
@@ -931,6 +941,7 @@ export class ChangeTracker {
       timer: undefined,
       computing: false,
       requests: 0,
+      resolved: undefined,
     };
     tracked.subscription = repository.state.onDidChange(() => {
       this.schedule(tracked, this.debounceMs);
@@ -1026,7 +1037,7 @@ export class ChangeTracker {
     if (head === undefined) {
       return { root, settings, changes: [] };
     }
-    const base = await resolveBase(repository, head, settings);
+    const base = await this.baseOf(tracked, head, settings);
     if (base.status !== 'resolved') {
       return { root, settings, head: headState(head), base, changes: [] };
     }
@@ -1040,6 +1051,28 @@ export class ChangeTracker {
             this.platform,
           );
     return { root, settings, head: headState(head), base, changes };
+  }
+
+  /**
+   * The diff base of a repository. HEAD needs no git call; a merge base is resolved once per HEAD
+   * (commit and branch) and settings, so later git status runs only diff against it. A main
+   * branch that moves or appears without a change of HEAD is picked up on refresh().
+   */
+  private async baseOf(
+    tracked: Tracked,
+    head: NonNullable<GitRepository['state']['HEAD']>,
+    settings: ChangeSettings,
+  ): Promise<BaseResolution> {
+    if (settings.base === 'HEAD') {
+      return resolveBase(tracked.repository, head, settings);
+    }
+    const key = JSON.stringify([head.commit ?? '', head.name ?? '', settings.mainBranch]);
+    if (tracked.resolved?.key === key) {
+      return tracked.resolved.resolution;
+    }
+    const resolution = await resolveBase(tracked.repository, head, settings);
+    tracked.resolved = { key, resolution };
+    return resolution;
   }
 
   private setStatus(status: TrackerStatus): void {
