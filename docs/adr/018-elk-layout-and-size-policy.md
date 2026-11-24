@@ -25,7 +25,10 @@ The research for the Phase 1 plan and the measurements of this work package foun
 - ELK does not recognize arrays from another JavaScript realm (seen when a Node `vm` context ran
   the blob), so a graph must come from the realm that runs ELK. Worker messages are structured
   clones made in the worker, so the real worker is not affected.
-- ELK ignores unknown option ids and enum values without a warning.
+- ELK ignores unknown option ids and enum values without a warning. It reads a node option such as
+  `layered.edgeRouting.selfLoopDistribution` only from the node itself, so on the root it changes
+  nothing, and that option acts only on free ports: with `EQUALLY` on the root, or on cards with
+  `FIXED_POS` ports, no layout changed. ELK's default layering is network simplex.
 - In Chromium, the task that delivers a message begins before its handler can read the clock, and
   `requestAnimationFrame` callbacks run before the frame's style, layout and paint, in the same
   task. In the production page, a 148 ms rendering task and a 302 ms receiving task were missing
@@ -93,16 +96,20 @@ page reports it to the host like its own.
 
 **Layout options (`webview/src/graph/elk/options.ts`).** Base: layered, orthogonal edges,
 `spacing.nodeNode` 24, `layered.spacing.nodeNodeBetweenLayers` 48 and `BRANDES_KOEPF` node
-placement; NETWORK_SIMPLEX is never used. Per view: class anatomy `UP` with self-loops `EQUALLY`
-distributed, call graph `RIGHT`, control flow `DOWN` with `DEPTH_FIRST` cycle breaking, module graph
-`RIGHT`; class anatomy, call graph and control flow keep the input's model order
-(`NODES_AND_EDGES`), which the builders make deterministic. The fast variant
-(`layered.thoroughness` 1, greedy switch `OFF`) applies when an estimate counts more than 100
-boxes, 150 ports or 300 edges at any level of the hierarchy. Nested package boxes use
-`INCLUDE_CHILDREN` with `ROOT` coordinates and are only built up to 100 boxes. Tests check every
-option id against `knownLayoutOptions()` and every enum value against the shipped
-`elk.bundled.js`. `buildGeneric.ts` lays any document out flat (one box per node, no ports) until
-the view builders exist, and leaves out entries ELK would reject.
+placement; NETWORK_SIMPLEX node placement is never used, while layering keeps ELK's default,
+network simplex, which the measured times include. Per view: class anatomy `UP`, call graph
+`RIGHT`, control flow `DOWN` with `DEPTH_FIRST` cycle breaking, module graph `RIGHT`; class
+anatomy, call graph and control flow keep the input's model order (`NODES_AND_EDGES`), which the
+builders make deterministic. No self-loop option is set: an edge between two rows of a class card
+runs between their fixed ports. The fast variant (`layered.thoroughness` 1, greedy switch `OFF`)
+applies when an estimate counts more than 100 boxes, 150 ports or 300 edges at any level of the
+hierarchy. Nested package boxes use `INCLUDE_CHILDREN` with `ROOT` coordinates and are only built
+up to 100 boxes. Tests check that every option id is one that `knownLayoutOptions()` lists for
+parents, since the options sit on the root; that every enum value other than ELK's default changes
+a small layout, which a value on the wrong option or a misspelled one would not; and that every
+enum value is a string of the shipped `elk.bundled.js`, which also covers the defaults.
+`buildGeneric.ts` lays any document out flat (one box per node, no ports) until the view builders
+exist, and leaves out entries ELK would reject.
 
 **Size policy (D12).** `hearback.graph.maxNodes` (default 300) counts visible GraphDocument nodes,
 member rows included. Above it the webview collapses groups, deepest and largest first, and keeps
@@ -197,8 +204,15 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
 - The layout pipeline outside React (`graphLayoutController.ts`, which bootstrap assembles) and the
   long-task recorder (`longTasks.ts`) are new modules; the React rules of the lint setup forbid
   setting state in effects and reading refs while rendering.
-- The enum-value check sits in `test/repo/workerBundle.test.ts`, which can read files; the webview
-  project cannot read files outside the workspace root in every checkout.
+- The check of the enum values' spelling sits in `test/repo/workerBundle.test.ts`, which can read
+  files; the webview project cannot read files outside the workspace root in every checkout.
+- The plan's "NETWORK_SIMPLEX is never used" (D12) refers to node placement, which the research
+  measured. ELK's default layering is network simplex as well; it stays, and the measured times
+  include it.
+- The plan gives the class anatomy "self-loops EQUALLY distributed" next to `FIXED_POS` row ports
+  (WP20). ELK reads `selfLoopDistribution` only from the node itself and applies it only to free
+  ports, so the value on the root changed no layout; it is left out, and the builders need no
+  self-loop option for cards with fixed ports.
 - The report-only corpus runs once per round instead of five times (about 5 s each).
 
 ## Consequences

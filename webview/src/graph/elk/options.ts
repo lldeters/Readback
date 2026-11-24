@@ -1,13 +1,15 @@
 // ELK layered options for Hearback's graphs (ADR 018, D12): one base, additions per view, and a
 // fast variant that applies when an estimate of the layout cost is high. The view builders
-// (buildGeneric.ts until the view builders exist) put the result on the root of the ELK graph.
+// (buildGeneric.ts until the view builders exist) put the result on the root of the ELK graph, so
+// every option here must be one that ELK reads from a parent (options.test.ts checks that).
 import type { ElkNode, LayoutOptions } from 'elkjs/lib/elk-api';
 import type { ViewKind } from '../../../../src/shared/generated/graph';
 
 /**
  * Every layout: layered with orthogonal edges, 24 px between nodes and 48 px between layers.
- * Node placement stays BRANDES_KOEPF, ELK's default: NETWORK_SIMPLEX took 3.1–3.9 s instead of
- * about 0.7 s on 300-node call graphs and control flows.
+ * Node placement stays BRANDES_KOEPF, ELK's default: NETWORK_SIMPLEX node placement took
+ * 3.1–3.9 s instead of about 0.7 s on 300-node call graphs and control flows. Layering keeps
+ * ELK's default, network simplex layering, which those times include.
  */
 export const BASE_LAYOUT_OPTIONS: Readonly<LayoutOptions> = Object.freeze({
   'elk.algorithm': 'layered',
@@ -18,16 +20,17 @@ export const BASE_LAYOUT_OPTIONS: Readonly<LayoutOptions> = Object.freeze({
 });
 
 /**
- * What each view adds. Class anatomy: base classes on top (inherits edges point up) and
- * self-loops between rows of one card spread over its sides. Control flow: top to bottom, with
- * loops broken depth first. Every view keeps the model order of the input, which the builders
- * make deterministic.
+ * What each view adds. Class anatomy: base classes on top (inherits edges point up). An edge
+ * between two rows of one card runs between their fixed ports, so no self-loop option applies:
+ * ELK reads selfLoopDistribution from each node, not from the root, and only for free ports.
+ * Control flow: top to bottom, with loops broken depth first. Class anatomy, state matrix, call
+ * graph and control flow keep the model order of the input, which the builders make
+ * deterministic.
  */
 export const VIEW_LAYOUT_OPTIONS: Readonly<Record<ViewKind, Readonly<LayoutOptions>>> =
   Object.freeze({
     classAnatomy: {
       'elk.direction': 'UP',
-      'elk.layered.edgeRouting.selfLoopDistribution': 'EQUALLY',
       'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
     },
     stateMatrix: {

@@ -246,6 +246,8 @@ describe('ELK options', () => {
   it('use only enum values that elk.bundled.js defines', () => {
     // ELK falls back to the default for an unknown value without a warning, so a misspelled value
     // would silently change the layout. GWT keeps enum constant names as string literals.
+    // webview/test/options.test.ts checks that every value other than ELK's default changes a
+    // layout; only this check covers the spelling of the defaults, which a layout cannot tell.
     const views = Object.keys(VIEW_LAYOUT_OPTIONS) as ViewKind[];
     const optionSets = [
       ...views.map((view) => layoutOptionsFor(view, { boxes: 1000, ports: 0, edges: 0 })),
