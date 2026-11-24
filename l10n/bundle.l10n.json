@@ -37,7 +37,7 @@
   "The symbol {symbol} was not found.": "The symbol {symbol} was not found.",
   "Jedi failed, so the call graph is built without it: {detail}": "Jedi failed, so the call graph is built without it: {detail}",
   "Jedi's time budget of {budgetMs} ms ran out; {skipped} call sites stay unresolved.": "Jedi's time budget of {budgetMs} ms ran out; {skipped} call sites stay unresolved.",
-  "Change information is missing for {files} changed files.": "Change information is missing for {files} changed files.",
+  "Change information is missing for {files} files.": "Change information is missing for {files} files.",
   "Change detection is unavailable: {reason}.": "Change detection is unavailable: {reason}.",
   "The target is looked up at run time with {function}.": "The target is looked up at run time with {function}.",
   "The target is the result of a subscript.": "The target is the result of a subscript.",

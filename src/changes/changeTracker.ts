@@ -9,6 +9,7 @@
 // vscode-free: Git comes in through GitSource (gitAccess.ts), the settings through a callback
 // that reads them per repository root.
 import { stat } from 'node:fs/promises';
+import { posix, win32 } from 'node:path';
 import type { Uri } from 'vscode';
 import { Emitter, type CancellationToken, type Event } from 'vscode-jsonrpc/node';
 import {
@@ -388,7 +389,13 @@ export class ChangeTracker {
         ),
       };
     }
-    const snapshot = this.tracked.get(pathKey(repository.rootUri.fsPath, this.platform))?.snapshot;
+    const root = repository.rootUri.fsPath;
+    if (await this.inUnopenedRepository(root, file)) {
+      // A repository nested in the open one, which the Git extension did not open: the outer
+      // repository knows nothing about its files.
+      return { kind: 'unavailable', reason: 'notOpened' };
+    }
+    const snapshot = this.tracked.get(pathKey(root, this.platform))?.snapshot;
     return snapshot === undefined ? { kind: 'pending' } : { kind: 'repository', snapshot };
   }
 
@@ -458,6 +465,8 @@ export class ChangeTracker {
    * changes and revisions. The bases are read in a fixed order, PARALLEL_READS at a time; once the
    * budget is spent, the remaining changed files are listed in omittedBases without being read,
    * and so are those whose working-tree size already exceeds what is left or the engine's limit.
+   * The files of a nested repository without a resolved base, or of one the Git extension did not
+   * open, are in omittedBases as well: whether they changed is unknown.
    */
   async comparison(
     folder: string,
@@ -478,17 +487,10 @@ export class ChangeTracker {
     }
     const key = (file: string) => pathKey(file, this.platform);
     const spelled = new Map(files.map((file) => [key(file), file]));
-    const inside = (root: string, file: string) => {
-      const prefix = key(root);
-      const candidate = key(file);
-      return candidate.startsWith(
-        prefix.endsWith(this.separator()) ? prefix : prefix + this.separator(),
-      );
-    };
     const snapshots = this.state().repositories.filter(
       (snapshot) =>
         snapshot.base?.status === 'resolved' &&
-        (snapshot === primary || inside(folder, snapshot.root)),
+        (snapshot === primary || this.below(folder, snapshot.root)),
     );
     const jobs: BaseJob[] = [];
     const covered = new Set<string>();
@@ -522,23 +524,25 @@ export class ChangeTracker {
         continue;
       }
       const owner = snapshots
-        .filter((snapshot) => inside(snapshot.root, file))
+        .filter((snapshot) => this.below(snapshot.root, file))
         .sort((a, b) => b.root.length - a.root.length)[0];
       if (owner?.base?.status === 'resolved') {
         covered.add(key(file));
         jobs.push({ file, root: owner.root, revision: owner.base.base.revision });
       }
     }
+    const unknown = await this.filesWithoutBase(primary, files);
     const read = await this.readBases(jobs, options.budget ?? MAX_BASE_BYTES, options.token);
-    if (read === undefined) {
+    if (read === undefined || options.token?.isCancellationRequested === true) {
       return { kind: 'cancelled' };
     }
+    const omitted = [...read.omitted, ...unknown].slice(0, MAX_FILES_PER_ROOT);
     return {
       kind: 'compared',
       comparison: {
         baseRevision: primary.base.base.revision,
         bases: read.bases,
-        ...(read.omitted.length > 0 ? { omittedBases: read.omitted } : {}),
+        ...(omitted.length > 0 ? { omittedBases: omitted } : {}),
       },
     };
   }
@@ -587,6 +591,69 @@ export class ChangeTracker {
 
   private separator(): string {
     return this.platform === 'win32' ? '\\' : '/';
+  }
+
+  /** Whether path lies strictly below root, compared like pathKey. */
+  private below(root: string, path: string): boolean {
+    const prefix = pathKey(root, this.platform);
+    return pathKey(path, this.platform).startsWith(
+      prefix.endsWith(this.separator()) ? prefix : prefix + this.separator(),
+    );
+  }
+
+  /**
+   * Whether path lies in a repository nested below root that the Git extension did not open: a
+   * directory between them, or path itself, holds a .git entry. known caches the answers per
+   * directory within one call.
+   */
+  private async inUnopenedRepository(
+    root: string,
+    path: string,
+    known = new Map<string, Promise<boolean>>(),
+  ): Promise<boolean> {
+    const api = this.platform === 'win32' ? win32 : posix;
+    for (let directory = path; this.below(root, directory); directory = api.dirname(directory)) {
+      const key = pathKey(directory, this.platform);
+      let answer = known.get(key);
+      if (answer === undefined) {
+        answer = this.ports.git.hasGitEntry(directory).catch(() => false);
+        known.set(key, answer);
+      }
+      if (await answer) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The files whose change status is unknown: they lie in a repository nested in the primary one
+   * whose base is not resolved (no snapshot yet, no HEAD, a base problem), or in one that the Git
+   * extension did not open.
+   */
+  private async filesWithoutBase(
+    primary: RepositorySnapshot,
+    files: readonly string[],
+  ): Promise<string[]> {
+    const repositories = [...this.tracked.values()].sort((a, b) => b.root.length - a.root.length);
+    const known = new Map<string, Promise<boolean>>();
+    const unknown = await Promise.all(
+      files.map(async (file) => {
+        const owner = repositories.find((tracked) => this.below(tracked.root, file));
+        if (owner === undefined) {
+          return false;
+        }
+        if (
+          pathKey(owner.root, this.platform) !== pathKey(primary.root, this.platform) &&
+          owner.snapshot?.base?.status !== 'resolved'
+        ) {
+          return true;
+        }
+        const api = this.platform === 'win32' ? win32 : posix;
+        return this.inUnopenedRepository(owner.root, api.dirname(file), known);
+      }),
+    );
+    return files.filter((_, index) => unknown[index] === true);
   }
 
   /**

@@ -131,7 +131,9 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
       { budgetMs, skipped },
     ),
   'changes-partial': ({ files }) =>
-    vscode.l10n.t('Change information is missing for {files} changed files.', { files }),
+    // The files are changed files whose base was left out, or files of a nested repository
+    // without a base, whose status is unknown.
+    vscode.l10n.t('Change information is missing for {files} files.', { files }),
   'git-unavailable': ({ reason }) =>
     vscode.l10n.t('Change detection is unavailable: {reason}.', {
       reason: GIT_UNAVAILABLE_REASONS[reason](),

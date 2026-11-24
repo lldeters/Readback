@@ -144,6 +144,10 @@ class FakeSource implements GitSource {
   hasGitMarker(path: string): Promise<boolean> {
     return Promise.resolve(this.markers.some((marker) => path.startsWith(`${marker}/`)));
   }
+
+  hasGitEntry(directory: string): Promise<boolean> {
+    return Promise.resolve(this.markers.includes(directory));
+  }
 }
 
 interface Setup {
@@ -688,6 +692,89 @@ describe('comparison', () => {
     await expect(tracker.comparison('/elsewhere', ['/elsewhere/a.py'], [])).resolves.toEqual({
       kind: 'unavailable',
       reason: 'noRepository',
+    });
+  });
+});
+
+describe('comparison with nested repositories', () => {
+  const NESTED = '5'.repeat(40);
+
+  async function nested(
+    prepare: (inner: FakeRepository, settings: Map<string, ChangeSettings>) => void,
+  ) {
+    const outer = repository();
+    outer.state.workingTreeChanges = [change(Status.MODIFIED, '/repo/a.py')];
+    outer.texts.set(`${SHA}:/repo/a.py`, '# a\n');
+    const inner = repository('/repo/lib', NESTED);
+    inner.state.workingTreeChanges = [change(Status.MODIFIED, '/repo/lib/util.py')];
+    inner.texts.set(`${NESTED}:/repo/lib/util.py`, '# util\n');
+    const result = setup({ repositories: [outer, inner] });
+    prepare(inner, result.settings);
+    await settle(result.tracker);
+    return result;
+  }
+
+  const files = ['/repo/a.py', '/repo/lib/clean.py', '/repo/lib/util.py'];
+
+  it('gives no status to the files of a nested repository without a resolved base', async () => {
+    const { tracker } = await nested((_, settings) => {
+      // The nested repository compares with a main branch that does not exist there.
+      settings.set('/repo/lib', { base: 'mergeBase', mainBranch: 'trunk' });
+    });
+    await expect(tracker.comparison('/repo', files, [])).resolves.toEqual({
+      kind: 'compared',
+      comparison: {
+        baseRevision: SHA,
+        bases: [{ file: '/repo/a.py', base: { revision: SHA, text: '# a\n' } }],
+        omittedBases: ['/repo/lib/clean.py', '/repo/lib/util.py'],
+      },
+    });
+  });
+
+  it('gives no status to the files of a nested repository still waiting for HEAD', async () => {
+    const { tracker } = await nested((inner) => {
+      inner.state.HEAD = undefined;
+    });
+    await expect(tracker.comparison('/repo', files, [])).resolves.toMatchObject({
+      kind: 'compared',
+      comparison: { omittedBases: ['/repo/lib/clean.py', '/repo/lib/util.py'] },
+    });
+  });
+
+  it('compares the files of a nested repository with its own base', async () => {
+    const { tracker } = await nested(() => undefined);
+    await expect(tracker.comparison('/repo', files, [])).resolves.toEqual({
+      kind: 'compared',
+      comparison: {
+        baseRevision: SHA,
+        bases: [
+          { file: '/repo/a.py', base: { revision: SHA, text: '# a\n' } },
+          { file: '/repo/lib/util.py', base: { revision: NESTED, text: '# util\n' } },
+        ],
+      },
+    });
+  });
+
+  it('gives no status to the files of a nested repository the Git extension did not open', async () => {
+    const outer = repository();
+    const { source, tracker } = setup({ repositories: [outer] });
+    source.markers.push('/repo/vendor/other');
+    await settle(tracker);
+    const inside = '/repo/vendor/other/pkg/mod.py';
+    await expect(
+      tracker.comparison('/repo', ['/repo/a.py', '/repo/vendor/x.py', inside], []),
+    ).resolves.toEqual({
+      kind: 'compared',
+      comparison: { baseRevision: SHA, bases: [], omittedBases: [inside] },
+    });
+    // A single-file view of such a file shows why it has no change status.
+    await expect(tracker.baseFor(inside, { dirty: true })).resolves.toEqual({
+      kind: 'unavailable',
+      reason: 'notOpened',
+    });
+    await expect(tracker.comparison('/repo/vendor/other', [inside], [])).resolves.toEqual({
+      kind: 'unavailable',
+      reason: 'notOpened',
     });
   });
 });

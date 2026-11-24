@@ -1,7 +1,7 @@
 // The vscode side of Git access with a mocked vscode module: how VscodeGitSource classifies what
 // vscode.extensions reports (P1-051, GitExtension.enabled false included), when it listens for
 // availability changes, and the read-only API it hands out.
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -216,6 +216,19 @@ describe('VscodeGitSource.hasGitMarker', () => {
     const source = new VscodeGitSource(nullLogger);
     await expect(source.hasGitMarker(path.join(directory, 'repo', 'pkg', 'a.py'))).resolves.toBe(
       true,
+    );
+  });
+
+  it('tells whether a directory itself holds a .git entry', async () => {
+    directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'hearback-marker-')));
+    await mkdir(path.join(directory, 'repo', '.git'), { recursive: true });
+    await mkdir(path.join(directory, 'repo', 'pkg'), { recursive: true });
+    await writeFile(path.join(directory, 'repo', 'pkg', 'a.py'), '');
+    const source = new VscodeGitSource(nullLogger);
+    await expect(source.hasGitEntry(path.join(directory, 'repo'))).resolves.toBe(true);
+    await expect(source.hasGitEntry(path.join(directory, 'repo', 'pkg'))).resolves.toBe(false);
+    await expect(source.hasGitEntry(path.join(directory, 'repo', 'pkg', 'a.py'))).resolves.toBe(
+      false,
     );
   });
 });

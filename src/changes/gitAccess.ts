@@ -9,6 +9,7 @@
 // getBranchBase (it writes .git/config), setConfig, fetch, hashObject, status() and state.refs
 // (always empty). Hearback starts no git process of its own.
 import { stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { CHANGE_SETTINGS } from '../engine/settings';
 import { errorMessage, type Logger } from '../util/log';
@@ -73,6 +74,11 @@ export interface GitSource {
   readonly onDidChangeAvailability: vscode.Event<void>;
   /** Whether a .git lies at or above path, e.g. a repository the Git extension did not open. */
   hasGitMarker(path: string): Promise<boolean>;
+  /**
+   * Whether directory itself holds a .git entry (a directory, or a file for worktrees and
+   * submodules), e.g. a repository nested in an open one; false for a file. Nothing is read.
+   */
+  hasGitEntry(directory: string): Promise<boolean>;
 }
 
 function narrow(api: API): GitApi {
@@ -149,6 +155,10 @@ export class VscodeGitSource implements GitSource, vscode.Disposable {
 
   hasGitMarker(path: string): Promise<boolean> {
     return findGitMarker(path, exists).then((directory) => directory !== undefined);
+  }
+
+  hasGitEntry(directory: string): Promise<boolean> {
+    return exists(join(directory, '.git'));
   }
 
   dispose(): void {
