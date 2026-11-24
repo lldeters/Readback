@@ -7,10 +7,10 @@ coverage/
 node_modules/
 engine/vendor/
 engine/.venv/
-# A copy of the Git extension's API types that keeps upstream's formatting.
-src/changes/git.d.ts
 package-lock.json
 l10n/bundle.l10n.json
 THIRD_PARTY_NOTICES.md
 *.vsix
 .claude/worktrees/
+# A copy of the Git extension's API types that keeps upstream's formatting.
+src/changes/git.d.ts
