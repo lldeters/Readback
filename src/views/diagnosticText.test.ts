@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { RulesFileProblem } from '../engine/analysis/rulesFile';
 import type {
+  BaseUnavailableArgs,
   DiagnosticArgsByCode,
   DiagnosticCode,
   GitUnavailableReason,
@@ -25,6 +26,7 @@ vi.mock('vscode', async () => {
 });
 
 const {
+  baseUnavailableText,
   diagnosticText,
   gitUnavailableReasonText,
   newerSyntaxFeatureText,
@@ -52,6 +54,8 @@ const DIAGNOSTIC_ARGS: { readonly [C in DiagnosticCode]: DiagnosticArgsByCode[C]
   'jedi-budget-exceeded': { budgetMs: 1500, skipped: 7 },
   'changes-partial': { files: 3 },
   'git-unavailable': { reason: 'untrusted' },
+  'base-unavailable': { reason: 'mainBranchNotFound', mainBranch: 'trunk' },
+  'files-capped': { root: '/ws', limit: 5000, total: 7200 },
 };
 
 const UNRESOLVED_ARGS: { readonly [C in UnresolvedReasonCode]: UnresolvedArgsByCode[C] } = {
@@ -82,6 +86,13 @@ const NEWER_SYNTAX: readonly NewerSyntaxFeature[] = Object.keys({
   'lazy-imports': true,
   'comprehension-unpacking': true,
 } satisfies Record<NewerSyntaxFeature, true>) as NewerSyntaxFeature[];
+/** One example per reason of base-unavailable, with the value that the reason takes. */
+const BASE_UNAVAILABLE: readonly BaseUnavailableArgs[] = [
+  { reason: 'noCommit' },
+  { reason: 'invalidMainBranch', value: '-x' },
+  { reason: 'mainBranchNotFound', mainBranch: 'trunk' },
+  { reason: 'noMainBranch', candidates: ['main', 'master'] },
+];
 const UNREADABLE: readonly UnreadableReason[] = [
   'notRegular',
   'notFound',
@@ -111,7 +122,7 @@ describe('diagnosticText', () => {
       expectLocalized(text);
       for (const value of Object.values(args)) {
         // Enum args are localized, not shown as they are.
-        const codes = ['except-star', 'hard', 'notRegular', 'untrusted'];
+        const codes = ['except-star', 'hard', 'notRegular', 'untrusted', 'mainBranchNotFound'];
         if (typeof value === 'string' && !codes.includes(value)) {
           expect(text, code).toContain(value);
         }
@@ -153,6 +164,25 @@ describe('diagnosticText', () => {
     for (const reason of GIT_UNAVAILABLE) {
       expectLocalized(gitUnavailableReasonText(reason));
     }
+    for (const args of BASE_UNAVAILABLE) {
+      const text = baseUnavailableText(args);
+      expectLocalized(text);
+      expect(diagnosticText({ code: 'base-unavailable', args, message: '' })).toBe(text);
+    }
+    expect(baseUnavailableText({ reason: 'noMainBranch', candidates: ['main', 'master'] })).toBe(
+      '«Changes are not shown: none of main, master has a history in common with HEAD. Set hearback.diff.mainBranch.»',
+    );
+  });
+
+  it('says when the file search was cut off', () => {
+    const capped = { root: '/ws', limit: 5000, total: 7200 };
+    expect(diagnosticText({ code: 'files-capped', args: capped, message: '' })).toBe(
+      '«Only the first 5000 of the 7200 Python files in /ws are analyzed.»',
+    );
+    const searchLimited = { ...capped, total: 4000, searchLimited: true };
+    expect(diagnosticText({ code: 'files-capped', args: searchLimited, message: '' })).toBe(
+      '«The folder /ws holds too many files to search them all; of the 4000 Python files found, at most 5000 are analyzed.»',
+    );
   });
 
   it('has texts for the optional args', () => {
@@ -189,6 +219,14 @@ describe('diagnosticText', () => {
         message: 'This file uses except* (PEP 654).',
       }),
     ).toBe('This file uses except* (PEP 654).');
+    // A reason without its value.
+    expect(
+      diagnosticText({
+        code: 'base-unavailable',
+        args: { reason: 'mainBranchNotFound' },
+        message: 'The main branch was not found.',
+      }),
+    ).toBe('The main branch was not found.');
     expect(diagnosticText({ code: 'not-a-code' as DiagnosticCode, message: 'Fallback.' })).toBe(
       'Fallback.',
     );

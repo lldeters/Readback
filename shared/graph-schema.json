@@ -153,7 +153,7 @@
     },
     "DiagnosticCode": {
       "title": "DiagnosticCode",
-      "description": "Stable diagnostic codes; the UI localizes by code and args (DiagnosticArgsByCode) and falls back to the English message. syntax-error: the file does not parse (the last valid graph stays visible). newer-syntax: the file uses syntax newer than the engine's interpreter. base-syntax-error: the base version does not parse, so its changes cannot be computed. self-unused: a method does not use self. attribute-outside-init: an instance attribute is first assigned outside the initializers. mro-conflict: the bases allow no consistent method resolution order. duplicate-definition: a name is defined more than once in one scope. import-cycle: modules import each other in a cycle. rules-file-invalid: the side-effect rules file is invalid; the built-in rules still apply. graph-truncated: the engine reached its safety cap (meta.truncated). file-too-large: a file exceeds the size limit and was skipped. file-unreadable: a file is not a regular file or could not be read. symbol-not-found: there is no suitable symbol at the requested position. jedi-unavailable: Jedi failed, the call graph continues without it. jedi-budget-exceeded: Jedi's time budget ran out, the remaining call sites stay unresolved. changes-partial: change information is incomplete. git-unavailable: Git is not available, so there is no diff base.",
+      "description": "Stable diagnostic codes; the UI localizes by code and args (DiagnosticArgsByCode) and falls back to the English message. syntax-error: the file does not parse (the last valid graph stays visible). newer-syntax: the file uses syntax newer than the engine's interpreter. base-syntax-error: the base version does not parse, so its changes cannot be computed. self-unused: a method does not use self. attribute-outside-init: an instance attribute is first assigned outside the initializers. mro-conflict: the bases allow no consistent method resolution order. duplicate-definition: a name is defined more than once in one scope. import-cycle: modules import each other in a cycle. rules-file-invalid: the side-effect rules file is invalid; the built-in rules still apply. graph-truncated: the engine reached its safety cap (meta.truncated). file-too-large: a file exceeds the size limit and was skipped. file-unreadable: a file is not a regular file or could not be read. symbol-not-found: there is no suitable symbol at the requested position. jedi-unavailable: Jedi failed, the call graph continues without it. jedi-budget-exceeded: Jedi's time budget ran out, the remaining call sites stay unresolved. changes-partial: change information is incomplete. git-unavailable: Git is not available, so there is no diff base. base-unavailable: Git runs, but the repository gives no diff base (BaseUnavailableReason). files-capped: a workspace folder has more Python files than the host analyzes. The engine never emits git-unavailable, base-unavailable and files-capped: the host adds them to its results.",
       "type": "string",
       "enum": [
         "syntax-error",
@@ -172,7 +172,9 @@
         "jedi-unavailable",
         "jedi-budget-exceeded",
         "changes-partial",
-        "git-unavailable"
+        "git-unavailable",
+        "base-unavailable",
+        "files-capped"
       ]
     },
     "UnresolvedReasonCode": {
@@ -638,6 +640,20 @@
                 "required": ["args"],
                 "properties": { "args": { "$ref": "#/$defs/GitUnavailableArgs" } }
               }
+            },
+            {
+              "if": { "properties": { "code": { "enum": ["base-unavailable"] } } },
+              "then": {
+                "required": ["args"],
+                "properties": { "args": { "$ref": "#/$defs/BaseUnavailableArgs" } }
+              }
+            },
+            {
+              "if": { "properties": { "code": { "enum": ["files-capped"] } } },
+              "then": {
+                "required": ["args"],
+                "properties": { "args": { "$ref": "#/$defs/FilesCappedArgs" } }
+              }
             }
           ]
         }
@@ -661,7 +677,9 @@
         { "$ref": "#/$defs/SymbolNotFoundArgs" },
         { "$ref": "#/$defs/JediBudgetExceededArgs" },
         { "$ref": "#/$defs/ChangesPartialArgs" },
-        { "$ref": "#/$defs/GitUnavailableArgs" }
+        { "$ref": "#/$defs/GitUnavailableArgs" },
+        { "$ref": "#/$defs/BaseUnavailableArgs" },
+        { "$ref": "#/$defs/FilesCappedArgs" }
       ]
     },
     "DiagnosticArgsByCode": {
@@ -686,7 +704,9 @@
         "jedi-unavailable",
         "jedi-budget-exceeded",
         "changes-partial",
-        "git-unavailable"
+        "git-unavailable",
+        "base-unavailable",
+        "files-capped"
       ],
       "properties": {
         "syntax-error": { "$ref": "#/$defs/DetailArgs" },
@@ -705,7 +725,9 @@
         "jedi-unavailable": { "$ref": "#/$defs/DetailArgs" },
         "jedi-budget-exceeded": { "$ref": "#/$defs/JediBudgetExceededArgs" },
         "changes-partial": { "$ref": "#/$defs/ChangesPartialArgs" },
-        "git-unavailable": { "$ref": "#/$defs/GitUnavailableArgs" }
+        "git-unavailable": { "$ref": "#/$defs/GitUnavailableArgs" },
+        "base-unavailable": { "$ref": "#/$defs/BaseUnavailableArgs" },
+        "files-capped": { "$ref": "#/$defs/FilesCappedArgs" }
       }
     },
     "UnresolvedArgs": {
@@ -984,12 +1006,97 @@
     },
     "GitUnavailableArgs": {
       "title": "GitUnavailableArgs",
-      "description": "Args of git-unavailable.",
+      "description": "Args of git-unavailable, which only the host emits.",
       "type": "object",
       "additionalProperties": false,
       "required": ["reason"],
       "properties": {
         "reason": { "$ref": "#/$defs/GitUnavailableReason" }
+      }
+    },
+    "BaseUnavailableArgs": {
+      "title": "BaseUnavailableArgs",
+      "description": "Args of base-unavailable, which only the host emits. Each reason takes exactly its value: value for invalidMainBranch, mainBranch for mainBranchNotFound and candidates for noMainBranch. The values come from the settings and from Git as the host shows them: on one line, cut after 80 characters with an ellipsis.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reason"],
+      "properties": {
+        "reason": { "$ref": "#/$defs/BaseUnavailableReason" },
+        "value": {
+          "description": "invalidMainBranch: the value of hearback.diff.mainBranch.",
+          "type": "string",
+          "minLength": 1
+        },
+        "mainBranch": {
+          "description": "mainBranchNotFound: the main branch that hearback.diff.mainBranch names.",
+          "type": "string",
+          "minLength": 1
+        },
+        "candidates": {
+          "description": "noMainBranch: the branches that the detection tried, in order.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      },
+      "dependentSchemas": {
+        "reason": {
+          "description": "Requires the value of the reason and rejects the values of the others. Applies to every instance, because reason is required.",
+          "allOf": [
+            {
+              "if": { "properties": { "reason": { "enum": ["noCommit"] } } },
+              "then": { "properties": { "value": false, "mainBranch": false, "candidates": false } }
+            },
+            {
+              "if": { "properties": { "reason": { "enum": ["invalidMainBranch"] } } },
+              "then": {
+                "required": ["value"],
+                "properties": { "value": true, "mainBranch": false, "candidates": false }
+              }
+            },
+            {
+              "if": { "properties": { "reason": { "enum": ["mainBranchNotFound"] } } },
+              "then": {
+                "required": ["mainBranch"],
+                "properties": { "value": false, "mainBranch": true, "candidates": false }
+              }
+            },
+            {
+              "if": { "properties": { "reason": { "enum": ["noMainBranch"] } } },
+              "then": {
+                "required": ["candidates"],
+                "properties": { "value": false, "mainBranch": false, "candidates": true }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "FilesCappedArgs": {
+      "title": "FilesCappedArgs",
+      "description": "Args of files-capped, which only the host emits: the views and the index leave out the folder's files beyond the limit.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["root", "limit", "total"],
+      "properties": {
+        "root": {
+          "description": "Absolute path of the workspace folder.",
+          "type": "string",
+          "minLength": 1
+        },
+        "limit": {
+          "description": "The most Python files that the host analyzes per workspace folder.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "total": {
+          "description": "The number of the folder's Python files that the host would analyze without the limit; a lower bound when searchLimited is true.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "searchLimited": {
+          "description": "True when the file search stopped at its own result limit, so the folder may hold more Python files than total.",
+          "type": "boolean"
+        }
       }
     },
     "DynamicCallArgs": {
@@ -1147,6 +1254,12 @@
         "noRepository",
         "notOpened"
       ]
+    },
+    "BaseUnavailableReason": {
+      "title": "BaseUnavailableReason",
+      "description": "Why a repository gives no diff base although Git runs. noCommit: HEAD has no commit yet. invalidMainBranch: hearback.diff.mainBranch is not a valid branch name. mainBranchNotFound: the main branch that hearback.diff.mainBranch names does not exist or shares no history with HEAD. noMainBranch: no candidate of the main-branch detection shares history with HEAD.",
+      "type": "string",
+      "enum": ["noCommit", "invalidMainBranch", "mainBranchNotFound", "noMainBranch"]
     },
     "Meta": {
       "title": "Meta",

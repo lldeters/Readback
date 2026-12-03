@@ -1,15 +1,17 @@
 // P1-039 and P1-040: the base chain, the validation of hearback.diff.mainBranch and the messages
 // of a missing base. The repository is a fake of the two read-only calls the resolver makes.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { DEFAULT_CHANGE_SETTINGS, type ChangeSettings } from '../engine/settings';
+import type { BaseUnavailableReason } from '../shared/generated/graph';
 import {
   branchNameProblem,
   DEFAULT_MAIN_BRANCHES,
   MAX_BRANCH_NAME_LENGTH,
   resolveBase,
+  type BaseProblem,
   type BaseRepository,
 } from './baseResolver';
-import { describeBaseProblem, shownValue } from './changeText';
+import { baseUnavailableArgs, describeBaseProblem, shownValue } from './changeText';
 
 const HEAD_COMMIT = 'a'.repeat(40);
 
@@ -226,6 +228,24 @@ describe('describeBaseProblem', () => {
     expect(describeBaseProblem({ kind: 'noMainBranch', candidates: ['main', 'master'] })).toBe(
       'Changes are not shown: none of main, master has a history in common with HEAD. Set hearback.diff.mainBranch.',
     );
+  });
+
+  it('builds the args of base-unavailable with the values as shown', () => {
+    // The problems are the reasons of the host's base-unavailable diagnostic.
+    expectTypeOf<BaseProblem['kind']>().toEqualTypeOf<BaseUnavailableReason>();
+    expect(baseUnavailableArgs({ kind: 'noCommit' })).toEqual({ reason: 'noCommit' });
+    expect(
+      baseUnavailableArgs({ kind: 'invalidMainBranch', value: 'a\nb', reason: 'characters' }),
+    ).toEqual({ reason: 'invalidMainBranch', value: 'a b' });
+    expect(baseUnavailableArgs({ kind: 'mainBranchNotFound', mainBranch: 'trunk' })).toEqual({
+      reason: 'mainBranchNotFound',
+      mainBranch: 'trunk',
+    });
+    const long = 'x'.repeat(100);
+    expect(baseUnavailableArgs({ kind: 'noMainBranch', candidates: ['main', long] })).toEqual({
+      reason: 'noMainBranch',
+      candidates: ['main', `${'x'.repeat(80)}…`],
+    });
   });
 
   it('shows a value from the settings as one short line', () => {

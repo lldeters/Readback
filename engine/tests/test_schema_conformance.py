@@ -338,6 +338,22 @@ def test_args_are_rejected_unless_they_match_the_def_of_their_code(
     rules = {"path": "/w/hearback-rules.json", "detail": "rules[2].category is unknown"}
     assert diagnostic("rules-file-invalid", args={**rules, "rule": 2})
     assert not diagnostic("rules-file-invalid", args={**rules, "rule": -1})
+    # The host's codes: base-unavailable takes exactly the value of its reason.
+    assert diagnostic("base-unavailable", args={"reason": "noCommit"})
+    assert not diagnostic("base-unavailable", args={"reason": "noCommit", "value": "-x"})
+    assert diagnostic("base-unavailable", args={"reason": "invalidMainBranch", "value": "-x"})
+    assert not diagnostic("base-unavailable", args={"reason": "invalidMainBranch"})
+    assert diagnostic("base-unavailable", args={"reason": "mainBranchNotFound", "mainBranch": "t"})
+    assert not diagnostic("base-unavailable", args={"reason": "mainBranchNotFound", "value": "t"})
+    detection = {"reason": "noMainBranch", "candidates": ["origin/HEAD", "main"]}
+    assert diagnostic("base-unavailable", args=detection)
+    assert not diagnostic("base-unavailable", args={**detection, "mainBranch": "main"})
+    assert not diagnostic("base-unavailable", args={"reason": "gitMissing"})
+    capped = {"root": "/w", "limit": 5000, "total": 7200}
+    assert diagnostic("files-capped", args=capped)
+    assert diagnostic("files-capped", args={**capped, "total": 4000, "searchLimited": True})
+    assert not diagnostic("files-capped", args={"root": "/w", "limit": 5000})
+    assert not diagnostic("files-capped", args={**capped, "limit": 0})
     assert unresolved({"props": {"reasonCode": "subscript-call"}})
     assert not unresolved({"props": {"reasonCode": "subscript-call", "args": {"name": "x"}}})
     receiver = {"receiver": "c", "method": "get"}

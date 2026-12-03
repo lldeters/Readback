@@ -158,6 +158,20 @@ describe('graph schema', () => {
     const unreadable = { code: 'file-unreadable', args: { reason: 'notRegular' } };
     expect(validateGraph(withDiagnostic({ ...unreadable, file: '/w/fifo.py' }))).toBe(true);
     expect(validateGraph(withDiagnostic({ ...unreadable, args: { reason: 'gone' } }))).toBe(false);
+    // The host's base-unavailable takes exactly the value of its reason.
+    const notFound = { reason: 'mainBranchNotFound', mainBranch: 'trunk' };
+    expect(
+      validateGraph(withDiagnostic({ code: 'base-unavailable', args: notFound })),
+      JSON.stringify(validateGraph.errors),
+    ).toBe(true);
+    const wrongValue = { reason: 'mainBranchNotFound', value: 'trunk' };
+    expect(validateGraph(withDiagnostic({ code: 'base-unavailable', args: wrongValue }))).toBe(
+      false,
+    );
+    const noCommit = { reason: 'noCommit', candidates: ['main'] };
+    expect(validateGraph(withDiagnostic({ code: 'base-unavailable', args: noCommit }))).toBe(false);
+    const capped = { root: '/w', limit: 5000, total: 7200, searchLimited: true };
+    expect(validateGraph(withDiagnostic({ code: 'files-capped', args: capped }))).toBe(true);
     const unresolved = (props: JsonObject): JsonObject =>
       documentWith(nodeOf('unresolved', props, { reason: 'why' }));
     const receiver = { receiver: 'c', method: 'get' };

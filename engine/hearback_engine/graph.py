@@ -121,7 +121,10 @@ DiagnosticCode = Literal[
     "jedi-unavailable",
     "jedi-budget-exceeded",
     "changes-partial",
+    # The host's codes; the engine never emits them.
     "git-unavailable",
+    "base-unavailable",
+    "files-capped",
 ]
 
 UnresolvedReasonCode = Literal[
@@ -193,6 +196,9 @@ NewerSyntaxFeature = Literal[
 UnreadableReason = Literal["notRegular", "notFound", "accessDenied", "decodeFailed", "readFailed"]
 GitUnavailableReason = Literal[
     "untrusted", "extensionDisabled", "gitDisabled", "gitMissing", "noRepository", "notOpened"
+]
+BaseUnavailableReason = Literal[
+    "noCommit", "invalidMainBranch", "mainBranchNotFound", "noMainBranch"
 ]
 
 # --- Positions --------------------------------------------------------------------------------
@@ -296,6 +302,27 @@ class GitUnavailableArgs(TypedDict):
     reason: GitUnavailableReason
 
 
+class _BaseUnavailableArgsRequired(TypedDict):
+    reason: BaseUnavailableReason
+
+
+class BaseUnavailableArgs(_BaseUnavailableArgsRequired, total=False):
+    # The schema binds each to its reason: invalidMainBranch, mainBranchNotFound, noMainBranch.
+    value: str
+    mainBranch: str
+    candidates: list[str]
+
+
+class _FilesCappedArgsRequired(TypedDict):
+    root: str
+    limit: int
+    total: int
+
+
+class FilesCappedArgs(_FilesCappedArgsRequired, total=False):
+    searchLimited: bool
+
+
 class DynamicCallArgs(TypedDict):
     function: str
 
@@ -351,6 +378,8 @@ DiagnosticArgsByCode = TypedDict(
         "jedi-budget-exceeded": JediBudgetExceededArgs,
         "changes-partial": ChangesPartialArgs,
         "git-unavailable": GitUnavailableArgs,
+        "base-unavailable": BaseUnavailableArgs,
+        "files-capped": FilesCappedArgs,
     },
 )
 
@@ -371,6 +400,8 @@ DiagnosticArgs = (
     | JediBudgetExceededArgs
     | ChangesPartialArgs
     | GitUnavailableArgs
+    | BaseUnavailableArgs
+    | FilesCappedArgs
 )
 
 UnresolvedArgsByCode = TypedDict(

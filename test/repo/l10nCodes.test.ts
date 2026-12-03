@@ -45,7 +45,7 @@ const TABLES: readonly Table[] = [
     variable: 'DIAGNOSTICS',
     codes: enumOf('DiagnosticCode'),
     args: argsByCode('DiagnosticArgsByCode'),
-    delegates: { 'import-cycle': 'IMPORT_CYCLES' },
+    delegates: { 'import-cycle': 'IMPORT_CYCLES', 'base-unavailable': 'BASE_UNAVAILABLE_REASONS' },
   },
   {
     file: HOST,
@@ -58,6 +58,12 @@ const TABLES: readonly Table[] = [
     variable: 'IMPORT_CYCLES',
     codes: enumOf('CycleKind'),
     args: () => propertiesOf('ImportCycleArgs'),
+  },
+  {
+    file: HOST,
+    variable: 'BASE_UNAVAILABLE_REASONS',
+    codes: enumOf('BaseUnavailableReason'),
+    args: () => propertiesOf('BaseUnavailableArgs'),
   },
   {
     file: HOST,

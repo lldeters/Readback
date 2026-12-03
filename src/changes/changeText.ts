@@ -1,7 +1,9 @@
 // Localized texts of change detection for banners and the Changes tree message (P1-040): why
-// there is no diff base. Plain text only. The reasons why Git is unavailable are in
-// src/views/diagnosticText.ts (gitUnavailableReasonText), next to the git-unavailable diagnostic.
-import * as vscode from 'vscode';
+// there is no diff base. Plain text only. The texts are those of the host's diagnostics
+// base-unavailable and git-unavailable in src/views/diagnosticText.ts, so the tree, the banners
+// and the diagnostics say the same.
+import type { BaseUnavailableArgs } from '../shared/generated/graph';
+import { baseUnavailableText } from '../views/diagnosticText';
 import type { BaseProblem } from './baseResolver';
 
 /** Longest part of a setting's value that a message repeats. */
@@ -34,24 +36,21 @@ export function shownValue(value: string): string {
   return parts.join('');
 }
 
-export function describeBaseProblem(problem: BaseProblem): string {
+/** The args of the base-unavailable diagnostic for a problem, with the values as shown. */
+export function baseUnavailableArgs(problem: BaseProblem): BaseUnavailableArgs {
   switch (problem.kind) {
     case 'noCommit':
-      return vscode.l10n.t('Changes are not shown: the repository has no commits yet.');
+      return { reason: 'noCommit' };
     case 'invalidMainBranch':
-      return vscode.l10n.t(
-        'Changes are not shown: "{value}" is not a valid branch name (hearback.diff.mainBranch).',
-        { value: shownValue(problem.value) },
-      );
+      return { reason: 'invalidMainBranch', value: shownValue(problem.value) };
     case 'mainBranchNotFound':
-      return vscode.l10n.t(
-        'Changes are not shown: the main branch "{branch}" was not found or has no history in common with HEAD (hearback.diff.mainBranch).',
-        { branch: shownValue(problem.mainBranch) },
-      );
+      return { reason: 'mainBranchNotFound', mainBranch: shownValue(problem.mainBranch) };
     case 'noMainBranch':
-      return vscode.l10n.t(
-        'Changes are not shown: none of {candidates} has a history in common with HEAD. Set hearback.diff.mainBranch.',
-        { candidates: problem.candidates.map(shownValue).join(', ') },
-      );
+      return { reason: 'noMainBranch', candidates: problem.candidates.map(shownValue) };
   }
+}
+
+/** Why there is no diff base, in the display language: the text of base-unavailable. */
+export function describeBaseProblem(problem: BaseProblem): string {
+  return baseUnavailableText(baseUnavailableArgs(problem));
 }

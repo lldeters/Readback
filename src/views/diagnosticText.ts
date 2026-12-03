@@ -1,10 +1,13 @@
-// Localized texts for the engine's diagnostic and unresolved-reason codes, for tree messages
-// and notifications on the host. The webview keeps its own tables (@vscode/l10n). Every table is
-// typed by the schema's mappings, so a code or argument that the schema renames or adds fails the
-// typecheck; test/repo/l10nCodes.test.ts checks the placeholders and the German bundle.
+// Localized texts for the diagnostic and unresolved-reason codes, for tree messages and
+// notifications on the host: the engine's codes and the host's own (git-unavailable,
+// base-unavailable and files-capped). The webview keeps its own tables (@vscode/l10n). Every table
+// is typed by the schema's mappings, so a code or argument that the schema renames or adds fails
+// the typecheck; test/repo/l10nCodes.test.ts checks the placeholders and the German bundle.
 import * as vscode from 'vscode';
 import type { RulesFileProblem, RulesFileProblemReason } from '../engine/analysis/rulesFile';
 import type {
+  BaseUnavailableArgs,
+  BaseUnavailableReason,
   CycleKind,
   Diagnostic,
   DiagnosticArgsByCode,
@@ -69,6 +72,39 @@ const RULES_FILE_PROBLEMS: {
     code === undefined
       ? vscode.l10n.t('The file could not be read.')
       : vscode.l10n.t('The file could not be read ({code}).', { code }),
+};
+
+/** A value that the schema requires for the args' reason; without it the English text is shown. */
+function present<Value>(value: Value | undefined, name: string): Value {
+  if (value === undefined) {
+    throw new TypeError(`${name} is missing`);
+  }
+  return value;
+}
+
+/**
+ * Why a repository gives no diff base: the whole text of base-unavailable, which the Changes tree
+ * and the banners show too (src/changes/changeText.ts). The args' values are already shortened.
+ */
+const BASE_UNAVAILABLE_REASONS: Readonly<
+  Record<BaseUnavailableReason, (args: BaseUnavailableArgs) => string>
+> = {
+  noCommit: () => vscode.l10n.t('Changes are not shown: the repository has no commits yet.'),
+  invalidMainBranch: ({ value }) =>
+    vscode.l10n.t(
+      'Changes are not shown: "{value}" is not a valid branch name (hearback.diff.mainBranch).',
+      { value: present(value, 'value') },
+    ),
+  mainBranchNotFound: ({ mainBranch }) =>
+    vscode.l10n.t(
+      'Changes are not shown: the main branch "{mainBranch}" was not found or has no history in common with HEAD (hearback.diff.mainBranch).',
+      { mainBranch: present(mainBranch, 'mainBranch') },
+    ),
+  noMainBranch: ({ candidates }) =>
+    vscode.l10n.t(
+      'Changes are not shown: none of {candidates} has a history in common with HEAD. Set hearback.diff.mainBranch.',
+      { candidates: present(candidates, 'candidates').join(', ') },
+    ),
 };
 
 const IMPORT_CYCLES: Readonly<
@@ -153,6 +189,17 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
     vscode.l10n.t('Change detection is unavailable: {reason}.', {
       reason: GIT_UNAVAILABLE_REASONS[reason](),
     }),
+  'base-unavailable': (args) => BASE_UNAVAILABLE_REASONS[args.reason](args),
+  'files-capped': ({ root, limit, total, searchLimited }) =>
+    searchLimited === true
+      ? vscode.l10n.t(
+          'The folder {root} holds too many files to search them all; of the {total} Python files found, at most {limit} are analyzed.',
+          { root, total, limit },
+        )
+      : vscode.l10n.t(
+          'Only the first {limit} of the {total} Python files in {root} are analyzed.',
+          { limit, total, root },
+        ),
 };
 
 const UNRESOLVED_REASONS: Texts<UnresolvedArgsByCode> = {
@@ -238,6 +285,14 @@ export function unreadableReasonText(reason: UnreadableReason): string {
 
 export function gitUnavailableReasonText(reason: GitUnavailableReason): string {
   return GIT_UNAVAILABLE_REASONS[reason]();
+}
+
+/**
+ * Why a repository gives no diff base, in the display language: the text of base-unavailable.
+ * Throws for args without the value of their reason, where diagnosticText() shows the message.
+ */
+export function baseUnavailableText(args: BaseUnavailableArgs): string {
+  return BASE_UNAVAILABLE_REASONS[args.reason](args);
 }
 
 /** The detail of a rules-file problem the host found, in the display language. */

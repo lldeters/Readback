@@ -65,9 +65,11 @@ property, and each `anyOf` alternative declares its property again (`true`) for 
 - `ChangeStatus`: a node is modified if and only if the position-free AST of its own part differs.
   Edges are matched by id; an edge of both versions is modified when its confidence, its props or
   the number of its evidence ranges differ.
-- `Diagnostic.code` is the enum `DiagnosticCode` (17 codes, from `syntax-error` to
-  `git-unavailable`), with typed args (below). `Diagnostic.file` names the file of a diagnostic
-  about a whole file, such as `file-too-large` in `IndexResult.diagnostics`.
+- `Diagnostic.code` is the enum `DiagnosticCode` (19 codes, from `syntax-error` to
+  `files-capped`), with typed args (below). `git-unavailable`, `base-unavailable` and
+  `files-capped` are the host's own codes: the engine never emits them, and the host adds them to
+  its results. `Diagnostic.file` names the file of a diagnostic about a whole file, such as
+  `file-too-large` in `IndexResult.diagnostics`.
 - `UnresolvedReasonCode` (12 codes, `type-resolution-skipped`, `undefined-name`,
   `module-not-found` and `computed-class` among them). An unresolved node requires `reason`, the
   English fallback, and `props.reasonCode`.
@@ -130,8 +132,10 @@ property, and each `anyOf` alternative declares its property again (`true`) for 
 `UnresolvedReasonCode` to a closed args def, for example `newer-syntax` to `NewerSyntaxArgs`
 (`feature`, a `NewerSyntaxFeature`, `requiredVersion`, `runningVersion`), `file-unreadable` to
 `FileUnreadableArgs` (`reason`, an `UnreadableReason`), `git-unavailable` to `GitUnavailableArgs`
-(`reason`, a `GitUnavailableReason`) and `dynamic-call` to `DynamicCallArgs` (`function`), with
-`NoArgs` for codes without args. `Diagnostic` and `UnresolvedProps` bind `args` to that def
+(`reason`, a `GitUnavailableReason`), `base-unavailable` to `BaseUnavailableArgs` (`reason`, a
+`BaseUnavailableReason`, and the value that reason takes), `files-capped` to `FilesCappedArgs`
+(`root`, `limit`, `total`, `searchLimited`) and `dynamic-call` to `DynamicCallArgs` (`function`),
+with `NoArgs` for codes without args. `Diagnostic` and `UnresolvedProps` bind `args` to that def
 exactly as props are bound, through `dependentSchemas` on `code` and `reasonCode`, and require
 `args` where the def has required keys. The unions `DiagnosticArgs` and `UnresolvedArgs` type the
 fields, and the localization tables of host and webview can type their templates by the mappings,
@@ -254,6 +258,14 @@ contract v2 and reported to the owner:
   `comprehension-unpacking`) instead of the English name with the PEP number, which stays in
   `Diagnostic.message` ([ADR 013](013-python-analysis-model.md)). The host's `diagnosticText.ts`
   localizes it; the webview's table follows with its other tables.
+- Two more host-only codes, so that every state the host reports is a localizable diagnostic:
+  `base-unavailable` (`BaseUnavailableReason`: `noCommit`, `invalidMainBranch`,
+  `mainBranchNotFound`, `noMainBranch`) and `files-capped` (a folder with more Python files than
+  the host analyzes). `BaseUnavailableArgs` stays one flat def, because the generated types ignore
+  conditionals; its `dependentSchemas.reason` requires the value of each reason (`value`,
+  `mainBranch`, `candidates`) and rejects the others. The host shortens the values before they go
+  into the args (`shownValue()`), so no reader has to. The texts of `base-unavailable` replace the
+  Changes tree's own texts in `src/changes/changeText.ts`, which now uses the diagnostic tables.
 
 ## Consequences
 

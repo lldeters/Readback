@@ -297,7 +297,7 @@ export type FlowBranch =
  */
 export type Severity = 'error' | 'warning' | 'information' | 'hint';
 /**
- * Stable diagnostic codes; the UI localizes by code and args (DiagnosticArgsByCode) and falls back to the English message. syntax-error: the file does not parse (the last valid graph stays visible). newer-syntax: the file uses syntax newer than the engine's interpreter. base-syntax-error: the base version does not parse, so its changes cannot be computed. self-unused: a method does not use self. attribute-outside-init: an instance attribute is first assigned outside the initializers. mro-conflict: the bases allow no consistent method resolution order. duplicate-definition: a name is defined more than once in one scope. import-cycle: modules import each other in a cycle. rules-file-invalid: the side-effect rules file is invalid; the built-in rules still apply. graph-truncated: the engine reached its safety cap (meta.truncated). file-too-large: a file exceeds the size limit and was skipped. file-unreadable: a file is not a regular file or could not be read. symbol-not-found: there is no suitable symbol at the requested position. jedi-unavailable: Jedi failed, the call graph continues without it. jedi-budget-exceeded: Jedi's time budget ran out, the remaining call sites stay unresolved. changes-partial: change information is incomplete. git-unavailable: Git is not available, so there is no diff base.
+ * Stable diagnostic codes; the UI localizes by code and args (DiagnosticArgsByCode) and falls back to the English message. syntax-error: the file does not parse (the last valid graph stays visible). newer-syntax: the file uses syntax newer than the engine's interpreter. base-syntax-error: the base version does not parse, so its changes cannot be computed. self-unused: a method does not use self. attribute-outside-init: an instance attribute is first assigned outside the initializers. mro-conflict: the bases allow no consistent method resolution order. duplicate-definition: a name is defined more than once in one scope. import-cycle: modules import each other in a cycle. rules-file-invalid: the side-effect rules file is invalid; the built-in rules still apply. graph-truncated: the engine reached its safety cap (meta.truncated). file-too-large: a file exceeds the size limit and was skipped. file-unreadable: a file is not a regular file or could not be read. symbol-not-found: there is no suitable symbol at the requested position. jedi-unavailable: Jedi failed, the call graph continues without it. jedi-budget-exceeded: Jedi's time budget ran out, the remaining call sites stay unresolved. changes-partial: change information is incomplete. git-unavailable: Git is not available, so there is no diff base. base-unavailable: Git runs, but the repository gives no diff base (BaseUnavailableReason). files-capped: a workspace folder has more Python files than the host analyzes. The engine never emits git-unavailable, base-unavailable and files-capped: the host adds them to its results.
  *
  * This interface was referenced by `GraphDocument`'s JSON-Schema
  * via the `definition` "DiagnosticCode".
@@ -319,7 +319,9 @@ export type DiagnosticCode =
   | 'jedi-unavailable'
   | 'jedi-budget-exceeded'
   | 'changes-partial'
-  | 'git-unavailable';
+  | 'git-unavailable'
+  | 'base-unavailable'
+  | 'files-capped';
 /**
  * The args of any diagnostic; the code decides which def applies (DiagnosticArgsByCode).
  *
@@ -341,7 +343,9 @@ export type DiagnosticArgs =
   | SymbolNotFoundArgs
   | JediBudgetExceededArgs
   | ChangesPartialArgs
-  | GitUnavailableArgs;
+  | GitUnavailableArgs
+  | BaseUnavailableArgs
+  | FilesCappedArgs;
 /**
  * The syntax feature of newer-syntax, as a code that the host and the webview localize. except-star: except* (PEP 654). variadic-generics: variadic generics (PEP 646). type-aliases: type aliases (PEP 695). type-parameters: type parameters (PEP 695). f-string-syntax: f-strings (PEP 701). type-parameter-defaults: type parameter defaults (PEP 696). except-without-parentheses: except without parentheses (PEP 758). template-strings: template strings (PEP 750). lazy-imports: lazy imports (PEP 810). comprehension-unpacking: unpacking in comprehensions (PEP 798).
  *
@@ -375,6 +379,14 @@ export type UnreadableReason =
  */
 export type GitUnavailableReason =
   'untrusted' | 'extensionDisabled' | 'gitDisabled' | 'gitMissing' | 'noRepository' | 'notOpened';
+/**
+ * Why a repository gives no diff base although Git runs. noCommit: HEAD has no commit yet. invalidMainBranch: hearback.diff.mainBranch is not a valid branch name. mainBranchNotFound: the main branch that hearback.diff.mainBranch names does not exist or shares no history with HEAD. noMainBranch: no candidate of the main-branch detection shares history with HEAD.
+ *
+ * This interface was referenced by `GraphDocument`'s JSON-Schema
+ * via the `definition` "BaseUnavailableReason".
+ */
+export type BaseUnavailableReason =
+  'noCommit' | 'invalidMainBranch' | 'mainBranchNotFound' | 'noMainBranch';
 
 /**
  * Hearback graph model. Single source of truth for the analysis engine (Python), the extension host and the webview (TypeScript). The root is the GraphDocument; the other analysis results (ChangeSummary, IndexResult) and the typed props of every node and edge kind are $defs. Positions are zero-based; 'character' counts UTF-16 code units (LSP semantics).
@@ -1285,13 +1297,58 @@ export interface ChangesPartialArgs {
   files: number;
 }
 /**
- * Args of git-unavailable.
+ * Args of git-unavailable, which only the host emits.
  *
  * This interface was referenced by `GraphDocument`'s JSON-Schema
  * via the `definition` "GitUnavailableArgs".
  */
 export interface GitUnavailableArgs {
   reason: GitUnavailableReason;
+}
+/**
+ * Args of base-unavailable, which only the host emits. Each reason takes exactly its value: value for invalidMainBranch, mainBranch for mainBranchNotFound and candidates for noMainBranch. The values come from the settings and from Git as the host shows them: on one line, cut after 80 characters with an ellipsis.
+ *
+ * This interface was referenced by `GraphDocument`'s JSON-Schema
+ * via the `definition` "BaseUnavailableArgs".
+ */
+export interface BaseUnavailableArgs {
+  reason: BaseUnavailableReason;
+  /**
+   * invalidMainBranch: the value of hearback.diff.mainBranch.
+   */
+  value?: string;
+  /**
+   * mainBranchNotFound: the main branch that hearback.diff.mainBranch names.
+   */
+  mainBranch?: string;
+  /**
+   * noMainBranch: the branches that the detection tried, in order.
+   */
+  candidates?: string[];
+}
+/**
+ * Args of files-capped, which only the host emits: the views and the index leave out the folder's files beyond the limit.
+ *
+ * This interface was referenced by `GraphDocument`'s JSON-Schema
+ * via the `definition` "FilesCappedArgs".
+ */
+export interface FilesCappedArgs {
+  /**
+   * Absolute path of the workspace folder.
+   */
+  root: string;
+  /**
+   * The most Python files that the host analyzes per workspace folder.
+   */
+  limit: number;
+  /**
+   * The number of the folder's Python files that the host would analyze without the limit; a lower bound when searchLimited is true.
+   */
+  total: number;
+  /**
+   * True when the file search stopped at its own result limit, so the folder may hold more Python files than total.
+   */
+  searchLimited?: boolean;
 }
 /**
  * This interface was referenced by `GraphDocument`'s JSON-Schema
@@ -1337,6 +1394,8 @@ export interface DiagnosticArgsByCode {
   'jedi-budget-exceeded': JediBudgetExceededArgs;
   'changes-partial': ChangesPartialArgs;
   'git-unavailable': GitUnavailableArgs;
+  'base-unavailable': BaseUnavailableArgs;
+  'files-capped': FilesCappedArgs;
 }
 /**
  * The args def of every unresolved reason code, as a type-level mapping (never sent). UnresolvedProps.args must match the def of its reasonCode; the localized texts of host and webview interpolate these names.
