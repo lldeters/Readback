@@ -740,8 +740,8 @@ class _Builder:
         text = kind if then else None
         for frame in reversed(self.frames):
             if isinstance(frame, _Try) and frame.finally_id is not None:
-                back = then and kind == "continue"
-                self._edge(_End(source, branch, text, back=back), frame.finally_id)
+                # Forward into a finally block; only the hop to the loop header is a back edge.
+                self._edge(_End(source, branch, text), frame.finally_id)
                 frame.jumps.add(kind)
                 return
             if isinstance(frame, _Loop) and kind == "break":

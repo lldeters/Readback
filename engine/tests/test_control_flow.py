@@ -806,6 +806,29 @@ def test_what_may_raise(tmp_path: Path, graph_schema: dict[str, Any]) -> None:
         assert flow.sources("body/0/handler0") == ["body/0"], statement
 
 
+def test_a_jump_through_two_finally_blocks(tmp_path: Path, graph_schema: dict[str, Any]) -> None:
+    path = write(
+        tmp_path,
+        "def f(items):\n"
+        "    for item in items:\n"
+        "        try:\n"
+        "            try:\n"
+        "                continue\n"
+        "            finally:\n"
+        "                a = 1\n"
+        "        finally:\n"
+        "            b = 2\n",
+    )
+    flow = Chart(analyze(params_for(path, symbol="py:sample.f"), graph_schema), "py:sample.f")
+    inner, outer = "body/0/body/0/body/0/finalbody", "body/0/body/0/finalbody"
+    assert flow.edge_props(f"{inner}/0", outer) == {"branch": "finallyThen", "text": "continue"}
+    assert flow.edge_props(f"{outer}/0", "body/0") == {
+        "branch": "finallyThen",
+        "text": "continue",
+        "back": True,
+    }
+
+
 def test_finally_then_edges_of_one_pair_merge(tmp_path: Path, graph_schema: dict[str, Any]) -> None:
     path = write(
         tmp_path,
