@@ -212,7 +212,8 @@ The analysis requests are defined in the schema: `python/classAnatomy`, `python/
 `IndexResult` and `diff/compare` a `ChangeSummary`. Each one arrives with the package that
 implements its engine handler; until then the engine answers it with -32601, and
 `capabilities.methods` lists the methods it implements. The requests are stateless: the host sends
-the file list and the texts of dirty documents, and the engine reads every other file itself.
+the file list and the texts of dirty documents (only the size of one above the engine's 1 MiB
+limit), and the engine reads every other file itself.
 Analysis problems are diagnostics in the result, never JSON-RPC errors. The SQL requests come with
 Phase 2.
 

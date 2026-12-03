@@ -54,7 +54,11 @@ bytes and decodes them in their PEP 263 encoding (`tokenize.detect_encoding`). F
 to the texts the host sends as well, measured in UTF-8 bytes. The engine never writes.
 
 A request's `Workspace` takes the source file's text first, then the overlays of dirty documents,
-then the disk. A null `SourceFile.text` marks a file deleted in the working tree.
+then the disk. A null `SourceFile.text` marks a file deleted in the working tree. A dirty document
+above the limit is withheld (`WorkspaceFiles.withheld`,
+[ADR 012](012-contract-v2-and-analysis-requests.md)): it stays in `Workspace.paths` and loads as
+`file-too-large` with the host's size, without opening the file, as a saved file above the limit
+does.
 
 ### Parsing
 
