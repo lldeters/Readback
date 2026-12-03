@@ -1,5 +1,4 @@
-"""Control flow (python/controlFlow, WP08): one flowchart of one function (spec 6.1, P1-074 to
-P1-080).
+"""Control flow (python/controlFlow, WP08): one flowchart of one function (P1-074 to P1-080).
 
 The request names the function by its symbol id, or else by a position: the innermost function,
 method or property accessor around it. The result is a GraphDocument of view ``controlFlow``
@@ -9,12 +8,13 @@ whose focus is the entry node. Nothing runs: the flowchart comes from the tree o
 one ``exit``, and the exceptional ``exit`` with ``props.exceptional``, which appears only when an
 edge reaches it. Runs of simple statements merge into one ``block`` whose label shows the first
 statement and ``(+N)`` for the others (``props.statements`` counts them); the function's
-docstring is no statement of the flowchart, because Python never evaluates it. Every compound
-statement gets its node: ``condition`` (if, elif), ``loop`` (for, async for, while), ``try`` with
-a ``handler`` per except or except* clause and one ``finally`` node, ``with`` (``async with``),
-whose nodes are the ``parent`` of everything in their body, and ``match`` with a ``case`` node
-per case. Every return, raise, break and continue gets its own terminal node (D12). Nested
-functions and classes are simple statements: their bodies are flowcharts of their own.
+docstring is no statement of the flowchart, because it does nothing when the function runs.
+Every compound statement gets its node: ``condition`` (if, elif), ``loop`` (for, async for,
+while), ``try`` with a ``handler`` per except or except* clause and one ``finally`` node,
+``with`` (``async with``), whose nodes are the ``parent`` of everything in their body, and
+``match`` with a ``case`` node per case. Every return, raise, break and continue gets its own
+node, so each return and raise is a terminal of its own (D12). Nested functions and classes are
+simple statements: their bodies are flowcharts of their own.
 
 **Labels and ranges** come from the source as written, never from ``ast.unparse()``, so they are
 equal on every Python version: a compound node shows its header without the colon (``for item
@@ -44,9 +44,9 @@ edges inferred.
 **Exceptions.** A raise statement's exception runs to every handler of the enclosing try
 statements that may catch it, up to the first that surely catches it, through finally blocks,
 or out of the function to the exceptional exit. Handlers match by name: bare except and
-``BaseException`` catch everything; builtin exception classes match by their hierarchy; a
-workspace or imported class is caught by ``Exception``, by its own name, and maybe by any other
-class; a value of unknown type maybe by every handler. A bare raise re-raises what its handler
+``BaseException`` catch everything; builtin exception classes match by their hierarchy and are
+never caught by other classes; a workspace or imported class is caught by ``Exception``, by its
+own name, and maybe by any other class; a value of unknown type maybe by every handler. A bare raise re-raises what its handler
 caught. Other statements may raise as well: calls, attribute and item access, operators,
 imports, assertions, iteration and context managers may, names, constants and plain assignments
 of them may not. Their exceptions are drawn only where the function handles them, to the handlers
