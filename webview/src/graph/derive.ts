@@ -1,0 +1,243 @@
+// From a document and the UI state to the graph a view shows (WP20): the filters, the focus mode,
+// the changed-nodes filter and the collapsing of large graphs, in that order. The result names the
+// nodes to draw, the collapsed groups, and the edges between drawn nodes, where edges into a
+// collapsed group end at the group and parallel ones merge. The view builders (elk/*.ts) turn it
+// into ELK input; toReactFlow.ts turns the laid-out graph into React Flow nodes and edges.
+import type {
+  ChangeStatus,
+  Confidence,
+  Edge,
+  EdgeKind,
+  GraphDocument,
+  Node,
+  ViewKind,
+} from '../../../src/shared/generated/graph';
+import type { ViewFilters } from '../state/viewState';
+import { collapseGroups } from './collapse';
+import { CONFIDENCE_RANK, DocumentIndex, changeOf } from './documentIndex';
+import { changedNeighborhood, filterEdges, filterNodes } from './filters';
+import { focusNeighborhood, withAncestors } from './focus';
+
+export interface DeriveInput {
+  readonly document: GraphDocument;
+  readonly filters: ViewFilters;
+  /** k of the focus mode and of the changed-nodes filter (hopsOf()). */
+  readonly hops: number;
+  /** The node of the focus mode, while it is on. */
+  readonly focus?: string | undefined;
+  /** The user's collapse choices: true collapsed, false expanded. */
+  readonly collapsed: Readonly<Record<string, boolean>>;
+  /** hearback.graph.maxNodes. */
+  readonly maxNodes: number;
+  /**
+   * The symbol the view was opened for (the panel target's node, else GraphDocument.focus): the
+   * filters never hide it, and its group stays open.
+   */
+  readonly anchor?: string | undefined;
+}
+
+/** An edge between two drawn nodes; it stands for one document edge or several merged ones. */
+export interface DerivedEdge {
+  /** The document edge's id, or for merged and rerouted edges a new id that starts with '#'. */
+  readonly id: string;
+  readonly kind: EdgeKind;
+  readonly source: string;
+  readonly target: string;
+  /** The surest confidence of the edges it stands for. */
+  readonly confidence: Confidence;
+  readonly change?: ChangeStatus;
+  /** The document edges it stands for, in document order. */
+  readonly edges: readonly Edge[];
+}
+
+/** How many nodes the view has and shows (the large-graph warning, P1-110). */
+export interface GraphSize {
+  /** Visible GraphDocument nodes before collapsing, member rows included. */
+  readonly total: number;
+  /** Nodes shown after collapsing; a collapsed group counts once. */
+  readonly shown: number;
+  readonly maxNodes: number;
+  /** More than maxNodes nodes are visible: groups were collapsed, or could not be collapsed enough. */
+  readonly warning: boolean;
+}
+
+export interface DerivedGraph {
+  readonly view: ViewKind;
+  readonly index: DocumentIndex;
+  /** The nodes to draw, in document order: everything visible outside collapsed groups. */
+  readonly nodes: readonly Node[];
+  readonly edges: readonly DerivedEdge[];
+  /** For every visible node: itself when it is drawn, else the collapsed group that shows it. */
+  readonly shownAs: ReadonlyMap<string, string>;
+  /** The drawn groups that are collapsed, with the number of visible nodes each one hides. */
+  readonly collapsed: ReadonlyMap<string, number>;
+  /** The groups the size policy collapsed. */
+  readonly autoCollapsed: ReadonlySet<string>;
+  /** The user's collapse choices, which also decide whether an external package is expanded. */
+  readonly choices: Readonly<Record<string, boolean>>;
+  /** The node of the focus mode when it applies. */
+  readonly focus: string | undefined;
+  /** The symbol the view was opened for, when it is in the document. */
+  readonly anchor: string | undefined;
+  /** Whether the changed-nodes filter applied (it needs a compared document). */
+  readonly changedOnly: boolean;
+  readonly size: GraphSize;
+}
+
+/** Ids of merged or rerouted edges start with this; ids of the document never do. */
+const DERIVED_EDGE_PREFIX = '#';
+
+/** The graph a view shows for a document and the UI state. */
+export function deriveGraph(input: DeriveInput): DerivedGraph {
+  const index = new DocumentIndex(input.document);
+  const anchor = input.anchor !== undefined && index.has(input.anchor) ? input.anchor : index.focus;
+  const focus = input.focus !== undefined && index.has(input.focus) ? input.focus : undefined;
+  const pinned = withAncestors(
+    index,
+    [anchor, focus].filter((id): id is string => id !== undefined),
+  );
+
+  let visible = filterNodes(index, input.filters, pinned);
+  let edges = filterEdges(index.edges, input.filters, visible);
+  let changedOnly = false;
+  if (input.filters.changedOnly) {
+    const changed = changedNeighborhood(index, visible, edges, input.hops);
+    if (changed !== undefined) {
+      changedOnly = true;
+      visible = intersect(visible, withAncestors(index, [...changed, ...pinned]));
+      edges = filterEdges(edges, input.filters, visible);
+    }
+  }
+  const focusApplies = focus !== undefined && visible.has(focus);
+  if (focusApplies) {
+    visible = intersect(
+      visible,
+      withAncestors(index, [...focusNeighborhood(index, focus, input.hops, edges), ...pinned]),
+    );
+    edges = filterEdges(edges, input.filters, visible);
+  }
+
+  const collapse = collapseGroups(index, visible, {
+    maxNodes: input.maxNodes,
+    choices: input.collapsed,
+    keepOpen: pinned,
+  });
+  const shownAs = new Map<string, string>();
+  for (const node of index.nodes) {
+    if (!visible.has(node.id)) {
+      continue;
+    }
+    // The outermost collapsed ancestor shows the node.
+    const ancestors = index.ancestors(node.id);
+    let shownBy = node.id;
+    for (const ancestor of ancestors) {
+      if (collapse.collapsed.has(ancestor)) {
+        shownBy = ancestor;
+      }
+    }
+    shownAs.set(node.id, shownBy);
+  }
+  const nodes = index.nodes.filter((node) => shownAs.get(node.id) === node.id);
+
+  return {
+    view: index.view,
+    index,
+    nodes,
+    edges: mergeEdges(edges, shownAs, new Set(index.nodes.map((node) => node.id))),
+    shownAs,
+    collapsed: collapse.collapsed,
+    autoCollapsed: collapse.automatic,
+    choices: input.collapsed,
+    focus: focusApplies ? focus : undefined,
+    anchor,
+    changedOnly,
+    size: {
+      total: collapse.total,
+      shown: collapse.shown,
+      maxNodes: input.maxNodes,
+      warning: collapse.total > input.maxNodes,
+    },
+  };
+}
+
+function intersect(a: ReadonlySet<string>, b: ReadonlySet<string>): Set<string> {
+  return new Set([...a].filter((id) => b.has(id)));
+}
+
+/** The merged change status: the one all merged edges share, else modified. */
+function mergedChange(edges: readonly Edge[]): ChangeStatus | undefined {
+  const changes = new Set(
+    edges.map((edge) => changeOf(edge)).filter((change) => change !== undefined),
+  );
+  if (changes.size <= 1) {
+    return [...changes][0];
+  }
+  return 'modified';
+}
+
+/**
+ * The edges between drawn nodes: an end inside a collapsed group moves to the group, an edge
+ * inside one group disappears, and edges of one kind between the same two drawn nodes merge.
+ */
+function mergeEdges(
+  edges: readonly Edge[],
+  shownAs: ReadonlyMap<string, string>,
+  nodeIds: ReadonlySet<string>,
+): DerivedEdge[] {
+  const buckets = new Map<string, { source: string; target: string; edges: Edge[] }>();
+  for (const edge of edges) {
+    const source = shownAs.get(edge.source);
+    const target = shownAs.get(edge.target);
+    if (source === undefined || target === undefined) {
+      continue;
+    }
+    // A genuine self-loop stays (a recursive call); one that collapsing made does not.
+    if (source === target && (edge.source !== source || edge.target !== target)) {
+      continue;
+    }
+    const key = JSON.stringify([edge.kind, source, target]);
+    const bucket = buckets.get(key);
+    if (bucket === undefined) {
+      buckets.set(key, { source, target, edges: [edge] });
+    } else {
+      bucket.edges.push(edge);
+    }
+  }
+  const taken = new Set<string>(nodeIds);
+  for (const edge of edges) {
+    taken.add(edge.id);
+  }
+  const result: DerivedEdge[] = [];
+  for (const { source, target, edges: merged } of buckets.values()) {
+    const [first] = merged;
+    if (first === undefined) {
+      continue;
+    }
+    const rerouted = first.source !== source || first.target !== target;
+    let id = first.id;
+    if (merged.length > 1 || rerouted) {
+      const base = `${DERIVED_EDGE_PREFIX}${first.kind}:${source}->${target}`;
+      id = base;
+      for (let suffix = 2; taken.has(id); suffix++) {
+        id = `${base}#${String(suffix)}`;
+      }
+      taken.add(id);
+    }
+    const confidence = merged.reduce<Confidence>(
+      (surest, edge) =>
+        CONFIDENCE_RANK[edge.confidence] > CONFIDENCE_RANK[surest] ? edge.confidence : surest,
+      first.confidence,
+    );
+    const change = mergedChange(merged);
+    result.push({
+      id,
+      kind: first.kind,
+      source,
+      target,
+      confidence,
+      ...(change === undefined ? {} : { change }),
+      edges: merged,
+    });
+  }
+  return result;
+}
