@@ -320,6 +320,20 @@ itself" above:
   no module map.
 - Not taken: accepting the difference and pinning it with a test of the module graph.
 
+**The reasons of `rules-file-invalid`**, added by the side-effect package (milestone 3) and to be
+reported to the owner for confirmation. The engine's `args.detail` is English, so the UI could not
+localize why it rejected the rules file. `RulesFileInvalidArgs.reason` (optional) names the
+problem with the file's contents from the closed enum `RulesFileInvalidReason`: `invalidJson`,
+`schemaViolation` (with `rule` when one rule is at fault), `duplicateRule` (with `rule`) and
+`unknownRule` (`disable` names no built-in rule; [ADR 014](014-side-effect-rules.md)). The engine
+sets it on every `rules-file-invalid` it reports, and `detail` keeps the English text that says
+where in the file the problem lies, for the log and as the fallback. The host's own problems with
+reading the file (`RulesFileProblem`: `notFound`, `notRegular`, `tooLarge`, `notUtf8`,
+`accessDenied`, `needsFolder`, `readFailed`) keep their localized `detail` and no `reason`; the two
+sets are disjoint, so a reason always names one problem (`test/repo/l10nCodes.test.ts`). The host's
+`diagnosticText.ts` shows the localized reason in place of the detail; the webview's table follows
+with its other tables.
+
 ## Consequences
 
 - Engine, host and webview share one closed contract. An undocumented props key fails schema

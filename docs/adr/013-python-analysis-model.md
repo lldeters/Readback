@@ -387,9 +387,10 @@ Class anatomy (milestone 3), to be reported to the owner for confirmation:
   method that the known type lacks a read, and edges of one kind between two nodes merge.
 - Severities: `mro-conflict` error, `self-unused` and `attribute-outside-init` information,
   `symbol-not-found` and `graph-truncated` warning.
-- `sideEffects`, `sideEffectsComplete`, `raises` and `catches` come with the side-effect package
-  (WP05), and `base` (ghost symbols) with the change detection (WP10); until then the class
-  anatomy leaves them out.
+- `sideEffects`, `sideEffectsComplete`, `raises` and `catches` are on every method and nested
+  function of the document, context cards included, and not on properties
+  ([ADR 014](014-side-effect-rules.md)). `base` (ghost symbols) comes with the change detection
+  (WP10); until then the class anatomy leaves it out.
 
 ## Consequences
 
