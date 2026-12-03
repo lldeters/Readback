@@ -24,7 +24,11 @@ export const MAX_COPY_TEXT_LENGTH = 1024 * 1024;
 /** At most this many long-task durations travel in one layoutDone message. */
 export const MAX_LONG_TASKS = 100;
 
-/** The range of hearback.graph.defaultHops and of a requested hop count. */
+/**
+ * The range of hearback.graph.defaultHops and of a requested hop count. The settings' limits and
+ * defaults live here once: the host's settings use them, and test/repo/manifest.test.ts compares
+ * them with package.json and the engine protocol.
+ */
 export const MIN_HOPS = 1;
 export const MAX_HOPS = 10;
 
@@ -109,6 +113,7 @@ export interface WebviewSettings {
   readonly defaultHops: number;
 }
 
+/** The defaults of hearback.graph.maxNodes and hearback.graph.defaultHops. */
 export const DEFAULT_WEBVIEW_SETTINGS: WebviewSettings = Object.freeze({
   maxNodes: 300,
   defaultHops: 2,

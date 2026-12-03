@@ -1,6 +1,13 @@
 // Setting keys (contributed in package.json) and their normalization. Kept separate from the editor
 // adapters so pure modules can use them without loading the Python extension facade.
-import type { DiffBase } from '../shared/webviewProtocol';
+import {
+  DEFAULT_WEBVIEW_SETTINGS,
+  MAX_HOPS,
+  MAX_MAX_NODES,
+  MIN_HOPS,
+  MIN_MAX_NODES,
+  type DiffBase,
+} from '../shared/webviewProtocol';
 
 // The webview contract defines the diff base once; the host uses the same type.
 export type { DiffBase };
@@ -73,9 +80,13 @@ export const ANALYSIS_SETTINGS: readonly string[] = [
   RULES_FILE_SETTING,
 ];
 
-/** Bounds of the manifest; VS Code reports values outside them but still returns them. */
-export const MAX_NODES_BOUNDS = { minimum: 50, maximum: 5_000 } as const;
-export const DEFAULT_HOPS_BOUNDS = { minimum: 1, maximum: 10 } as const;
+/**
+ * Bounds of the manifest; VS Code reports values outside them but still returns them. They are the
+ * webview protocol's limits, so every clamped value passes the page's guard of the settings
+ * (test/repo/manifest.test.ts compares them with package.json).
+ */
+export const MAX_NODES_BOUNDS = { minimum: MIN_MAX_NODES, maximum: MAX_MAX_NODES } as const;
+export const DEFAULT_HOPS_BOUNDS = { minimum: MIN_HOPS, maximum: MAX_HOPS } as const;
 
 export interface AnalysisSettings {
   readonly useJedi: boolean;
@@ -85,11 +96,11 @@ export interface AnalysisSettings {
   readonly rulesFile: string;
 }
 
-/** The manifest defaults. */
+/** The manifest defaults; the graph settings' defaults are the webview protocol's. */
 export const DEFAULT_ANALYSIS_SETTINGS: AnalysisSettings = Object.freeze({
   useJedi: true,
-  maxNodes: 300,
-  defaultHops: 2,
+  maxNodes: DEFAULT_WEBVIEW_SETTINGS.maxNodes,
+  defaultHops: DEFAULT_WEBVIEW_SETTINGS.defaultHops,
   rulesFile: '',
 });
 

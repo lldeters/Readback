@@ -13,6 +13,13 @@ import {
   RULES_FILE_SETTING,
   USE_JEDI_SETTING,
 } from '../../src/engine/settings';
+import {
+  DEFAULT_WEBVIEW_SETTINGS,
+  MAX_HOPS,
+  MAX_MAX_NODES,
+  MIN_HOPS,
+  MIN_MAX_NODES,
+} from '../../src/shared/webviewProtocol';
 import { asRecord, readJson } from './helpers';
 
 const manifest = asRecord(readJson('package.json'));
@@ -120,6 +127,36 @@ describe('package.json', () => {
       expect(name, key).toBeDefined();
       expect(asRecord(properties[name ?? '']).default, key).toBe(value);
     }
+  });
+
+  it('keeps the graph settings in step with the webview protocol and the engine protocol', () => {
+    const properties = asRecord(asRecord(contributes.configuration).properties);
+    const setting = (key: string) => {
+      const { minimum, maximum, default: initial } = asRecord(properties[key]);
+      return { minimum, maximum, default: initial };
+    };
+    // The page's guards, the hops it requests and the host's clamps use these constants.
+    expect(setting('hearback.graph.maxNodes')).toEqual({
+      minimum: MIN_MAX_NODES,
+      maximum: MAX_MAX_NODES,
+      default: DEFAULT_WEBVIEW_SETTINGS.maxNodes,
+    });
+    expect(setting('hearback.graph.defaultHops')).toEqual({
+      minimum: MIN_HOPS,
+      maximum: MAX_HOPS,
+      default: DEFAULT_WEBVIEW_SETTINGS.defaultHops,
+    });
+    // The engine accepts every value of the settings, and nothing beyond them.
+    const defs = asRecord(asRecord(readJson('shared/engine-protocol.schema.json')).$defs);
+    const bounds = (definition: string, key: string) => {
+      const { minimum, maximum } = asRecord(asRecord(asRecord(defs[definition]).properties)[key]);
+      return { minimum, maximum };
+    };
+    expect(bounds('AnalysisOptions', 'maxNodes')).toEqual({
+      minimum: MIN_MAX_NODES,
+      maximum: MAX_MAX_NODES,
+    });
+    expect(bounds('CallGraphParams', 'hops')).toEqual({ minimum: MIN_HOPS, maximum: MAX_HOPS });
   });
 
   it('contributes the diff base settings per resource (P1-119, P1-120)', () => {
