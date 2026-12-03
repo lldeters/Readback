@@ -172,6 +172,14 @@ describe('graph schema', () => {
     expect(validateGraph(withDiagnostic({ code: 'base-unavailable', args: noCommit }))).toBe(false);
     const capped = { root: '/w', limit: 5000, total: 7200, searchLimited: true };
     expect(validateGraph(withDiagnostic({ code: 'files-capped', args: capped }))).toBe(true);
+    // files-capped needs its args, total among them, and a limit of at least one file.
+    expect(validateGraph(withDiagnostic({ code: 'files-capped' }))).toBe(false);
+    expect(
+      validateGraph(withDiagnostic({ code: 'files-capped', args: { root: '/w', limit: 5000 } })),
+    ).toBe(false);
+    expect(
+      validateGraph(withDiagnostic({ code: 'files-capped', args: { ...capped, limit: 0 } })),
+    ).toBe(false);
     const unresolved = (props: JsonObject): JsonObject =>
       documentWith(nodeOf('unresolved', props, { reason: 'why' }));
     const receiver = { receiver: 'c', method: 'get' };
