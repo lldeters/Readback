@@ -866,21 +866,41 @@ const OTHER: Value = { kind: 'other' };
 class ExpressionParser {
   /** The index of the bracket that closes the one at each index, or -1. */
   private readonly closing: Int32Array;
+  /**
+   * 1 at the index of a bracket that directly holds a comma outside lambda parameters, or a
+   * for: then parentheses there hold a tuple or a generator.
+   */
+  private readonly separated: Uint8Array;
 
   constructor(private readonly tokens: readonly Token[]) {
     this.closing = new Int32Array(tokens.length).fill(-1);
-    const open: number[] = [];
+    this.separated = new Uint8Array(tokens.length);
+    // The open brackets, innermost last, each with its lambdas whose parameters, separated by
+    // commas too, have not ended with a colon yet. One pass, so that a decorator in many
+    // parentheses costs its tokens once, not once per parenthesis.
+    const open: { readonly index: number; parameters: number }[] = [];
     tokens.forEach((token, index) => {
-      if (token.type !== 'op') {
+      if (isOp(token, '(') || isOp(token, '[') || isOp(token, '{')) {
+        open.push({ index, parameters: 0 });
         return;
       }
-      if (token.text === '(' || token.text === '[' || token.text === '{') {
-        open.push(index);
-      } else if (token.text === ')' || token.text === ']' || token.text === '}') {
+      if (isOp(token, ')') || isOp(token, ']') || isOp(token, '}')) {
         const opening = open.pop();
         if (opening !== undefined) {
-          this.closing[opening] = index;
+          this.closing[opening.index] = index;
         }
+        return;
+      }
+      const inner = open.at(-1);
+      if (inner === undefined || this.separated[inner.index] === 1) {
+        return;
+      }
+      if (isName(token, 'lambda')) {
+        inner.parameters++;
+      } else if (isOp(token, ':') && inner.parameters > 0 && !isOp(tokens[index + 1], '=')) {
+        inner.parameters--;
+      } else if (isName(token, 'for') || (isOp(token, ',') && inner.parameters === 0)) {
+        this.separated[inner.index] = 1;
       }
     });
   }
@@ -926,23 +946,7 @@ class ExpressionParser {
     if (isName(this.tokens[from], 'yield')) {
       return true; // (yield a, b) yields a tuple
     }
-    const level = (this.tokens[from - 1]?.depth ?? 0) + 1;
-    // Lambdas whose parameters, separated by commas too, have not ended with a colon yet.
-    let parameters = 0;
-    for (let index = from; index < to; index++) {
-      const token = this.tokens[index];
-      if (token?.depth !== level) {
-        continue;
-      }
-      if (isName(token, 'lambda')) {
-        parameters++;
-      } else if (isOp(token, ':') && parameters > 0 && !isOp(this.tokens[index + 1], '=')) {
-        parameters--;
-      } else if (isName(token, 'for') || (isOp(token, ',') && parameters === 0)) {
-        return false;
-      }
-    }
-    return true;
+    return this.separated[from - 1] !== 1;
   }
 
   private primary(

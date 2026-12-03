@@ -280,6 +280,31 @@ describe('scanPythonDefinitions', () => {
     expect(performance.now() - started).toBeLessThan(2_000);
   });
 
+  it('anchors a decorator in many parentheses at its expression far below the @', () => {
+    // 199 parentheses around a tuple that starts 25 lines further down: the engine's range
+    // starts at the tuple, as the decorator's own position is too far above it.
+    const text = `class Service:\n    @${'('.repeat(199)}${'\n'.repeat(25)}(x, y)${')'.repeat(199)}\n    def handle(self): pass\n`;
+    expect(scanPythonDefinitions(text)[1]?.range).toEqual({
+      start: { line: 26, character: 0 },
+      end: { line: 27, character: 26 },
+    });
+  });
+
+  it('reads a decorator in many parentheses in time linear in its tokens', () => {
+    const decorated = (levels: number) =>
+      `@${'('.repeat(levels)}${'x,'.repeat(200_000)}${')'.repeat(levels)}\ndef handle(): pass\n`;
+    const fastest = (text: string) =>
+      Math.min(
+        ...[0, 1, 2].map(() => {
+          const started = performance.now();
+          expect(scanPythonDefinitions(text)).toHaveLength(1);
+          return performance.now() - started;
+        }),
+      );
+    const flat = fastest(decorated(1));
+    expect(fastest(decorated(199))).toBeLessThan(2.5 * flat + 25);
+  });
+
   it('finds nothing in a text without definitions', () => {
     expect(scanPythonDefinitions('')).toEqual([]);
     expect(scanPythonDefinitions('\uFEFF')).toEqual([]);
