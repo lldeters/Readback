@@ -743,7 +743,7 @@ def _value(name: str) -> Target:
 
 # What every class inherits from object: a lookup that reaches object finds these names.
 OBJECT_ATTRIBUTES: Final = frozenset(dir(object))
-_COMPUTED_CLASS: Final = Unresolved(
+COMPUTED_CLASS: Final = Unresolved(
     "computed-class", {}, "The class depends on a value computed at run time."
 )
 ClassRefKind = Literal["workspace", "external", "unresolved"]
@@ -1146,7 +1146,7 @@ class Resolver:
                     group=target.group or "stdlib",
                     confidence=target.confidence,
                 )
-        reason = _COMPUTED_CLASS
+        reason = COMPUTED_CLASS
         if target is not None and target.kind in ("unresolved", "value") and target.reason:
             reason = target.reason
         return ClassRef(unresolved_id(cls.id, text), text, reason=reason)
