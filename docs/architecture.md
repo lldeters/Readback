@@ -1,8 +1,11 @@
 # Hearback architecture
 
-This document describes how Hearback is built at the end of Phase 0 ("foundation"). The product
-specification defines scope and phases; the decisions behind this design, with the alternatives
-that were considered, are recorded in [`docs/adr/`](adr/README.md).
+This document describes how Hearback is built at the end of Phase 0 ("foundation"). Its overview,
+components and tests also list the Phase 1 modules added so far, whose design is recorded in
+[ADR 012](adr/012-contract-v2-and-analysis-requests.md), [ADR 013](adr/013-python-analysis-model.md)
+and [ADR 018](adr/018-elk-layout-and-size-policy.md). The product specification defines scope and
+phases; the decisions behind this design, with the alternatives that were considered, are recorded
+in [`docs/adr/`](adr/README.md).
 
 Hearback is a VS Code extension with three parts: the extension host (TypeScript), a long-lived
 Python analysis engine that only parses code, and a React webview that draws graphs. They talk
@@ -19,20 +22,24 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 │   ├── EngineService: lazy start, restart with backoff, status           src/engine/engineService.ts
 │   ├── Interpreter resolution and Restricted Mode policy                 src/engine/interpreter/
 │   ├── EngineConnection ⇄ JSON-RPC 2.0 over stdio ⇄ analysis engine      src/engine/engineConnection.ts
+│   ├── AnalysisClient: scheduler, file set, budgets, workspace index     src/engine/analysis/
+│   ├── ChangeTracker: diff base and changed files from the Git API       src/changes/
 │   ├── Graph panel: HTML, Content Security Policy, messages              src/views/
 │   ├── Output channel "Hearback" (log levels)
-│   └── Later: ChangeTracker (Phase 1), ledger and strictness (Phase 3),
-│       Git and agent hooks (Phase 4), LLM providers (Phase 5)
+│   └── Later: ledger and strictness (Phase 3), Git and agent hooks
+│       (Phase 4), LLM providers (Phase 5)
 │
 ├── Analysis engine: CPython ≥ 3.10, one process per window               engine/
 │   ├── run_engine.py: version check, sys.path, sandbox, then the server
-│   ├── hearback_engine/: JSON-RPC server and handshake; from Phase 1
-│   │   python_analysis/ (ast, symtable, optional Jedi) and
-│   │   sql_analysis/ (sqlglot, dbt adapter)
+│   ├── hearback_engine/: JSON-RPC server and handshake, the analysis
+│   │   registry, the parse cache and the bounded file reader;
+│   │   python_analysis/ (positions, parsing, newer syntax, symbols,
+│   │   modules; later Jedi) and, from Phase 2, sql_analysis/ (sqlglot,
+│   │   dbt adapter)
 │   └── vendor/: sqlglot, jedi, parso (generated, not committed)
 │
 ├── Webview: React 19, @xyflow/react 12, dist/webview/main.js + main.css  webview/src/
-│   └── Layout worker, started from a blob: URL (ELK from Phase 1)        webview/worker/
+│   └── Layout worker: ELK in a long-lived blob: URL worker               webview/worker/
 │
 └── Contracts                                                             shared/, src/shared/
     ├── graph-schema.json: GraphDocument (JSON Schema 2020-12)
@@ -49,11 +56,14 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 | EngineService             | `src/engine/engineService.ts`, `restartPolicy.ts`                 | Owns the window's engine: lazy start, automatic restart with backoff, crash-loop stop, restart on interpreter changes, status snapshot.                 |
 | EngineConnection          | `src/engine/engineConnection.ts`, `stderrLog.ts`                  | One engine process: spawn, JSON-RPC connection, handshake, requests with timeouts, stderr parsing, orderly shutdown.                                    |
 | Interpreter resolution    | `src/engine/interpreter/`                                         | Sources (setting, Python extension, PATH), PATH search, probe, Restricted Mode path rules. The core is free of `vscode` imports so it is unit-testable. |
+| Analysis client           | `src/engine/analysis/`                                            | Schedules the analysis requests (one in flight, foreground first), builds the file set within its budgets, reads the rules file, indexes the workspace. |
+| Change detection          | `src/changes/`                                                    | Diff base (HEAD or merge base) and changed Python files of every repository, through a read-only subset of the Git extension's API.                     |
 | Graph panel               | `src/views/graphPanel.ts`, `graphPanelState.ts`, `webviewHtml.ts` | Creates the webview panel, renders the HTML with CSP and boot data, validates and records webview messages.                                             |
-| Webview app               | `webview/src/`                                                    | React app with an empty React Flow canvas, theme mapping, CSP and error reporting, layout worker check.                                                 |
-| Layout worker             | `webview/worker/layout.worker.ts`                                 | Phase 0 answers a ping; from Phase 1 it runs the graph layout off the UI thread.                                                                        |
+| Webview app               | `webview/src/`                                                    | React app with the React Flow canvas, theme mapping, CSP and error reporting, and the view state with its cache of finished layouts.                    |
+| Layout worker             | `webview/worker/layout.worker.ts`, `webview/src/layout/`          | Runs the ELK layout off the UI thread in a long-lived worker started from a blob, one layout at a time.                                                 |
 | Engine bootstrap          | `engine/run_engine.py`                                            | Stays parseable by old Pythons, checks the version, sets `sys.path`, installs the sandbox, then imports and starts the server.                          |
-| Engine package            | `engine/hearback_engine/`                                         | JSON-RPC server (`engine/*` methods); the Python and SQL analyses from Phase 1. Version constants in `__init__.py`.                                     |
+| Engine package            | `engine/hearback_engine/`                                         | JSON-RPC server, the analysis registry, the parse cache and the bounded file reader. Version constants in `__init__.py`.                                |
+| Python analysis           | `engine/hearback_engine/python_analysis/`                         | Positions, parsing with newer-syntax detection, symbols with stable ids and module resolution; the views build on them.                                 |
 | Contracts                 | `shared/`, `src/engine/protocol.ts`, `src/shared/`                | JSON Schemas (source of truth), generated TypeScript types, protocol constants, the webview message contract.                                           |
 | Build and release scripts | `esbuild.mjs`, `scripts/`                                         | Bundling, schema type generation, vendoring, license gate and notices, the Restricted Mode test launcher.                                               |
 
@@ -399,9 +409,10 @@ English is the base language and German is complete (spec sections 0 and 8).
 | --------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | -------------------------- |
 | Extension host  | Vitest (node); `vscode` aliased to `test/stubs/vscode.ts`                | `src/**/*.test.ts`                                                                                 | `npm run test:unit`        |
 | Webview         | Vitest (jsdom) and Testing Library; polyfills in `webview/test/setup.ts` | `webview/**/*.test.{ts,tsx}`                                                                       | `npm run test:unit`        |
+| Layout gate     | Vitest (node); real ELK through the worker's request loop                | `webview/test/perf/`: pinned corpora, median in-worker layout time (Linux)                         | `npm run test:perf`        |
 | Repository      | Vitest (node)                                                            | `test/repo/`: manifest rules, l10n parity, version sync, schemas and generated types, license gate | `npm run test:unit`        |
 | Engine          | pytest with coverage (at least 85 %), ruff, mypy (strict)                | `engine/tests/`                                                                                    | `npm run test:engine`      |
-| Integration     | `@vscode/test-cli`, `@vscode/test-electron`, Mocha (TDD)                 | `test/integration/` with the workspace `test/fixtures/workspace`                                   | `npm run test:integration` |
+| Integration     | `@vscode/test-cli`, `@vscode/test-electron`, Mocha (TDD)                 | `test/integration/` in `test/fixtures/workspace`, `test/changes/` in a temporary Git repository    | `npm run test:integration` |
 | Restricted Mode | `scripts/test-untrusted.mjs`                                             | `test/untrusted/`                                                                                  | `npm run test:untrusted`   |
 
 - **Unit tests** keep logic out of modules that import `vscode`, so most code runs under Vitest
@@ -410,7 +421,13 @@ English is the base language and German is complete (spec sections 0 and 8).
 - **Integration tests** run inside a downloaded VS Code with `--disable-extensions`. The Python
   extension is therefore absent and the PATH fallback is exercised, as the Phase 0 acceptance
   criteria require. Hidden `hearback._test.*` commands expose engine and panel state to the tests.
-  The graph view test waits for `ready`, `workerReady` and zero CSP violations.
+  The graph view test lays out a document in the real blob worker and expects no CSP violations.
+  The `changes` label opens a temporary Git repository that `scripts/git-fixture.mjs` builds
+  hermetically (fixed identity and dates, no user or system configuration); VS Code's Git extension
+  reads it with the same environment. Without `git` on PATH the label is skipped with a warning.
+- **Layout gate:** `npm run test:perf` lays out pinned corpora with the shipped ELK options through
+  the worker's request loop. On Linux the median in-worker time must stay at or under 1.3 s; other
+  systems report ([ADR 018](adr/018-elk-layout-and-size-policy.md)). It is not part of `test:unit`.
 - **Restricted Mode launcher:** `@vscode/test-electron` always passes `--disable-workspace-trust`,
   so every workspace it opens is trusted. `scripts/test-untrusted.mjs` downloads VS Code through
   test-electron but starts it itself with Workspace Trust enabled and a fresh profile. It opens a
@@ -437,11 +454,13 @@ English is the base language and German is complete (spec sections 0 and 8).
 
 The cloud sandbox used for development cannot run everything CI runs:
 
-- Integration and Restricted Mode tests need to download VS Code. `update.code.visualstudio.com`
-  redirects to `vscode.download.prss.microsoft.com`, which the sandbox blocks, so these tests run in
-  CI or on a local machine only.
+- Integration and Restricted Mode tests need to download VS Code: `update.code.visualstudio.com`
+  redirects to `vscode.download.prss.microsoft.com`. They run in the sandbox under `xvfb-run -a`
+  when its network allows both hosts, otherwise in CI or on a local machine. VS Code's IPC socket
+  lives in `.vscode-test/user-data/`; in a checkout path longer than about 70 characters it exceeds
+  the 107-character limit of Unix sockets, and a short `XDG_RUNTIME_DIR` moves it.
 - Installing extensions in tests (the German language pack, `ms-python.python`) needs the
   Marketplace CDN hosts `*.gallery.vsassets.io` and `*.gallerycdn.vsassets.io`, which are blocked as
   well.
-- There is no Chromium in the sandbox, so webview code runs only under jsdom there. The blob worker
-  and the CSP are verified by the integration test in CI.
+- There is no browser in the sandbox, so the webview's unit tests run under jsdom. The blob worker
+  and the CSP are verified by the integration test.

@@ -65,6 +65,7 @@ without approval.
 | `npm test`                 | Unit tests, then integration tests.                                                                                                              |
 | `npm run test:unit`        | Vitest projects `extension`, `webview` and `repo`; one project: `npx vitest run --project repo`.                                                 |
 | `npm run test:coverage`    | Unit tests with V8 coverage in `coverage/`.                                                                                                      |
+| `npm run test:perf`        | Vitest project `perf`: the Node layout gate of ADR 018, a gate on Linux (other systems report); not part of `test:unit`.                         |
 | `npm run test:integration` | Bundles the tests into `out/test` and runs them in VS Code (`VSCODE_TEST_VERSION`, default `stable`; CI uses `1.105.1` too).                     |
 | `npm run test:untrusted`   | Restricted Mode tests through `scripts/test-untrusted.mjs` (Linux and macOS; `xvfb-run -a` on headless Linux).                                   |
 | `npm run test:engine`      | `pytest` for the engine through `scripts/python.mjs` (`HEARBACK_PYTHON` selects the interpreter).                                                |
@@ -86,6 +87,15 @@ ruff format --check .
 mypy
 python -m pytest --cov --cov-report=term-missing
 ```
+
+`python -m pytest --snapshot-update` writes the JSON snapshots in `engine/tests/snapshots/` instead
+of comparing with them; review the diff before committing it.
+
+`npm run test:integration` runs two labels: `integration` opens `test/fixtures/workspace`, and
+`changes` opens a temporary Git repository that `scripts/git-fixture.mjs` builds hermetically
+(fixed identity and dates, no user configuration) and removes afterwards. Without `git` on PATH
+the `changes` label is skipped with a warning; requested by name
+(`npm run test:integration -- --label changes`) it fails instead.
 
 `src/engine/realEngine.test.ts` (part of `npm run test:unit`) starts the real engine without
 VS Code and skips itself without a Python 3.10 or newer: `HEARBACK_TEST_PYTHON` selects the
@@ -134,6 +144,9 @@ Debugging:
   `dangerouslySetInnerHTML` and `innerHTML`), no inline scripts or styles, and any new resource
   type needs a deliberate CSP change in `src/views/webviewHtml.ts`.
 - **Quiet by default:** no engine start on activation and no popups the user did not trigger.
+- **Git:** only `src/changes/gitAccess.ts` touches the built-in Git extension, through a read-only
+  subset of its API. Hearback never runs git itself (only the test fixtures do) and never writes
+  Git configuration.
 
 ## Pitfalls
 
@@ -167,8 +180,12 @@ Debugging:
 - **vsce includes a file as soon as any `!` pattern in `.vscodeignore` matches it.** Exclusions after
   an allow pattern have no effect; `scripts/clean.mjs` removes source maps and bytecode before
   packaging, and CI rejects a VSIX that contains them.
-- **Integration tests do not run in the cloud sandbox:** the VS Code download host
-  (`vscode.download.prss.microsoft.com`) is blocked there. Rely on CI for them.
+- **Integration tests in the cloud sandbox** run with `xvfb-run -a` when the network allows
+  `update.code.visualstudio.com` and `vscode.download.prss.microsoft.com`; otherwise CI covers
+  them.
+- **VS Code's IPC socket needs a short path.** It lives in `.vscode-test/user-data/`, and a
+  checkout path longer than about 70 characters exceeds the 107-character limit of Unix sockets
+  (`listen EINVAL`). On Linux, `XDG_RUNTIME_DIR` set to a short private folder (mode 700) moves it.
 - **The GitHub repository keeps the working title.** Its URL `https://github.com/lldeters/Readback`
   stays until the owner renames the repository. The slogan "Readback correct." and the aviation
   term readback in the name story do not depend on that rename and stay; everything else says
