@@ -7,9 +7,37 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 const TEXT_ONLY = 'Render identifiers from analysed code as text only (spec 5.5).';
+const PROPS_OF =
+  'Read Node.props and Edge.props through propsOf() and edgePropsOf() (webview/src/graph/documentIndex.ts), which type them by kind.';
 const NO_PROCESSES =
   'Change detection and the views start no processes: Git is read through the vscode.git API only (P1-038).';
 const CHILD_PROCESS = '/^(node:)?child_process$/';
+
+/** Markup from analyzed code must never reach the DOM as HTML. */
+const WEBVIEW_TEXT_ONLY = [
+  { selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']", message: TEXT_ONLY },
+  { selector: 'MemberExpression[property.name=/^(innerHTML|outerHTML)$/]', message: TEXT_ONLY },
+  { selector: "CallExpression[callee.property.name='insertAdjacentHTML']", message: TEXT_ONLY },
+  {
+    selector: "CallExpression[callee.property.name='write'][callee.object.name='document']",
+    message: TEXT_ONLY,
+  },
+];
+
+/**
+ * No `.props`, `['props']` or `{ props }` outside documentIndex.ts, so every read of a node's or
+ * edge's props goes through the kind-typed propsOf(). React's own `this.props` stays allowed.
+ */
+const WEBVIEW_PROPS_OF = [
+  {
+    selector:
+      "MemberExpression[computed=false][property.name='props']:not([object.type='ThisExpression'])",
+    message: PROPS_OF,
+  },
+  { selector: "MemberExpression[computed=true][property.value='props']", message: PROPS_OF },
+  { selector: "ObjectPattern > Property[key.name='props']", message: PROPS_OF },
+  { selector: "ObjectPattern > Property[key.value='props']", message: PROPS_OF },
+];
 
 export default defineConfig(
   globalIgnores([
@@ -77,22 +105,14 @@ export default defineConfig(
     extends: [reactHooks.configs.flat.recommended],
     languageOptions: { globals: globals.browser },
     rules: {
-      'no-restricted-syntax': [
-        'error',
-        { selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']", message: TEXT_ONLY },
-        {
-          selector: 'MemberExpression[property.name=/^(innerHTML|outerHTML)$/]',
-          message: TEXT_ONLY,
-        },
-        {
-          selector: "CallExpression[callee.property.name='insertAdjacentHTML']",
-          message: TEXT_ONLY,
-        },
-        {
-          selector: "CallExpression[callee.property.name='write'][callee.object.name='document']",
-          message: TEXT_ONLY,
-        },
-      ],
+      'no-restricted-syntax': ['error', ...WEBVIEW_TEXT_ONLY, ...WEBVIEW_PROPS_OF],
+    },
+  },
+  {
+    // The one module that reads props, typed by kind.
+    files: ['webview/src/graph/documentIndex.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', ...WEBVIEW_TEXT_ONLY],
     },
   },
   {
