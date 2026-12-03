@@ -108,22 +108,49 @@ up to 100 boxes. Tests check that every option id is one that `knownLayoutOption
 parents, since the options sit on the root; that every enum value other than ELK's default changes
 a small layout, which a value on the wrong option or a misspelled one would not; and that every
 enum value is a string of the shipped `elk.bundled.js`, which also covers the defaults.
-`buildGeneric.ts` lays any document out flat (one box per node, no ports) until the view builders
-exist, and leaves out entries ELK would reject.
+The view builders of WP20 (`webview/src/graph/elk/build*.ts`) replaced the flat stand-in
+`buildGeneric.ts`; the graph model they build on is described below.
 
 **Size policy (D12).** `hearback.graph.maxNodes` (default 300) counts visible GraphDocument nodes,
 member rows included. Above it the webview collapses groups, deepest and largest first, and keeps
 the focused symbol's group open. The module graph is flat by default; control flow gets one
 terminal per return and raise. The engine caps a result at 10 × maxNodes, at most 10,000 nodes, and
-sets `meta.truncated`. The collapsing itself arrives with the view builders.
+sets `meta.truncated`. The webview's graph model collapses (below).
 
 ELK's stack limit is part of the size policy. At the default maxNodes, the engine's cap (3,000
 nodes) stays below it, but larger values exceed it until the view builders collapse graphs, and
 maxNodes itself goes up to 5,000. The worker therefore answers a RangeError with the reason
 `tooLarge`; the page shows a localized "too large to lay out" state that suggests a lower
-`hearback.graph.maxNodes`, reports the error to the log, and keeps the worker. The view builders
-keep laid-out chains below the limit, and the VS Code gate lays out a document of the largest size,
-since only a real worker shows the limit.
+`hearback.graph.maxNodes`, reports the error to the log, and keeps the worker. Collapsing keeps the
+drawn boxes of documents with groups (classes, modules, packages) at maxNodes, but a control flow
+and a flat call graph have few groups to collapse, so a chain beyond the limit still ends in that
+state. The VS Code gate lays out a document of the largest size, since only a real worker shows the
+limit.
+
+**Graph model (`webview/src/graph/`, WP20).** Pure functions from the document and the UI state
+to the laid-out React Flow graph. `documentIndex.ts` checks and indexes the engine's output and is
+the only place that reads `props` (`propsOf()`, typed by kind; an ESLint rule bans `.props`
+elsewhere in the webview). `derive.ts` applies, in this order, the filters (private, dunder, edge
+kinds, lowest confidence), the changed-nodes filter with k hops, the focus mode with k hops and the
+collapsing of large graphs (`collapse.ts`), then reroutes edges into collapsed groups and merges
+parallel ones. `search.ts` ranks label matches. `elk/buildLayoutInput.ts` picks the view builder:
+
+- Class anatomy (and the state matrix): one card per class with a `FIXED_POS` west and east port
+  per member row, as in the perf corpus; attribute accesses dock west, calls and overrides east,
+  inheritance at the card.
+- Call graph: one box per node, flat; the SQL and dbt views use the same flat builder with their
+  own options until Phase 2.
+- Control flow: one box per node in the shape of its kind; edges from a return or raise to an exit
+  stay out, and an exit that only they reach is not drawn, so every return and raise is its own
+  terminal.
+- Module graph: flat; nested package boxes are a builder option that applies only up to 100 boxes.
+
+Box sizes come from an injected measure function: an `OffscreenCanvas` in the fonts of
+`theme.css` in the page, a deterministic estimate in tests. `toReactFlow.ts` places the laid-out
+boxes as typed React Flow nodes whose handle ids are the port ids (each port is a source and a
+target handle) and carries ELK's routes on the edges; `aria.ts` gives nodes and edges localized
+aria labels. The layout controller derives the graph with the panel target's node as the anchor,
+lays out the result, and lays out again on `refresh()` and on a `settings` message.
 
 **Webview protocol v2 (`src/shared/webviewProtocol.ts`).** Every message is closed: the guards
 reject unknown types, unknown keys and oversized values.
@@ -227,6 +254,57 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   but VS Code's `setState` serializes the whole state with every call, so a viewport save copies
   the cache string as well (measured above); the cache stays in `setState` unless WP23 measures a
   cost in VS Code.
+
+**Refinements of the graph model (WP20)**, to be reported to the owner for confirmation:
+
+- The filters never hide the anchor (the panel target's node, else `GraphDocument.focus`), the
+  node of the focus mode, or their containers, and the size policy keeps their groups open. A
+  lowest confidence above `unresolved` also hides the unresolved placeholder nodes. The
+  changed-nodes filter applies only to a compared document (a base revision or a change status);
+  otherwise it is ignored.
+- The focus mode starts from the focused node and its descendants, so a focused class keeps its
+  members.
+- Collapsing: a group is a visible node with visible children. Groups collapse by depth (deepest
+  first), then by the number of visible nodes below them (largest first), then in document order,
+  until at most maxNodes nodes are drawn. The user's choices win: a group the user collapsed stays
+  collapsed below the limit, one the user expanded never collapses automatically. The warning shows
+  whenever more than maxNodes nodes are visible, also when collapsing cannot get below the limit.
+- An edge into a collapsed group ends at the group, an edge inside one disappears (a genuine
+  self-loop stays), and edges of one kind between the same two drawn nodes merge into one with the
+  surest confidence, the change status they share (else `modified`) and an id that starts with `#`.
+- Search matches labels, and qualified names (the containers' labels joined with dots) when the
+  query contains a dot; matches rank exact, exact ignoring case, prefix, word start (after a
+  non-alphanumeric character or at a camelCase boundary), substring, then shorter text, then
+  document order; at most 50.
+- Class cards list their members in sections: class attributes, instance attributes, inherited
+  members, properties, then the method groups in the schema's `MethodGroup` order (public,
+  private, dunder, static, class, abstract). Inherited members are the visible members of the
+  document's classes along the MRO that the class does not define itself (the first class along
+  the MRO wins), plus attributes whose `owner` is another class; an inherited row only refers to
+  the base's member, whose edges dock at the base's own card. A function nested in a method follows
+  it, indented; a nested class gets a card of its own. A collapsed card shows its header and one
+  summary row and has no ports. Heights: title 28, bases and decorators 20 each, section title 20,
+  row 20 (WP21), bottom padding 8; widths 160 to 360.
+- An edge from a row to itself (a recursive method) stays out of ELK, which routes a loop on one
+  fixed port as a point; the view draws it at the handle.
+- Control flow: back edges (`FlowEdgeProps.back`) reach ELK reversed, as the schema asks, and
+  `toReactFlow()` turns their route around again. A `with` node is drawn as a box before its body,
+  not as an enclosing box: nested layouts need `INCLUDE_CHILDREN`, which the measurements above
+  rule out for large graphs. Branch labels stay out of ELK (no label dummies, as in the gate's
+  corpus); the view places them.
+- The module graph's nested boxes are a builder option without a control until the toolbar
+  (WP23). An external package lists at most 20 of its names once the user expands it.
+- The flat builder draws a class or module of the call graph as a box of its own, like any other
+  node; a collapsed group is a summary box with the number of nodes it hides.
+- `buildGeneric.ts`, which the plan of WP14 lists as the flat fallback, is removed rather than kept
+  next to `buildFlat()`, which serves the same views from the derived graph.
+- The page measures with an `OffscreenCanvas`: jsdom has no 2D canvas and reports one as not
+  implemented, and the page needs no canvas element.
+- The layout snapshots of the controller carry the derived graph and the render models, and the
+  page handles the `settings` message by laying out again, so that maxNodes and defaultHops apply
+  at once (P1-123).
+- The webview's table of the built-in side-effect rule ids (`webview/src/l10n/sideEffectRules.ts`)
+  follows once WP05 writes `builtin-rule-ids.json`.
 
 ## Consequences
 
