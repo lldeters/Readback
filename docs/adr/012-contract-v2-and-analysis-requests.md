@@ -249,6 +249,30 @@ reported to the owner:
   come with the tables that use them (WP12, WP20, WP24), because `npm run l10n:export` extracts
   only strings that code uses.
 
+**Refinements of D21 from the review of WP12**, reported to the owner:
+
+- The scheduler requeues preempted background work only when it ended with its cancellation. A
+  preempted job that timed out (the engine was killed) or crashed the engine settles with that
+  error, so background work never restarts or kills the engine on its own.
+- A request's `prepare(token)` step, which gathers the folder's files and bases, runs outside the
+  engine slot. A newer request of the same key supersedes it together with the queued or in-flight
+  request, and cancelling the request or its owner cancels its token.
+- The payload budgets (16 MB of overlays, 16 MB of bases) count texts as JSON strings with their
+  escapes. A text above the engine's 1 MiB limit is never sent or charged: a dirty document leaves
+  the request together with its base and gets a host `file-too-large`, a base is omitted
+  (`changes-partial`). The client refuses params above 48 MiB of JSON before sending them, as an
+  `engineError` with `failure.tooLarge`, because a message above the engine's 64 MiB limit stops
+  the engine.
+- The file set skips `build`, `dist`, `env` and `venv` only when they are not regular packages
+  (without an `__init__.py`). `findFiles` gets `FIND_EXCLUDE` as a string, which keeps
+  `files.exclude`, and a search that reaches its limit of 100,000 results marks the set
+  `searchLimited`.
+- Path keys fold case on macOS and Windows and are NFC on macOS: Git reports precomposed names,
+  while the editor keeps the form a file was created in.
+- Problems with `hearback.sideEffects.rulesFile` are a closed set of reasons (`RulesFileProblem`),
+  which the host localizes as the detail of `rules-file-invalid`; the English text stays for the
+  log and the fallback.
+
 **Refinements from the integration of milestone 2**, made before the first release carries
 contract v2 and reported to the owner:
 

@@ -262,7 +262,8 @@ call sites, which the call graph and the module graph read:
   (`IndexResult.reused`).
 - The host decides the file set: the folder's `.py` files outside hidden directories and outside
   the directories of environments, dependencies, build output and caches (`.venv`,
-  `site-packages`, `node_modules`, `build`, `__pycache__` and the like), sorted, the first 5,000.
+  `site-packages`, `node_modules`, `__pycache__` and the like, and `build`, `dist`, `env` and
+  `venv` unless they are regular packages), sorted, the first 5,000.
   The engine resolves imports only against that set, with the request's source file and overlays,
   so an excluded directory lies outside the workspace for the engine as well.
 
