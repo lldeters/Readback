@@ -17,12 +17,13 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Generic, Protocol, TypeVar
 
-from . import graph
+from . import graph, validation
 from .graph import ChangeSummary, GraphDocument, IndexResult, Meta
+from .protocol import Method
 
 if TYPE_CHECKING:
     from .cache import SourceCache
-    from .protocol import FileOverlay, SourceFile
+    from .protocol import ClassAnatomyParams, FileOverlay, SourceFile
     from .rpc import MethodTable, RequestContext, RequestHandler
     from .workspace import Workspace
 
@@ -126,14 +127,8 @@ class Job:
 class Analysis(Generic[P, R]):
     """One analysis request: its method, the check of its params and the loader of its code.
 
-    ``load`` imports the analysis module and returns its entry point, for example (WP04):
-
-        def _class_anatomy() -> Callable[[ClassAnatomyParams, Job], GraphDocument]:
-            from .python_analysis import class_anatomy  # loaded on the first request
-
-            return class_anatomy.analyze
-
-        Analysis(Method.CLASS_ANATOMY, validation.class_anatomy_params, _class_anatomy)
+    ``load`` imports the analysis module and returns its entry point; _class_anatomy() below is
+    an example.
     """
 
     method: str
@@ -141,8 +136,16 @@ class Analysis(Generic[P, R]):
     load: Callable[[], Callable[[P, Job], R]]
 
 
+def _class_anatomy() -> Callable[[ClassAnatomyParams, Job], GraphDocument]:
+    from .python_analysis import class_anatomy  # noqa: PLC0415 - loaded on the first request
+
+    return class_anatomy.analyze
+
+
 # One entry per implemented analysis request, in the order of ORDER.
-ANALYSES: Final[tuple[Analysis[Any, Any], ...]] = ()
+ANALYSES: Final[tuple[Analysis[Any, Any], ...]] = (
+    Analysis(Method.CLASS_ANATOMY, validation.class_anatomy_params, _class_anatomy),
+)
 
 
 def register(

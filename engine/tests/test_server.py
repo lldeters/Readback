@@ -21,6 +21,7 @@ ENGINE_METHODS = [
     "engine/initialize",
     "engine/ping",
     "engine/shutdown",
+    "python/classAnatomy",
     "engine/exit",
     "engine/setLogLevel",
 ]

@@ -19,7 +19,7 @@ import {
   workspaceFiles,
   type Comparison,
 } from './fileSet';
-import { analysisRequest } from './requests';
+import { analysisRequest, ClassAnatomyRequest } from './requests';
 import { MAX_BATCH_FILES, WorkspaceIndexer } from './workspaceIndexer';
 
 const ajv = new Ajv2020({ allErrors: true, strict: true, allowUnionTypes: true });
@@ -230,6 +230,38 @@ describe('the host builds params that the protocol schema accepts', () => {
       expect(sent).toHaveLength(1);
       expectValid('CallGraphParams', sent[0]?.params);
       expect(sent[0]?.params).toMatchObject({ hops: 1, options: { maxNodes: 50 } });
+      client.dispose();
+    });
+
+    it('sends python/classAnatomy params that the schema accepts', async () => {
+      const { client, sent } = await recordingClient();
+      const fileSet = selectPythonFiles(root, ['/ws/a.py', '/ws/b.py'], { platform: 'linux' });
+      const outcome = await client.request({
+        type: ClassAnatomyRequest,
+        key: { owner: 'panel', view: 'classAnatomy' },
+        priority: 'foreground',
+        userAction: true,
+        folder: root,
+        prepare: () =>
+          Promise.resolve(
+            workspaceFiles(
+              fileSet,
+              [{ file: '/ws/a.py', text: 'class A:\n    pass\n' }],
+              undefined,
+              'linux',
+            ),
+          ),
+        params: (_settings, prepared) => ({
+          source: { file: '/ws/a.py', text: 'class A:\n    pass\n' },
+          position: { line: 0, character: 6 },
+          workspace: prepared.workspace,
+        }),
+        hostDiagnostics: (prepared) => prepared.diagnostics,
+      }).outcome;
+      expect(outcome.status).toBe('ok');
+      expect(sent.map(({ method }) => method)).toEqual(['python/classAnatomy']);
+      expectValid('ClassAnatomyParams', sent[0]?.params);
+      expect(sent[0]?.params).toMatchObject({ options: { useJedi: true, maxNodes: 50 } });
       client.dispose();
     });
   });

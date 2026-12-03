@@ -1,0 +1,5903 @@
+{
+  "diagnostics": [
+    {
+      "args": {
+        "method": "ping"
+      },
+      "code": "self-unused",
+      "message": "ping does not use self.",
+      "nodeId": "py:anatomy_cases.Outer.Inner.ping",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 72
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 12,
+          "line": 72
+        }
+      },
+      "severity": "information"
+    },
+    {
+      "args": {
+        "attribute": "late",
+        "method": "open"
+      },
+      "code": "attribute-outside-init",
+      "message": "The instance attribute late is first assigned in open, outside the initializer.",
+      "nodeId": "py:anatomy_cases.Session.late",
+      "range": {
+        "end": {
+          "character": 17,
+          "line": 96
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 96
+        }
+      },
+      "severity": "information"
+    },
+    {
+      "args": {
+        "method": "hello"
+      },
+      "code": "self-unused",
+      "message": "hello does not use self.",
+      "nodeId": "py:anatomy_cases.Base.hello",
+      "range": {
+        "end": {
+          "character": 13,
+          "line": 100
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 100
+        }
+      },
+      "severity": "information"
+    },
+    {
+      "args": {
+        "className": "Broken"
+      },
+      "code": "mro-conflict",
+      "message": "The bases of Broken allow no consistent method resolution order: Cannot create a consistent method resolution order (MRO) for bases Base, Left.",
+      "nodeId": "py:anatomy_cases.Broken",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 118
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 118
+        }
+      },
+      "severity": "error"
+    },
+    {
+      "args": {
+        "method": "helper"
+      },
+      "code": "self-unused",
+      "message": "helper does not use self.",
+      "nodeId": "py:anatomy_cases.Utility.helper",
+      "range": {
+        "end": {
+          "character": 14,
+          "line": 185
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 185
+        }
+      },
+      "severity": "information"
+    },
+    {
+      "args": {
+        "method": "clean"
+      },
+      "code": "self-unused",
+      "message": "clean does not use self.",
+      "nodeId": "py:anatomy_cases.Parser.clean",
+      "range": {
+        "end": {
+          "character": 13,
+          "line": 205
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 205
+        }
+      },
+      "severity": "information"
+    }
+  ],
+  "edges": [
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 25,
+            "line": 16
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 19,
+            "line": 16
+          }
+        }
+      ],
+      "id": "e:reads:py:anatomy_cases.Point.norm->py:anatomy_cases.Point.x",
+      "kind": "reads",
+      "source": "py:anatomy_cases.Point.norm",
+      "target": "py:anatomy_cases.Point.x"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 39,
+            "line": 16
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 33,
+            "line": 16
+          }
+        }
+      ],
+      "id": "e:reads:py:anatomy_cases.Point.norm->py:anatomy_cases.Point.y",
+      "kind": "reads",
+      "source": "py:anatomy_cases.Point.norm",
+      "target": "py:anatomy_cases.Point.y"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 21,
+            "line": 21
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 21
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Temperature.__init__->py:anatomy_cases.Temperature._celsius",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Temperature.__init__",
+      "target": "py:anatomy_cases.Temperature._celsius"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 28,
+            "line": 25
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 15,
+            "line": 25
+          }
+        }
+      ],
+      "id": "e:reads:py:anatomy_cases.Temperature.celsius->py:anatomy_cases.Temperature._celsius",
+      "kind": "reads",
+      "source": "py:anatomy_cases.Temperature.celsius",
+      "target": "py:anatomy_cases.Temperature._celsius"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 21,
+            "line": 29
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 29
+          }
+        },
+        {
+          "end": {
+            "character": 25,
+            "line": 33
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 12,
+            "line": 33
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Temperature.celsius->py:anatomy_cases.Temperature._celsius",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Temperature.celsius",
+      "target": "py:anatomy_cases.Temperature._celsius"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 20,
+            "line": 36
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 36
+          }
+        },
+        {
+          "end": {
+            "character": 35,
+            "line": 36
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 23,
+            "line": 36
+          }
+        }
+      ],
+      "id": "e:calls:py:anatomy_cases.Temperature.warm->py:anatomy_cases.Temperature.celsius",
+      "kind": "calls",
+      "source": "py:anatomy_cases.Temperature.warm",
+      "target": "py:anatomy_cases.Temperature.celsius"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 17,
+            "line": 51
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 51
+          }
+        }
+      ],
+      "id": "e:reads:py:anatomy_cases.Shape.create->py:anatomy_cases.Shape.sides",
+      "kind": "reads",
+      "source": "py:anatomy_cases.Shape.create",
+      "target": "py:anatomy_cases.Shape.sides"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 17,
+            "line": 51
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 51
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Shape.create->py:anatomy_cases.Shape.sides",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Shape.create",
+      "target": "py:anatomy_cases.Shape.sides"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 26,
+            "line": 52
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 15,
+            "line": 52
+          }
+        }
+      ],
+      "id": "e:calls:py:anatomy_cases.Shape.create->py:anatomy_cases.Shape.build",
+      "kind": "calls",
+      "source": "py:anatomy_cases.Shape.create",
+      "target": "py:anatomy_cases.Shape.build"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 38,
+            "line": 59
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 27,
+            "line": 59
+          }
+        }
+      ],
+      "id": "e:calls:py:anatomy_cases.Shape.describe->py:anatomy_cases.Shape.unit",
+      "kind": "calls",
+      "source": "py:anatomy_cases.Shape.describe",
+      "target": "py:anatomy_cases.Shape.unit"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 18,
+            "line": 62
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 13,
+            "line": 62
+          }
+        }
+      ],
+      "id": "e:inherits:py:anatomy_cases.Square->py:anatomy_cases.Shape",
+      "kind": "inherits",
+      "source": "py:anatomy_cases.Square",
+      "target": "py:anatomy_cases.Shape"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 17,
+            "line": 64
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 64
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Square.__init__->py:anatomy_cases.Square.side",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Square.__init__",
+      "target": "py:anatomy_cases.Square.side"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 12,
+            "line": 66
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 66
+          }
+        }
+      ],
+      "id": "e:overrides:py:anatomy_cases.Square.area->py:anatomy_cases.Shape.area",
+      "kind": "overrides",
+      "source": "py:anatomy_cases.Square.area",
+      "target": "py:anatomy_cases.Shape.area"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 24,
+            "line": 67
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 15,
+            "line": 67
+          }
+        }
+      ],
+      "id": "e:reads:py:anatomy_cases.Square.area->py:anatomy_cases.Square.side",
+      "kind": "reads",
+      "source": "py:anatomy_cases.Square.area",
+      "target": "py:anatomy_cases.Square.side"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 18,
+            "line": 76
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 76
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Outer.__init__->py:anatomy_cases.Outer.count",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Outer.__init__",
+      "target": "py:anatomy_cases.Outer.count"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 24,
+            "line": 83
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 15,
+            "line": 83
+          }
+        }
+      ],
+      "id": "e:calls:py:anatomy_cases.Outer.run->py:anatomy_cases.Outer.run.helper",
+      "kind": "calls",
+      "source": "py:anatomy_cases.Outer.run",
+      "target": "py:anatomy_cases.Outer.run.helper"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 22,
+            "line": 80
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 12,
+            "line": 80
+          }
+        },
+        {
+          "end": {
+            "character": 29,
+            "line": 81
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 19,
+            "line": 81
+          }
+        }
+      ],
+      "id": "e:reads:py:anatomy_cases.Outer.run.helper->py:anatomy_cases.Outer.count",
+      "kind": "reads",
+      "source": "py:anatomy_cases.Outer.run.helper",
+      "target": "py:anatomy_cases.Outer.count"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 22,
+            "line": 80
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 12,
+            "line": 80
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Outer.run.helper->py:anatomy_cases.Outer.count",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Outer.run.helper",
+      "target": "py:anatomy_cases.Outer.count"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 19,
+            "line": 88
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 88
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Session.__init__->py:anatomy_cases.Session.opened",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Session.__init__",
+      "target": "py:anatomy_cases.Session.opened"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 21,
+            "line": 89
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 89
+          }
+        }
+      ],
+      "id": "e:calls:py:anatomy_cases.Session.__init__->py:anatomy_cases.Session._reset",
+      "kind": "calls",
+      "source": "py:anatomy_cases.Session.__init__",
+      "target": "py:anatomy_cases.Session._reset"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 19,
+            "line": 92
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 92
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Session._reset->py:anatomy_cases.Session.buffer",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Session._reset",
+      "target": "py:anatomy_cases.Session.buffer"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 19,
+            "line": 95
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 95
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Session.open->py:anatomy_cases.Session.opened",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Session.open",
+      "target": "py:anatomy_cases.Session.opened"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 17,
+            "line": 96
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 96
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Session.open->py:anatomy_cases.Session.late",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Session.open",
+      "target": "py:anatomy_cases.Session.late"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 15,
+            "line": 104
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 11,
+            "line": 104
+          }
+        }
+      ],
+      "id": "e:inherits:py:anatomy_cases.Left->py:anatomy_cases.Base",
+      "kind": "inherits",
+      "source": "py:anatomy_cases.Left",
+      "target": "py:anatomy_cases.Base"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 13,
+            "line": 105
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 105
+          }
+        }
+      ],
+      "id": "e:overrides:py:anatomy_cases.Left.hello->py:anatomy_cases.Base.hello",
+      "kind": "overrides",
+      "source": "py:anatomy_cases.Left.hello",
+      "target": "py:anatomy_cases.Base.hello"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 40,
+            "line": 106
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 25,
+            "line": 106
+          }
+        }
+      ],
+      "id": "e:calls:py:anatomy_cases.Left.hello->py:anatomy_cases.Base.hello",
+      "kind": "calls",
+      "source": "py:anatomy_cases.Left.hello",
+      "target": "py:anatomy_cases.Base.hello"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 16,
+            "line": 109
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 12,
+            "line": 109
+          }
+        }
+      ],
+      "id": "e:inherits:py:anatomy_cases.Right->py:anatomy_cases.Base",
+      "kind": "inherits",
+      "source": "py:anatomy_cases.Right",
+      "target": "py:anatomy_cases.Base"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 13,
+            "line": 110
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 110
+          }
+        }
+      ],
+      "id": "e:overrides:py:anatomy_cases.Right.hello->py:anatomy_cases.Base.hello",
+      "kind": "overrides",
+      "source": "py:anatomy_cases.Right.hello",
+      "target": "py:anatomy_cases.Base.hello"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 18,
+            "line": 114
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 14,
+            "line": 114
+          }
+        }
+      ],
+      "id": "e:inherits:py:anatomy_cases.Diamond->py:anatomy_cases.Left",
+      "kind": "inherits",
+      "source": "py:anatomy_cases.Diamond",
+      "target": "py:anatomy_cases.Left"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 25,
+            "line": 114
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 20,
+            "line": 114
+          }
+        }
+      ],
+      "id": "e:inherits:py:anatomy_cases.Diamond->py:anatomy_cases.Right",
+      "kind": "inherits",
+      "source": "py:anatomy_cases.Diamond",
+      "target": "py:anatomy_cases.Right"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 17,
+            "line": 118
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 13,
+            "line": 118
+          }
+        }
+      ],
+      "id": "e:inherits:py:anatomy_cases.Broken->py:anatomy_cases.Base",
+      "kind": "inherits",
+      "source": "py:anatomy_cases.Broken",
+      "target": "py:anatomy_cases.Base"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 23,
+            "line": 118
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 19,
+            "line": 118
+          }
+        }
+      ],
+      "id": "e:inherits:py:anatomy_cases.Broken->py:anatomy_cases.Left",
+      "kind": "inherits",
+      "source": "py:anatomy_cases.Broken",
+      "target": "py:anatomy_cases.Left"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 17,
+            "line": 124
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 124
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Halves.__init__->py:anatomy_cases.Halves.left",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Halves.__init__",
+      "target": "py:anatomy_cases.Halves.left"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 18,
+            "line": 125
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 125
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Halves.__init__->py:anatomy_cases.Halves.right",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Halves.__init__",
+      "target": "py:anatomy_cases.Halves.right"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 17,
+            "line": 128
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 128
+          }
+        }
+      ],
+      "id": "e:reads:py:anatomy_cases.Halves.push_left->py:anatomy_cases.Halves.left",
+      "kind": "reads",
+      "source": "py:anatomy_cases.Halves.push_left",
+      "target": "py:anatomy_cases.Halves.left"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 17,
+            "line": 128
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 128
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Halves.push_left->py:anatomy_cases.Halves.left",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Halves.push_left",
+      "target": "py:anatomy_cases.Halves.left"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 24,
+            "line": 131
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 15,
+            "line": 131
+          }
+        }
+      ],
+      "id": "e:reads:py:anatomy_cases.Halves.read_left->py:anatomy_cases.Halves.left",
+      "kind": "reads",
+      "source": "py:anatomy_cases.Halves.read_left",
+      "target": "py:anatomy_cases.Halves.left"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 18,
+            "line": 134
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 134
+          }
+        }
+      ],
+      "id": "e:reads:py:anatomy_cases.Halves.push_right->py:anatomy_cases.Halves.right",
+      "kind": "reads",
+      "source": "py:anatomy_cases.Halves.push_right",
+      "target": "py:anatomy_cases.Halves.right"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 18,
+            "line": 134
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 134
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Halves.push_right->py:anatomy_cases.Halves.right",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Halves.push_right",
+      "target": "py:anatomy_cases.Halves.right"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 25,
+            "line": 137
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 15,
+            "line": 137
+          }
+        }
+      ],
+      "id": "e:reads:py:anatomy_cases.Halves.read_right->py:anatomy_cases.Halves.right",
+      "kind": "reads",
+      "source": "py:anatomy_cases.Halves.read_right",
+      "target": "py:anatomy_cases.Halves.right"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 20,
+            "line": 140
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 14,
+            "line": 140
+          }
+        }
+      ],
+      "id": "e:inherits:py:anatomy_cases.Fetcher->py:anatomy_bases.Plugin",
+      "kind": "inherits",
+      "source": "py:anatomy_cases.Fetcher",
+      "target": "py:anatomy_bases.Plugin"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 26,
+            "line": 142
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 14,
+            "line": 142
+          }
+        }
+      ],
+      "id": "e:calls:py:anatomy_cases.Fetcher.fetch->py:anatomy_bases.Plugin.ready",
+      "kind": "calls",
+      "source": "py:anatomy_cases.Fetcher.fetch",
+      "target": "py:anatomy_bases.Plugin.ready"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 30,
+            "line": 143
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 21,
+            "line": 143
+          }
+        }
+      ],
+      "id": "e:reads:py:anatomy_cases.Fetcher.fetch->py:anatomy_bases.Plugin.name",
+      "kind": "reads",
+      "source": "py:anatomy_cases.Fetcher.fetch",
+      "target": "py:anatomy_bases.Plugin.name"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 13,
+            "line": 145
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 145
+          }
+        }
+      ],
+      "id": "e:overrides:py:anatomy_cases.Fetcher.label->py:anatomy_bases.Plugin.label",
+      "kind": "overrides",
+      "source": "py:anatomy_cases.Fetcher.label",
+      "target": "py:anatomy_bases.Plugin.label"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 18,
+            "line": 151
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 151
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Store.__init__->py:anatomy_cases.Store.items",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Store.__init__",
+      "target": "py:anatomy_cases.Store.items"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 18,
+            "line": 152
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 152
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Store.__init__->py:anatomy_cases.Store.index",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Store.__init__",
+      "target": "py:anatomy_cases.Store.index"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 18,
+            "line": 153
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 153
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Store.__init__->py:anatomy_cases.Store.cache",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Store.__init__",
+      "target": "py:anatomy_cases.Store.cache"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 31,
+            "line": 156
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 156
+          }
+        }
+      ],
+      "id": "e:mutates:py:anatomy_cases.Store.add->py:anatomy_cases.Store.items",
+      "kind": "mutates",
+      "props": {
+        "method": "append",
+        "mutation": "method"
+      },
+      "source": "py:anatomy_cases.Store.add",
+      "target": "py:anatomy_cases.Store.items"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 24,
+            "line": 157
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 157
+          }
+        },
+        {
+          "end": {
+            "character": 28,
+            "line": 159
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 12,
+            "line": 159
+          }
+        }
+      ],
+      "id": "e:mutates:py:anatomy_cases.Store.add->py:anatomy_cases.Store.index",
+      "kind": "mutates",
+      "props": {
+        "mutation": "subscript"
+      },
+      "source": "py:anatomy_cases.Store.add",
+      "target": "py:anatomy_cases.Store.index"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 41,
+            "line": 157
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 31,
+            "line": 157
+          }
+        }
+      ],
+      "id": "e:reads:py:anatomy_cases.Store.add->py:anatomy_cases.Store.items",
+      "kind": "reads",
+      "source": "py:anatomy_cases.Store.add",
+      "target": "py:anatomy_cases.Store.items"
+    },
+    {
+      "confidence": "inferred",
+      "evidence": [
+        {
+          "end": {
+            "character": 37,
+            "line": 158
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 158
+          }
+        }
+      ],
+      "id": "e:mutates:py:anatomy_cases.Store.add->py:anatomy_cases.Store.cache",
+      "kind": "mutates",
+      "props": {
+        "method": "update",
+        "mutation": "method"
+      },
+      "source": "py:anatomy_cases.Store.add",
+      "target": "py:anatomy_cases.Store.cache"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 36,
+            "line": 158
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 26,
+            "line": 158
+          }
+        }
+      ],
+      "id": "e:reads:py:anatomy_cases.Store.add->py:anatomy_cases.Store.index",
+      "kind": "reads",
+      "source": "py:anatomy_cases.Store.add",
+      "target": "py:anatomy_cases.Store.index"
+    },
+    {
+      "confidence": "unresolved",
+      "evidence": [
+        {
+          "end": {
+            "character": 35,
+            "line": 164
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 15,
+            "line": 164
+          }
+        }
+      ],
+      "id": "e:calls:py:anatomy_cases.Encoder.default->unresolved:py:anatomy_cases.Encoder.default/self.encode_extra",
+      "kind": "calls",
+      "source": "py:anatomy_cases.Encoder.default",
+      "target": "unresolved:py:anatomy_cases.Encoder.default/self.encode_extra"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 21,
+            "line": 169
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 8,
+            "line": 169
+          }
+        }
+      ],
+      "id": "e:writes:py:anatomy_cases.Dynamic.__init__->py:anatomy_cases.Dynamic.handlers",
+      "kind": "writes",
+      "source": "py:anatomy_cases.Dynamic.__init__",
+      "target": "py:anatomy_cases.Dynamic.handlers"
+    },
+    {
+      "confidence": "unresolved",
+      "evidence": [
+        {
+          "end": {
+            "character": 36,
+            "line": 172
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 15,
+            "line": 172
+          }
+        }
+      ],
+      "id": "e:calls:py:anatomy_cases.Dynamic.dispatch->unresolved:py:anatomy_cases.Dynamic.dispatch/getattr(self, name)()",
+      "kind": "calls",
+      "source": "py:anatomy_cases.Dynamic.dispatch",
+      "target": "unresolved:py:anatomy_cases.Dynamic.dispatch/getattr(self, name)()"
+    },
+    {
+      "confidence": "unresolved",
+      "evidence": [
+        {
+          "end": {
+            "character": 27,
+            "line": 178
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 15,
+            "line": 178
+          }
+        }
+      ],
+      "id": "e:reads:py:anatomy_cases.Dynamic.broken->unresolved:py:anatomy_cases.Dynamic.broken/self.missing",
+      "kind": "reads",
+      "source": "py:anatomy_cases.Dynamic.broken",
+      "target": "unresolved:py:anatomy_cases.Dynamic.broken/self.missing"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 28,
+            "line": 181
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 15,
+            "line": 181
+          }
+        }
+      ],
+      "id": "e:reads:py:anatomy_cases.Dynamic.notify->py:anatomy_cases.Dynamic.handlers",
+      "kind": "reads",
+      "source": "py:anatomy_cases.Dynamic.notify",
+      "target": "py:anatomy_cases.Dynamic.handlers"
+    },
+    {
+      "confidence": "unresolved",
+      "evidence": [
+        {
+          "end": {
+            "character": 30,
+            "line": 181
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 15,
+            "line": 181
+          }
+        }
+      ],
+      "id": "e:calls:py:anatomy_cases.Dynamic.notify->unresolved:py:anatomy_cases.Dynamic.notify/self.handlers",
+      "kind": "calls",
+      "source": "py:anatomy_cases.Dynamic.notify",
+      "target": "unresolved:py:anatomy_cases.Dynamic.notify/self.handlers"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 31,
+            "line": 203
+          },
+          "file": "<fixtures>/python/anatomy_cases.py",
+          "start": {
+            "character": 15,
+            "line": 203
+          }
+        }
+      ],
+      "id": "e:calls:py:anatomy_cases.Parser.parse->py:anatomy_cases.Parser.clean",
+      "kind": "calls",
+      "source": "py:anatomy_cases.Parser.parse",
+      "target": "py:anatomy_cases.Parser.clean"
+    }
+  ],
+  "focus": "py:anatomy_cases.Store.add",
+  "meta": {
+    "durationMs": 0,
+    "engineVersion": "<engine>"
+  },
+  "nodes": [
+    {
+      "id": "py:anatomy_cases.Point",
+      "kind": "class",
+      "label": "Point",
+      "props": {
+        "bases": [],
+        "components": [
+          [
+            "py:anatomy_cases.Point.norm",
+            "py:anatomy_cases.Point.x",
+            "py:anatomy_cases.Point.y"
+          ]
+        ],
+        "decorators": [
+          "dataclass(frozen=True)"
+        ],
+        "matrix": {
+          "cells": [
+            {
+              "access": "R",
+              "column": "py:anatomy_cases.Point.x",
+              "row": "py:anatomy_cases.Point.norm"
+            },
+            {
+              "access": "R",
+              "column": "py:anatomy_cases.Point.y",
+              "row": "py:anatomy_cases.Point.norm"
+            }
+          ],
+          "columns": [
+            "py:anatomy_cases.Point.x",
+            "py:anatomy_cases.Point.y",
+            "py:anatomy_cases.Point.tags",
+            "py:anatomy_cases.Point.registry"
+          ],
+          "rows": [
+            "py:anatomy_cases.Point.norm"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Point",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 40,
+          "line": 16
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 8
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 9
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 9
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Point.x",
+      "kind": "attribute",
+      "label": "x",
+      "parent": "py:anatomy_cases.Point",
+      "props": {
+        "annotation": "int",
+        "assignments": [],
+        "outsideInit": false,
+        "owner": "py:anatomy_cases.Point",
+        "scope": "instance"
+      },
+      "range": {
+        "end": {
+          "character": 5,
+          "line": 10
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 10
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 5,
+          "line": 10
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 10
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Point.y",
+      "kind": "attribute",
+      "label": "y",
+      "parent": "py:anatomy_cases.Point",
+      "props": {
+        "annotation": "int",
+        "assignments": [
+          {
+            "range": {
+              "end": {
+                "character": 14,
+                "line": 11
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 4,
+                "line": 11
+              }
+            }
+          }
+        ],
+        "default": "0",
+        "owner": "py:anatomy_cases.Point",
+        "scope": "class"
+      },
+      "range": {
+        "end": {
+          "character": 5,
+          "line": 11
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 11
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 5,
+          "line": 11
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 11
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Point.tags",
+      "kind": "attribute",
+      "label": "tags",
+      "parent": "py:anatomy_cases.Point",
+      "props": {
+        "annotation": "list[str]",
+        "assignments": [
+          {
+            "range": {
+              "end": {
+                "character": 49,
+                "line": 12
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 4,
+                "line": 12
+              }
+            }
+          }
+        ],
+        "default": "field(default_factory=list)",
+        "owner": "py:anatomy_cases.Point",
+        "scope": "class"
+      },
+      "range": {
+        "end": {
+          "character": 8,
+          "line": 12
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 12
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 8,
+          "line": 12
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 12
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Point.registry",
+      "kind": "attribute",
+      "label": "registry",
+      "parent": "py:anatomy_cases.Point",
+      "props": {
+        "annotation": "ClassVar[dict[str, int]]",
+        "assignments": [
+          {
+            "range": {
+              "end": {
+                "character": 43,
+                "line": 13
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 4,
+                "line": 13
+              }
+            }
+          }
+        ],
+        "default": "{}",
+        "owner": "py:anatomy_cases.Point",
+        "scope": "class"
+      },
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 13
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 13
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 13
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 13
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Point.norm",
+      "kind": "method",
+      "label": "norm",
+      "parent": "py:anatomy_cases.Point",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [
+          "abs"
+        ],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> int",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 40,
+          "line": 16
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 15
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 15
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 15
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Temperature",
+      "kind": "class",
+      "label": "Temperature",
+      "props": {
+        "bases": [],
+        "components": [
+          [
+            "py:anatomy_cases.Temperature.celsius",
+            "py:anatomy_cases.Temperature.warm",
+            "py:anatomy_cases.Temperature._celsius"
+          ]
+        ],
+        "decorators": [],
+        "matrix": {
+          "cells": [
+            {
+              "access": "W",
+              "column": "py:anatomy_cases.Temperature._celsius",
+              "row": "py:anatomy_cases.Temperature.__init__"
+            },
+            {
+              "access": "RW",
+              "column": "py:anatomy_cases.Temperature._celsius",
+              "row": "py:anatomy_cases.Temperature.celsius"
+            }
+          ],
+          "columns": [
+            "py:anatomy_cases.Temperature._celsius"
+          ],
+          "rows": [
+            "py:anatomy_cases.Temperature.__init__",
+            "py:anatomy_cases.Temperature.celsius",
+            "py:anatomy_cases.Temperature.warm"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Temperature",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 39,
+          "line": 36
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 19
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 17,
+          "line": 19
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 19
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Temperature._celsius",
+      "kind": "attribute",
+      "label": "_celsius",
+      "parent": "py:anatomy_cases.Temperature",
+      "props": {
+        "assignments": [
+          {
+            "method": "py:anatomy_cases.Temperature.__init__",
+            "range": {
+              "end": {
+                "character": 27,
+                "line": 21
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 21
+              }
+            }
+          },
+          {
+            "method": "py:anatomy_cases.Temperature.celsius",
+            "range": {
+              "end": {
+                "character": 29,
+                "line": 29
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 29
+              }
+            }
+          }
+        ],
+        "outsideInit": false,
+        "owner": "py:anatomy_cases.Temperature",
+        "scope": "instance"
+      },
+      "range": {
+        "end": {
+          "character": 21,
+          "line": 21
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 21
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 21,
+          "line": 21
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 13,
+          "line": 21
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Temperature.__init__",
+      "kind": "method",
+      "label": "__init__",
+      "parent": "py:anatomy_cases.Temperature",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "dunder",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> None",
+        "visibility": "dunder"
+      },
+      "range": {
+        "end": {
+          "character": 27,
+          "line": 21
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 20
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 20
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 20
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Temperature.celsius",
+      "kind": "property",
+      "label": "celsius",
+      "parent": "py:anatomy_cases.Temperature",
+      "props": {
+        "accessors": [
+          {
+            "kind": "get",
+            "range": {
+              "end": {
+                "character": 28,
+                "line": 25
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 4,
+                "line": 23
+              }
+            },
+            "signature": "(self) -> float"
+          },
+          {
+            "kind": "set",
+            "range": {
+              "end": {
+                "character": 29,
+                "line": 29
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 4,
+                "line": 27
+              }
+            },
+            "signature": "(self, value: float) -> None"
+          },
+          {
+            "kind": "delete",
+            "range": {
+              "end": {
+                "character": 25,
+                "line": 33
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 4,
+                "line": 31
+              }
+            },
+            "signature": "(self) -> None"
+          }
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 33
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 23
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 15,
+          "line": 24
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 24
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Temperature.warm",
+      "kind": "method",
+      "label": "warm",
+      "parent": "py:anatomy_cases.Temperature",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> None",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 39,
+          "line": 36
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 35
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 35
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 35
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Shape",
+      "kind": "class",
+      "label": "Shape",
+      "props": {
+        "bases": [
+          "abc.ABC"
+        ],
+        "components": [
+          [
+            "py:anatomy_cases.Shape.describe"
+          ]
+        ],
+        "decorators": [],
+        "matrix": {
+          "cells": [
+            {
+              "access": "RW",
+              "column": "py:anatomy_cases.Shape.sides",
+              "row": "py:anatomy_cases.Shape.create"
+            }
+          ],
+          "columns": [
+            "py:anatomy_cases.Shape.sides"
+          ],
+          "rows": [
+            "py:anatomy_cases.Shape.area",
+            "py:anatomy_cases.Shape.unit",
+            "py:anatomy_cases.Shape.create",
+            "py:anatomy_cases.Shape.build",
+            "py:anatomy_cases.Shape.describe"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Shape",
+          "py:abc.ABC",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 40,
+          "line": 59
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 39
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 39
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 39
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Shape.sides",
+      "kind": "attribute",
+      "label": "sides",
+      "parent": "py:anatomy_cases.Shape",
+      "props": {
+        "assignments": [
+          {
+            "range": {
+              "end": {
+                "character": 13,
+                "line": 40
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 4,
+                "line": 40
+              }
+            }
+          },
+          {
+            "method": "py:anatomy_cases.Shape.create",
+            "range": {
+              "end": {
+                "character": 22,
+                "line": 51
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 51
+              }
+            }
+          }
+        ],
+        "default": "0",
+        "owner": "py:anatomy_cases.Shape",
+        "scope": "class"
+      },
+      "range": {
+        "end": {
+          "character": 9,
+          "line": 40
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 40
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 9,
+          "line": 40
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 40
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Shape.area",
+      "kind": "method",
+      "label": "area",
+      "parent": "py:anatomy_cases.Shape",
+      "props": {
+        "abstract": true,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [
+          "abc.abstractmethod"
+        ],
+        "dynamicSelfAccess": false,
+        "group": "abstract",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> float",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 32,
+          "line": 43
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 42
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 43
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 43
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Shape.unit",
+      "kind": "method",
+      "label": "unit",
+      "parent": "py:anatomy_cases.Shape",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [
+          "staticmethod"
+        ],
+        "dynamicSelfAccess": false,
+        "group": "static",
+        "methodKind": "static",
+        "metrics": {
+          "complexity": 1,
+          "lines": 3,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 3
+        },
+        "parameters": [],
+        "selfUnused": false,
+        "signature": "() -> str",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 47
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 45
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 46
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 46
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Shape.create",
+      "kind": "method",
+      "label": "create",
+      "parent": "py:anatomy_cases.Shape",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [
+          "classmethod"
+        ],
+        "dynamicSelfAccess": false,
+        "group": "class",
+        "methodKind": "class",
+        "metrics": {
+          "complexity": 1,
+          "lines": 4,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 4
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "cls"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(cls) -> \"Shape\"",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 26,
+          "line": 52
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 49
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 14,
+          "line": 50
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 50
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Shape.build",
+      "kind": "method",
+      "label": "build",
+      "parent": "py:anatomy_cases.Shape",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [
+          "classmethod"
+        ],
+        "dynamicSelfAccess": false,
+        "group": "class",
+        "methodKind": "class",
+        "metrics": {
+          "complexity": 1,
+          "lines": 3,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 3
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "cls"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(cls)",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 56
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 54
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 55
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 55
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Shape.describe",
+      "kind": "method",
+      "label": "describe",
+      "parent": "py:anatomy_cases.Shape",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 4,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOnly",
+            "name": "self"
+          },
+          {
+            "default": "\"shape\"",
+            "kind": "positionalOnly",
+            "name": "prefix"
+          },
+          {
+            "kind": "varPositional",
+            "name": "rest"
+          },
+          {
+            "annotation": "bool",
+            "default": "False",
+            "kind": "keywordOnly",
+            "name": "verbose"
+          },
+          {
+            "kind": "varKeyword",
+            "name": "extra"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self, prefix=\"shape\", /, *rest, verbose: bool = False, **extra) -> str",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 40,
+          "line": 59
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 58
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 58
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 58
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Square",
+      "kind": "class",
+      "label": "Square",
+      "props": {
+        "bases": [
+          "Shape"
+        ],
+        "components": [
+          [
+            "py:anatomy_cases.Square.area",
+            "py:anatomy_cases.Square.side"
+          ]
+        ],
+        "decorators": [],
+        "matrix": {
+          "cells": [
+            {
+              "access": "W",
+              "column": "py:anatomy_cases.Square.side",
+              "row": "py:anatomy_cases.Square.__init__"
+            },
+            {
+              "access": "R",
+              "column": "py:anatomy_cases.Square.side",
+              "row": "py:anatomy_cases.Square.area"
+            }
+          ],
+          "columns": [
+            "py:anatomy_cases.Square.side"
+          ],
+          "rows": [
+            "py:anatomy_cases.Square.__init__",
+            "py:anatomy_cases.Square.area"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Square",
+          "py:anatomy_cases.Shape",
+          "py:abc.ABC",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 27,
+          "line": 67
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 62
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 62
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 62
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Square.side",
+      "kind": "attribute",
+      "label": "side",
+      "parent": "py:anatomy_cases.Square",
+      "props": {
+        "assignments": [
+          {
+            "method": "py:anatomy_cases.Square.__init__",
+            "range": {
+              "end": {
+                "character": 24,
+                "line": 64
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 64
+              }
+            }
+          }
+        ],
+        "outsideInit": false,
+        "owner": "py:anatomy_cases.Square",
+        "scope": "instance"
+      },
+      "range": {
+        "end": {
+          "character": 17,
+          "line": 64
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 64
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 17,
+          "line": 64
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 13,
+          "line": 64
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Square.__init__",
+      "kind": "method",
+      "label": "__init__",
+      "parent": "py:anatomy_cases.Square",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "dunder",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 1,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          },
+          {
+            "annotation": "float",
+            "kind": "positionalOrKeyword",
+            "name": "side"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self, side: float) -> None",
+        "visibility": "dunder"
+      },
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 64
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 63
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 63
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 63
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Square.area",
+      "kind": "method",
+      "label": "area",
+      "parent": "py:anatomy_cases.Square",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> float",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 27,
+          "line": 67
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 66
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 66
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 66
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Outer",
+      "kind": "class",
+      "label": "Outer",
+      "props": {
+        "bases": [],
+        "components": [
+          [
+            "py:anatomy_cases.Outer.run",
+            "py:anatomy_cases.Outer.count"
+          ]
+        ],
+        "decorators": [],
+        "matrix": {
+          "cells": [
+            {
+              "access": "W",
+              "column": "py:anatomy_cases.Outer.count",
+              "row": "py:anatomy_cases.Outer.__init__"
+            },
+            {
+              "access": "RW",
+              "column": "py:anatomy_cases.Outer.count",
+              "row": "py:anatomy_cases.Outer.run"
+            }
+          ],
+          "columns": [
+            "py:anatomy_cases.Outer.count"
+          ],
+          "rows": [
+            "py:anatomy_cases.Outer.__init__",
+            "py:anatomy_cases.Outer.run"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Outer",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 83
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 70
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 70
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 70
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Outer.count",
+      "kind": "attribute",
+      "label": "count",
+      "parent": "py:anatomy_cases.Outer",
+      "props": {
+        "assignments": [
+          {
+            "method": "py:anatomy_cases.Outer.__init__",
+            "range": {
+              "end": {
+                "character": 22,
+                "line": 76
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 76
+              }
+            }
+          },
+          {
+            "method": "py:anatomy_cases.Outer.run.helper",
+            "range": {
+              "end": {
+                "character": 30,
+                "line": 80
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 12,
+                "line": 80
+              }
+            }
+          }
+        ],
+        "outsideInit": false,
+        "owner": "py:anatomy_cases.Outer",
+        "scope": "instance"
+      },
+      "range": {
+        "end": {
+          "character": 18,
+          "line": 76
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 76
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 76
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 13,
+          "line": 76
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Outer.__init__",
+      "kind": "method",
+      "label": "__init__",
+      "parent": "py:anatomy_cases.Outer",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "dunder",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> None",
+        "visibility": "dunder"
+      },
+      "range": {
+        "end": {
+          "character": 22,
+          "line": 76
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 75
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 75
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 75
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Outer.run",
+      "kind": "method",
+      "label": "run",
+      "parent": "py:anatomy_cases.Outer",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 6,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 5
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> int",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 83
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 78
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 78
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 78
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Outer.run.helper",
+      "kind": "function",
+      "label": "helper",
+      "parent": "py:anatomy_cases.Outer.run",
+      "props": {
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "metrics": {
+          "complexity": 1,
+          "lines": 3,
+          "nesting": 0,
+          "parameters": 1,
+          "sloc": 3
+        },
+        "parameters": [
+          {
+            "annotation": "int",
+            "kind": "positionalOrKeyword",
+            "name": "step"
+          }
+        ],
+        "signature": "(step: int) -> int",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 29,
+          "line": 81
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 79
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 79
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 12,
+          "line": 79
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Outer.Inner",
+      "kind": "class",
+      "label": "Inner",
+      "parent": "py:anatomy_cases.Outer",
+      "props": {
+        "bases": [],
+        "components": [],
+        "decorators": [],
+        "matrix": {
+          "cells": [],
+          "columns": [],
+          "rows": [
+            "py:anatomy_cases.Outer.Inner.ping"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Outer.Inner",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 73
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 71
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 15,
+          "line": 71
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 10,
+          "line": 71
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Outer.Inner.ping",
+      "kind": "method",
+      "label": "ping",
+      "parent": "py:anatomy_cases.Outer.Inner",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": true,
+        "signature": "(self) -> int",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 73
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 72
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 72
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 12,
+          "line": 72
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Session",
+      "kind": "class",
+      "label": "Session",
+      "props": {
+        "bases": [],
+        "components": [
+          [
+            "py:anatomy_cases.Session._reset",
+            "py:anatomy_cases.Session.buffer"
+          ],
+          [
+            "py:anatomy_cases.Session.open",
+            "py:anatomy_cases.Session.opened",
+            "py:anatomy_cases.Session.late"
+          ]
+        ],
+        "decorators": [],
+        "matrix": {
+          "cells": [
+            {
+              "access": "W",
+              "column": "py:anatomy_cases.Session.opened",
+              "row": "py:anatomy_cases.Session.__init__"
+            },
+            {
+              "access": "W",
+              "column": "py:anatomy_cases.Session.buffer",
+              "row": "py:anatomy_cases.Session._reset"
+            },
+            {
+              "access": "W",
+              "column": "py:anatomy_cases.Session.opened",
+              "row": "py:anatomy_cases.Session.open"
+            },
+            {
+              "access": "W",
+              "column": "py:anatomy_cases.Session.late",
+              "row": "py:anatomy_cases.Session.open"
+            }
+          ],
+          "columns": [
+            "py:anatomy_cases.Session.opened",
+            "py:anatomy_cases.Session.buffer",
+            "py:anatomy_cases.Session.late"
+          ],
+          "rows": [
+            "py:anatomy_cases.Session.__init__",
+            "py:anatomy_cases.Session._reset",
+            "py:anatomy_cases.Session.open"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Session",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 21,
+          "line": 96
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 86
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 86
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 86
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Session.opened",
+      "kind": "attribute",
+      "label": "opened",
+      "parent": "py:anatomy_cases.Session",
+      "props": {
+        "assignments": [
+          {
+            "method": "py:anatomy_cases.Session.__init__",
+            "range": {
+              "end": {
+                "character": 27,
+                "line": 88
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 88
+              }
+            }
+          },
+          {
+            "method": "py:anatomy_cases.Session.open",
+            "range": {
+              "end": {
+                "character": 26,
+                "line": 95
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 95
+              }
+            }
+          }
+        ],
+        "outsideInit": false,
+        "owner": "py:anatomy_cases.Session",
+        "scope": "instance"
+      },
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 88
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 88
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 19,
+          "line": 88
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 13,
+          "line": 88
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Session.buffer",
+      "kind": "attribute",
+      "label": "buffer",
+      "parent": "py:anatomy_cases.Session",
+      "props": {
+        "assignments": [
+          {
+            "method": "py:anatomy_cases.Session._reset",
+            "range": {
+              "end": {
+                "character": 24,
+                "line": 92
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 92
+              }
+            }
+          }
+        ],
+        "outsideInit": false,
+        "owner": "py:anatomy_cases.Session",
+        "scope": "instance"
+      },
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 92
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 92
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 19,
+          "line": 92
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 13,
+          "line": 92
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Session.late",
+      "kind": "attribute",
+      "label": "late",
+      "parent": "py:anatomy_cases.Session",
+      "props": {
+        "assignments": [
+          {
+            "method": "py:anatomy_cases.Session.open",
+            "range": {
+              "end": {
+                "character": 21,
+                "line": 96
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 96
+              }
+            }
+          }
+        ],
+        "outsideInit": true,
+        "owner": "py:anatomy_cases.Session",
+        "scope": "instance"
+      },
+      "range": {
+        "end": {
+          "character": 17,
+          "line": 96
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 96
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 17,
+          "line": 96
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 13,
+          "line": 96
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Session.__init__",
+      "kind": "method",
+      "label": "__init__",
+      "parent": "py:anatomy_cases.Session",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "dunder",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 3,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 3
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> None",
+        "visibility": "dunder"
+      },
+      "range": {
+        "end": {
+          "character": 21,
+          "line": 89
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 87
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 87
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 87
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Session._reset",
+      "kind": "method",
+      "label": "_reset",
+      "parent": "py:anatomy_cases.Session",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "private",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> None",
+        "visibility": "private"
+      },
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 92
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 91
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 14,
+          "line": 91
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 91
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Session.open",
+      "kind": "method",
+      "label": "open",
+      "parent": "py:anatomy_cases.Session",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 3,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 3
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> None",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 21,
+          "line": 96
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 94
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 94
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 94
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Base",
+      "kind": "class",
+      "label": "Base",
+      "props": {
+        "bases": [],
+        "components": [],
+        "decorators": [],
+        "matrix": {
+          "cells": [],
+          "columns": [],
+          "rows": [
+            "py:anatomy_cases.Base.hello"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Base",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 21,
+          "line": 101
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 99
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 99
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 99
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Base.hello",
+      "kind": "method",
+      "label": "hello",
+      "parent": "py:anatomy_cases.Base",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": true,
+        "signature": "(self) -> str",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 21,
+          "line": 101
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 100
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 100
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 100
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Left",
+      "kind": "class",
+      "label": "Left",
+      "props": {
+        "bases": [
+          "Base"
+        ],
+        "components": [
+          [
+            "py:anatomy_cases.Left.hello"
+          ]
+        ],
+        "decorators": [],
+        "matrix": {
+          "cells": [],
+          "columns": [],
+          "rows": [
+            "py:anatomy_cases.Left.hello"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Left",
+          "py:anatomy_cases.Base",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 40,
+          "line": 106
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 104
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 104
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 104
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Left.hello",
+      "kind": "method",
+      "label": "hello",
+      "parent": "py:anatomy_cases.Left",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [
+          "super"
+        ],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> str",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 40,
+          "line": 106
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 105
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 105
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 105
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Right",
+      "kind": "class",
+      "label": "Right",
+      "props": {
+        "bases": [
+          "Base"
+        ],
+        "components": [],
+        "decorators": [],
+        "matrix": {
+          "cells": [],
+          "columns": [],
+          "rows": [
+            "py:anatomy_cases.Right.hello"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Right",
+          "py:anatomy_cases.Base",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 22,
+          "line": 111
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 109
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 109
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 109
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Right.hello",
+      "kind": "method",
+      "label": "hello",
+      "parent": "py:anatomy_cases.Right",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> str",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 22,
+          "line": 111
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 110
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 110
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 110
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Diamond",
+      "kind": "class",
+      "label": "Diamond",
+      "props": {
+        "bases": [
+          "Left",
+          "Right"
+        ],
+        "components": [],
+        "decorators": [],
+        "matrix": {
+          "cells": [],
+          "columns": [],
+          "rows": []
+        },
+        "mro": [
+          "py:anatomy_cases.Diamond",
+          "py:anatomy_cases.Left",
+          "py:anatomy_cases.Right",
+          "py:anatomy_cases.Base",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 8,
+          "line": 115
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 114
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 114
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 114
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Broken",
+      "kind": "class",
+      "label": "Broken",
+      "props": {
+        "bases": [
+          "Base",
+          "Left"
+        ],
+        "components": [],
+        "decorators": [],
+        "matrix": {
+          "cells": [],
+          "columns": [],
+          "rows": []
+        },
+        "mro": [
+          "py:anatomy_cases.Broken"
+        ],
+        "mroError": "Cannot create a consistent method resolution order (MRO) for bases Base, Left"
+      },
+      "range": {
+        "end": {
+          "character": 8,
+          "line": 119
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 118
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 118
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 118
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Halves",
+      "kind": "class",
+      "label": "Halves",
+      "props": {
+        "bases": [],
+        "components": [
+          [
+            "py:anatomy_cases.Halves.push_left",
+            "py:anatomy_cases.Halves.read_left",
+            "py:anatomy_cases.Halves.left"
+          ],
+          [
+            "py:anatomy_cases.Halves.push_right",
+            "py:anatomy_cases.Halves.read_right",
+            "py:anatomy_cases.Halves.right"
+          ]
+        ],
+        "decorators": [],
+        "matrix": {
+          "cells": [
+            {
+              "access": "W",
+              "column": "py:anatomy_cases.Halves.left",
+              "row": "py:anatomy_cases.Halves.__init__"
+            },
+            {
+              "access": "W",
+              "column": "py:anatomy_cases.Halves.right",
+              "row": "py:anatomy_cases.Halves.__init__"
+            },
+            {
+              "access": "RW",
+              "column": "py:anatomy_cases.Halves.left",
+              "row": "py:anatomy_cases.Halves.push_left"
+            },
+            {
+              "access": "R",
+              "column": "py:anatomy_cases.Halves.left",
+              "row": "py:anatomy_cases.Halves.read_left"
+            },
+            {
+              "access": "RW",
+              "column": "py:anatomy_cases.Halves.right",
+              "row": "py:anatomy_cases.Halves.push_right"
+            },
+            {
+              "access": "R",
+              "column": "py:anatomy_cases.Halves.right",
+              "row": "py:anatomy_cases.Halves.read_right"
+            }
+          ],
+          "columns": [
+            "py:anatomy_cases.Halves.left",
+            "py:anatomy_cases.Halves.right"
+          ],
+          "rows": [
+            "py:anatomy_cases.Halves.__init__",
+            "py:anatomy_cases.Halves.push_left",
+            "py:anatomy_cases.Halves.read_left",
+            "py:anatomy_cases.Halves.push_right",
+            "py:anatomy_cases.Halves.read_right"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Halves",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 137
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 122
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 122
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 122
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Halves.left",
+      "kind": "attribute",
+      "label": "left",
+      "parent": "py:anatomy_cases.Halves",
+      "props": {
+        "assignments": [
+          {
+            "method": "py:anatomy_cases.Halves.__init__",
+            "range": {
+              "end": {
+                "character": 21,
+                "line": 124
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 124
+              }
+            }
+          },
+          {
+            "method": "py:anatomy_cases.Halves.push_left",
+            "range": {
+              "end": {
+                "character": 22,
+                "line": 128
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 128
+              }
+            }
+          }
+        ],
+        "outsideInit": false,
+        "owner": "py:anatomy_cases.Halves",
+        "scope": "instance"
+      },
+      "range": {
+        "end": {
+          "character": 17,
+          "line": 124
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 124
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 17,
+          "line": 124
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 13,
+          "line": 124
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Halves.right",
+      "kind": "attribute",
+      "label": "right",
+      "parent": "py:anatomy_cases.Halves",
+      "props": {
+        "assignments": [
+          {
+            "method": "py:anatomy_cases.Halves.__init__",
+            "range": {
+              "end": {
+                "character": 22,
+                "line": 125
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 125
+              }
+            }
+          },
+          {
+            "method": "py:anatomy_cases.Halves.push_right",
+            "range": {
+              "end": {
+                "character": 23,
+                "line": 134
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 134
+              }
+            }
+          }
+        ],
+        "outsideInit": false,
+        "owner": "py:anatomy_cases.Halves",
+        "scope": "instance"
+      },
+      "range": {
+        "end": {
+          "character": 18,
+          "line": 125
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 125
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 125
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 13,
+          "line": 125
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Halves.__init__",
+      "kind": "method",
+      "label": "__init__",
+      "parent": "py:anatomy_cases.Halves",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "dunder",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 3,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 3
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> None",
+        "visibility": "dunder"
+      },
+      "range": {
+        "end": {
+          "character": 22,
+          "line": 125
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 123
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 123
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 123
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Halves.push_left",
+      "kind": "method",
+      "label": "push_left",
+      "parent": "py:anatomy_cases.Halves",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> None",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 22,
+          "line": 128
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 127
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 17,
+          "line": 127
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 127
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Halves.read_left",
+      "kind": "method",
+      "label": "read_left",
+      "parent": "py:anatomy_cases.Halves",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> int",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 131
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 130
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 17,
+          "line": 130
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 130
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Halves.push_right",
+      "kind": "method",
+      "label": "push_right",
+      "parent": "py:anatomy_cases.Halves",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> None",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 23,
+          "line": 134
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 133
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 133
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 133
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Halves.read_right",
+      "kind": "method",
+      "label": "read_right",
+      "parent": "py:anatomy_cases.Halves",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> int",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 137
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 136
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 136
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 136
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Fetcher",
+      "kind": "class",
+      "label": "Fetcher",
+      "props": {
+        "bases": [
+          "Plugin"
+        ],
+        "components": [
+          [
+            "py:anatomy_cases.Fetcher.fetch",
+            "py:anatomy_bases.Plugin.name"
+          ]
+        ],
+        "decorators": [],
+        "matrix": {
+          "cells": [
+            {
+              "access": "R",
+              "column": "py:anatomy_bases.Plugin.name",
+              "row": "py:anatomy_cases.Fetcher.fetch"
+            }
+          ],
+          "columns": [
+            "py:anatomy_bases.Plugin.name"
+          ],
+          "rows": [
+            "py:anatomy_cases.Fetcher.fetch",
+            "py:anatomy_cases.Fetcher.label"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Fetcher",
+          "py:anatomy_bases.Plugin",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 146
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 140
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 140
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 140
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Fetcher.fetch",
+      "kind": "method",
+      "label": "fetch",
+      "parent": "py:anatomy_cases.Fetcher",
+      "props": {
+        "abstract": false,
+        "async": true,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 3,
+          "nesting": 0,
+          "parameters": 1,
+          "sloc": 3
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          },
+          {
+            "annotation": "str",
+            "kind": "positionalOrKeyword",
+            "name": "url"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self, url: str) -> str",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 30,
+          "line": 143
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 141
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 19,
+          "line": 141
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 14,
+          "line": 141
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Fetcher.label",
+      "kind": "method",
+      "label": "label",
+      "parent": "py:anatomy_cases.Fetcher",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> str",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 146
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 145
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 145
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 145
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Store",
+      "kind": "class",
+      "label": "Store",
+      "props": {
+        "bases": [],
+        "components": [
+          [
+            "py:anatomy_cases.Store.add",
+            "py:anatomy_cases.Store.items",
+            "py:anatomy_cases.Store.index",
+            "py:anatomy_cases.Store.cache"
+          ]
+        ],
+        "decorators": [],
+        "matrix": {
+          "cells": [
+            {
+              "access": "W",
+              "column": "py:anatomy_cases.Store.items",
+              "row": "py:anatomy_cases.Store.__init__"
+            },
+            {
+              "access": "W",
+              "column": "py:anatomy_cases.Store.index",
+              "row": "py:anatomy_cases.Store.__init__"
+            },
+            {
+              "access": "W",
+              "column": "py:anatomy_cases.Store.cache",
+              "row": "py:anatomy_cases.Store.__init__"
+            },
+            {
+              "access": "RW",
+              "column": "py:anatomy_cases.Store.items",
+              "row": "py:anatomy_cases.Store.add"
+            },
+            {
+              "access": "RW",
+              "column": "py:anatomy_cases.Store.index",
+              "row": "py:anatomy_cases.Store.add"
+            },
+            {
+              "access": "W",
+              "column": "py:anatomy_cases.Store.cache",
+              "row": "py:anatomy_cases.Store.add"
+            }
+          ],
+          "columns": [
+            "py:anatomy_cases.Store.items",
+            "py:anatomy_cases.Store.index",
+            "py:anatomy_cases.Store.cache"
+          ],
+          "rows": [
+            "py:anatomy_cases.Store.__init__",
+            "py:anatomy_cases.Store.add"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Store",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 28,
+          "line": 159
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 149
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 149
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 149
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Store.items",
+      "kind": "attribute",
+      "label": "items",
+      "parent": "py:anatomy_cases.Store",
+      "props": {
+        "annotation": "list[int]",
+        "assignments": [
+          {
+            "method": "py:anatomy_cases.Store.__init__",
+            "range": {
+              "end": {
+                "character": 34,
+                "line": 151
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 151
+              }
+            }
+          }
+        ],
+        "outsideInit": false,
+        "owner": "py:anatomy_cases.Store",
+        "scope": "instance"
+      },
+      "range": {
+        "end": {
+          "character": 18,
+          "line": 151
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 151
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 151
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 13,
+          "line": 151
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Store.index",
+      "kind": "attribute",
+      "label": "index",
+      "parent": "py:anatomy_cases.Store",
+      "props": {
+        "assignments": [
+          {
+            "method": "py:anatomy_cases.Store.__init__",
+            "range": {
+              "end": {
+                "character": 23,
+                "line": 152
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 152
+              }
+            }
+          }
+        ],
+        "outsideInit": false,
+        "owner": "py:anatomy_cases.Store",
+        "scope": "instance"
+      },
+      "range": {
+        "end": {
+          "character": 18,
+          "line": 152
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 152
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 152
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 13,
+          "line": 152
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Store.cache",
+      "kind": "attribute",
+      "label": "cache",
+      "parent": "py:anatomy_cases.Store",
+      "props": {
+        "assignments": [
+          {
+            "method": "py:anatomy_cases.Store.__init__",
+            "range": {
+              "end": {
+                "character": 25,
+                "line": 153
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 153
+              }
+            }
+          }
+        ],
+        "outsideInit": false,
+        "owner": "py:anatomy_cases.Store",
+        "scope": "instance"
+      },
+      "range": {
+        "end": {
+          "character": 18,
+          "line": 153
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 153
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 153
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 13,
+          "line": 153
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Store.__init__",
+      "kind": "method",
+      "label": "__init__",
+      "parent": "py:anatomy_cases.Store",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "dunder",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 4,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 4
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> None",
+        "visibility": "dunder"
+      },
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 153
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 150
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 150
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 150
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Store.add",
+      "kind": "method",
+      "label": "add",
+      "parent": "py:anatomy_cases.Store",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [
+          "len"
+        ],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 5,
+          "nesting": 0,
+          "parameters": 1,
+          "sloc": 5
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          },
+          {
+            "annotation": "int",
+            "kind": "positionalOrKeyword",
+            "name": "item"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self, item: int) -> None",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 28,
+          "line": 159
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 155
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 155
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 155
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Encoder",
+      "kind": "class",
+      "label": "Encoder",
+      "props": {
+        "bases": [
+          "json.JSONEncoder"
+        ],
+        "components": [
+          [
+            "py:anatomy_cases.Encoder.default"
+          ]
+        ],
+        "decorators": [],
+        "matrix": {
+          "cells": [],
+          "columns": [],
+          "rows": [
+            "py:anatomy_cases.Encoder.default"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Encoder",
+          "py:json.JSONEncoder",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 35,
+          "line": 164
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 162
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 162
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 162
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Encoder.default",
+      "kind": "method",
+      "label": "default",
+      "parent": "py:anatomy_cases.Encoder",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 1,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          },
+          {
+            "kind": "positionalOrKeyword",
+            "name": "o"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self, o)",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 35,
+          "line": 164
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 163
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 15,
+          "line": 163
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 163
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Dynamic",
+      "kind": "class",
+      "label": "Dynamic",
+      "props": {
+        "bases": [],
+        "components": [
+          [
+            "py:anatomy_cases.Dynamic.broken"
+          ],
+          [
+            "py:anatomy_cases.Dynamic.notify",
+            "py:anatomy_cases.Dynamic.handlers"
+          ]
+        ],
+        "decorators": [],
+        "matrix": {
+          "cells": [
+            {
+              "access": "W",
+              "column": "py:anatomy_cases.Dynamic.handlers",
+              "row": "py:anatomy_cases.Dynamic.__init__"
+            },
+            {
+              "access": "R",
+              "column": "py:anatomy_cases.Dynamic.handlers",
+              "row": "py:anatomy_cases.Dynamic.notify"
+            }
+          ],
+          "columns": [
+            "py:anatomy_cases.Dynamic.handlers"
+          ],
+          "rows": [
+            "py:anatomy_cases.Dynamic.__init__",
+            "py:anatomy_cases.Dynamic.dispatch",
+            "py:anatomy_cases.Dynamic.snapshot",
+            "py:anatomy_cases.Dynamic.broken",
+            "py:anatomy_cases.Dynamic.notify"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Dynamic",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 30,
+          "line": 181
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 167
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 167
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 167
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Dynamic.handlers",
+      "kind": "attribute",
+      "label": "handlers",
+      "parent": "py:anatomy_cases.Dynamic",
+      "props": {
+        "assignments": [
+          {
+            "method": "py:anatomy_cases.Dynamic.__init__",
+            "range": {
+              "end": {
+                "character": 26,
+                "line": 169
+              },
+              "file": "<fixtures>/python/anatomy_cases.py",
+              "start": {
+                "character": 8,
+                "line": 169
+              }
+            }
+          }
+        ],
+        "outsideInit": false,
+        "owner": "py:anatomy_cases.Dynamic",
+        "scope": "instance"
+      },
+      "range": {
+        "end": {
+          "character": 21,
+          "line": 169
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 169
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 21,
+          "line": 169
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 13,
+          "line": 169
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Dynamic.__init__",
+      "kind": "method",
+      "label": "__init__",
+      "parent": "py:anatomy_cases.Dynamic",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "dunder",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> None",
+        "visibility": "dunder"
+      },
+      "range": {
+        "end": {
+          "character": 26,
+          "line": 169
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 168
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 168
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 168
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Dynamic.dispatch",
+      "kind": "method",
+      "label": "dispatch",
+      "parent": "py:anatomy_cases.Dynamic",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [
+          "getattr"
+        ],
+        "decorators": [],
+        "dynamicSelfAccess": true,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 1,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          },
+          {
+            "annotation": "str",
+            "kind": "positionalOrKeyword",
+            "name": "name"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self, name: str)",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 36,
+          "line": 172
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 171
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 171
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 171
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Dynamic.snapshot",
+      "kind": "method",
+      "label": "snapshot",
+      "parent": "py:anatomy_cases.Dynamic",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [
+          "vars"
+        ],
+        "decorators": [],
+        "dynamicSelfAccess": true,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> dict",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 175
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 174
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 174
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 174
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Dynamic.broken",
+      "kind": "method",
+      "label": "broken",
+      "parent": "py:anatomy_cases.Dynamic",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self)",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 27,
+          "line": 178
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 177
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 14,
+          "line": 177
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 177
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Dynamic.notify",
+      "kind": "method",
+      "label": "notify",
+      "parent": "py:anatomy_cases.Dynamic",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self)",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 30,
+          "line": 181
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 180
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 14,
+          "line": 180
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 180
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Utility",
+      "kind": "class",
+      "label": "Utility",
+      "props": {
+        "bases": [],
+        "components": [],
+        "decorators": [],
+        "matrix": {
+          "cells": [],
+          "columns": [],
+          "rows": [
+            "py:anatomy_cases.Utility.helper",
+            "py:anatomy_cases.Utility.__repr__",
+            "py:anatomy_cases.Utility.nothing"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Utility",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 192
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 184
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 184
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 184
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Utility.helper",
+      "kind": "method",
+      "label": "helper",
+      "parent": "py:anatomy_cases.Utility",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 1,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          },
+          {
+            "annotation": "int",
+            "kind": "positionalOrKeyword",
+            "name": "value"
+          }
+        ],
+        "selfUnused": true,
+        "signature": "(self, value: int) -> int",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 186
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 185
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 14,
+          "line": 185
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 185
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Utility.__repr__",
+      "kind": "method",
+      "label": "__repr__",
+      "parent": "py:anatomy_cases.Utility",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "dunder",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self) -> str",
+        "visibility": "dunder"
+      },
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 189
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 188
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 188
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 188
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Utility.nothing",
+      "kind": "method",
+      "label": "nothing",
+      "parent": "py:anatomy_cases.Utility",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self)",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 192
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 191
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 15,
+          "line": 191
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 191
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Parser",
+      "kind": "class",
+      "label": "Parser",
+      "props": {
+        "bases": [],
+        "components": [
+          [
+            "py:anatomy_cases.Parser.parse"
+          ]
+        ],
+        "decorators": [],
+        "matrix": {
+          "cells": [],
+          "columns": [],
+          "rows": [
+            "py:anatomy_cases.Parser.parse",
+            "py:anatomy_cases.Parser.clean"
+          ]
+        },
+        "mro": [
+          "py:anatomy_cases.Parser",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 206
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 0,
+          "line": 195
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 195
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 6,
+          "line": 195
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Parser.parse",
+      "kind": "method",
+      "label": "parse",
+      "parent": "py:anatomy_cases.Parser",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 1,
+          "sloc": 2
+        },
+        "overloads": [
+          "(self, text: str) -> str",
+          "(self, text: bytes) -> bytes"
+        ],
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          },
+          {
+            "kind": "positionalOrKeyword",
+            "name": "text"
+          }
+        ],
+        "selfUnused": false,
+        "signature": "(self, text)",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 31,
+          "line": 203
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 196
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 202
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 202
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_cases.Parser.clean",
+      "kind": "method",
+      "label": "clean",
+      "parent": "py:anatomy_cases.Parser",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 1,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          },
+          {
+            "kind": "positionalOrKeyword",
+            "name": "text"
+          }
+        ],
+        "selfUnused": true,
+        "signature": "(self, text)",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 206
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 4,
+          "line": 205
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 205
+        },
+        "file": "<fixtures>/python/anatomy_cases.py",
+        "start": {
+          "character": 8,
+          "line": 205
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_bases.Plugin",
+      "kind": "class",
+      "label": "Plugin",
+      "props": {
+        "bases": [],
+        "context": true,
+        "decorators": [],
+        "mro": [
+          "py:anatomy_bases.Plugin",
+          "py:builtins.object"
+        ]
+      },
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 11
+        },
+        "file": "<fixtures>/python/anatomy_bases.py",
+        "start": {
+          "character": 0,
+          "line": 0
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 0
+        },
+        "file": "<fixtures>/python/anatomy_bases.py",
+        "start": {
+          "character": 6,
+          "line": 0
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_bases.Plugin.name",
+      "kind": "attribute",
+      "label": "name",
+      "parent": "py:anatomy_bases.Plugin",
+      "props": {
+        "assignments": [
+          {
+            "method": "py:anatomy_bases.Plugin.__init__",
+            "range": {
+              "end": {
+                "character": 24,
+                "line": 2
+              },
+              "file": "<fixtures>/python/anatomy_bases.py",
+              "start": {
+                "character": 8,
+                "line": 2
+              }
+            }
+          }
+        ],
+        "outsideInit": false,
+        "owner": "py:anatomy_bases.Plugin",
+        "scope": "instance"
+      },
+      "range": {
+        "end": {
+          "character": 17,
+          "line": 2
+        },
+        "file": "<fixtures>/python/anatomy_bases.py",
+        "start": {
+          "character": 8,
+          "line": 2
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 17,
+          "line": 2
+        },
+        "file": "<fixtures>/python/anatomy_bases.py",
+        "start": {
+          "character": 13,
+          "line": 2
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_bases.Plugin.ready",
+      "kind": "method",
+      "label": "ready",
+      "parent": "py:anatomy_bases.Plugin",
+      "props": {
+        "abstract": false,
+        "async": true,
+        "decorators": [],
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "signature": "(self) -> None",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 5
+        },
+        "file": "<fixtures>/python/anatomy_bases.py",
+        "start": {
+          "character": 4,
+          "line": 4
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 19,
+          "line": 4
+        },
+        "file": "<fixtures>/python/anatomy_bases.py",
+        "start": {
+          "character": 14,
+          "line": 4
+        }
+      }
+    },
+    {
+      "id": "py:anatomy_bases.Plugin.label",
+      "kind": "method",
+      "label": "label",
+      "parent": "py:anatomy_bases.Plugin",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "decorators": [],
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          }
+        ],
+        "signature": "(self) -> str",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 8
+        },
+        "file": "<fixtures>/python/anatomy_bases.py",
+        "start": {
+          "character": 4,
+          "line": 7
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 7
+        },
+        "file": "<fixtures>/python/anatomy_bases.py",
+        "start": {
+          "character": 8,
+          "line": 7
+        }
+      }
+    },
+    {
+      "id": "unresolved:py:anatomy_cases.Encoder.default/self.encode_extra",
+      "kind": "unresolved",
+      "label": "self.encode_extra",
+      "props": {
+        "args": {
+          "base": "json.JSONEncoder",
+          "name": "encode_extra"
+        },
+        "expression": "self.encode_extra",
+        "reasonCode": "external-base"
+      },
+      "reason": "The lookup of encode_extra reached the base class json.JSONEncoder outside the workspace."
+    },
+    {
+      "id": "unresolved:py:anatomy_cases.Dynamic.dispatch/getattr(self, name)()",
+      "kind": "unresolved",
+      "label": "getattr(self, name)()",
+      "props": {
+        "args": {
+          "function": "getattr"
+        },
+        "expression": "getattr(self, name)()",
+        "reasonCode": "dynamic-call"
+      },
+      "reason": "The target is looked up at run time with getattr."
+    },
+    {
+      "id": "unresolved:py:anatomy_cases.Dynamic.broken/self.missing",
+      "kind": "unresolved",
+      "label": "self.missing",
+      "props": {
+        "args": {
+          "attribute": "missing"
+        },
+        "expression": "self.missing",
+        "reasonCode": "never-assigned"
+      },
+      "reason": "The attribute missing is never assigned in the class hierarchy."
+    },
+    {
+      "id": "unresolved:py:anatomy_cases.Dynamic.notify/self.handlers",
+      "kind": "unresolved",
+      "label": "self.handlers",
+      "props": {
+        "args": {
+          "name": "self.handlers"
+        },
+        "expression": "self.handlers",
+        "reasonCode": "local-value"
+      },
+      "reason": "self.handlers is a variable of unknown value."
+    }
+  ],
+  "schemaVersion": 2,
+  "view": "classAnatomy"
+}

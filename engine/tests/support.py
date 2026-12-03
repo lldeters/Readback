@@ -20,6 +20,8 @@ from typing import Any, Final, cast
 from jsonschema import Draft202012Validator
 
 from hearback_engine import PROTOCOL_VERSION
+from hearback_engine.analysis import Job, Session
+from hearback_engine.rpc import CancelToken, RequestContext
 from hearback_engine.server import Engine
 
 ENGINE_DIR: Final = Path(__file__).resolve().parent.parent
@@ -304,6 +306,23 @@ PARAMS_EXAMPLES: Final[dict[str, JsonObject]] = {
         "options": _OPTIONS,
     },
 }
+
+
+# --- Analyses ---------------------------------------------------------------------------------
+
+
+class AnalysisSettings:
+    """What the analyses read from engine/initialize, for a Job outside the engine."""
+
+    workspace_trusted = True
+    locale: str | None = None
+    storage_directory: str | None = None
+
+
+def analysis_job(method: str, token: CancelToken | None = None) -> Job:
+    """A Job for calling an analysis directly, without the engine around it."""
+    context = RequestContext(1, method, token or CancelToken())
+    return Job(context, Session(AnalysisSettings()))
 
 
 # --- Processes --------------------------------------------------------------------------------
