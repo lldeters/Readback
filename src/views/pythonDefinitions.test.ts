@@ -345,6 +345,14 @@ describe('scanPythonDefinitions', () => {
     expect(decorated).toHaveLength(1);
     expect(decorated[0]?.range.start).toEqual({ line: 0, character: 0 });
   });
+
+  it('handles 200,000 definitions in one scope', () => {
+    const definitions = scanPythonDefinitions('def a():0\n'.repeat(200_000));
+    expect(definitions).toHaveLength(200_000);
+    expect(definitions[0]?.localId).toBe('a#1');
+    expect(definitions.at(-1)?.localId).toBe('a');
+    expect(definitions.at(-1)?.range.end).toEqual({ line: 199_999, character: 9 });
+  });
 });
 
 describe('definitionAt', () => {

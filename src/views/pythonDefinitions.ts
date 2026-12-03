@@ -32,6 +32,13 @@
 // binds its names here, so @property after 'from . import property' makes a method where the
 // engine falls back to the builtin and makes a property; and identifiers follow the Unicode
 // tables of the JavaScript engine, not those of the interpreter.
+//
+// Time and memory grow linearly with the text, broken or hostile text included, and nothing
+// recurses deeper than Python's limit of 200 nested brackets. Only the qualified names and local
+// ids, which repeat the names of the enclosing scopes, can reach a total length of the nesting
+// depth times the length of the text (Python accepts 99 nested definitions; broken text can nest
+// deeper). The scanner sets no size limit of its own: its callers decide which texts to scan and
+// how much of a name to show.
 import type { NodeKind, Position } from '../shared/generated/graph';
 
 /** The kinds of definitions, as the engine's symbols have them. */
@@ -1170,7 +1177,14 @@ class SymbolBuilder {
         });
       }
       this.scope(symbol);
-      pending.push(...symbol.children.toReversed());
+      // One push per child: spreading a scope's children into the arguments of one call would
+      // overflow the stack from about 125,000 definitions on.
+      for (let index = symbol.children.length - 1; index >= 0; index--) {
+        const child = symbol.children[index];
+        if (child !== undefined) {
+          pending.push(child);
+        }
+      }
     }
     return definitions;
   }
