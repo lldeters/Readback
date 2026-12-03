@@ -28,6 +28,10 @@ export function App({ host, boot, layout }: AppProps) {
       case 'setGraph':
         layout.show(message, receivedAt);
         return;
+      case 'settings':
+        // maxNodes and defaultHops apply to the shown graph at once (P1-123).
+        layout.updateSettings(message.settings, receivedAt);
+        return;
       case 'setBusy':
         // Start the layout worker while the engine analyses.
         if (message.busy) {
@@ -40,7 +44,7 @@ export function App({ host, boot, layout }: AppProps) {
         }
         return;
       default:
-        // highlight, focusNode, settings, focusSearch, setBanner and exportDone belong to the
+        // highlight, focusNode, focusSearch, setBanner and exportDone belong to the
         // views, the toolbar and the export of the next work packages.
         return;
     }

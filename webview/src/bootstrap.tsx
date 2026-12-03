@@ -10,6 +10,7 @@ import { readBootData } from './bootData';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ViewError } from './components/ViewError';
 import { installDiagnostics, isStylesheetApplied } from './diagnostics';
+import { createCanvasMeasure } from './graph/measure';
 import type { HostApi } from './hostApi';
 import { GraphLayoutController, afterNextPaint } from './layout/graphLayoutController';
 import { LayoutClient } from './layout/layoutClient';
@@ -90,6 +91,7 @@ export function bootstrap({
       now: () => performance.now(),
       afterNextPaint,
       longTasksSince: longTasks.since,
+      measure: createCanvasMeasure(view),
     });
     // A hidden panel loses its page; save what is pending before that.
     const save = (): void => {
