@@ -907,6 +907,8 @@ def test_headers_on_several_lines(tmp_path: Path, graph_schema: dict[str, Any]) 
     assert flow.label("body/1") == "with (open(x) as a, open(y) as b)"
     assert flow.label("body/2") == "match x"
     assert flow.label("body/2/case0") == "case (1 | 2)"
+    # The parentheses of a pattern lie outside its ast range.
+    assert flow.edge_props("body/2", "body/2/case0") == {"branch": "case", "text": "(1 | 2)"}
     assert flow.label("body/2/case1") == "case (3) if x"
     assert flow.edge_props("body/2", "body/2/case1") == {"branch": "case", "text": "(3) if x"}
     assert flow.label("body/2/case2") == "case 4"

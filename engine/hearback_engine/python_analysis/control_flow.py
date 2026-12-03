@@ -686,10 +686,13 @@ class _Builder:
             pattern = self._start(case.pattern)
             anchor = self._end(case.guard if case.guard is not None else case.pattern)
             keyword = self._keyword(after, "case", pattern)
-            label, where = self._header(keyword, anchor)
+            end = self._header_end(keyword, anchor)
             after = self._end(case.body[-1])
-            case_node = self._node("case", case_path, label, where)
-            text = self._label(min(keyword + len("case"), pattern), anchor)
+            case_node = self._node(
+                "case", case_path, self._label(keyword, end), self._range(keyword, end)
+            )
+            # The edge shows the pattern and the guard: the header after the keyword.
+            text = self._label(min(keyword + len("case"), pattern), end)
             self._edge(_End(node, "case", text), case_node)
             if case.guard is not None and _risky(case.guard):
                 self._propagate(case_node, _IMPLICIT, then=False)
@@ -1046,10 +1049,16 @@ class _Builder:
     def _header(self, start: int, anchor: int) -> tuple[str, Range]:
         """The header of a compound statement from ``start`` to its colon, which follows
         ``anchor``, the end of the last expression of the header; label and range."""
+        end = self._header_end(start, anchor)
+        return self._label(start, end), self._range(start, end)
+
+    def _header_end(self, start: int, anchor: int) -> int:
+        """Where the header from ``start`` ends: before its colon and the blanks before it. Not
+        at ``anchor``: a parenthesized pattern or expression ends before its parenthesis."""
         end = self._colon(anchor)
         while end > start and self.text[end - 1] in " \t\f":
             end -= 1
-        return self._label(start, end), self._range(start, end)
+        return end
 
     def _colon(self, offset: int) -> int:
         """The colon that ends a header after ``offset``. Between the last expression of a header
