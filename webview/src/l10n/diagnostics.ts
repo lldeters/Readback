@@ -1,0 +1,187 @@
+// The webview's texts for every DiagnosticCode (D24, P1-036): the engine's codes and the host's
+// own (git-unavailable, base-unavailable, files-capped), with the syntax features of newer-syntax
+// and the other reason sets their args name. The host keeps the same texts for its tree messages
+// and notifications (src/views/diagnosticText.ts, vscode.l10n.t); both tables are typed by the
+// schema's mappings, so a code or argument the schema renames or adds fails the typecheck, and
+// test/repo/l10nCodes.test.ts checks the placeholders and the German bundle. The host shortens
+// the values in base-unavailable's args before it sends them (one line, 80 characters), so they
+// are shown as they come.
+import * as l10n from '@vscode/l10n';
+import type {
+  BaseUnavailableArgs,
+  BaseUnavailableReason,
+  CycleKind,
+  Diagnostic,
+  DiagnosticArgsByCode,
+  GitUnavailableReason,
+  NewerSyntaxFeature,
+  UnreadableReason,
+} from '../../../src/shared/generated/graph';
+import { localized, present, type Texts } from './localized';
+
+/** The syntax features of newer-syntax; the names keep Python's keywords and the PEP numbers. */
+const NEWER_SYNTAX_FEATURES: Readonly<Record<NewerSyntaxFeature, () => string>> = {
+  'except-star': () => l10n.t('except* (PEP 654)'),
+  'variadic-generics': () => l10n.t('variadic generics (PEP 646)'),
+  'type-aliases': () => l10n.t('type aliases (PEP 695)'),
+  'type-parameters': () => l10n.t('type parameters (PEP 695)'),
+  'f-string-syntax': () => l10n.t('f-strings (PEP 701)'),
+  'type-parameter-defaults': () => l10n.t('type parameter defaults (PEP 696)'),
+  'except-without-parentheses': () => l10n.t('except without parentheses (PEP 758)'),
+  'template-strings': () => l10n.t('template strings (PEP 750)'),
+  'lazy-imports': () => l10n.t('lazy imports (PEP 810)'),
+  'comprehension-unpacking': () => l10n.t('unpacking in comprehensions (PEP 798)'),
+};
+
+const UNREADABLE_REASONS: Readonly<Record<UnreadableReason, () => string>> = {
+  notRegular: () => l10n.t('it is not a regular file'),
+  notFound: () => l10n.t('it does not exist'),
+  accessDenied: () => l10n.t('access was denied'),
+  decodeFailed: () => l10n.t('its bytes do not match its encoding'),
+  readFailed: () => l10n.t('a file system error occurred'),
+};
+
+const GIT_UNAVAILABLE_REASONS: Readonly<Record<GitUnavailableReason, () => string>> = {
+  untrusted: () => l10n.t('Git does not run in Restricted Mode'),
+  extensionDisabled: () => l10n.t('the Git extension is disabled'),
+  gitDisabled: () => l10n.t('Git is turned off (git.enabled)'),
+  gitMissing: () => l10n.t('no Git executable was found'),
+  noRepository: () => l10n.t('the file is in no Git repository'),
+  notOpened: () => l10n.t('its Git repository is not opened'),
+};
+
+/** Why a repository gives no diff base: the whole text of base-unavailable, one per reason. */
+const BASE_UNAVAILABLE_REASONS: Readonly<
+  Record<BaseUnavailableReason, (args: BaseUnavailableArgs) => string>
+> = {
+  noCommit: () => l10n.t('Changes are not shown: the repository has no commits yet.'),
+  invalidMainBranch: ({ value }) =>
+    l10n.t(
+      'Changes are not shown: "{value}" is not a valid branch name (hearback.diff.mainBranch).',
+      { value: present(value, 'value') },
+    ),
+  mainBranchNotFound: ({ mainBranch }) =>
+    l10n.t(
+      'Changes are not shown: the main branch "{mainBranch}" was not found or has no history in common with HEAD (hearback.diff.mainBranch).',
+      { mainBranch: present(mainBranch, 'mainBranch') },
+    ),
+  noMainBranch: ({ candidates }) =>
+    l10n.t(
+      'Changes are not shown: none of {candidates} has a history in common with HEAD. Set hearback.diff.mainBranch.',
+      { candidates: present(candidates, 'candidates').join(', ') },
+    ),
+};
+
+const IMPORT_CYCLES: Readonly<
+  Record<CycleKind, (args: DiagnosticArgsByCode['import-cycle']) => string>
+> = {
+  hard: ({ count, modules }) =>
+    l10n.t('Import cycle of {count} modules: {modules}', { count, modules }),
+  soft: ({ count, modules }) =>
+    l10n.t('Import cycle of {count} modules through deferred or type-only imports: {modules}', {
+      count,
+      modules,
+    }),
+};
+
+const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
+  'syntax-error': ({ detail }) => l10n.t('Syntax error: {detail}', { detail }),
+  'newer-syntax': ({ feature, requiredVersion, runningVersion }) =>
+    l10n.t(
+      'This file uses {feature}, which needs Python {requiredVersion}; the engine runs Python {runningVersion}.',
+      { feature: NEWER_SYNTAX_FEATURES[feature](), requiredVersion, runningVersion },
+    ),
+  'base-syntax-error': ({ detail }) =>
+    l10n.t('The base version has a syntax error, so its changes cannot be shown: {detail}', {
+      detail,
+    }),
+  'self-unused': ({ method }) => l10n.t('{method} does not use self.', { method }),
+  'attribute-outside-init': ({ attribute, method }) =>
+    l10n.t(
+      'The instance attribute {attribute} is first assigned in {method}, outside the initializer.',
+      { attribute, method },
+    ),
+  'mro-conflict': ({ className }) =>
+    l10n.t('The bases of {className} allow no consistent method resolution order.', {
+      className,
+    }),
+  'duplicate-definition': ({ name }) =>
+    l10n.t('{name} is defined more than once in the same scope.', { name }),
+  'import-cycle': (args) => IMPORT_CYCLES[args.kind](args),
+  'rules-file-invalid': ({ path, detail, rule }) =>
+    rule === undefined
+      ? l10n.t(
+          'The side-effect rules file {path} cannot be used: {detail} The built-in rules still apply.',
+          { path, detail },
+        )
+      : l10n.t(
+          'Rule {rule} of the side-effect rules file {path} is invalid: {detail} The built-in rules still apply.',
+          { rule, path, detail },
+        ),
+  'graph-truncated': ({ limit }) => l10n.t('The graph was cut off at {limit} nodes.', { limit }),
+  'file-too-large': ({ size, limit }) =>
+    l10n.t('The file has {size} bytes, more than the limit of {limit} bytes, and was skipped.', {
+      size,
+      limit,
+    }),
+  'file-unreadable': ({ reason }) =>
+    l10n.t('The file could not be read: {reason}.', { reason: UNREADABLE_REASONS[reason]() }),
+  'symbol-not-found': ({ symbol }) =>
+    symbol === undefined
+      ? l10n.t('There is no suitable class or function at this position.')
+      : l10n.t('The symbol {symbol} was not found.', { symbol }),
+  'jedi-unavailable': ({ detail }) =>
+    l10n.t('Jedi failed, so the call graph is built without it: {detail}', { detail }),
+  'jedi-budget-exceeded': ({ budgetMs, skipped }) =>
+    l10n.t("Jedi's time budget of {budgetMs} ms ran out; {skipped} call sites stay unresolved.", {
+      budgetMs,
+      skipped,
+    }),
+  'changes-partial': ({ files }) =>
+    // Changed files whose base was left out, or files of a nested repository without a base,
+    // whose status is unknown: files, like the host's text.
+    l10n.t('Change information is missing for {files} files.', { files }),
+  'git-unavailable': ({ reason }) =>
+    l10n.t('Change detection is unavailable: {reason}.', {
+      reason: GIT_UNAVAILABLE_REASONS[reason](),
+    }),
+  'base-unavailable': (args) => BASE_UNAVAILABLE_REASONS[args.reason](args),
+  'files-capped': ({ root, limit, total, searchLimited }) => {
+    if (searchLimited !== true) {
+      return l10n.t('Only the first {limit} of the {total} Python files in {root} are analyzed.', {
+        limit,
+        total,
+        root,
+      });
+    }
+    // The search stopped at its own limit: the folder may hold more files than it found, and
+    // either the found ones exceed the limit too, or every one of them is analyzed.
+    return total > limit
+      ? l10n.t(
+          'The folder {root} holds too many files to search them all; of the {total} Python files found, at most {limit} are analyzed.',
+          { root, total, limit },
+        )
+      : l10n.t(
+          'The folder {root} holds too many files to search them all; only the {total} Python files found are analyzed.',
+          { root, total },
+        );
+  },
+};
+
+/**
+ * The diagnostic in the display language; the English message when the code is unknown or its
+ * args do not match the schema.
+ */
+export function diagnosticText(diagnostic: Pick<Diagnostic, 'code' | 'args' | 'message'>): string {
+  return localized(DIAGNOSTICS, diagnostic.code, diagnostic.args, diagnostic.message);
+}
+
+/** The name of a syntax feature of newer-syntax, in the display language. */
+export function newerSyntaxFeatureText(feature: NewerSyntaxFeature): string {
+  return NEWER_SYNTAX_FEATURES[feature]();
+}
+
+/** Why Git gives no diff base, in the display language (the banner's reason). */
+export function gitUnavailableReasonText(reason: GitUnavailableReason): string {
+  return GIT_UNAVAILABLE_REASONS[reason]();
+}

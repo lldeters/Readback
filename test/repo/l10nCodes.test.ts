@@ -36,9 +36,10 @@ interface Table {
 }
 
 const HOST = 'src/views/diagnosticText.ts';
+const WEBVIEW_DIAGNOSTICS = 'webview/src/l10n/diagnostics.ts';
+const WEBVIEW_UNRESOLVED = 'webview/src/l10n/unresolvedReasons.ts';
 const noArgs = (): readonly string[] => [];
 
-// WP20 adds the webview's tables (webview/src/l10n/*.ts, with l10n.t from @vscode/l10n) here.
 const TABLES: readonly Table[] = [
   {
     file: HOST,
@@ -93,6 +94,50 @@ const TABLES: readonly Table[] = [
       'tooLarge',
     ],
     args: (code) => ({ tooLarge: ['limit'], readFailed: ['code'] })[code] ?? [],
+  },
+  // The webview's tables (D24): the same codes through l10n.t of @vscode/l10n.
+  {
+    file: WEBVIEW_DIAGNOSTICS,
+    variable: 'DIAGNOSTICS',
+    codes: enumOf('DiagnosticCode'),
+    args: argsByCode('DiagnosticArgsByCode'),
+    delegates: { 'import-cycle': 'IMPORT_CYCLES', 'base-unavailable': 'BASE_UNAVAILABLE_REASONS' },
+  },
+  {
+    file: WEBVIEW_DIAGNOSTICS,
+    variable: 'IMPORT_CYCLES',
+    codes: enumOf('CycleKind'),
+    args: () => propertiesOf('ImportCycleArgs'),
+  },
+  {
+    file: WEBVIEW_DIAGNOSTICS,
+    variable: 'BASE_UNAVAILABLE_REASONS',
+    codes: enumOf('BaseUnavailableReason'),
+    args: () => propertiesOf('BaseUnavailableArgs'),
+  },
+  {
+    file: WEBVIEW_DIAGNOSTICS,
+    variable: 'NEWER_SYNTAX_FEATURES',
+    codes: enumOf('NewerSyntaxFeature'),
+    args: noArgs,
+  },
+  {
+    file: WEBVIEW_DIAGNOSTICS,
+    variable: 'UNREADABLE_REASONS',
+    codes: enumOf('UnreadableReason'),
+    args: noArgs,
+  },
+  {
+    file: WEBVIEW_DIAGNOSTICS,
+    variable: 'GIT_UNAVAILABLE_REASONS',
+    codes: enumOf('GitUnavailableReason'),
+    args: noArgs,
+  },
+  {
+    file: WEBVIEW_UNRESOLVED,
+    variable: 'UNRESOLVED_REASONS',
+    codes: enumOf('UnresolvedReasonCode'),
+    args: argsByCode('UnresolvedArgsByCode'),
   },
 ];
 
