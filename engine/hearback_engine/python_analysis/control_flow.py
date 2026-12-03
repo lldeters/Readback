@@ -5,16 +5,17 @@ method or property accessor around it. The result is a GraphDocument of view ``c
 whose focus is the entry node. Nothing runs: the flowchart comes from the tree of the function.
 
 **Nodes.** One ``entry`` (labeled with the function's header, its selection range on the name),
-one ``exit``, and the exceptional ``exit`` with ``props.exceptional``, which appears only when an
-edge reaches it. Runs of simple statements merge into one ``block`` whose label shows the first
-statement and ``(+N)`` for the others (``props.statements`` counts them); the function's
-docstring is no statement of the flowchart, because it does nothing when the function runs.
-Every compound statement gets its node: ``condition`` (if, elif), ``loop`` (for, async for,
-while), ``try`` with a ``handler`` per except or except* clause and one ``finally`` node,
-``with`` (``async with``), whose nodes are the ``parent`` of everything in their body, and
-``match`` with a ``case`` node per case. Every return, raise, break and continue gets its own
-node, so each return and raise is a terminal of its own (D12). Nested functions and classes are
-simple statements: their bodies are flowcharts of their own.
+one ``exit``, also when no path reaches it (a function that always raises or loops forever), and
+the exceptional ``exit`` with ``props.exceptional``, which appears only when an edge reaches it.
+Runs of simple statements merge into one ``block`` whose label shows the first statement and
+``(+N)`` for the others (``props.statements`` counts them); the function's docstring is no
+statement of the flowchart, because it does nothing when the function runs. Every compound
+statement gets its node: ``condition`` (if, elif), ``loop`` (for, async for, while), ``try``
+with a ``handler`` per except or except* clause and one ``finally`` node, ``with`` (``async
+with``), whose nodes are the ``parent`` of everything in their body, and ``match`` with a
+``case`` node per case. Every return, raise, break and continue gets its own node, so each
+return and raise is a terminal of its own (D12). Nested functions and classes are simple
+statements: their bodies are flowcharts of their own.
 
 **Labels and ranges** come from the source as written, never from ``ast.unparse()``, so they are
 equal on every Python version: a compound node shows its header without the colon (``for item in
@@ -75,8 +76,13 @@ statement as last when it is the last of an if, else, with, case, handler or fin
 last itself, of a try body without an else block, or of a loop's else block.
 
 **Size.** The engine keeps at most 10 x ``maxNodes`` nodes (at most 10,000; ADR 018): above that
-it keeps the entry, the first statement nodes and the exits, sets ``meta.truncated`` and reports
-graph-truncated. The webview collapses graphs above ``maxNodes`` itself.
+it keeps the entry, the first statement nodes in source order and the exits, sets
+``meta.truncated`` and reports graph-truncated; the exceptional exit stays only when a kept edge
+reaches it. Exception edges fan out from every node that may raise to every handler that may
+catch, so the builder also stops adding nodes once the edges exceed EDGE_FACTOR times the node
+cap; the flowchart then holds the nodes built so far, with the edges between them, and is
+reported as truncated at that many nodes. Every node built before the stop has all the edges
+that lead into it, so its flags hold. The webview collapses graphs above ``maxNodes`` itself.
 
 Comparing with a base version (``params.base``, ghost functions) is the change detection's part
 (WP10); this module builds the flowchart of the working text.
@@ -131,6 +137,10 @@ if TYPE_CHECKING:
 DEFAULT_MAX_NODES: Final = 300
 CAP_FACTOR: Final = 10
 MAX_CAP: Final = 10_000
+# The builder stops at EDGE_FACTOR times as many edges as the node cap: exception edges fan out
+# from every node that may raise to every handler that may catch, and a long try body with many
+# handlers would otherwise make a graph of millions of edges below the node cap.
+EDGE_FACTOR: Final = 4
 # The longest label, in code points; longer ones end in an ellipsis. Only the first
 # LABEL_WINDOW code points of a statement are read for its label.
 MAX_LABEL: Final = 120
@@ -212,11 +222,10 @@ def analyze(params: ControlFlowParams, job: Job) -> GraphDocument:
         else:
             options = params.get("options", {})
             cap = min(CAP_FACTOR * options.get("maxNodes", DEFAULT_MAX_NODES), MAX_CAP)
-            flow = _Builder(module, *found, job).build()
+            flow = _Builder(module, *found, job, edge_budget=EDGE_FACTOR * cap).build()
             document["nodes"], document["edges"] = flow.nodes, flow.edges
             document["focus"] = flow.entry
-            if len(flow.nodes) > cap:
-                _truncate(document, cap)
+            _cap(document, flow, cap)
     document["meta"]["durationMs"] = job.elapsed_ms()
     return document
 
@@ -264,24 +273,38 @@ def _not_found(file: str, symbol: str | None, position: TextPosition | None) -> 
     return diagnostic
 
 
-def _truncate(document: GraphDocument, cap: int) -> None:
-    """Keep the entry, the first statement nodes and the exits, at most ``cap`` nodes."""
-    nodes = document["nodes"]
-    exits = [node for node in nodes if node["kind"] == "exit"]
-    statements = [node for node in nodes[1:] if node["kind"] != "exit"]
-    kept = [nodes[0], *statements[: max(cap - 1 - len(exits), 0)], *exits]
-    ids = {node["id"] for node in kept}
-    document["nodes"] = kept
+def _cap(document: GraphDocument, flow: Flow, cap: int) -> None:
+    """Cut the flowchart to at most ``cap`` nodes (ADR 018): the entry and the exits stay, then
+    the statement nodes in source order. A flowchart that reached the edge budget was cut while
+    it was built. An exceptional exit that no kept edge reaches goes, as when nothing raises."""
+    if len(flow.nodes) > cap:
+        _truncate(document, cap, keep=[flow.entry, *flow.exits])
+        unreached = set(flow.exits[1:]) - {edge["target"] for edge in document["edges"]}
+        document["nodes"] = [node for node in document["nodes"] if node["id"] not in unreached]
+    elif flow.cut:
+        _report_truncated(document, len(flow.nodes))
+
+
+def _truncate(document: GraphDocument, limit: int, *, keep: list[str]) -> None:
+    """Keep the nodes in ``keep``, then the others in document order, at most ``limit``, and the
+    edges between them. A with node comes before the nodes it contains, so it stays with them."""
+    ids = [*keep, *(node["id"] for node in document["nodes"] if node["id"] not in keep)]
+    kept = set(ids[:limit])
+    document["nodes"] = [node for node in document["nodes"] if node["id"] in kept]
     document["edges"] = [
-        edge for edge in document["edges"] if edge["source"] in ids and edge["target"] in ids
+        edge for edge in document["edges"] if edge["source"] in kept and edge["target"] in kept
     ]
+    _report_truncated(document, limit)
+
+
+def _report_truncated(document: GraphDocument, limit: int) -> None:
     document["meta"]["truncated"] = True
     document["diagnostics"].append(
         {
             "severity": "warning",
             "code": "graph-truncated",
-            "message": f"The graph was cut off at {cap} nodes.",
-            "args": {"limit": cap},
+            "message": f"The graph was cut off at {limit} nodes.",
+            "args": {"limit": limit},
         }
     )
 
@@ -291,11 +314,19 @@ def _truncate(document: GraphDocument, cap: int) -> None:
 
 @dataclass(frozen=True, slots=True)
 class Flow:
-    """A built flowchart: its nodes in source order, its edges and the id of its entry."""
+    """A built flowchart: its nodes in source order, its edges, the ids of its entry and exits
+    (the exit, then the exceptional exit if an edge reaches it), and whether the builder stopped
+    at the edge budget (it then holds the nodes built so far)."""
 
     nodes: list[Node]
     edges: list[Edge]
     entry: str
+    exits: list[str]
+    cut: bool
+
+
+class _Cut(Exception):
+    """The builder reached its edge budget."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -427,7 +458,9 @@ class _Flow:
 
 
 class _Builder:
-    def __init__(self, module: Module, symbol: Symbol, function: FunctionNode, job: Job) -> None:
+    def __init__(
+        self, module: Module, symbol: Symbol, function: FunctionNode, job: Job, *, edge_budget: int
+    ) -> None:
         self.file = module.file
         self.lines: LineIndex = module.source.lines
         self.text = self.lines.text  # without a byte order mark, like the offsets
@@ -448,6 +481,9 @@ class _Builder:
         self.targets: set[str] = set()
         self.exit = flow_id(symbol.id, EXIT)
         self.exception_exit = flow_id(symbol.id, EXCEPTION_EXIT)
+        # No statement node is added once the edges exceed the budget; cut is set then.
+        self.edge_budget = edge_budget
+        self.cut = False
 
     def build(self) -> Flow:
         function = self.function
@@ -457,15 +493,21 @@ class _Builder:
         self.nodes[entry]["selectionRange"] = name_range(self.file, self.lines, function)
         body = function.body
         first = 1 if body and _docstring(body[0]) else 0
-        ends = self._statements(
-            body, "body", [_End(entry)], _Tail(function=True, loop=False), first
-        )
-        self._connect(ends, self.exit)
-        self._node("exit", EXIT, EXIT_LABEL, None)
+        try:
+            ends = self._statements(
+                body, "body", [_End(entry)], _Tail(function=True, loop=False), first
+            )
+            self._connect(ends, self.exit)
+        except _Cut:
+            # Every node built so far has the edges that lead into it, so its flags hold.
+            self.cut = True
+            self.frames.clear()
+        exits = [self._node("exit", EXIT, EXIT_LABEL, None)]
         if self.exception_exit in self.targets:
-            self._node("exit", EXCEPTION_EXIT, EXCEPTION_EXIT_LABEL, None, {"exceptional": True})
+            props: FlowNodeProps = {"exceptional": True}
+            exits.append(self._node("exit", EXCEPTION_EXIT, EXCEPTION_EXIT_LABEL, None, props))
         self._mark_unreachable(entry)
-        return Flow(self._nodes(), self._edges(), entry)
+        return Flow(self._nodes(), self._edges(), entry, exits, self.cut)
 
     # -- statements ------------------------------------------------------------------------------
 
@@ -598,6 +640,10 @@ class _Builder:
         self.frames.append(frame)
         body_tail = _Tail(function=False, loop=False) if statement.orelse else tail
         body = self._statements(statement.body, f"{path}/body", [_End(node)], body_tail)
+        # Only the body reaches the handlers, so their ways in are known now.
+        for info in handlers:
+            if info.id not in self.targets:
+                self._edge(_End(node, "exception", info.text, exceptional=True), info.id)
         frame.part = "handler"
         caught: list[_End] = []
         for handler, info in zip(statement.handlers, handlers, strict=True):
@@ -609,9 +655,6 @@ class _Builder:
             frame.part = "orelse"
             body = self._statements(statement.orelse, f"{path}/orelse", body, tail)
         self.frames.pop()
-        for info in handlers:
-            if info.id not in self.targets:
-                self._edge(_End(node, "exception", info.text, exceptional=True), info.id)
         normal = body + caught
         if frame.finally_id is None:
             return normal
@@ -914,6 +957,8 @@ class _Builder:
         where: Range | None,
         props: FlowNodeProps | None = None,
     ) -> str:
+        if len(self.edges) > self.edge_budget and not self.cut:
+            raise _Cut
         node_id = flow_id(self.symbol.id, path)
         node: Node = {"id": node_id, "kind": kind, "label": label}
         parent = next(
@@ -1007,6 +1052,8 @@ class _Builder:
     def _edges(self) -> list[Edge]:
         edges: list[Edge] = []
         for (source, target), flow in self.edges.items():
+            if target not in self.nodes:
+                continue  # a cut builder left its target unbuilt
             props: FlowEdgeProps = {}
             if flow.branch is not None:
                 props["branch"] = flow.branch

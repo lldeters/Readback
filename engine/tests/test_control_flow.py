@@ -1110,6 +1110,77 @@ def test_the_safety_cap(tmp_path: Path, graph_schema: dict[str, Any]) -> None:
     assert len(analyze(params, graph_schema)["nodes"]) == 603
 
 
+def test_a_truncated_chart_keeps_the_exceptional_exit_only_when_reached(
+    tmp_path: Path, graph_schema: dict[str, Any]
+) -> None:
+    branches = "".join(f"    if x == {n}:\n        y = {n}\n" for n in range(300))
+    path = write(tmp_path, f"def f(x):\n    if x:\n        raise ValueError(x)\n{branches}")
+    params = params_for(path, symbol="py:sample.f", options={"maxNodes": 50})
+    flow = Chart(analyze(params, graph_schema), "py:sample.f")
+    assert flow.kinds("exit") == ["exit", "exception"]
+    assert flow.sources("exception") == ["body/0/body/0"]
+    path = write(tmp_path, f"def f(x):\n{branches}    raise ValueError(x)\n")
+    flow = Chart(analyze(params_for(path, **params), graph_schema), "py:sample.f")
+    assert len(flow.nodes) == 499
+    assert flow.document["meta"].get("truncated") is True
+    # The raise was cut off, and with it the only way to the exceptional exit.
+    assert flow.kinds("exit") == ["exit"]
+
+
+def test_the_exit_is_always_there(tmp_path: Path, graph_schema: dict[str, Any]) -> None:
+    path = write(tmp_path, "def f():\n    while True:\n        pass\n")
+    flow = Chart(analyze(params_for(path, symbol="py:sample.f"), graph_schema), "py:sample.f")
+    assert flow.kinds("exit") == ["exit"]
+    assert flow.sources("exit") == []
+
+
+def test_the_edge_budget(tmp_path: Path, graph_schema: dict[str, Any]) -> None:
+    # Every call may raise into every handler: 120 x 60 edges for 245 nodes.
+    body = "".join(f"        if f({n}):\n            g()\n" for n in range(60))
+    handlers = "".join(f"    except E{n}:\n        pass\n" for n in range(60))
+    path = write(tmp_path, f"def f():\n    try:\n{body}{handlers}    return 1\n")
+    params = params_for(path, symbol="py:sample.f", options={"maxNodes": 50})
+    document = analyze(params, graph_schema)
+    budget = control_flow.EDGE_FACTOR * 500
+    count = len(document["nodes"])
+    assert count < 500
+    assert document["meta"].get("truncated") is True
+    assert document["diagnostics"] == [
+        {
+            "severity": "warning",
+            "code": "graph-truncated",
+            "message": f"The graph was cut off at {count} nodes.",
+            "args": {"limit": count},
+        }
+    ]
+    flow = Chart(document, "py:sample.f")
+    assert flow.kinds("exit") == ["exit"]
+    assert 0 < len(document["edges"]) <= budget
+    ids = {node["id"] for node in document["nodes"]}
+    assert all(edge["source"] in ids and edge["target"] in ids for edge in document["edges"])
+    # The nodes built before the cut keep the edges into them: none looks unreachable.
+    assert all("unreachable" not in flow.props(path) for path in flow.nodes)
+    # Without the cap's options, the default budget holds all of it (not validated: slow).
+    del params["options"]
+    document = control_flow.analyze(cast("ControlFlowParams", params), job())
+    assert "truncated" not in document["meta"]
+    assert len(document["edges"]) > budget
+
+
+def test_a_cut_inside_a_handler_keeps_its_way_in(
+    tmp_path: Path, graph_schema: dict[str, Any]
+) -> None:
+    # The handler's edge from the try node exists before the cut in its body.
+    body = "".join(f"        if x == {n}:\n            y = {n}\n" for n in range(1000))
+    path = write(tmp_path, f"def f(x):\n    try:\n        y = 0\n    except E:\n{body}")
+    params = params_for(path, symbol="py:sample.f", options={"maxNodes": 50})
+    document = analyze(params, graph_schema)
+    flow = Chart(document, "py:sample.f")
+    assert document["meta"].get("truncated") is True
+    assert flow.edge_props("body/0", "body/0/handler0")["branch"] == "exception"
+    assert "unreachable" not in flow.props("body/0/handler0")
+
+
 def test_a_cancelled_request_stops(tmp_path: Path) -> None:
     token = CancelToken()
     token.cancel()
