@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/lldeters/Readback/blob/main/shared/side-effect-rules.schema.json",
+  "title": "SideEffectRules",
+  "description": "A side-effect rules file (hearback.sideEffects.rulesFile, ADR 014): rules that add to Hearback's built-in side-effect rules, and the ids of built-in rules to switch off. Name the file hearback-rules.json or <name>.hearback-rules.json to get validation and completion in the editor. A file with any problem is ignored as a whole; the built-in rules still apply.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "rules"],
+  "properties": {
+    "$schema": {
+      "description": "The URL or path of this schema, for editors; Hearback ignores it.",
+      "type": "string"
+    },
+    "version": {
+      "description": "The version of the rules format.",
+      "const": 1
+    },
+    "rules": {
+      "description": "Rules to add to the built-in rules. Their ids must differ from each other and from the ids of the built-in rules.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/Rule" }
+    },
+    "disable": {
+      "description": "Ids of built-in rules to switch off, e.g. output.print.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/RuleId" }
+    }
+  },
+  "$defs": {
+    "RuleId": {
+      "title": "RuleId",
+      "description": "Letters, digits, '_', '.' and '-', starting with a letter or a digit, e.g. network.internal-client.",
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+    },
+    "Category": {
+      "title": "Category",
+      "description": "What kind of side effect the rule finds.",
+      "type": "string",
+      "enum": [
+        "output",
+        "logging",
+        "file",
+        "network",
+        "subprocess",
+        "database",
+        "write",
+        "environment",
+        "global-state",
+        "argument-mutation"
+      ]
+    },
+    "Identifier": {
+      "title": "Identifier",
+      "description": "A Python identifier (ASCII), e.g. request.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "Rule": {
+      "title": "Rule",
+      "description": "A rule matches calls of the functions in calls, whose names imports or the builtins resolve, and calls of the methods in methods on a receiver whose type the analysis does not know. It needs calls, methods or both.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "category", "description"],
+      "anyOf": [{ "required": ["calls"] }, { "required": ["methods"] }],
+      "dependentRequired": { "receiverNames": ["methods"] },
+      "properties": {
+        "id": { "$ref": "#/$defs/RuleId" },
+        "category": { "$ref": "#/$defs/Category" },
+        "calls": {
+          "description": "Fully qualified names of functions, as imports resolve them, e.g. requests.post, builtins.print or mycompany.http.send; a name ending in .* matches every name below it, e.g. requests.*. A matching call is certain when the name is proven, inferred otherwise.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*(\\.\\*)?$"
+          }
+        },
+        "methods": {
+          "description": "Method names, e.g. request: a call <receiver>.<method>() matches when the analysis does not know the receiver's type. Such a match is inferred.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/Identifier" }
+        },
+        "receiverNames": {
+          "description": "Limits methods to receivers with one of these names, compared with the last name of the receiver as written: logger matches logger.info() and self.logger.info().",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/Identifier" }
+        },
+        "confidence": {
+          "description": "The highest confidence a match of this rule gets. inferred makes every match inferred; certain (the default) leaves the confidence to the match.",
+          "type": "string",
+          "enum": ["certain", "inferred"]
+        },
+        "description": {
+          "description": "What the side effect is, in one sentence; Hearback shows it for the matches of this rule.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      }
+    }
+  }
+}
