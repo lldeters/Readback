@@ -1,8 +1,8 @@
 // The layout gate of spec 8 (P1-131, ADR 018): on the pinned corpora, the median time ELK spends
-// inside the worker stays at or under 1.3 s with the shipped options. It gates on Linux (CI runs
-// it on ubuntu-latest) and reports elsewhere, with warm-ups and up to three rounds; the random
-// port graph is reported only. Run it with `npm run test:perf`; it is not part of test:unit.
-// The corpora come from scripts/gen-perf-graphs.mjs.
+// inside the worker stays at or under 1.3 s with the shipped options. It gates on Linux and reports
+// elsewhere, with warm-ups and up to three rounds; the random port graph is reported only. Run it
+// with `npm run test:perf`; it is not part of test:unit, and CI does not run it yet (the perf job
+// on ubuntu-latest comes with WP27). The corpora come from scripts/gen-perf-graphs.mjs.
 import ELK from 'elkjs/lib/elk.bundled.js';
 import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
 import { describe, expect, it } from 'vitest';

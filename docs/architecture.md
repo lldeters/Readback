@@ -427,7 +427,8 @@ English is the base language and German is complete (spec sections 0 and 8).
   reads it with the same environment. Without `git` on PATH the label is skipped with a warning.
 - **Layout gate:** `npm run test:perf` lays out pinned corpora with the shipped ELK options through
   the worker's request loop. On Linux the median in-worker time must stay at or under 1.3 s; other
-  systems report ([ADR 018](adr/018-elk-layout-and-size-policy.md)). It is not part of `test:unit`.
+  systems report ([ADR 018](adr/018-elk-layout-and-size-policy.md)). It is not part of `test:unit`,
+  and CI does not run it yet: run it locally after changing the layout options or the worker.
 - **Restricted Mode launcher:** `@vscode/test-electron` always passes `--disable-workspace-trust`,
   so every workspace it opens is trusted. `scripts/test-untrusted.mjs` downloads VS Code through
   test-electron but starts it itself with Workspace Trust enabled and a fresh profile. It opens a
