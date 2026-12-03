@@ -17,8 +17,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Generic, Protocol, TypeVar
 
-from . import graph
-from . import validation as check
+from . import graph, validation
 from .graph import ChangeSummary, GraphDocument, IndexResult, Meta
 from .protocol import Method
 
@@ -151,7 +150,7 @@ def _control_flow() -> Callable[[ControlFlowParams, Job], GraphDocument]:
 
 # One entry per implemented analysis request, in the order of ORDER.
 ANALYSES: Final[tuple[Analysis[Any, Any], ...]] = (
-    Analysis(Method.CONTROL_FLOW, check.control_flow_params, _control_flow),
+    Analysis(Method.CONTROL_FLOW, validation.control_flow_params, _control_flow),
 )
 
 
