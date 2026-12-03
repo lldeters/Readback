@@ -22,7 +22,10 @@ equal on every Python version: a compound node shows its header without the colo
 items``, ``except TimeoutError as error``), a simple statement its text, each on one line, with
 comments left out and at most MAX_LABEL characters. A node's range covers that text, from the
 '@' of the first decorator for a definition (the entry's function, a nested def or class), so
-that a cursor there selects it (D22).
+that a cursor there selects it (D22). A known limit (Python 3.12 and later, PEP 701; the planned
+limitation note, WP28): one_line() finds strings and comments by their quotes, so a ``#`` or a
+line break inside a replacement field of an f-string that reuses its own quotes
+(``f"{x["#"]}"``) can cut a label short. Ids, ranges and edges do not depend on it.
 
 **Ids** are ``<function id>@<path>`` (symbols.flow_id()). The path names the node's place in the
 function's statement tree: ``entry``, ``exit`` and ``exception`` for the synthetic nodes, and
