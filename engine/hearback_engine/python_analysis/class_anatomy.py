@@ -45,7 +45,12 @@ from hearback_engine.python_analysis.facts import (
     SiteKind,
 )
 from hearback_engine.python_analysis.modules import Mro, Resolver, Target, mangled
-from hearback_engine.python_analysis.side_effects import Effects, RuleSet, rule_set
+from hearback_engine.python_analysis.side_effects import (
+    Effects,
+    FunctionEffects,
+    RuleSet,
+    rule_set,
+)
 from hearback_engine.python_analysis.state_matrix import AccessKind, state_matrix
 from hearback_engine.python_analysis.symbols import (
     FUNCTION_TYPES,
@@ -432,33 +437,13 @@ class _Anatomy:
         return found
 
     def _function_props(self, module: Module, symbol: Symbol, *, method: bool) -> FunctionProps:
-        lines = module.source.lines
-        function = _function(symbol)
-        kind = facts.method_kind(symbol) if method else None
-        visible = visibility(symbol.name)
-        props: FunctionProps = {
-            "signature": signature(lines, function),
-            "parameters": parameters(lines, function),
-            "async": isinstance(function, ast.AsyncFunctionDef),
-            "decorators": [facts.written(lines, d) for d in function.decorator_list],
-            "visibility": visible,
-        }
-        if kind is not None:
-            abstract = bool(ABSTRACT_DECORATORS.intersection(symbol.decorators))
-            props["methodKind"] = kind
-            props["group"] = method_group(kind, visible, abstract=abstract)
-            props["abstract"] = abstract
-        if symbol.overloads:
-            props["overloads"] = [signature(lines, stub) for stub in symbol.overloads]
-        span = next((part.range for part in symbol.parts if part.node is function), symbol.range)
-        receiver = kind is not None and kind != "static"
-        props["metrics"] = metrics.function_metrics(
-            function, span, self._lines_of(module), receiver=receiver
+        return function_props(
+            module,
+            symbol,
+            method=method,
+            code_lines=self._lines_of(module),
+            effects=self.effects.of(module, symbol),
         )
-        effects = self.effects.of(module, symbol)
-        if effects is not None:
-            effects.add_to(props)
-        return props
 
     def _lines_of(self, module: Module) -> frozenset[int]:
         found = self._code_lines.get(module.file)
@@ -960,6 +945,44 @@ def _name_range(file: str, lines: LineIndex, target: ast.expr) -> Range:
 
 
 # --- Function props -----------------------------------------------------------------------------
+
+
+def function_props(
+    module: Module,
+    symbol: Symbol,
+    *,
+    method: bool,
+    code_lines: frozenset[int],
+    effects: FunctionEffects | None,
+) -> FunctionProps:
+    """The props of a function or, with ``method``, a method: its signature and parameters,
+    decorators, visibility, method kind and group, overloads, metrics (``code_lines`` are the
+    module's lines with tokens, metrics.code_lines()), and its side effects and exceptions.
+    builtinCalls, dynamicSelfAccess and selfUnused are each view's to add."""
+    lines = module.source.lines
+    function = _function(symbol)
+    kind = facts.method_kind(symbol) if method else None
+    visible = visibility(symbol.name)
+    props: FunctionProps = {
+        "signature": signature(lines, function),
+        "parameters": parameters(lines, function),
+        "async": isinstance(function, ast.AsyncFunctionDef),
+        "decorators": [facts.written(lines, d) for d in function.decorator_list],
+        "visibility": visible,
+    }
+    if kind is not None:
+        abstract = bool(ABSTRACT_DECORATORS.intersection(symbol.decorators))
+        props["methodKind"] = kind
+        props["group"] = method_group(kind, visible, abstract=abstract)
+        props["abstract"] = abstract
+    if symbol.overloads:
+        props["overloads"] = [signature(lines, stub) for stub in symbol.overloads]
+    span = next((part.range for part in symbol.parts if part.node is function), symbol.range)
+    receiver = kind is not None and kind != "static"
+    props["metrics"] = metrics.function_metrics(function, span, code_lines, receiver=receiver)
+    if effects is not None:
+        effects.add_to(props)
+    return props
 
 
 def visibility(name: str) -> Visibility:

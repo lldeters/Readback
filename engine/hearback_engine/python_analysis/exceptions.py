@@ -64,6 +64,8 @@ if TYPE_CHECKING:
     from hearback_engine.python_analysis.symbols import InnerScopes, Symbol
 
 MAX_FUNCTIONS: Final = 2000
+# A function by (file, id).
+FunctionKey = tuple[str, str]
 # The length of the keyword "except", for the evidence of a bare handler.
 _EXCEPT: Final = len("except")
 
@@ -138,14 +140,28 @@ class _Facts:
 @dataclass
 class FunctionExceptions:
     """The exceptions of one function: FunctionProps.raises and catches, the raises its handlers
-    surely catch (ExceptionEdgeProps.handled), whether the analysis sees everything, and the
-    reasons of the classes without a target, by their type as written."""
+    surely catch (ExceptionEdgeProps.handled), whether the analysis sees everything, the reasons
+    of the classes without a target, by their type as written, and the classes of all of them by
+    their key (class_of())."""
 
     raises: list[ExceptionInfo]
     handled: list[ExceptionInfo]
     catches: list[ExceptionInfo]
     complete: bool
     unresolved: dict[str, Unresolved]
+    # Not compared: the classes point at the modules of one request.
+    classes: dict[str, ExceptionClass] = field(default_factory=dict, compare=False, repr=False)
+
+    def class_of(self, info: ExceptionInfo) -> ExceptionClass | None:
+        """The class of one of the infos: by its target, or by its type as written when it has
+        none (an unresolved class)."""
+        target = info.get("target")
+        if target is not None:
+            return self.classes.get(target)
+        return next(
+            (c for c in self.classes.values() if c.reason is not None and c.text == info["type"]),
+            None,
+        )
 
 
 class Exceptions:
@@ -155,16 +171,17 @@ class Exceptions:
         self.calls = calls
         self.job = job
         self.limit = limit
-        self._facts: dict[str, _Facts] = {}
-        self._reach: dict[str, dict[str, ExceptionClass]] = {}
-        self._complete: dict[str, bool] = {}
-        self._caught: dict[tuple[str, int, str, str], bool] = {}
+        # Keyed by (file, id): files that imports cannot reach may share ids (ADR 013).
+        self._facts: dict[FunctionKey, _Facts] = {}
+        self._reach: dict[FunctionKey, dict[str, ExceptionClass]] = {}
+        self._complete: dict[FunctionKey, bool] = {}
+        self._caught: dict[tuple[str, str, int, str, str], bool] = {}
 
     def of(self, function: Function) -> FunctionExceptions:
         """The exceptions of ``function``."""
         self._solve(function)
         found = self._facts_of(function)
-        reach = self._reach[function.id]
+        reach = self._reach[_key(function)]
         own: dict[str, list[_Raise]] = {}
         for raised in found.own:
             own.setdefault(raised.cls.key, []).append(raised)
@@ -184,8 +201,9 @@ class Exceptions:
             raises=_ordered(raises),
             handled=_ordered(handled),
             catches=_ordered([cls.info(where, cls.confidence) for cls, where in catches.values()]),
-            complete=self._complete[function.id],
+            complete=self._complete[_key(function)],
             unresolved={cls.text: cls.reason for cls in classes if cls.reason is not None},
+            classes={cls.key: cls for cls in classes},
         )
 
     # -- the fixed point --------------------------------------------------------------------
@@ -193,25 +211,25 @@ class Exceptions:
     def _solve(self, function: Function) -> None:
         """The least fixed point for the functions that ``function`` reaches and that are not
         solved yet, in the order of their ids, so that it does not depend on the request."""
-        if function.id in self._reach:
+        if _key(function) in self._reach:
             return
         order: list[Function] = []
-        seen: set[str] = set()
+        seen: set[FunctionKey] = set()
         stack = [function]
         while stack and len(order) < self.limit:
             current = stack.pop()
-            if current.id in seen or current.id in self._reach:
+            if _key(current) in seen or _key(current) in self._reach:
                 continue
-            seen.add(current.id)
+            seen.add(_key(current))
             order.append(current)
             stack.extend(
                 site.function
                 for site in reversed(self._facts_of(current).sites)
                 if site.function is not None
             )
-        order.sort(key=lambda item: item.id)
-        reach = {f.id: {r.cls.key: r.cls for r in self._facts_of(f).own} for f in order}
-        complete = {f.id: not self._facts_of(f).unknown for f in order}
+        order.sort(key=lambda item: (item.id, item.module.file))
+        reach = {_key(f): {r.cls.key: r.cls for r in self._facts_of(f).own} for f in order}
+        complete = {_key(f): not self._facts_of(f).unknown for f in order}
         changed = True
         while changed:
             changed = False
@@ -225,30 +243,32 @@ class Exceptions:
     def _step(
         self,
         function: Function,
-        reach: dict[str, dict[str, ExceptionClass]],
-        complete: dict[str, bool],
+        reach: dict[FunctionKey, dict[str, ExceptionClass]],
+        complete: dict[FunctionKey, bool],
     ) -> bool:
         """Add what the callees of ``function`` let through; True when anything changed."""
         changed = False
-        found = reach[function.id]
+        own = _key(function)
+        found = reach[own]
         for site in self._facts_of(function).sites:
             callee = site.function
             if callee is None:
                 continue
+            other = _key(callee)
             # A function beyond the limit is neither in reach nor solved: unknown.
-            known = callee.id in reach or callee.id in self._reach
-            for key, cls in reach.get(callee.id, self._reach.get(callee.id, {})).items():
+            known = other in reach or other in self._reach
+            for key, cls in reach.get(other, self._reach.get(other, {})).items():
                 if key not in found and not self._surely_caught(function, site.node, cls):
                     found[key] = cls
                     changed = True
-            callee_complete = complete.get(callee.id, self._complete.get(callee.id, False))
-            if complete[function.id] and not (known and callee_complete):
-                complete[function.id] = False
+            callee_complete = complete.get(other, self._complete.get(other, False))
+            if complete[own] and not (known and callee_complete):
+                complete[own] = False
                 changed = True
         return changed
 
     def _reach_of(self, function: Function) -> dict[str, ExceptionClass]:
-        return self._reach.get(function.id, {})
+        return self._reach.get(_key(function), {})
 
     # -- results ----------------------------------------------------------------------------
 
@@ -320,7 +340,7 @@ class Exceptions:
         """The shortest chain of called functions, callee first, from ``function`` to one that
         raises ``key`` itself; calls in source order break ties."""
         queue: deque[tuple[Function, list[str]]] = deque([(function, [])])
-        seen = {function.id}
+        seen = {_key(function)}
         while queue:
             current, path = queue.popleft()
             found = self._facts_of(current)
@@ -328,22 +348,22 @@ class Exceptions:
                 return path
             for site in self._passing(found, key, cls, caught=False):
                 callee = site.function
-                if callee is not None and callee.id not in seen:
-                    seen.add(callee.id)
+                if callee is not None and _key(callee) not in seen:
+                    seen.add(_key(callee))
                     queue.append((callee, [*path, callee.id]))
         return []  # pragma: no cover - whatever a function reaches, some function raises
 
     # -- one function -----------------------------------------------------------------------
 
     def _facts_of(self, function: Function) -> _Facts:
-        found = self._facts.get(function.id)
+        found = self._facts.get(_key(function))
         if found is None:
             if self.job is not None:
                 self.job.checkpoint()
             sites = self.calls.of(function)
             found = _Facts(function, _parents(function.node), sites)
             found.unknown = any(site.kind == "unknown" for site in sites)
-            self._facts[function.id] = found
+            self._facts[_key(function)] = found
             self._collect(found)
         return found
 
@@ -432,7 +452,7 @@ class Exceptions:
 
     def _surely_caught(self, function: Function, node: ast.AST, cls: ExceptionClass) -> bool:
         """A handler around ``node`` in ``function`` surely catches ``cls`` and keeps it."""
-        cache = (function.id, id(node), cls.key, cls.confidence)
+        cache = (*_key(function), id(node), cls.key, cls.confidence)
         known = self._caught.get(cache)
         if known is None:
             known = self._caught[cache] = self._search(self._facts_of(function), node, cls)
@@ -512,6 +532,10 @@ class Exceptions:
             ):
                 return ref.confidence == "certain" or None
         return False if known and handler.outside is None else None
+
+
+def _key(function: Function) -> FunctionKey:
+    return function.module.file, function.id
 
 
 def _range(function: Function, node: ast.AST) -> Range:
