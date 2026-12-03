@@ -2,11 +2,75 @@
 // retrying_client.py (engine/tests/snapshots/test_class_anatomy), so the tests read what the
 // engine really returns; the other views are small hand-written documents of the schema.
 import type { Edge, GraphDocument, Node, ViewKind } from '../../../src/shared/generated/graph';
+import cases from '../../../engine/tests/snapshots/test_class_anatomy/anatomy_cases.json';
 import anatomy from '../../../engine/tests/snapshots/test_class_anatomy/retrying_client.json';
 
 /** A fresh copy of python/classAnatomy for retrying_client.py, focused on RetryingClient.get. */
 export function anatomyDocument(): GraphDocument {
   return structuredClone(anatomy) as unknown as GraphDocument;
+}
+
+/** python/classAnatomy for anatomy_cases.py: nested functions and classes, MROs, context cards. */
+export function anatomyCasesDocument(): GraphDocument {
+  return structuredClone(cases) as unknown as GraphDocument;
+}
+
+/**
+ * The control flow of RetryingClient._request_with_retry in the shape python/controlFlow returns
+ * (WP08): a loop around a try whose return leaves the function, a handler that loops back, and a
+ * raise after the loop. Every return and raise has an edge to an exit.
+ */
+export function controlFlowDocument(): GraphDocument {
+  const at = (path: string): string => `${id('RetryingClient._request_with_retry')}@${path}`;
+  const flow = (source: string, target: string, props?: Record<string, unknown>): Edge => ({
+    ...edge('flow', at(source), at(target)),
+    ...(props === undefined ? {} : { props }),
+  });
+  return documentOf(
+    [
+      node(at('entry'), 'entry', { label: 'def _request_with_retry(self, url)' }),
+      node(at('body/0'), 'loop', { label: 'for attempt in range(self.max_retries)' }),
+      node(at('body/0/body/0'), 'try', { label: 'try' }),
+      node(at('body/0/body/0/body/0'), 'return', {
+        label: 'return self._send(url)',
+        props: { earlyExit: true },
+      }),
+      node(at('body/0/body/0/handler0'), 'handler', { label: 'except TimeoutError' }),
+      node(at('body/0/body/0/handler0/0'), 'block', {
+        label: 'self._log_retry(attempt)',
+        props: { statements: 1 },
+      }),
+      node(at('body/1'), 'raise', { label: 'raise RuntimeError("retries exhausted")' }),
+      node(at('exit'), 'exit', { label: 'exit' }),
+      node(at('exception'), 'exit', { label: 'exceptional exit', props: { exceptional: true } }),
+    ],
+    [
+      flow('entry', 'body/0'),
+      flow('body/0', 'body/0/body/0', { branch: 'loopNext' }),
+      flow('body/0/body/0', 'body/0/body/0/body/0'),
+      {
+        ...flow('body/0/body/0/body/0', 'body/0/body/0/handler0', {
+          branch: 'exception',
+          exceptional: true,
+          text: 'TimeoutError',
+        }),
+        confidence: 'inferred',
+      },
+      flow('body/0/body/0/body/0', 'exit'),
+      flow('body/0/body/0/handler0', 'body/0/body/0/handler0/0'),
+      flow('body/0/body/0/handler0/0', 'body/0', { branch: 'back', back: true }),
+      flow('body/0', 'body/1', { branch: 'loopDone' }),
+      {
+        ...flow('body/1', 'exception', {
+          branch: 'exception',
+          exceptional: true,
+          text: 'RuntimeError',
+        }),
+        confidence: 'inferred',
+      },
+    ],
+    'controlFlow',
+  );
 }
 
 /** The id of a member of the fixture, e.g. id('RetryingClient.get'). */

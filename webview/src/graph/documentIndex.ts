@@ -134,7 +134,8 @@ const CHANGE_STATUSES: Readonly<Record<ChangeStatus, true>> = {
   unchanged: true,
 };
 
-function isOneOf<T extends string>(
+/** Whether the value is a key of the table, e.g. a known enum value of engine output. */
+export function isOneOf<T extends string>(
   table: Readonly<Record<T, unknown>>,
   value: unknown,
 ): value is T {

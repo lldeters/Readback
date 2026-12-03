@@ -1,0 +1,1332 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`call graph > lays out a call graph (ELK snapshot) 1`] = `
+{
+  "children": [
+    {
+      "height": 36,
+      "id": "py:m.C",
+      "width": 80,
+      "x": 12,
+      "y": 12,
+    },
+    {
+      "height": 36,
+      "id": "py:m.C.get",
+      "width": 80,
+      "x": 140,
+      "y": 78,
+    },
+    {
+      "height": 36,
+      "id": "py:m.C.send",
+      "width": 80,
+      "x": 268,
+      "y": 78,
+    },
+    {
+      "height": 36,
+      "id": "py:m.main",
+      "width": 80,
+      "x": 12,
+      "y": 78,
+    },
+    {
+      "height": 36,
+      "id": "py:json",
+      "width": 80,
+      "x": 396,
+      "y": 78,
+    },
+  ],
+  "edges": [
+    {
+      "container": "#root",
+      "id": "e:calls:py:m.main->py:m.C.get",
+      "sections": [
+        {
+          "endPoint": {
+            "x": 140,
+            "y": 96,
+          },
+          "id": "e:calls:py:m.main->py:m.C.get_s0",
+          "incomingShape": "py:m.main",
+          "outgoingShape": "py:m.C.get",
+          "startPoint": {
+            "x": 92,
+            "y": 96,
+          },
+        },
+      ],
+      "sources": [
+        "py:m.main",
+      ],
+      "targets": [
+        "py:m.C.get",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:calls:py:m.C.get->py:m.C.send",
+      "sections": [
+        {
+          "endPoint": {
+            "x": 268,
+            "y": 96,
+          },
+          "id": "e:calls:py:m.C.get->py:m.C.send_s0",
+          "incomingShape": "py:m.C.get",
+          "outgoingShape": "py:m.C.send",
+          "startPoint": {
+            "x": 220,
+            "y": 96,
+          },
+        },
+      ],
+      "sources": [
+        "py:m.C.get",
+      ],
+      "targets": [
+        "py:m.C.send",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:calls:py:m.C.send->py:json",
+      "sections": [
+        {
+          "endPoint": {
+            "x": 396,
+            "y": 96,
+          },
+          "id": "e:calls:py:m.C.send->py:json_s0",
+          "incomingShape": "py:m.C.send",
+          "outgoingShape": "py:json",
+          "startPoint": {
+            "x": 348,
+            "y": 96,
+          },
+        },
+      ],
+      "sources": [
+        "py:m.C.send",
+      ],
+      "targets": [
+        "py:json",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:calls:py:m.main->py:m.main",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 38.66666666666667,
+              "y": 68,
+            },
+            {
+              "x": 65.33333333333334,
+              "y": 68,
+            },
+          ],
+          "endPoint": {
+            "x": 65.33333333333334,
+            "y": 78,
+          },
+          "id": "e:calls:py:m.main->py:m.main_s0",
+          "incomingShape": "py:m.main",
+          "outgoingShape": "py:m.main",
+          "startPoint": {
+            "x": 38.66666666666667,
+            "y": 78,
+          },
+        },
+      ],
+      "sources": [
+        "py:m.main",
+      ],
+      "targets": [
+        "py:m.main",
+      ],
+    },
+  ],
+  "height": 126,
+  "id": "#root",
+  "width": 488,
+  "x": 0,
+  "y": 0,
+}
+`;
+
+exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
+{
+  "children": [
+    {
+      "height": 116,
+      "id": "py:retrying_client.BaseClient",
+      "ports": [
+        {
+          "height": 1,
+          "id": "#w:py:retrying_client.BaseClient.session",
+          "width": 1,
+          "x": -1,
+          "y": 58,
+        },
+        {
+          "height": 1,
+          "id": "#e:py:retrying_client.BaseClient.session",
+          "width": 1,
+          "x": 160,
+          "y": 58,
+        },
+        {
+          "height": 1,
+          "id": "#w:py:retrying_client.BaseClient.__init__",
+          "width": 1,
+          "x": -1,
+          "y": 98,
+        },
+        {
+          "height": 1,
+          "id": "#e:py:retrying_client.BaseClient.__init__",
+          "width": 1,
+          "x": 160,
+          "y": 98,
+        },
+      ],
+      "width": 160,
+      "x": 43,
+      "y": 12,
+    },
+    {
+      "height": 416,
+      "id": "py:retrying_client.RetryingClient",
+      "ports": [
+        {
+          "height": 1,
+          "id": "#w:py:retrying_client.RetryingClient.max_retries",
+          "width": 1,
+          "x": -1,
+          "y": 78,
+        },
+        {
+          "height": 1,
+          "id": "#e:py:retrying_client.RetryingClient.max_retries",
+          "width": 1,
+          "x": 260,
+          "y": 78,
+        },
+        {
+          "height": 1,
+          "id": "#w:py:retrying_client.RetryingClient._timeout",
+          "width": 1,
+          "x": -1,
+          "y": 118,
+        },
+        {
+          "height": 1,
+          "id": "#e:py:retrying_client.RetryingClient._timeout",
+          "width": 1,
+          "x": 260,
+          "y": 118,
+        },
+        {
+          "height": 1,
+          "id": "#w:py:retrying_client.RetryingClient._cache",
+          "width": 1,
+          "x": -1,
+          "y": 138,
+        },
+        {
+          "height": 1,
+          "id": "#e:py:retrying_client.RetryingClient._cache",
+          "width": 1,
+          "x": 260,
+          "y": 138,
+        },
+        {
+          "height": 1,
+          "id": "#w:["py:retrying_client.RetryingClient","py:retrying_client.BaseClient.session"]",
+          "width": 1,
+          "x": -1,
+          "y": 178,
+        },
+        {
+          "height": 1,
+          "id": "#e:["py:retrying_client.RetryingClient","py:retrying_client.BaseClient.session"]",
+          "width": 1,
+          "x": 260,
+          "y": 178,
+        },
+        {
+          "height": 1,
+          "id": "#w:py:retrying_client.RetryingClient.timeout",
+          "width": 1,
+          "x": -1,
+          "y": 218,
+        },
+        {
+          "height": 1,
+          "id": "#e:py:retrying_client.RetryingClient.timeout",
+          "width": 1,
+          "x": 260,
+          "y": 218,
+        },
+        {
+          "height": 1,
+          "id": "#w:py:retrying_client.RetryingClient.get",
+          "width": 1,
+          "x": -1,
+          "y": 258,
+        },
+        {
+          "height": 1,
+          "id": "#e:py:retrying_client.RetryingClient.get",
+          "width": 1,
+          "x": 260,
+          "y": 258,
+        },
+        {
+          "height": 1,
+          "id": "#w:py:retrying_client.RetryingClient.call_by_name",
+          "width": 1,
+          "x": -1,
+          "y": 278,
+        },
+        {
+          "height": 1,
+          "id": "#e:py:retrying_client.RetryingClient.call_by_name",
+          "width": 1,
+          "x": 260,
+          "y": 278,
+        },
+        {
+          "height": 1,
+          "id": "#w:py:retrying_client.RetryingClient._request_with_retry",
+          "width": 1,
+          "x": -1,
+          "y": 318,
+        },
+        {
+          "height": 1,
+          "id": "#e:py:retrying_client.RetryingClient._request_with_retry",
+          "width": 1,
+          "x": 260,
+          "y": 318,
+        },
+        {
+          "height": 1,
+          "id": "#w:py:retrying_client.RetryingClient._send",
+          "width": 1,
+          "x": -1,
+          "y": 338,
+        },
+        {
+          "height": 1,
+          "id": "#e:py:retrying_client.RetryingClient._send",
+          "width": 1,
+          "x": 260,
+          "y": 338,
+        },
+        {
+          "height": 1,
+          "id": "#w:py:retrying_client.RetryingClient._log_retry",
+          "width": 1,
+          "x": -1,
+          "y": 358,
+        },
+        {
+          "height": 1,
+          "id": "#e:py:retrying_client.RetryingClient._log_retry",
+          "width": 1,
+          "x": 260,
+          "y": 358,
+        },
+        {
+          "height": 1,
+          "id": "#w:py:retrying_client.RetryingClient.__init__",
+          "width": 1,
+          "x": -1,
+          "y": 398,
+        },
+        {
+          "height": 1,
+          "id": "#e:py:retrying_client.RetryingClient.__init__",
+          "width": 1,
+          "x": 260,
+          "y": 398,
+        },
+      ],
+      "width": 260,
+      "x": 43,
+      "y": 176,
+    },
+    {
+      "height": 36,
+      "id": "unresolved:py:retrying_client.RetryingClient.call_by_name/getattr(self, name)()",
+      "width": 208,
+      "x": 224,
+      "y": 92,
+    },
+  ],
+  "edges": [
+    {
+      "container": "#root",
+      "id": "e:writes:py:retrying_client.BaseClient.__init__->py:retrying_client.BaseClient.session",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 32,
+              "y": 110.5,
+            },
+            {
+              "x": 32,
+              "y": 70.5,
+            },
+          ],
+          "endPoint": {
+            "x": 42,
+            "y": 70.5,
+          },
+          "id": "e:writes:py:retrying_client.BaseClient.__init__->py:retrying_client.BaseClient.session_s0",
+          "incomingShape": "#w:py:retrying_client.BaseClient.__init__",
+          "outgoingShape": "#w:py:retrying_client.BaseClient.session",
+          "startPoint": {
+            "x": 42,
+            "y": 110.5,
+          },
+        },
+      ],
+      "sources": [
+        "#w:py:retrying_client.BaseClient.__init__",
+      ],
+      "targets": [
+        "#w:py:retrying_client.BaseClient.session",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:inherits:py:retrying_client.RetryingClient->py:retrying_client.BaseClient",
+      "sections": [
+        {
+          "endPoint": {
+            "x": 43,
+            "y": 128,
+          },
+          "id": "e:inherits:py:retrying_client.RetryingClient->py:retrying_client.BaseClient_s0",
+          "incomingShape": "py:retrying_client.RetryingClient",
+          "outgoingShape": "py:retrying_client.BaseClient",
+          "startPoint": {
+            "x": 43,
+            "y": 176,
+          },
+        },
+      ],
+      "sources": [
+        "py:retrying_client.RetryingClient",
+      ],
+      "targets": [
+        "py:retrying_client.BaseClient",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:overrides:py:retrying_client.RetryingClient.__init__->py:retrying_client.BaseClient.__init__",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 338,
+              "y": 574.5,
+            },
+            {
+              "x": 338,
+              "y": 166,
+            },
+            {
+              "x": 214,
+              "y": 166,
+            },
+            {
+              "x": 214,
+              "y": 110.5,
+            },
+          ],
+          "endPoint": {
+            "x": 204,
+            "y": 110.5,
+          },
+          "id": "e:overrides:py:retrying_client.RetryingClient.__init__->py:retrying_client.BaseClient.__init___s0",
+          "incomingShape": "#e:py:retrying_client.RetryingClient.__init__",
+          "outgoingShape": "#e:py:retrying_client.BaseClient.__init__",
+          "startPoint": {
+            "x": 304,
+            "y": 574.5,
+          },
+        },
+      ],
+      "sources": [
+        "#e:py:retrying_client.RetryingClient.__init__",
+      ],
+      "targets": [
+        "#e:py:retrying_client.BaseClient.__init__",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:calls:py:retrying_client.RetryingClient.__init__->py:retrying_client.BaseClient.__init__",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 338,
+              "y": 574.5,
+            },
+            {
+              "x": 338,
+              "y": 166,
+            },
+            {
+              "x": 214,
+              "y": 166,
+            },
+            {
+              "x": 214,
+              "y": 110.5,
+            },
+          ],
+          "endPoint": {
+            "x": 204,
+            "y": 110.5,
+          },
+          "id": "e:calls:py:retrying_client.RetryingClient.__init__->py:retrying_client.BaseClient.__init___s0",
+          "incomingShape": "#e:py:retrying_client.RetryingClient.__init__",
+          "outgoingShape": "#e:py:retrying_client.BaseClient.__init__",
+          "startPoint": {
+            "x": 304,
+            "y": 574.5,
+          },
+        },
+      ],
+      "sources": [
+        "#e:py:retrying_client.RetryingClient.__init__",
+      ],
+      "targets": [
+        "#e:py:retrying_client.BaseClient.__init__",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:writes:py:retrying_client.RetryingClient.__init__->py:retrying_client.RetryingClient._timeout",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 32,
+              "y": 574.5,
+            },
+            {
+              "x": 32,
+              "y": 294.5,
+            },
+          ],
+          "endPoint": {
+            "x": 42,
+            "y": 294.5,
+          },
+          "id": "e:writes:py:retrying_client.RetryingClient.__init__->py:retrying_client.RetryingClient._timeout_s0",
+          "incomingShape": "#w:py:retrying_client.RetryingClient.__init__",
+          "outgoingShape": "#w:py:retrying_client.RetryingClient._timeout",
+          "startPoint": {
+            "x": 42,
+            "y": 574.5,
+          },
+        },
+      ],
+      "sources": [
+        "#w:py:retrying_client.RetryingClient.__init__",
+      ],
+      "targets": [
+        "#w:py:retrying_client.RetryingClient._timeout",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:writes:py:retrying_client.RetryingClient.__init__->py:retrying_client.RetryingClient._cache",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 32,
+              "y": 574.5,
+            },
+            {
+              "x": 32,
+              "y": 314.5,
+            },
+          ],
+          "endPoint": {
+            "x": 42,
+            "y": 314.5,
+          },
+          "id": "e:writes:py:retrying_client.RetryingClient.__init__->py:retrying_client.RetryingClient._cache_s0",
+          "incomingShape": "#w:py:retrying_client.RetryingClient.__init__",
+          "outgoingShape": "#w:py:retrying_client.RetryingClient._cache",
+          "startPoint": {
+            "x": 42,
+            "y": 574.5,
+          },
+        },
+      ],
+      "sources": [
+        "#w:py:retrying_client.RetryingClient.__init__",
+      ],
+      "targets": [
+        "#w:py:retrying_client.RetryingClient._cache",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:reads:py:retrying_client.RetryingClient.timeout->py:retrying_client.RetryingClient._timeout",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 32,
+              "y": 394.5,
+            },
+            {
+              "x": 32,
+              "y": 294.5,
+            },
+          ],
+          "endPoint": {
+            "x": 42,
+            "y": 294.5,
+          },
+          "id": "e:reads:py:retrying_client.RetryingClient.timeout->py:retrying_client.RetryingClient._timeout_s0",
+          "incomingShape": "#w:py:retrying_client.RetryingClient.timeout",
+          "outgoingShape": "#w:py:retrying_client.RetryingClient._timeout",
+          "startPoint": {
+            "x": 42,
+            "y": 394.5,
+          },
+        },
+      ],
+      "sources": [
+        "#w:py:retrying_client.RetryingClient.timeout",
+      ],
+      "targets": [
+        "#w:py:retrying_client.RetryingClient._timeout",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:reads:py:retrying_client.RetryingClient.get->py:retrying_client.RetryingClient._cache",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 32,
+              "y": 434.5,
+            },
+            {
+              "x": 32,
+              "y": 314.5,
+            },
+          ],
+          "endPoint": {
+            "x": 42,
+            "y": 314.5,
+          },
+          "id": "e:reads:py:retrying_client.RetryingClient.get->py:retrying_client.RetryingClient._cache_s0",
+          "incomingShape": "#w:py:retrying_client.RetryingClient.get",
+          "outgoingShape": "#w:py:retrying_client.RetryingClient._cache",
+          "startPoint": {
+            "x": 42,
+            "y": 434.5,
+          },
+        },
+      ],
+      "sources": [
+        "#w:py:retrying_client.RetryingClient.get",
+      ],
+      "targets": [
+        "#w:py:retrying_client.RetryingClient._cache",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:calls:py:retrying_client.RetryingClient.get->py:retrying_client.RetryingClient._request_with_retry",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 314,
+              "y": 434.5,
+            },
+            {
+              "x": 314,
+              "y": 494.5,
+            },
+          ],
+          "endPoint": {
+            "x": 304,
+            "y": 494.5,
+          },
+          "id": "e:calls:py:retrying_client.RetryingClient.get->py:retrying_client.RetryingClient._request_with_retry_s0",
+          "incomingShape": "#e:py:retrying_client.RetryingClient.get",
+          "outgoingShape": "#e:py:retrying_client.RetryingClient._request_with_retry",
+          "startPoint": {
+            "x": 304,
+            "y": 434.5,
+          },
+        },
+      ],
+      "sources": [
+        "#e:py:retrying_client.RetryingClient.get",
+      ],
+      "targets": [
+        "#e:py:retrying_client.RetryingClient._request_with_retry",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:mutates:py:retrying_client.RetryingClient.get->py:retrying_client.RetryingClient._cache",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 32,
+              "y": 434.5,
+            },
+            {
+              "x": 32,
+              "y": 314.5,
+            },
+          ],
+          "endPoint": {
+            "x": 42,
+            "y": 314.5,
+          },
+          "id": "e:mutates:py:retrying_client.RetryingClient.get->py:retrying_client.RetryingClient._cache_s0",
+          "incomingShape": "#w:py:retrying_client.RetryingClient.get",
+          "outgoingShape": "#w:py:retrying_client.RetryingClient._cache",
+          "startPoint": {
+            "x": 42,
+            "y": 434.5,
+          },
+        },
+      ],
+      "sources": [
+        "#w:py:retrying_client.RetryingClient.get",
+      ],
+      "targets": [
+        "#w:py:retrying_client.RetryingClient._cache",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:reads:py:retrying_client.RetryingClient._request_with_retry->py:retrying_client.RetryingClient.max_retries",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 22,
+              "y": 494.5,
+            },
+            {
+              "x": 22,
+              "y": 254.5,
+            },
+          ],
+          "endPoint": {
+            "x": 42,
+            "y": 254.5,
+          },
+          "id": "e:reads:py:retrying_client.RetryingClient._request_with_retry->py:retrying_client.RetryingClient.max_retries_s0",
+          "incomingShape": "#w:py:retrying_client.RetryingClient._request_with_retry",
+          "outgoingShape": "#w:py:retrying_client.RetryingClient.max_retries",
+          "startPoint": {
+            "x": 42,
+            "y": 494.5,
+          },
+        },
+      ],
+      "sources": [
+        "#w:py:retrying_client.RetryingClient._request_with_retry",
+      ],
+      "targets": [
+        "#w:py:retrying_client.RetryingClient.max_retries",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:calls:py:retrying_client.RetryingClient._request_with_retry->py:retrying_client.RetryingClient._send",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 314,
+              "y": 494.5,
+            },
+            {
+              "x": 314,
+              "y": 514.5,
+            },
+          ],
+          "endPoint": {
+            "x": 304,
+            "y": 514.5,
+          },
+          "id": "e:calls:py:retrying_client.RetryingClient._request_with_retry->py:retrying_client.RetryingClient._send_s0",
+          "incomingShape": "#e:py:retrying_client.RetryingClient._request_with_retry",
+          "outgoingShape": "#e:py:retrying_client.RetryingClient._send",
+          "startPoint": {
+            "x": 304,
+            "y": 494.5,
+          },
+        },
+      ],
+      "sources": [
+        "#e:py:retrying_client.RetryingClient._request_with_retry",
+      ],
+      "targets": [
+        "#e:py:retrying_client.RetryingClient._send",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:calls:py:retrying_client.RetryingClient._request_with_retry->py:retrying_client.RetryingClient._log_retry",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 314,
+              "y": 494.5,
+            },
+            {
+              "x": 314,
+              "y": 534.5,
+            },
+          ],
+          "endPoint": {
+            "x": 304,
+            "y": 534.5,
+          },
+          "id": "e:calls:py:retrying_client.RetryingClient._request_with_retry->py:retrying_client.RetryingClient._log_retry_s0",
+          "incomingShape": "#e:py:retrying_client.RetryingClient._request_with_retry",
+          "outgoingShape": "#e:py:retrying_client.RetryingClient._log_retry",
+          "startPoint": {
+            "x": 304,
+            "y": 494.5,
+          },
+        },
+      ],
+      "sources": [
+        "#e:py:retrying_client.RetryingClient._request_with_retry",
+      ],
+      "targets": [
+        "#e:py:retrying_client.RetryingClient._log_retry",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:reads:py:retrying_client.RetryingClient._send->py:retrying_client.BaseClient.session",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 12,
+              "y": 514.5,
+            },
+            {
+              "x": 12,
+              "y": 70.5,
+            },
+          ],
+          "endPoint": {
+            "x": 42,
+            "y": 70.5,
+          },
+          "id": "e:reads:py:retrying_client.RetryingClient._send->py:retrying_client.BaseClient.session_s0",
+          "incomingShape": "#w:py:retrying_client.RetryingClient._send",
+          "outgoingShape": "#w:py:retrying_client.BaseClient.session",
+          "startPoint": {
+            "x": 42,
+            "y": 514.5,
+          },
+        },
+      ],
+      "sources": [
+        "#w:py:retrying_client.RetryingClient._send",
+      ],
+      "targets": [
+        "#w:py:retrying_client.BaseClient.session",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:reads:py:retrying_client.RetryingClient._send->py:retrying_client.RetryingClient._timeout",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 32,
+              "y": 514.5,
+            },
+            {
+              "x": 32,
+              "y": 294.5,
+            },
+          ],
+          "endPoint": {
+            "x": 42,
+            "y": 294.5,
+          },
+          "id": "e:reads:py:retrying_client.RetryingClient._send->py:retrying_client.RetryingClient._timeout_s0",
+          "incomingShape": "#w:py:retrying_client.RetryingClient._send",
+          "outgoingShape": "#w:py:retrying_client.RetryingClient._timeout",
+          "startPoint": {
+            "x": 42,
+            "y": 514.5,
+          },
+        },
+      ],
+      "sources": [
+        "#w:py:retrying_client.RetryingClient._send",
+      ],
+      "targets": [
+        "#w:py:retrying_client.RetryingClient._timeout",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:calls:py:retrying_client.RetryingClient.call_by_name->unresolved:py:retrying_client.RetryingClient.call_by_name/getattr(self, name)()",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 328,
+              "y": 454.5,
+            },
+          ],
+          "endPoint": {
+            "x": 328,
+            "y": 128,
+          },
+          "id": "e:calls:py:retrying_client.RetryingClient.call_by_name->unresolved:py:retrying_client.RetryingClient.call_by_name/getattr(self, name)()_s0",
+          "incomingShape": "#e:py:retrying_client.RetryingClient.call_by_name",
+          "outgoingShape": "unresolved:py:retrying_client.RetryingClient.call_by_name/getattr(self, name)()",
+          "startPoint": {
+            "x": 304,
+            "y": 454.5,
+          },
+        },
+      ],
+      "sources": [
+        "#e:py:retrying_client.RetryingClient.call_by_name",
+      ],
+      "targets": [
+        "unresolved:py:retrying_client.RetryingClient.call_by_name/getattr(self, name)()",
+      ],
+    },
+  ],
+  "height": 604,
+  "id": "#root",
+  "width": 444,
+  "x": 0,
+  "y": 0,
+}
+`;
+
+exports[`control flow > lays out the control flow (ELK snapshot) 1`] = `
+{
+  "children": [
+    {
+      "height": 32,
+      "id": "py:retrying_client.RetryingClient._request_with_retry@entry",
+      "width": 298,
+      "x": 51.25,
+      "y": 12,
+    },
+    {
+      "height": 40,
+      "id": "py:retrying_client.RetryingClient._request_with_retry@body/0",
+      "width": 345,
+      "x": 27.75,
+      "y": 92,
+    },
+    {
+      "height": 32,
+      "id": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0",
+      "width": 80,
+      "x": 74,
+      "y": 180,
+    },
+    {
+      "height": 32,
+      "id": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0",
+      "width": 204,
+      "x": 12,
+      "y": 260,
+    },
+    {
+      "height": 32,
+      "id": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0",
+      "width": 189,
+      "x": 19.5,
+      "y": 340,
+    },
+    {
+      "height": 32,
+      "id": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0",
+      "width": 212,
+      "x": 43.33333333333334,
+      "y": 420,
+    },
+    {
+      "height": 32,
+      "id": "py:retrying_client.RetryingClient._request_with_retry@body/1",
+      "width": 337,
+      "x": 237,
+      "y": 180,
+    },
+  ],
+  "edges": [
+    {
+      "container": "#root",
+      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@entry->py:retrying_client.RetryingClient._request_with_retry@body/0",
+      "sections": [
+        {
+          "endPoint": {
+            "x": 200.25,
+            "y": 92,
+          },
+          "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@entry->py:retrying_client.RetryingClient._request_with_retry@body/0_s0",
+          "incomingShape": "py:retrying_client.RetryingClient._request_with_retry@entry",
+          "outgoingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0",
+          "startPoint": {
+            "x": 200.25,
+            "y": 44,
+          },
+        },
+      ],
+      "sources": [
+        "py:retrying_client.RetryingClient._request_with_retry@entry",
+      ],
+      "targets": [
+        "py:retrying_client.RetryingClient._request_with_retry@body/0",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0",
+      "sections": [
+        {
+          "endPoint": {
+            "x": 114,
+            "y": 180,
+          },
+          "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0_s0",
+          "incomingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0",
+          "outgoingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0",
+          "startPoint": {
+            "x": 114,
+            "y": 132,
+          },
+        },
+      ],
+      "sources": [
+        "py:retrying_client.RetryingClient._request_with_retry@body/0",
+      ],
+      "targets": [
+        "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0",
+      "sections": [
+        {
+          "endPoint": {
+            "x": 114,
+            "y": 260,
+          },
+          "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0_s0",
+          "incomingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0",
+          "outgoingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0",
+          "startPoint": {
+            "x": 114,
+            "y": 212,
+          },
+        },
+      ],
+      "sources": [
+        "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0",
+      ],
+      "targets": [
+        "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0",
+      "sections": [
+        {
+          "endPoint": {
+            "x": 114,
+            "y": 340,
+          },
+          "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0_s0",
+          "incomingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0",
+          "outgoingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0",
+          "startPoint": {
+            "x": 114,
+            "y": 292,
+          },
+        },
+      ],
+      "sources": [
+        "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0",
+      ],
+      "targets": [
+        "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0",
+      "sections": [
+        {
+          "endPoint": {
+            "x": 114,
+            "y": 420,
+          },
+          "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0_s0",
+          "incomingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0",
+          "outgoingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0",
+          "startPoint": {
+            "x": 114,
+            "y": 372,
+          },
+        },
+      ],
+      "sources": [
+        "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0",
+      ],
+      "targets": [
+        "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0->py:retrying_client.RetryingClient._request_with_retry@body/0",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 200.25,
+              "y": 142,
+            },
+            {
+              "x": 226,
+              "y": 142,
+            },
+            {
+              "x": 226,
+              "y": 382,
+            },
+            {
+              "x": 184.66666666666666,
+              "y": 382,
+            },
+          ],
+          "endPoint": {
+            "x": 184.66666666666666,
+            "y": 420,
+          },
+          "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0->py:retrying_client.RetryingClient._request_with_retry@body/0_s0",
+          "incomingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0",
+          "outgoingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0",
+          "startPoint": {
+            "x": 200.25,
+            "y": 132,
+          },
+        },
+      ],
+      "sources": [
+        "py:retrying_client.RetryingClient._request_with_retry@body/0",
+      ],
+      "targets": [
+        "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0",
+      ],
+    },
+    {
+      "container": "#root",
+      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0->py:retrying_client.RetryingClient._request_with_retry@body/1",
+      "sections": [
+        {
+          "bendPoints": [
+            {
+              "x": 286.5,
+              "y": 142,
+            },
+            {
+              "x": 405.5,
+              "y": 142,
+            },
+          ],
+          "endPoint": {
+            "x": 405.5,
+            "y": 180,
+          },
+          "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0->py:retrying_client.RetryingClient._request_with_retry@body/1_s0",
+          "incomingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0",
+          "outgoingShape": "py:retrying_client.RetryingClient._request_with_retry@body/1",
+          "startPoint": {
+            "x": 286.5,
+            "y": 132,
+          },
+        },
+      ],
+      "sources": [
+        "py:retrying_client.RetryingClient._request_with_retry@body/0",
+      ],
+      "targets": [
+        "py:retrying_client.RetryingClient._request_with_retry@body/1",
+      ],
+    },
+  ],
+  "height": 464,
+  "id": "#root",
+  "width": 586,
+  "x": 0,
+  "y": 0,
+}
+`;
+
+exports[`module graph > nests package boxes on request up to MAX_NESTED_BOXES boxes 1`] = `
+{
+  "children": [
+    {
+      "children": [
+        {
+          "height": 36,
+          "id": "py:shop.orders",
+          "width": 91,
+          "x": 172,
+          "y": 52,
+        },
+        {
+          "height": 36,
+          "id": "py:shop.billing",
+          "width": 99,
+          "x": 283,
+          "y": 52,
+        },
+      ],
+      "height": 92,
+      "id": "py:shop",
+      "width": 242,
+      "x": 156,
+      "y": 12,
+    },
+    {
+      "height": 36,
+      "id": "py:app",
+      "width": 91,
+      "x": 12,
+      "y": 52,
+    },
+    {
+      "height": 36,
+      "id": "py:json",
+      "width": 80,
+      "x": 451,
+      "y": 52,
+    },
+  ],
+  "edges": [
+    {
+      "id": "e:imports:py:app->py:shop.orders",
+      "sections": [
+        {
+          "endPoint": {
+            "x": 172,
+            "y": 70,
+          },
+          "id": "e:imports:py:app->py:shop.orders_s0",
+          "incomingShape": "py:app",
+          "outgoingShape": "py:shop.orders",
+          "startPoint": {
+            "x": 103,
+            "y": 70,
+          },
+        },
+      ],
+      "sources": [
+        "py:app",
+      ],
+      "targets": [
+        "py:shop.orders",
+      ],
+    },
+    {
+      "id": "e:imports:py:shop.orders->py:shop.billing",
+      "sections": [
+        {
+          "endPoint": {
+            "x": 283,
+            "y": 70,
+          },
+          "id": "e:imports:py:shop.orders->py:shop.billing_s0",
+          "incomingShape": "py:shop.orders",
+          "outgoingShape": "py:shop.billing",
+          "startPoint": {
+            "x": 263,
+            "y": 70,
+          },
+        },
+      ],
+      "sources": [
+        "py:shop.orders",
+      ],
+      "targets": [
+        "py:shop.billing",
+      ],
+    },
+    {
+      "id": "e:imports:py:shop.billing->py:json",
+      "sections": [
+        {
+          "endPoint": {
+            "x": 451,
+            "y": 70,
+          },
+          "id": "e:imports:py:shop.billing->py:json_s0",
+          "incomingShape": "py:shop.billing",
+          "outgoingShape": "py:json",
+          "startPoint": {
+            "x": 382,
+            "y": 70,
+          },
+        },
+      ],
+      "sources": [
+        "py:shop.billing",
+      ],
+      "targets": [
+        "py:json",
+      ],
+    },
+  ],
+  "height": 116,
+  "id": "#root",
+  "width": 543,
+  "x": 0,
+  "y": 0,
+}
+`;
