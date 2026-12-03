@@ -179,10 +179,19 @@ describe('diagnosticText', () => {
     expect(diagnosticText({ code: 'files-capped', args: capped, message: '' })).toBe(
       '«Only the first 5000 of the 7200 Python files in /ws are analyzed.»',
     );
-    const searchLimited = { ...capped, total: 4000, searchLimited: true };
+    // The search stopped at its own limit, and it found more files than the host analyzes.
+    const searchLimited = { ...capped, searchLimited: true };
     expect(diagnosticText({ code: 'files-capped', args: searchLimited, message: '' })).toBe(
-      '«The folder /ws holds too many files to search them all; of the 4000 Python files found, at most 5000 are analyzed.»',
+      '«The folder /ws holds too many files to search them all; of the 7200 Python files found, at most 5000 are analyzed.»',
     );
+    // It stopped, but every file it found is analyzed: the rest may lie beyond the search.
+    for (const total of [4000, 5000]) {
+      expect(
+        diagnosticText({ code: 'files-capped', args: { ...searchLimited, total }, message: '' }),
+      ).toBe(
+        `«The folder /ws holds too many files to search them all; only the ${String(total)} Python files found are analyzed.»`,
+      );
+    }
   });
 
   it('has texts for the optional args', () => {

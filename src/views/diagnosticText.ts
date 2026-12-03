@@ -190,16 +190,25 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
       reason: GIT_UNAVAILABLE_REASONS[reason](),
     }),
   'base-unavailable': (args) => BASE_UNAVAILABLE_REASONS[args.reason](args),
-  'files-capped': ({ root, limit, total, searchLimited }) =>
-    searchLimited === true
+  'files-capped': ({ root, limit, total, searchLimited }) => {
+    if (searchLimited !== true) {
+      return vscode.l10n.t(
+        'Only the first {limit} of the {total} Python files in {root} are analyzed.',
+        { limit, total, root },
+      );
+    }
+    // The search stopped at its own limit: the folder may hold more files than it found, and
+    // either the found ones exceed the limit too, or every one of them is analyzed.
+    return total > limit
       ? vscode.l10n.t(
           'The folder {root} holds too many files to search them all; of the {total} Python files found, at most {limit} are analyzed.',
           { root, total, limit },
         )
       : vscode.l10n.t(
-          'Only the first {limit} of the {total} Python files in {root} are analyzed.',
-          { limit, total, root },
-        ),
+          'The folder {root} holds too many files to search them all; only the {total} Python files found are analyzed.',
+          { root, total },
+        );
+  },
 };
 
 const UNRESOLVED_REASONS: Texts<UnresolvedArgsByCode> = {

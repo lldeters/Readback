@@ -285,7 +285,8 @@ contract v2 and reported to the owner:
 - Two more host-only codes, so that every state the host reports is a localizable diagnostic:
   `base-unavailable` (`BaseUnavailableReason`: `noCommit`, `invalidMainBranch`,
   `mainBranchNotFound`, `noMainBranch`) and `files-capped` (a folder with more Python files than
-  the host analyzes). `BaseUnavailableArgs` stays one flat def, because the generated types ignore
+  the host analyzes, or one whose file search stopped at its own limit, `searchLimited`, so that it
+  may have more). `BaseUnavailableArgs` stays one flat def, because the generated types ignore
   conditionals; its `dependentSchemas.reason` requires the value of each reason (`value`,
   `mainBranch`, `candidates`) and rejects the others. The host shortens the values before they go
   into the args (`shownValue()`), so no reader has to. The texts of `base-unavailable` replace the
