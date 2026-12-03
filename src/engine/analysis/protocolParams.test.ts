@@ -64,7 +64,7 @@ describe('the host builds params that the protocol schema accepts', () => {
     const dirty = [
       // Escapes, control characters and a lone surrogate, which JSON.stringify escapes.
       { file: '/ws/a.py', text: 'x = "\ud800"\n\u0001\t"\\' },
-      // Above the engine's limit: it leaves the request with its base.
+      // Above the engine's limit: withheld, and its base omitted.
       { file: '/ws/big.py', text: 'b'.repeat(ENGINE_FILE_LIMIT + 1) },
     ];
     const comparison: Comparison = {
@@ -83,6 +83,10 @@ describe('the host builds params that the protocol schema accepts', () => {
     };
     const compared = workspaceFiles(fileSet, dirty, comparison, 'linux');
     expect(compared.workspace.overlays).toHaveLength(1);
+    expect(compared.workspace.withheld).toEqual([
+      { file: '/ws/big.py', size: ENGINE_FILE_LIMIT + 1 },
+    ]);
+    expect(compared.workspace.omittedBases).toContain('/ws/big.py');
     expect(compared.workspace.omittedBases).toContain('/ws/pkg/b.py');
     expectValid('WorkspaceFiles', compared.workspace);
     expectValid('ModuleGraphParams', { workspace: compared.workspace, focusFile: '/ws/a.py' });
@@ -224,7 +228,6 @@ describe('the host builds params that the protocol schema accepts', () => {
           direction: 'outgoing' as const,
           workspace: prepared.workspace,
         }),
-        hostDiagnostics: (prepared) => prepared.diagnostics,
       }).outcome;
       expect(outcome.status).toBe('ok');
       expect(sent).toHaveLength(1);
@@ -256,7 +259,6 @@ describe('the host builds params that the protocol schema accepts', () => {
           position: { line: 0, character: 6 },
           workspace: prepared.workspace,
         }),
-        hostDiagnostics: (prepared) => prepared.diagnostics,
       }).outcome;
       expect(outcome.status).toBe('ok');
       expect(sent.map(({ method }) => method)).toEqual(['python/classAnatomy']);
@@ -264,5 +266,42 @@ describe('the host builds params that the protocol schema accepts', () => {
       expect(sent[0]?.params).toMatchObject({ options: { useJedi: true, maxNodes: 50 } });
       client.dispose();
     });
+  });
+
+  it('withholds a dirty document above the engine limit in WorkspaceFiles', () => {
+    const fileSet = selectPythonFiles(root, ['/ws/a.py', '/ws/big.py'], { platform: 'linux' });
+    const big = 'b'.repeat(ENGINE_FILE_LIMIT + 1);
+    const { workspace } = workspaceFiles(
+      fileSet,
+      [{ file: '/ws/big.py', text: big }],
+      {
+        baseRevision: revision,
+        bases: [{ file: '/ws/big.py', base: { revision, text: 'b = 1\n' } }],
+      },
+      'linux',
+    );
+    expect(workspace).toEqual({
+      root,
+      files: ['/ws/a.py', '/ws/big.py'],
+      withheld: [{ file: '/ws/big.py', size: ENGINE_FILE_LIMIT + 1 }],
+      baseRevision: revision,
+      omittedBases: ['/ws/big.py'],
+    });
+    expectValid('WorkspaceFiles', workspace);
+    // A request about the withheld document sends it without its text: the engine reports
+    // file-too-large for it.
+    expectValid('ClassAnatomyParams', { source: { file: '/ws/big.py' }, workspace });
+    expectValid('CallGraphParams', {
+      source: { file: '/ws/a.py' },
+      symbol: 'py:a.f',
+      hops: 1,
+      direction: 'incoming',
+      workspace,
+    });
+    expectValid('ModuleGraphParams', { workspace, focusFile: '/ws/big.py' });
+    const validate = ajv.getSchema(`${protocolSchema.$id}#/$defs/WithheldFile`);
+    expect(validate?.({ file: '/ws/big.py', size: 0 })).toBe(false);
+    expect(validate?.({ file: '/ws/big.py', size: 1.5 })).toBe(false);
+    expect(validate?.({ file: '/ws/big.py', size: 2, text: big })).toBe(false);
   });
 });
