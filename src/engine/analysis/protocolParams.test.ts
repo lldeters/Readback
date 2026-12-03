@@ -19,7 +19,7 @@ import {
   workspaceFiles,
   type Comparison,
 } from './fileSet';
-import { analysisRequest } from './requests';
+import { analysisRequest, ControlFlowRequest } from './requests';
 import { MAX_BATCH_FILES, WorkspaceIndexer } from './workspaceIndexer';
 
 const ajv = new Ajv2020({ allErrors: true, strict: true, allowUnionTypes: true });
@@ -230,6 +230,28 @@ describe('the host builds params that the protocol schema accepts', () => {
       expect(sent).toHaveLength(1);
       expectValid('CallGraphParams', sent[0]?.params);
       expect(sent[0]?.params).toMatchObject({ hops: 1, options: { maxNodes: 50 } });
+      client.dispose();
+    });
+
+    it('sends ControlFlowParams for a position in a dirty document', async () => {
+      const { client, sent } = await recordingClient();
+      const outcome = await client.request({
+        type: ControlFlowRequest,
+        key: { owner: 'panel', view: 'controlFlow' },
+        priority: 'foreground',
+        userAction: true,
+        folder: root,
+        params: () => ({
+          source: { file: '/ws/a.py', text: 'def f():\n    return 1\n' },
+          position: { line: 1, character: 4 },
+          workspace: { root },
+        }),
+      }).outcome;
+      expect(outcome.status).toBe('ok');
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.method).toBe('python/controlFlow');
+      expectValid('ControlFlowParams', sent[0]?.params);
+      expect(sent[0]?.params).toMatchObject({ options: { maxNodes: 50 } });
       client.dispose();
     });
   });

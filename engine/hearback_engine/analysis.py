@@ -18,11 +18,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Generic, Protocol, TypeVar
 
 from . import graph
+from . import validation as check
 from .graph import ChangeSummary, GraphDocument, IndexResult, Meta
+from .protocol import Method
 
 if TYPE_CHECKING:
     from .cache import SourceCache
-    from .protocol import FileOverlay, SourceFile
+    from .protocol import ControlFlowParams, FileOverlay, SourceFile
     from .rpc import MethodTable, RequestContext, RequestHandler
     from .workspace import Workspace
 
@@ -141,8 +143,16 @@ class Analysis(Generic[P, R]):
     load: Callable[[], Callable[[P, Job], R]]
 
 
+def _control_flow() -> Callable[[ControlFlowParams, Job], GraphDocument]:
+    from .python_analysis import control_flow  # noqa: PLC0415 - loaded on the first request
+
+    return control_flow.analyze
+
+
 # One entry per implemented analysis request, in the order of ORDER.
-ANALYSES: Final[tuple[Analysis[Any, Any], ...]] = ()
+ANALYSES: Final[tuple[Analysis[Any, Any], ...]] = (
+    Analysis(Method.CONTROL_FLOW, check.control_flow_params, _control_flow),
+)
 
 
 def register(

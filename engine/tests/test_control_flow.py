@@ -13,7 +13,7 @@ import support
 
 from hearback_engine.analysis import Job, Session
 from hearback_engine.graph import Edge, GraphDocument, Node
-from hearback_engine.protocol import ControlFlowParams, TextPosition
+from hearback_engine.protocol import ControlFlowParams, ErrorCode, Method, TextPosition
 from hearback_engine.python_analysis import control_flow
 from hearback_engine.python_analysis.symbols import SymbolTable
 from hearback_engine.rpc import CancelToken, RequestCancelledError, RequestContext
@@ -21,7 +21,7 @@ from hearback_engine.rpc import CancelToken, RequestCancelledError, RequestConte
 FIXTURES = support.FIXTURES_DIR / "python"
 CASES = FIXTURES / "cfg_cases.py"
 EXCEPT_STAR = FIXTURES / "cfg_except_star.py"
-METHOD = "python/controlFlow"
+METHOD = Method.CONTROL_FLOW
 # The functions of cfg_cases.py, one snapshot each.
 CASE_FUNCTIONS = [
     "classify",
@@ -819,3 +819,25 @@ def test_a_cancelled_request_stops(tmp_path: Path) -> None:
     params = params_for(long_function(tmp_path, 200), symbol="py:sample.f")
     with pytest.raises(RequestCancelledError):
         control_flow.analyze(cast("ControlFlowParams", params), job(token))
+
+
+# --- JSON-RPC -------------------------------------------------------------------------------------
+
+
+def test_the_engine_answers_python_control_flow(
+    initialized: support.EngineHarness, graph_schema: dict[str, Any]
+) -> None:
+    function = "py:cfg_cases.Gateway._request_with_retry"
+    params = params_for(CASES, symbol=function, options={"maxNodes": 50})
+    response = initialized.call(METHOD, params, id=5)
+    result = response["result"]
+    support.assert_valid(graph_schema, None, result)
+    assert result["view"] == "controlFlow"
+    assert result["focus"] == f"{function}@entry"
+    assert result["meta"]["durationMs"] >= 0
+    assert "truncated" not in result["meta"]
+
+
+def test_the_engine_rejects_params_without_a_target(initialized: support.EngineHarness) -> None:
+    response = initialized.call(METHOD, {"source": {"file": str(CASES)}}, id=6)
+    assert response["error"]["code"] == ErrorCode.INVALID_PARAMS

@@ -19,6 +19,7 @@ import type {
   GraphDocument,
   IndexResult,
 } from '../../shared/generated/graph';
+import { Methods } from '../protocol';
 
 /** Params and result of every analysis request, by method name (ADR 012). */
 export interface AnalysisRequestMap {
@@ -54,3 +55,5 @@ export function analysisRequest<M extends AnalysisMethod>(
 ): AnalysisRequestType<AnalysisRequestMap[M]['params'], AnalysisRequestMap[M]['result']> {
   return new RequestType(method);
 }
+
+export const ControlFlowRequest = analysisRequest(Methods.controlFlow);

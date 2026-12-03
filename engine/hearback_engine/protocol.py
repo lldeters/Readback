@@ -269,6 +269,7 @@ class Method:
     INITIALIZE = "engine/initialize"
     PING = "engine/ping"
     SHUTDOWN = "engine/shutdown"
+    CONTROL_FLOW = "python/controlFlow"
     EXIT = "engine/exit"
     SET_LOG_LEVEL = "engine/setLogLevel"
     # Handled by the JSON-RPC layer itself, so it is not listed in Capabilities.methods.
