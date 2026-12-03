@@ -249,7 +249,7 @@ reported to the owner:
   come with the tables that use them (WP12, WP20, WP24), because `npm run l10n:export` extracts
   only strings that code uses.
 
-**Refinements of D21 from the review of WP12**, reported to the owner:
+**Refinements of D21 from the review of WP12**, to be reported to the owner for confirmation:
 
 - The scheduler requeues preempted background work only when it ended with its cancellation. A
   preempted job that timed out (the engine was killed) or crashed the engine settles with that
@@ -274,7 +274,8 @@ reported to the owner:
   log and the fallback.
 
 **Refinements from the integration of milestone 2**, made before the first release carries
-contract v2 and reported to the owner:
+contract v2 and to be reported to the owner for confirmation. The two host-only codes take the
+`DiagnosticCode` enum from the 17 codes of the approved plan to 19:
 
 - `NewerSyntaxArgs.feature` is a code of the enum `NewerSyntaxFeature` (`except-star`,
   `variadic-generics`, `type-aliases`, `type-parameters`, `f-string-syntax`,
