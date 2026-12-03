@@ -58,9 +58,12 @@ access, operators, imports, assertions, iteration and context managers may, name
 plain assignments of them may not. Their exceptions are drawn only where the function handles
 them, to the handlers that may catch them and into finally blocks; uncaught, they would lead
 from nearly every node to the exceptional exit. A handler that nothing in its try body reaches
-gets an edge from the try node, so it never looks unreachable. A finally block runs once for
-every way into it: its end continues with each pending jump (finallyThen), and with the normal
-flow if that entered it.
+gets an edge from the try node, so it never looks unreachable. A context manager may swallow an
+exception that leaves its body: then the with node gets an inferred exception edge to the code
+after it, always for a known suppressor (``contextlib.suppress``, ``pytest.raises``, unittest's
+``assertRaises``), for another manager only where that code would otherwise look unreachable. A
+finally block runs once for every way into it: its end continues with each pending jump
+(finallyThen), and with the normal flow if that entered it.
 
 **Flags.** ``unreachable`` marks statement nodes that no path from the entry reaches, for example
 code after a return or after ``while True`` without a break. ``earlyExit`` marks a return or raise
@@ -170,6 +173,9 @@ _SAFE_STATEMENTS: Final = (ast.Pass, ast.Global, ast.Nonlocal)
 _TYPE_ALIAS: Final = getattr(ast, "TypeAlias", None)  # 3.12 and later; its value is lazy
 _CONTAINERS: Final = (ast.Tuple, ast.List, ast.Set)
 _LITERALS: Final = (ast.Constant, ast.Tuple, ast.List, ast.Set, ast.Dict)
+# Context managers known to swallow exceptions, by dotted name, and unittest's by method name.
+_SUPPRESSORS: Final = frozenset({"contextlib.suppress", "suppress", "pytest.raises", "raises"})
+_ASSERT_RAISES: Final = frozenset({"assertRaises", "assertRaisesRegex"})
 
 # Line breaks with the blanks around them, line continuations included, in code outside strings.
 _CODE_BREAK: Final = re.compile(r"[ \t\f]*(?:\\?(?:\r\n|\r|\n)[ \t\f]*)+")
@@ -297,6 +303,8 @@ class _End:
     text: str | None = None
     exceptional: bool = False
     back: bool = False
+    # Drawn only when it reaches code that nothing else reaches (see _reach()).
+    weak: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,6 +390,8 @@ class _Try:
 @dataclass(eq=False)
 class _With:
     id: str
+    # Whether an exception leaves its body, which the context manager may swallow.
+    raises: bool = False
 
 
 _Frame = _Loop | _Try | _With
@@ -429,6 +439,8 @@ class _Builder:
         self.nodes: dict[str, Node] = {}
         self.props: dict[str, FlowNodeProps] = {}
         self.edges: dict[tuple[str, str], _Flow] = {}
+        # The flows of weak ends, by pair; _reach() draws those that reach code nothing else does.
+        self.weak: dict[tuple[str, str], _Flow] = {}
         self.targets: set[str] = set()
         self.exit = flow_id(symbol.id, EXIT)
         self.exception_exit = flow_id(symbol.id, EXCEPTION_EXIT)
@@ -648,9 +660,16 @@ class _Builder:
         node = self._node("with", path, label, where)
         self._connect(ends, node)
         self._propagate(node, _IMPLICIT, then=False)  # entering and leaving call the manager
-        self.frames.append(_With(node))
+        frame = _With(node)
+        self.frames.append(frame)
         out = self._statements(statement.body, f"{path}/body", [_End(node)], tail)
         self.frames.pop()
+        if frame.raises:
+            # The manager may swallow an exception of the body; then the code after it runs.
+            # Known suppressors always show it; for other managers it is drawn only where it
+            # keeps code from looking unreachable.
+            weak = not any(_suppresses(item.context_expr) for item in statement.items)
+            out.append(_End(node, "exception", exceptional=True, weak=weak))
         return out
 
     def _match(self, statement: ast.Match, path: str, ends: list[_End], tail: _Tail) -> list[_End]:
@@ -736,6 +755,8 @@ class _Builder:
         to the exceptional exit, which only raise statements and finally blocks reach."""
         branch: FlowBranch = "finallyThen" if then else "exception"
         for frame in reversed(self.frames):
+            if isinstance(frame, _With):
+                frame.raises = True
             if not isinstance(frame, _Try):
                 continue
             if frame.part == "body":
@@ -915,6 +936,9 @@ class _Builder:
     def _edge(self, end: _End, target: str) -> None:
         """An edge from ``end`` to ``target``, merged with the one they may already have."""
         flow = _Flow(end.branch, [] if end.text is None else [end.text], end.exceptional, end.back)
+        if end.weak:
+            self.weak.setdefault((end.source, target), flow)
+            return
         self.targets.add(target)
         known = self.edges.get((end.source, target))
         if known is None or flow.rank < known.rank:
@@ -925,19 +949,48 @@ class _Builder:
             known.back = known.back and flow.back
 
     def _mark_unreachable(self, entry: str) -> None:
-        following: dict[str, list[str]] = {}
-        for source, target in self.edges:
-            following.setdefault(source, []).append(target)
-        seen = {entry}
-        stack = [entry]
-        while stack:
-            for target in following.get(stack.pop(), ()):
-                if target not in seen:
-                    seen.add(target)
-                    stack.append(target)
+        seen = self._reach(entry)
         for node_id, node in self.nodes.items():
             if node_id not in seen and node["kind"] not in ("entry", "exit"):
                 self.props[node_id]["unreachable"] = True
+
+    def _reach(self, entry: str) -> set[str]:
+        """The nodes that paths from ``entry`` reach. Weak edges are drawn on the way, those whose
+        target nothing else reaches, round by round; an exit never needs one."""
+        following: dict[str, list[str]] = {}
+        for source, target in self.edges:
+            following.setdefault(source, []).append(target)
+        seen: set[str] = set()
+
+        def visit(start: str) -> None:
+            seen.add(start)
+            stack = [start]
+            while stack:
+                for target in following.get(stack.pop(), ()):
+                    if target not in seen:
+                        seen.add(target)
+                        stack.append(target)
+
+        visit(entry)
+        weak = [pair for pair in self.weak if pair not in self.edges]
+        while True:
+            added = [
+                (source, target)
+                for source, target in weak
+                if source in seen
+                and target not in seen
+                and target in self.nodes
+                and self.nodes[target]["kind"] != "exit"
+            ]
+            if not added:
+                return seen
+            for source, target in added:
+                self.edges[(source, target)] = self.weak[(source, target)]
+                following.setdefault(source, []).append(target)
+            for _, target in added:
+                if target not in seen:
+                    visit(target)
+            weak = [pair for pair in weak if pair not in self.edges]
 
     def _nodes(self) -> list[Node]:
         nodes: list[Node] = []
@@ -1167,6 +1220,13 @@ def _subclass(child: _Class, parent: _Class) -> Verdict:
     else:
         return "may"
     return "never" if child.complete else "may"
+
+
+def _suppresses(manager: ast.expr) -> bool:
+    """Whether a context manager is known to swallow exceptions: ``contextlib.suppress(...)``,
+    ``pytest.raises(...)`` or unittest's ``assertRaises(...)`` and ``assertRaisesRegex(...)``."""
+    name = dotted(manager.func) if isinstance(manager, ast.Call) else None
+    return name is not None and (name in _SUPPRESSORS or name.rpartition(".")[2] in _ASSERT_RAISES)
 
 
 def _irrefutable(pattern: ast.pattern) -> bool:

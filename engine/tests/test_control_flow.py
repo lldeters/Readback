@@ -339,6 +339,75 @@ def test_a_with_node_encloses_its_body(graph_schema: dict[str, Any]) -> None:
     assert "parent" not in flow.node("exit")
 
 
+def test_a_context_manager_may_swallow_exceptions(
+    tmp_path: Path, graph_schema: dict[str, Any]
+) -> None:
+    path = write(
+        tmp_path,
+        "import contextlib\n"
+        "import pytest\n"
+        "\n"
+        "def evict(cache, key):\n"
+        "    with contextlib.suppress(KeyError):\n"
+        "        del cache[key]\n"
+        "        return True\n"
+        "    return False\n"
+        "\n"
+        "def test_bad():\n"
+        "    with pytest.raises(ValueError):\n"
+        "        raise ValueError('bad')\n"
+        "    assert True\n"
+        "\n"
+        "def drop(cache, key):\n"
+        "    with contextlib.suppress(KeyError):\n"
+        "        del cache[key]\n"
+        "    return len(cache)\n"
+        "\n"
+        "def guarded(lock, job):\n"
+        "    with lock:\n"
+        "        raise RuntimeError(job)\n"
+        "    return job\n"
+        "\n"
+        "def either(lock, job):\n"
+        "    if job:\n"
+        "        with lock:\n"
+        "            raise RuntimeError(job)\n"
+        "    else:\n"
+        "        with lock:\n"
+        "            raise ValueError(job)\n"
+        "    return job\n"
+        "\n"
+        "def plain(lock, job):\n"
+        "    with lock:\n"
+        "        job.run()\n"
+        "    with lock:\n"
+        "        return job.result()\n",
+    )
+
+    def flow_of(name: str) -> Chart:
+        function = f"py:sample.{name}"
+        return Chart(analyze(params_for(path, symbol=function), graph_schema), function)
+
+    swallowed = {"branch": "exception", "exceptional": True}
+    # Known suppressors always show the way past them.
+    for name in ("evict", "test_bad", "drop"):
+        flow = flow_of(name)
+        assert flow.edge_props("body/0", "body/1") == swallowed, name
+        assert flow.edge("body/0", "body/1")["confidence"] == "inferred"
+        assert all("unreachable" not in flow.props(path) for path in flow.nodes), name
+    # Another manager may swallow too: drawn where the code after it would look unreachable.
+    flow = flow_of("guarded")
+    assert flow.edge_props("body/0", "body/1") == swallowed
+    assert "unreachable" not in flow.props("body/1")
+    flow = flow_of("either")
+    assert flow.sources("body/1") == ["body/0/body/0", "body/0/orelse/0"]
+    # Nothing else needs it: no edge past a manager whose body ends, or to the exit.
+    flow = flow_of("plain")
+    assert flow.targets("body/0") == ["body/0/body/0"]
+    assert flow.targets("body/1") == ["body/1/body/0"]
+    assert flow.sources("exit") == ["body/1/body/0"]
+
+
 def test_match_has_one_edge_per_case_with_the_guard_and_the_wildcard_last(
     graph_schema: dict[str, Any],
 ) -> None:
