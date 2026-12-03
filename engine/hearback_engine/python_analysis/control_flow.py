@@ -177,8 +177,9 @@ _LITERALS: Final = (ast.Constant, ast.Tuple, ast.List, ast.Set, ast.Dict)
 _SUPPRESSORS: Final = frozenset({"contextlib.suppress", "suppress", "pytest.raises", "raises"})
 _ASSERT_RAISES: Final = frozenset({"assertRaises", "assertRaisesRegex"})
 
-# Line breaks with the blanks around them, line continuations included, in code outside strings.
-_CODE_BREAK: Final = re.compile(r"[ \t\f]*(?:\\?(?:\r\n|\r|\n)[ \t\f]*)+")
+# A line break in code outside strings, a line continuation included.
+_CODE_BREAK: Final = re.compile(r"\\?(?:\r\n|\r|\n)")
+_BLANKS: Final = " \t\f"
 _STRING_BREAK: Final = re.compile(r"(?:\r\n|\r|\n)[ \t\f]*")
 _SPECIAL: Final = re.compile(r"'''|\"\"\"|['\"#]")
 _JOIN: Final = "\0"  # cannot occur in a parsed text
@@ -1056,7 +1057,7 @@ class _Builder:
         """Where the header from ``start`` ends: before its colon and the blanks before it. Not
         at ``anchor``: a parenthesized pattern or expression ends before its parenthesis."""
         end = self._colon(anchor)
-        while end > start and self.text[end - 1] in " \t\f":
+        while end > start and self.text[end - 1] in _BLANKS:
             end -= 1
         return end
 
@@ -1135,12 +1136,12 @@ def one_line(text: str) -> str:
     while index < len(text):
         found = _SPECIAL.search(text, index)
         if found is None:
-            parts.append(_CODE_BREAK.sub(_JOIN, text[index:]))
+            parts.append(_join_code(text[index:]))
             break
         code = text[index : found.start()]
         if found.group() == "#":
-            code = code.rstrip(" \t\f")
-        parts.append(_CODE_BREAK.sub(_JOIN, code))
+            code = code.rstrip(_BLANKS)
+        parts.append(_join_code(code))
         if found.group() == "#":
             index = _line_end(text, found.start())
             continue
@@ -1155,6 +1156,20 @@ def one_line(text: str) -> str:
             result.append(" ")
         result.append(piece)
     return "".join(result)
+
+
+def _join_code(code: str) -> str:
+    """``code`` (outside strings and comments) with each run of line breaks and the blanks around
+    them as one _JOIN, in linear time: a regular expression that starts with the blanks would
+    retry at every blank of a long run."""
+    lines = _CODE_BREAK.split(code)
+    if len(lines) == 1:
+        return code
+    first, *middle, last = lines
+    pieces = [first.rstrip(_BLANKS)]
+    pieces += [line for line in (line.strip(_BLANKS) for line in middle) if line]
+    pieces.append(last.lstrip(_BLANKS))
+    return _JOIN.join(pieces)
 
 
 def _string_end(text: str, index: int, quote: str) -> int:

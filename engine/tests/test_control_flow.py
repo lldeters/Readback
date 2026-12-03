@@ -4,6 +4,7 @@ fixtures cfg_cases.py and cfg_except_star.py."""
 from __future__ import annotations
 
 import sys
+import time
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, cast
@@ -926,6 +927,15 @@ def test_one_line() -> None:
     assert control_flow.one_line('s = """a\n    b"""') == 's = """a b"""'
     assert control_flow.one_line('s = "a\\"#"') == 's = "a\\"#"'
     assert control_flow.one_line("x = [\n]") == "x = []"
+    assert control_flow.one_line("a \\ \n \\\n\t\n  b\n") == "a \\ b"
+
+
+def test_one_line_takes_linear_time() -> None:
+    # Blanks that no line break follows: a pattern starting with them would be quadratic.
+    blanks = " " * 1_000_000
+    started = time.perf_counter()
+    assert control_flow.one_line(f"x = [1,{blanks}2,\n 3]") == f"x = [1,{blanks}2, 3]"
+    assert time.perf_counter() - started < 2.0
 
 
 def test_long_labels_are_cut(tmp_path: Path, graph_schema: dict[str, Any]) -> None:
