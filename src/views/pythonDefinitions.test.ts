@@ -260,6 +260,26 @@ describe('scanPythonDefinitions', () => {
     ]);
   });
 
+  it('reads f-strings nested as deep as Python accepts them', () => {
+    // 149 f-strings in one another and a plain string in the last: Python rejects one more.
+    let nested = "'''\ndef in_string(): pass\n'''";
+    for (let level = 0; level < 149; level++) {
+      nested = `f"{${nested}}"`;
+    }
+    const text = lines('def outer():', `    return ${nested}`, 'def after(): pass');
+    expect(scanPythonDefinitions(text).map(({ localId, range }) => [localId, range.end])).toEqual([
+      ['outer', { line: 3, character: 301 }],
+      ['after', { line: 4, character: 17 }],
+    ]);
+  });
+
+  it('stays fast when replacement fields are left open', () => {
+    const text = `${'f"{'.repeat(40_000)}\n${'x\n'.repeat(40_000)}def after(): pass\n`;
+    const started = performance.now();
+    expect(scanPythonDefinitions(text).map((definition) => definition.localId)).toEqual(['after']);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   it('finds nothing in a text without definitions', () => {
     expect(scanPythonDefinitions('')).toEqual([]);
     expect(scanPythonDefinitions('\uFEFF')).toEqual([]);

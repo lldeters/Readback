@@ -130,6 +130,11 @@ const DECORATOR_LOOKBACK = 20;
 // Python rejects brackets nested deeper (MAXLEVEL of its tokenizer); deeper decorators are no
 // dotted names here.
 const MAX_NESTING = 200;
+// Python rejects 150 f-strings or t-strings nested in one another (MAXFSTRINGLEVEL of its
+// tokenizer), so 149 of them and a plain string in the last one are the deepest strings it
+// accepts. A quote nested deeper is broken text, which the scanner reads as code, so that the
+// strings open at a time stay bounded.
+const MAX_STRING_NESTING = 150;
 const TAB_SIZE = 8;
 
 const TAB = 0x09;
@@ -340,8 +345,10 @@ interface StringFrame {
   /** Where the string starts, its prefix included. */
   readonly line: number;
   readonly character: number;
-  /** The current line ends with a backslash inside the string. */
-  continued: boolean;
+  /** The strings open, this one included: 1 in code, one more in each replacement field. */
+  readonly nesting: number;
+  /** The line that ends with a backslash inside the string, or -1. */
+  continued: number;
 }
 
 /** A replacement field of an f-string or a t-string: code up to its closing brace. */
@@ -356,7 +363,8 @@ interface FieldFrame {
 interface SpecFrame {
   readonly type: 'spec';
   readonly string: StringFrame;
-  continued: boolean;
+  /** The line that ends with a backslash inside the specification, or -1. */
+  continued: number;
 }
 
 type Frame = StringFrame | FieldFrame | SpecFrame;
@@ -478,11 +486,6 @@ class Scanner {
       this.beginLogicalLine(line, at, backslash);
     }
     this.continued = false;
-    for (const frame of this.stack) {
-      if (frame.type !== 'field') {
-        frame.continued = false;
-      }
-    }
     while (at < line.length) {
       at =
         this.stack.length === 0 ? this.scanCode(line, index, at) : this.scanFrame(line, index, at);
@@ -500,7 +503,7 @@ class Scanner {
     // it otherwise. Replacement fields and triple-quoted strings go on.
     for (;;) {
       const top = this.stack.at(-1);
-      if (top === undefined || top.type === 'field' || top.continued) {
+      if (top === undefined || top.type === 'field' || top.continued === index) {
         break;
       }
       if ((top.type === 'string' ? top : top.string).triple) {
@@ -534,7 +537,7 @@ class Scanner {
         return at + 1;
       case QUOTE:
       case APOSTROPHE:
-        return this.openString(line, index, at, at, 0);
+        return this.openString(line, index, at, at, 0, undefined);
       case LEFT_PAREN:
       case LEFT_BRACKET:
       case LEFT_BRACE:
@@ -557,7 +560,7 @@ class Scanner {
         if (next === QUOTE || next === APOSTROPHE) {
           const flags = prefixFlags(name[0]);
           if (flags !== undefined) {
-            return this.openString(line, index, at, end, flags);
+            return this.openString(line, index, at, end, flags, undefined);
           }
         }
         this.token('name', name[0], index, at, index, end);
@@ -604,7 +607,7 @@ class Scanner {
     switch (line.charCodeAt(special)) {
       case BACKSLASH: {
         if (special === line.length - 1) {
-          frame.continued = true;
+          frame.continued = index;
           return line.length;
         }
         const next = line.charCodeAt(special + 1);
@@ -662,7 +665,7 @@ class Scanner {
         return line.length;
       case QUOTE:
       case APOSTROPHE:
-        return this.openString(line, index, at, at, 0);
+        return this.openString(line, index, at, at, 0, frame.string);
       case LEFT_PAREN:
       case LEFT_BRACKET:
       case LEFT_BRACE:
@@ -681,7 +684,7 @@ class Scanner {
         return at + 1;
       case COLON:
         if (frame.depth === 0) {
-          this.stack.push({ type: 'spec', string: frame.string, continued: false });
+          this.stack.push({ type: 'spec', string: frame.string, continued: -1 });
         }
         return at + 1;
     }
@@ -694,7 +697,7 @@ class Scanner {
         if (next === QUOTE || next === APOSTROPHE) {
           const flags = prefixFlags(name[0]);
           if (flags !== undefined) {
-            return this.openString(line, index, at, end, flags);
+            return this.openString(line, index, at, end, flags, frame.string);
           }
         }
         return end;
@@ -703,7 +706,19 @@ class Scanner {
     return at + 1;
   }
 
-  private openString(line: string, index: number, at: number, quoteAt: number, flags: number) {
+  /** A string starts at a quote, in code or in a replacement field of the enclosing string. */
+  private openString(
+    line: string,
+    index: number,
+    at: number,
+    quoteAt: number,
+    flags: number,
+    enclosing: StringFrame | undefined,
+  ): number {
+    const nesting = (enclosing?.nesting ?? 0) + 1;
+    if (nesting > MAX_STRING_NESTING) {
+      return quoteAt + 1; // broken text: the quote stays code
+    }
     const quote = line.charCodeAt(quoteAt);
     const triple = line.charCodeAt(quoteAt + 1) === quote && line.charCodeAt(quoteAt + 2) === quote;
     this.stack.push({
@@ -714,7 +729,8 @@ class Scanner {
       formatted: (flags & FORMATTED) !== 0,
       line: index,
       character: at,
-      continued: false,
+      nesting,
+      continued: -1,
     });
     return quoteAt + (triple ? 3 : 1);
   }
