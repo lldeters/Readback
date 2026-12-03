@@ -23,7 +23,7 @@ from .protocol import Method
 
 if TYPE_CHECKING:
     from .cache import SourceCache
-    from .protocol import ClassAnatomyParams, FileOverlay, SourceFile
+    from .protocol import ClassAnatomyParams, FileOverlay, SourceFile, WithheldFile
     from .rpc import MethodTable, RequestContext, RequestHandler
     from .workspace import Workspace
 
@@ -116,11 +116,20 @@ class Job:
         root: str | None = None,
         files: Sequence[str] = (),
         overlays: Iterable[FileOverlay] = (),
+        withheld: Iterable[WithheldFile] = (),
     ) -> Workspace:
-        """The files of this request, the host's texts first (ADR 012)."""
+        """The files of this request, the host's texts first (ADR 012). Pass every part of
+        WorkspaceFiles: a withheld document left out would be read from disk."""
         from .workspace import Workspace  # noqa: PLC0415 - analysis code loads on first use
 
-        return Workspace.of(self.sources, source=source, root=root, files=files, overlays=overlays)
+        return Workspace.of(
+            self.sources,
+            source=source,
+            root=root,
+            files=files,
+            overlays=overlays,
+            withheld=withheld,
+        )
 
 
 @dataclass(frozen=True)

@@ -1,13 +1,15 @@
 """The engine's file access: a bounded reader for regular files, and the host's texts first.
 
 Requests are stateless (ADR 012): the host sends the file list and the texts of dirty documents,
-and the engine reads every other file itself. A workspace may hold hostile files (D15): a FIFO,
-/dev/zero, a symlink to either or a Windows device name such as NUL would hang or flood a naive
-reader. read_file() therefore checks with os.stat() that the path is a regular file (following
-symlinks) of at most MAX_FILE_BYTES, opens it with O_NONBLOCK where the platform has it, checks
-the open descriptor again with os.fstat() and reads at most MAX_FILE_BYTES + 1 bytes. Failures are
-FileErrors that become file-too-large or file-unreadable diagnostics. The engine never writes:
-every open is read-only.
+and the engine reads every other file itself. A dirty document larger than the engine reads is
+withheld: the host sends its size instead of its text, and the engine reports file-too-large for
+it without opening the file, as for a saved file above the limit. A workspace may hold hostile
+files (D15): a FIFO, /dev/zero, a symlink to either or a Windows device name such as NUL would hang
+or flood a naive reader. read_file() therefore checks with os.stat() that the path is a regular
+file (following symlinks) of at most MAX_FILE_BYTES, opens it with O_NONBLOCK where the platform
+has it, checks the open descriptor again with os.fstat() and reads at most MAX_FILE_BYTES + 1
+bytes. Failures are FileErrors that become file-too-large or file-unreadable diagnostics. The
+engine never writes: every open is read-only.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from .python_analysis.positions import strip_bom
 
 if TYPE_CHECKING:
     from .cache import SourceCache
-    from .protocol import FileOverlay, SourceFile
+    from .protocol import FileOverlay, SourceFile, WithheldFile
     from .python_analysis.source import ParsedSource
 
 # The largest file the engine reads or accepts from the host: 1 MiB.
@@ -173,9 +175,10 @@ def _reason(error: OSError | ValueError) -> UnreadableReason:
 
 class Workspace:
     """The files of one request. The host's texts take precedence over the files on disk: the
-    source file's text first, then the overlays of dirty documents (ADR 012)."""
+    source file's text first, then the overlays of dirty documents, then the documents the host
+    withholds, which are too large to read (ADR 012)."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - one keyword per part of the request's params
         self,
         sources: SourceCache,
         *,
@@ -183,6 +186,7 @@ class Workspace:
         files: Sequence[str] = (),
         texts: Mapping[str, str | None] | None = None,
         source: str | None = None,
+        withheld: Mapping[str, int] | None = None,
     ) -> None:
         self._sources = sources
         self.root = root
@@ -192,9 +196,12 @@ class Workspace:
         self.source = source
         # None marks a file deleted in the working tree (SourceFile.text null).
         self._texts: dict[str, str | None] = dict(texts or {})
+        # The dirty documents whose text the host withholds, with its size in UTF-8 bytes
+        # (WorkspaceFiles.withheld): workspace modules whose text the engine never has.
+        self._withheld: dict[str, int] = dict(withheld or {})
 
     @classmethod
-    def of(
+    def of(  # noqa: PLR0913 - one keyword per part of the request's params
         cls,
         sources: SourceCache,
         *,
@@ -202,19 +209,24 @@ class Workspace:
         root: str | None = None,
         files: Sequence[str] = (),
         overlays: Iterable[FileOverlay] = (),
+        withheld: Iterable[WithheldFile] = (),
     ) -> Workspace:
-        """The workspace of a request's params: its source file, root, files and overlays."""
+        """The workspace of a request's params: its source file, root, files, overlays and
+        withheld documents."""
         texts: dict[str, str | None] = {overlay["file"]: overlay["text"] for overlay in overlays}
         if source is not None and "text" in source:
             texts[source["file"]] = source["text"]
         path = None if source is None else source["file"]
-        return cls(sources, root=root, files=files, texts=texts, source=path)
+        sizes = {entry["file"]: entry["size"] for entry in withheld}
+        return cls(sources, root=root, files=files, texts=texts, source=path, withheld=sizes)
 
     @property
     def paths(self) -> tuple[str, ...]:
-        """The working-tree files of the request: its files, then the source file and the
-        overlays the host sent texts for, without the files it reported as deleted (ADR 013)."""
+        """The working-tree files of the request: its files, the withheld documents among them,
+        then the source file and the overlays the host sent texts for, without the files it
+        reported as deleted (ADR 013)."""
         found = dict.fromkeys(self.files)
+        found.update(dict.fromkeys(self._withheld))
         if self.source is not None:
             found[self.source] = None
         found.update(dict.fromkeys(self._texts))
@@ -229,8 +241,17 @@ class Workspace:
         return path in self._texts and self._texts[path] is None
 
     def load(self, path: str) -> ParsedSource | None:
-        """The parsed working version of ``path``; None for a file deleted in the working tree."""
+        """The parsed working version of ``path``; None for a file deleted in the working tree.
+
+        A withheld document comes back without a text and with the file-too-large problem of a
+        saved file above the limit, with the size the host reported; the file is not opened.
+        """
         if path in self._texts:
             text = self._texts[path]
             return None if text is None else self._sources.load(path, text)
+        if path in self._withheld:
+            from .python_analysis.source import unreadable  # noqa: PLC0415 - it imports this module
+
+            error = too_large(path, self._withheld[path], MAX_FILE_BYTES)
+            return unreadable(path, error.problem)
         return self._sources.load(path)

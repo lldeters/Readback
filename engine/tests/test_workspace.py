@@ -16,7 +16,8 @@ import pytest
 import support
 
 from hearback_engine import workspace
-from hearback_engine.cache import SourceCache
+from hearback_engine.cache import SourceCache, SourceStats
+from hearback_engine.protocol import WithheldFile
 from hearback_engine.workspace import (
     MAX_FILE_BYTES,
     FileError,
@@ -344,3 +345,81 @@ def test_a_source_without_text_is_read_from_disk(tmp_path: Path) -> None:
     loaded = view.load(str(disk))
     assert loaded is not None
     assert loaded.text == "x = 2\n"
+
+
+# --- Withheld documents (WorkspaceFiles.withheld) -----------------------------------------------
+
+
+def test_a_withheld_document_is_too_large_without_being_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The saved version is small; the engine must neither read it nor show it.
+    saved = tmp_path / "big.py"
+    saved.write_bytes(b"x = 'saved'\n")
+    touched: list[str] = []
+
+    def recording(name: str) -> Callable[..., Any]:
+        def call(path: str, *args: Any, **kwargs: Any) -> Any:
+            touched.append(path)
+            return getattr(os, name)(path, *args, **kwargs)
+
+        return call
+
+    monkeypatch.setattr(workspace, "os", OsProxy(stat=recording("stat"), open=recording("open")))
+    sources = SourceCache()
+    view = Workspace.of(
+        sources,
+        root=str(tmp_path),
+        files=[str(saved)],
+        withheld=[{"file": str(saved), "size": 2_000_000}],
+    )
+    assert view.paths == (str(saved),)
+    assert view.text(str(saved)) is None
+    loaded = view.load(str(saved))
+    assert loaded is not None
+    assert (loaded.text, loaded.tree, loaded.digest) == ("", None, "")
+    assert loaded.problem == FileProblem("file-too-large", size=2_000_000, limit=MAX_FILE_BYTES)
+    assert touched == []
+    assert sources.stats == SourceStats()
+
+
+def test_a_withheld_document_reads_like_a_saved_file_above_the_limit(tmp_path: Path) -> None:
+    size = MAX_FILE_BYTES + 1
+    saved = tmp_path / "saved.py"
+    saved.write_bytes(b"#" * size)
+    dirty = tmp_path / "dirty.py"
+    dirty.write_bytes(b"x = 1\n")
+    view = Workspace.of(
+        SourceCache(),
+        root=str(tmp_path),
+        files=[str(saved), str(dirty)],
+        withheld=[{"file": str(dirty), "size": size}],
+    )
+    assert view.paths == (str(saved), str(dirty))
+    on_disk, withheld = view.load(str(saved)), view.load(str(dirty))
+    assert on_disk is not None
+    assert withheld is not None
+    assert withheld.problem == on_disk.problem
+    assert withheld.diagnostics() == [{**on_disk.diagnostics()[0], "file": str(dirty)}]
+    assert withheld.diagnostics()[0]["args"] == {"size": size, "limit": MAX_FILE_BYTES}
+
+
+def test_the_source_files_text_takes_precedence_over_withholding(tmp_path: Path) -> None:
+    path = str(tmp_path / "a.py")
+    withheld: list[WithheldFile] = [{"file": path, "size": 2_000_000}]
+    sent = Workspace.of(
+        SourceCache(), source={"file": path, "text": "x = 1\n"}, files=[path], withheld=withheld
+    )
+    loaded = sent.load(path)
+    assert loaded is not None
+    assert loaded.text == "x = 1\n"
+    deleted = Workspace.of(
+        SourceCache(), source={"file": path, "text": None}, files=[path], withheld=withheld
+    )
+    assert deleted.load(path) is None
+    assert deleted.paths == ()
+    # Without a text the source file is withheld like any other.
+    unsent = Workspace.of(SourceCache(), source={"file": path}, files=[path], withheld=withheld)
+    loaded = unsent.load(path)
+    assert loaded is not None
+    assert loaded.problem == FileProblem("file-too-large", size=2_000_000)

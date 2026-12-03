@@ -156,7 +156,7 @@ export interface SourceFile {
    */
   file: string;
   /**
-   * The editor's current text of a dirty document, or null when the file does not exist in the working tree (a deleted file). With null and a base, the file's own nodes, the module included, come from the base version and are deleted: ghosts whose ranges carry the base revision. Without a base it has no nodes. Without text the engine reads the file itself with its safe reader.
+   * The editor's current text of a dirty document, or null when the file does not exist in the working tree (a deleted file). With null and a base, the file's own nodes, the module included, come from the base version and are deleted: ghosts whose ranges carry the base revision. Without a base it has no nodes. Without text the engine reads the file itself with its safe reader, unless workspace.withheld lists it.
    */
   text?: string | null;
 }
@@ -192,6 +192,22 @@ export interface FileOverlay {
    */
   file: string;
   text: string;
+}
+/**
+ * A dirty document whose text the host withholds because it is larger than the engine reads (1 MiB in UTF-8).
+ *
+ * This interface was referenced by `EngineProtocol`'s JSON-Schema
+ * via the `definition` "WithheldFile".
+ */
+export interface WithheldFile {
+  /**
+   * Absolute path of the document; it is also in files.
+   */
+  file: string;
+  /**
+   * The size of the document's text in UTF-8 bytes, which file-too-large reports.
+   */
+  size: number;
 }
 /**
  * The diff base of one workspace file.
@@ -252,7 +268,7 @@ export interface WorkspaceRoot {
   root: string;
 }
 /**
- * The Python files of one workspace folder (at most 5,000), the text of its dirty documents and, when the request compares, the diff base of its changed files. The engine reads every other file itself with its safe reader.
+ * The Python files of one workspace folder (at most 5,000), the text of its dirty documents, the size of those whose text the host withholds and, when the request compares, the diff base of its changed files. The engine reads every other file itself with its safe reader.
  *
  * This interface was referenced by `EngineProtocol`'s JSON-Schema
  * via the `definition` "WorkspaceFiles".
@@ -274,6 +290,12 @@ export interface WorkspaceFiles {
    * @maxItems 5000
    */
   overlays?: FileOverlay[];
+  /**
+   * The dirty documents among files whose text the host withholds because it is larger than the engine reads. The engine keeps these files as workspace modules, reads neither their text nor their saved version, and reports file-too-large with the size given here whenever it needs their text, as for a saved file above its limit. A withheld file must be in files and must not have an overlay; when the request compares, its base is in omittedBases.
+   *
+   * @maxItems 5000
+   */
+  withheld?: WithheldFile[];
   /**
    * The resolved commit SHA of the folder's diff base. When it is set, the request compares: a file with an entry in bases gets its change status from it, a file in omittedBases gets none, and every other file is unchanged; meta.baseRevision repeats it. Required with bases or omittedBases.
    */
@@ -314,7 +336,7 @@ export interface WorkspaceBatch {
   overlays?: FileOverlay[];
 }
 /**
- * python/classAnatomy -> GraphDocument (view classAnatomy) of the whole file, state-matrix data included, with context cards for base classes in other workspace files. It focuses on the class or method named by symbol, else on the one at position, else on none. base compares the source file, workspace.baseRevision the other files (WorkspaceFiles); for the source file, source.text and base take precedence over its entries in workspace.overlays and workspace.bases.
+ * python/classAnatomy -> GraphDocument (view classAnatomy) of the whole file, state-matrix data included, with context cards for base classes in other workspace files. It focuses on the class or method named by symbol, else on the one at position, else on none. base compares the source file, workspace.baseRevision the other files (WorkspaceFiles); for the source file, source.text and base take precedence over its entries in workspace.overlays, workspace.withheld and workspace.bases.
  *
  * This interface was referenced by `EngineProtocol`'s JSON-Schema
  * via the `definition` "ClassAnatomyParams".
@@ -331,7 +353,7 @@ export interface ClassAnatomyParams {
   options?: AnalysisOptions;
 }
 /**
- * python/callGraph -> GraphDocument (view callGraph): callers and callees of the function or method named by symbol, else of the innermost one at position, over hops levels, across the workspace files. It needs position or symbol. base compares the source file, workspace.baseRevision the other files (WorkspaceFiles); for the source file, source.text and base take precedence over its entries in workspace.overlays and workspace.bases.
+ * python/callGraph -> GraphDocument (view callGraph): callers and callees of the function or method named by symbol, else of the innermost one at position, over hops levels, across the workspace files. It needs position or symbol. base compares the source file, workspace.baseRevision the other files (WorkspaceFiles); for the source file, source.text and base take precedence over its entries in workspace.overlays, workspace.withheld and workspace.bases.
  *
  * This interface was referenced by `EngineProtocol`'s JSON-Schema
  * via the `definition` "CallGraphParams".

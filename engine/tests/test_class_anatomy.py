@@ -6,14 +6,17 @@ anatomy_bases.py hold the other cases. Lines are zero-based, as in the facts.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 import support
 
+from hearback_engine import validation
 from hearback_engine.graph import Edge, GraphDocument, Node
 from hearback_engine.python_analysis import class_anatomy
 from hearback_engine.rpc import CancelToken, RequestCancelledError
+from hearback_engine.workspace import MAX_FILE_BYTES
 
 PYTHON = support.FIXTURES_DIR / "python"
 # The top-level fixtures only: the folders below hold syntax that older versions reject.
@@ -507,6 +510,63 @@ def test_files_without_classes_deleted_files_and_syntax_errors(
     for document in (deleted, broken, plain):
         assert document["view"] == "classAnatomy"
         support.assert_valid(graph_schema, None, document)
+
+
+def test_a_withheld_document_is_analyzed_like_a_saved_file_above_the_limit(
+    tmp_path: Path, graph_schema: dict[str, Any]
+) -> None:
+    """WorkspaceFiles.withheld (ADR 012): a dirty document above the engine's limit stays a
+    workspace module, so its base class resolves as in a saved file above the limit, and a view of
+    the document itself reports file-too-large with the host's size."""
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    base = tmp_path / "pkg" / "base.py"
+    user = tmp_path / "pkg" / "user.py"
+    user.write_text(
+        "from pkg.base import Base\n\n\nclass User(Base):\n    def run(self):\n"
+        "        return self.load()\n",
+        encoding="utf-8",
+    )
+    size = MAX_FILE_BYTES + 1
+    base.write_bytes(b"#" * size)
+    paths = sorted(str(path) for path in tmp_path.rglob("*.py"))
+
+    def analyzed(source: str, files: list[str] = paths, **workspace: Any) -> GraphDocument:
+        params = validation.class_anatomy_params(
+            {
+                "source": {"file": source},
+                "workspace": {"root": str(tmp_path), "files": files, **workspace},
+            }
+        )
+        document = class_anatomy.analyze(params, support.analysis_job("python/classAnatomy"))
+        document["meta"]["durationMs"] = 0
+        support.assert_valid(graph_schema, None, document)
+        return document
+
+    saved = analyzed(str(user))
+    # Now the saved version is small, and the editor's text of the document is too large.
+    base.write_text("class Base:\n    def load(self):\n        return 1\n", encoding="utf-8")
+    withheld = [{"file": str(base), "size": size}]
+    assert analyzed(str(user), withheld=withheld) == saved
+    placeholder = props(saved, "unresolved:py:pkg.user.User/Base")
+    assert placeholder["reasonCode"] == "undefined-name"
+    # Left out of the files, the module would not exist.
+    dropped = analyzed(str(user), [path for path in paths if path != str(base)])
+    assert props(dropped, "unresolved:py:pkg.user.User/Base")["reasonCode"] == "module-not-found"
+    own = analyzed(str(base), withheld=withheld)
+    assert own["nodes"] == []
+    assert own["diagnostics"] == [
+        {
+            "severity": "error",
+            "code": "file-too-large",
+            "message": (
+                f"The file is too large to analyze: {size} bytes, the limit is "
+                f"{MAX_FILE_BYTES} bytes."
+            ),
+            "args": {"size": size, "limit": MAX_FILE_BYTES},
+            "file": str(base),
+        }
+    ]
 
 
 def test_duplicate_definitions_keep_their_node() -> None:

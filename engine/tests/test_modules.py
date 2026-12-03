@@ -23,7 +23,7 @@ from hearback_engine.python_analysis.modules import (
     SourceRoots,
     Target,
 )
-from hearback_engine.workspace import Workspace
+from hearback_engine.workspace import MAX_FILE_BYTES, FileProblem, Workspace
 
 PYTHON = support.FIXTURES_DIR / "python"
 SRC_LAYOUT = PYTHON / "ws_src_layout"
@@ -674,6 +674,47 @@ def test_a_missing_workspace_module_is_not_found(tmp_path: Path) -> None:
     assert reason(found.resolve_module("pkg.absent")) == (
         "module-not-found",
         {"module": "pkg.absent"},
+    )
+
+
+def test_a_withheld_module_stays_a_workspace_module(tmp_path: Path) -> None:
+    """A dirty document above the engine's limit (WorkspaceFiles.withheld) resolves like a saved
+    file above it: a workspace module without a text, not an external node or module-not-found
+    as if its file did not exist (ADR 012)."""
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    # The saved versions, which the engine never reads for a withheld document.
+    (tmp_path / "pkg" / "big.py").write_text("def saved():\n    pass\n", encoding="utf-8")
+    (tmp_path / "helpers.py").write_text("def saved():\n    pass\n", encoding="utf-8")
+    (tmp_path / "huge.py").write_bytes(b"#" * (MAX_FILE_BYTES + 1))
+    (tmp_path / "use.py").write_text(
+        "import helpers\nimport huge\nfrom pkg import big\n", encoding="utf-8"
+    )
+    paths = files(tmp_path)
+    sizes = {str(tmp_path / "helpers.py"): 2_000_000, str(tmp_path / "pkg" / "big.py"): 2_000_000}
+    found = Resolver.of(Workspace(SourceCache(), root=str(tmp_path), files=paths, withheld=sizes))
+    assert found.modules.file("helpers") == str(tmp_path / "helpers.py")
+    for name in ("helpers", "huge", "pkg.big"):
+        assert summary(found.resolve_module(name)) == ("module", f"py:{name}", "certain")
+    assert summary(resolve(found, "use", "big")) == ("module", "py:pkg.big", "certain")
+    big = loaded(found, "pkg.big")
+    assert big.source.problem == FileProblem("file-too-large", size=2_000_000)
+    # Names in it resolve as in the saved file above the limit, whose text the engine lacks too.
+    assert reason(resolve(found, "use", "helpers.saved")) == (
+        "undefined-name",
+        {"name": "saved", "module": "helpers"},
+    )
+    assert reason(resolve(found, "use", "huge.saved")) == (
+        "undefined-name",
+        {"name": "saved", "module": "huge"},
+    )
+    # Left out of the files, both would resolve as if their files did not exist.
+    kept = [path for path in paths if path not in sizes]
+    dropped = Resolver.of(Workspace(SourceCache(), root=str(tmp_path), files=kept))
+    assert dropped.resolve_module("helpers").kind == "external"
+    assert reason(dropped.resolve_module("pkg.big")) == (
+        "module-not-found",
+        {"module": "pkg.big"},
     )
 
 

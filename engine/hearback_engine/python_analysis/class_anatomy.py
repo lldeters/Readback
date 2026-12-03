@@ -101,6 +101,7 @@ def analyze(params: ClassAnatomyParams, job: Job) -> GraphDocument:
         root=None if workspace is None else workspace["root"],
         files=() if workspace is None else workspace["files"],
         overlays=() if workspace is None else workspace.get("overlays", ()),
+        withheld=() if workspace is None else workspace.get("withheld", ()),
     )
     resolver = Resolver.of(files)
     module = resolver.module_at(source["file"])

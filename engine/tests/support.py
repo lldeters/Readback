@@ -239,6 +239,8 @@ _SYMBOL: Final = "py:retrying_client.RetryingClient.get"
 _SOURCE: Final = {"file": "/w/retrying_client.py", "text": "class A:\n    pass\n"}
 _BASE: Final = {"revision": _REVISION, "file": "/w/old_client.py", "text": "class A:\n    x = 1\n"}
 _OVERLAY: Final = {"file": "/w/b.py", "text": "import a\n"}
+# A dirty document above the engine's limit: in files, without an overlay, its base omitted.
+_WITHHELD: Final = {"file": "/w/a.py", "size": 2_000_000}
 _FILE_BASE: Final = {"file": "/w/b.py", "base": {"revision": _REVISION, "text": None}}
 _RULES: Final = {"path": "/w/hearback-rules.json", "text": '{"version": 1, "rules": []}'}
 _OPTIONS: Final = {"useJedi": False, "maxNodes": 300, "sideEffectRules": _RULES}
@@ -247,6 +249,7 @@ _FILES: Final = {
     "root": "/w",
     "files": ["/w/a.py", "/w/b.py"],
     "overlays": [_OVERLAY],
+    "withheld": [_WITHHELD],
     "baseRevision": _REVISION,
     "bases": [_FILE_BASE],
     "omittedBases": ["/w/a.py"],
@@ -259,6 +262,7 @@ PARAMS_EXAMPLES: Final[dict[str, JsonObject]] = {
     "SourceFile": _SOURCE,
     "BaseVersion": _BASE,
     "FileOverlay": _OVERLAY,
+    "WithheldFile": _WITHHELD,
     "FileBase": _FILE_BASE,
     "RulesSource": _RULES,
     "AnalysisOptions": _OPTIONS,
