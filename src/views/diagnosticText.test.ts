@@ -7,6 +7,7 @@ import type {
   DiagnosticArgsByCode,
   DiagnosticCode,
   GitUnavailableReason,
+  NewerSyntaxFeature,
   UnreadableReason,
   UnresolvedArgsByCode,
   UnresolvedReasonCode,
@@ -26,6 +27,7 @@ vi.mock('vscode', async () => {
 const {
   diagnosticText,
   gitUnavailableReasonText,
+  newerSyntaxFeatureText,
   rulesFileProblemText,
   unreadableReasonText,
   unresolvedReasonText,
@@ -34,7 +36,7 @@ const {
 /** One example per code; the mapped types make the lists complete at compile time. */
 const DIAGNOSTIC_ARGS: { readonly [C in DiagnosticCode]: DiagnosticArgsByCode[C] } = {
   'syntax-error': { detail: "expected ':'" },
-  'newer-syntax': { feature: 'except*', requiredVersion: '3.11', runningVersion: '3.10.20' },
+  'newer-syntax': { feature: 'except-star', requiredVersion: '3.11', runningVersion: '3.10.20' },
   'base-syntax-error': { detail: 'invalid syntax' },
   'self-unused': { method: '_log_retry' },
   'attribute-outside-init': { attribute: '_cache', method: 'get' },
@@ -67,6 +69,19 @@ const UNRESOLVED_ARGS: { readonly [C in UnresolvedReasonCode]: UnresolvedArgsByC
   'computed-class': {},
 };
 
+/** Each feature once: the record type makes the list complete at compile time. */
+const NEWER_SYNTAX: readonly NewerSyntaxFeature[] = Object.keys({
+  'except-star': true,
+  'variadic-generics': true,
+  'type-aliases': true,
+  'type-parameters': true,
+  'f-string-syntax': true,
+  'type-parameter-defaults': true,
+  'except-without-parentheses': true,
+  'template-strings': true,
+  'lazy-imports': true,
+  'comprehension-unpacking': true,
+} satisfies Record<NewerSyntaxFeature, true>) as NewerSyntaxFeature[];
 const UNREADABLE: readonly UnreadableReason[] = [
   'notRegular',
   'notFound',
@@ -95,7 +110,9 @@ describe('diagnosticText', () => {
       const text = diagnosticText({ code: code as DiagnosticCode, args, message: 'English' });
       expectLocalized(text);
       for (const value of Object.values(args)) {
-        if (typeof value === 'string' && !['hard', 'notRegular', 'untrusted'].includes(value)) {
+        // Enum args are localized, not shown as they are.
+        const codes = ['except-star', 'hard', 'notRegular', 'untrusted'];
+        if (typeof value === 'string' && !codes.includes(value)) {
           expect(text, code).toContain(value);
         }
       }
@@ -109,6 +126,15 @@ describe('diagnosticText', () => {
     expect(
       diagnosticText({ code: 'git-unavailable', args: { reason: 'gitMissing' }, message: '' }),
     ).toBe('«Change detection is unavailable: «no Git executable was found».»');
+    expect(
+      diagnosticText({
+        code: 'newer-syntax',
+        args: { feature: 'except-star', requiredVersion: '3.11', runningVersion: '3.10.20' },
+        message: '',
+      }),
+    ).toBe(
+      '«This file uses «except* (PEP 654)», which needs Python 3.11; the engine runs Python 3.10.20.»',
+    );
     for (const kind of ['hard', 'soft'] as const) {
       expectLocalized(
         diagnosticText({
@@ -117,6 +143,9 @@ describe('diagnosticText', () => {
           message: '',
         }),
       );
+    }
+    for (const feature of NEWER_SYNTAX) {
+      expectLocalized(newerSyntaxFeatureText(feature));
     }
     for (const reason of UNREADABLE) {
       expectLocalized(unreadableReasonText(reason));
@@ -148,6 +177,18 @@ describe('diagnosticText', () => {
         message: 'The file could not be read.',
       }),
     ).toBe('The file could not be read.');
+    // An English name instead of a code, as engines before NewerSyntaxFeature sent.
+    expect(
+      diagnosticText({
+        code: 'newer-syntax',
+        args: {
+          feature: 'except* (PEP 654)' as NewerSyntaxFeature,
+          requiredVersion: '3.11',
+          runningVersion: '3.10.20',
+        },
+        message: 'This file uses except* (PEP 654).',
+      }),
+    ).toBe('This file uses except* (PEP 654).');
     expect(diagnosticText({ code: 'not-a-code' as DiagnosticCode, message: 'Fallback.' })).toBe(
       'Fallback.',
     );

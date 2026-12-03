@@ -74,7 +74,7 @@ class ParsedSource:
                         "interpreter."
                     ),
                     "args": {
-                        "feature": feature.name,
+                        "feature": feature.code,
                         "requiredVersion": feature.required,
                         "runningVersion": running,
                     },

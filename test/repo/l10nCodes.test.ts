@@ -59,6 +59,12 @@ const TABLES: readonly Table[] = [
     codes: enumOf('CycleKind'),
     args: () => propertiesOf('ImportCycleArgs'),
   },
+  {
+    file: HOST,
+    variable: 'NEWER_SYNTAX_FEATURES',
+    codes: enumOf('NewerSyntaxFeature'),
+    args: noArgs,
+  },
   { file: HOST, variable: 'UNREADABLE_REASONS', codes: enumOf('UnreadableReason'), args: noArgs },
   {
     file: HOST,

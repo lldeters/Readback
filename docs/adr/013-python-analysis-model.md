@@ -74,13 +74,17 @@ message names the feature. The newest feature on the line wins. The result is `n
 `feature`, `requiredVersion` and `runningVersion` (`platform.python_version()`), and its range
 points at the construct; plain syntax errors keep CPython's range. A base version with newer
 syntax also gets `newer-syntax`, with `Range.revision`, because `base-syntax-error` cannot carry
-the feature. The feature names are stable keys, English text with the PEP number, which the host's
-and the webview's tables localize like the codes (D24), with the name itself as the fallback:
-`except* (PEP 654)`, `variadic generics (PEP 646)`, `type aliases (PEP 695)`,
-`type parameters (PEP 695)`, `f-strings (PEP 701)`, `type parameter defaults (PEP 696)`,
-`except without parentheses (PEP 758)`, `template strings (PEP 750)`, `lazy imports (PEP 810)` and
-`unpacking in comprehensions (PEP 798)`. `syntax.FEATURES` lists them and a test pins them, so
-renaming or adding one goes together with both tables and their German texts.
+the feature. `feature` is a code of the schema's enum `NewerSyntaxFeature`, which the host's and
+the webview's tables localize like the diagnostic codes (D24); the English name with the PEP number
+appears only in `Diagnostic.message`. The codes and names: `except-star` (except\* (PEP 654)),
+`variadic-generics` (variadic generics (PEP 646)), `type-aliases` (type aliases (PEP 695)),
+`type-parameters` (type parameters (PEP 695)), `f-string-syntax` (f-strings (PEP 701)),
+`type-parameter-defaults` (type parameter defaults (PEP 696)), `except-without-parentheses`
+(except without parentheses (PEP 758)), `template-strings` (template strings (PEP 750)),
+`lazy-imports` (lazy imports (PEP 810)) and `comprehension-unpacking` (unpacking in comprehensions
+(PEP 798)). The localized names keep Python's keywords and the PEP numbers. `syntax.FEATURES`
+lists the features in the enum's order and a test compares their codes with the schema, so adding
+one goes together with the schema, both tables and their German texts.
 
 PEP 701 f-strings on 3.10 and 3.11 go through `python_analysis/fstrings.py`. When the message
 starts with `f-string`, is `unterminated string literal` or is `f-string expression part cannot
@@ -291,13 +295,16 @@ Reported to the owner:
   came without a record of their own; this record takes over their refinements: the 2 s guard and
   the bounds of the cache, the 1 MiB limit for the host's texts, every parser exception as a syntax
   error, `newer-syntax` with `Range.revision` for base versions, ranges that point at the newer
-  construct, the feature names, and the PEP 701 scanner's rule that the form sits in a literal that
+  construct, the feature codes, and the PEP 701 scanner's rule that the form sits in a literal that
   starts on or before the failing line. The scanner replaces the plan's prototype, which loops
   forever on non-ASCII identifiers; a newline in the format spec of a single-quoted f-string stays
   a syntax error, because 3.13 rejects it again. Three token markers differ from the plan's
   description: `lazy from __future__` is no marker (3.15 rejects it), the PEP 646 subscript marker
   also covers starred items after a comma, and the starred-annotation marker counts only in a
   def's parameter list.
+- The integration of milestone 2 replaced the feature names as keys with the codes of
+  `NewerSyntaxFeature` ([ADR 012](012-contract-v2-and-analysis-requests.md)): the schema closes the
+  set, both sides check it, and rewording an English name no longer changes the contract.
 
 ## Consequences
 

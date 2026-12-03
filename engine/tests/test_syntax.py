@@ -16,11 +16,12 @@ import time
 import tokenize
 import warnings
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, cast, get_args
 
 import pytest
 import support
 
+from hearback_engine.graph import NewerSyntaxFeature
 from hearback_engine.python_analysis import fstrings, source, syntax
 from hearback_engine.python_analysis.syntax import Feature
 
@@ -90,9 +91,16 @@ def test_the_feature_table() -> None:
     assert all(f"(PEP {feature.pep})" in feature.name for feature in syntax.FEATURES)
 
 
-def test_the_feature_names_are_stable_keys() -> None:
-    """NewerSyntaxArgs.feature: the host's and the webview's tables localize exactly these names
-    (D24, ADR 013), so renaming or adding one needs both tables and their German texts."""
+def test_the_feature_codes_are_the_schema_enum(graph_schema: dict[str, Any]) -> None:
+    """NewerSyntaxArgs.feature: the codes of NewerSyntaxFeature, in its order, which the host's and
+    the webview's tables localize (D24, ADR 013); adding one needs the schema and both tables."""
+    codes = [feature.code for feature in syntax.FEATURES]
+    assert codes == graph_schema["$defs"]["NewerSyntaxFeature"]["enum"]
+    assert codes == list(get_args(NewerSyntaxFeature))
+
+
+def test_the_feature_names_are_the_english_texts() -> None:
+    """The English names, only for Diagnostic.message; the host's table has the same texts."""
     assert [feature.name for feature in syntax.FEATURES] == [
         "except* (PEP 654)",
         "variadic generics (PEP 646)",
@@ -121,7 +129,7 @@ def test_newer_syntax_fixtures(name: str, graph_schema: dict[str, Any]) -> None:
     support.assert_valid(graph_schema, "Diagnostic", diagnostic)
     assert diagnostic["code"] == "newer-syntax"
     assert diagnostic["args"] == {
-        "feature": feature.name,
+        "feature": feature.code,
         "requiredVersion": feature.required,
         "runningVersion": platform.python_version(),
     }
@@ -213,7 +221,7 @@ def test_soft_keywords_stay_names(name: str) -> None:
 
 
 def features(text: str) -> list[str]:
-    return [marker.feature.name for marker in syntax.scan_markers(text)]
+    return [marker.feature.code for marker in syntax.scan_markers(text)]
 
 
 @pytest.mark.parametrize(
@@ -264,7 +272,7 @@ def features(text: str) -> list[str]:
     ],
 )
 def test_markers(text: str, expected: list[Feature]) -> None:
-    assert features(text) == [feature.name for feature in expected]
+    assert features(text) == [feature.code for feature in expected]
 
 
 @pytest.mark.skipif(RUNNING >= (3, 14), reason="3.14 tokenizes t-strings as such")
@@ -279,7 +287,7 @@ def test_markers(text: str, expected: list[Feature]) -> None:
     ],
 )
 def test_template_string_markers(text: str, found: bool) -> None:
-    assert features(text) == ([syntax.TEMPLATE_STRINGS.name] if found else [])
+    assert features(text) == ([syntax.TEMPLATE_STRINGS.code] if found else [])
 
 
 def test_markers_have_tokenize_positions() -> None:
@@ -289,7 +297,7 @@ def test_markers_have_tokenize_positions() -> None:
 
 def test_marker_scan_is_lenient_and_bounded() -> None:
     # A tokenizer error later in the file keeps the markers before it.
-    assert features("type X = int\nx = 'unterminated\n") == [syntax.TYPE_ALIASES.name]
+    assert features("type X = int\nx = 'unterminated\n") == [syntax.TYPE_ALIASES.code]
     assert features("if a:\n        x\n    type X = int\n") == []
     # Only the lines up to the failing one are read.
     text = "x = 1\ntype X = int\n"
@@ -302,7 +310,7 @@ SPLIT_SUBSCRIPT = "type X = int\nx = a[\n    1,\n    *b\n]\ny = 2\n"
 
 
 def test_the_rules_look_only_at_logical_lines_that_reach_the_first_line() -> None:
-    assert features(SPLIT_SUBSCRIPT) == [syntax.TYPE_ALIASES.name, syntax.VARIADIC_GENERICS.name]
+    assert features(SPLIT_SUBSCRIPT) == [syntax.TYPE_ALIASES.code, syntax.VARIADIC_GENERICS.code]
     found = syntax.scan_markers(SPLIT_SUBSCRIPT, first_line=4)
     assert [(m.feature, m.line) for m in found] == [(syntax.VARIADIC_GENERICS, 4)]
     assert syntax.scan_markers(SPLIT_SUBSCRIPT, first_line=6) == []

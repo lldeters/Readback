@@ -776,11 +776,7 @@
       "additionalProperties": false,
       "required": ["feature", "requiredVersion", "runningVersion"],
       "properties": {
-        "feature": {
-          "description": "The syntax feature, e.g. except* or PEP 701 f-strings.",
-          "type": "string",
-          "minLength": 1
-        },
+        "feature": { "$ref": "#/$defs/NewerSyntaxFeature" },
         "requiredVersion": {
           "description": "The first Python version that has the feature, e.g. 3.11.",
           "type": "string",
@@ -1115,6 +1111,23 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {}
+    },
+    "NewerSyntaxFeature": {
+      "title": "NewerSyntaxFeature",
+      "description": "The syntax feature of newer-syntax, as a code that the host and the webview localize. except-star: except* (PEP 654). variadic-generics: variadic generics (PEP 646). type-aliases: type aliases (PEP 695). type-parameters: type parameters (PEP 695). f-string-syntax: f-strings (PEP 701). type-parameter-defaults: type parameter defaults (PEP 696). except-without-parentheses: except without parentheses (PEP 758). template-strings: template strings (PEP 750). lazy-imports: lazy imports (PEP 810). comprehension-unpacking: unpacking in comprehensions (PEP 798).",
+      "type": "string",
+      "enum": [
+        "except-star",
+        "variadic-generics",
+        "type-aliases",
+        "type-parameters",
+        "f-string-syntax",
+        "type-parameter-defaults",
+        "except-without-parentheses",
+        "template-strings",
+        "lazy-imports",
+        "comprehension-unpacking"
+      ]
     },
     "UnreadableReason": {
       "title": "UnreadableReason",

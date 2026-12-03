@@ -178,6 +178,18 @@ FlowBranch = Literal[
 ]
 ImportFlag = Literal["typeOnly", "deferred", "conditional", "lazy", "star", "dynamic"]
 CycleKind = Literal["hard", "soft"]
+NewerSyntaxFeature = Literal[
+    "except-star",
+    "variadic-generics",
+    "type-aliases",
+    "type-parameters",
+    "f-string-syntax",
+    "type-parameter-defaults",
+    "except-without-parentheses",
+    "template-strings",
+    "lazy-imports",
+    "comprehension-unpacking",
+]
 UnreadableReason = Literal["notRegular", "notFound", "accessDenied", "decodeFailed", "readFailed"]
 GitUnavailableReason = Literal[
     "untrusted", "extensionDisabled", "gitDisabled", "gitMissing", "noRepository", "notOpened"
@@ -215,7 +227,8 @@ class DetailArgs(TypedDict):
 
 
 class NewerSyntaxArgs(TypedDict):
-    feature: str
+    # A code; the English name is only in the message (python_analysis/syntax.py).
+    feature: NewerSyntaxFeature
     requiredVersion: str
     runningVersion: str
 

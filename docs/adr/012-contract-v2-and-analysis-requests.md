@@ -128,14 +128,14 @@ property, and each `anyOf` alternative declares its property again (`true`) for 
 
 **Typed args.** `DiagnosticArgsByCode` and `UnresolvedArgsByCode` map every `DiagnosticCode` and
 `UnresolvedReasonCode` to a closed args def, for example `newer-syntax` to `NewerSyntaxArgs`
-(`feature`, `requiredVersion`, `runningVersion`), `file-unreadable` to `FileUnreadableArgs`
-(`reason`, an `UnreadableReason`), `git-unavailable` to `GitUnavailableArgs` (`reason`, a
-`GitUnavailableReason`) and `dynamic-call` to `DynamicCallArgs` (`function`), with `NoArgs` for
-codes without args. `Diagnostic` and `UnresolvedProps` bind `args` to that def exactly as props are
-bound, through `dependentSchemas` on `code` and `reasonCode`, and require `args` where the def has
-required keys. The unions `DiagnosticArgs` and `UnresolvedArgs` type the fields, and the
-localization tables of host and webview can type their templates by the mappings, so a renamed
-argument fails validation and the typecheck instead of showing a raw placeholder.
+(`feature`, a `NewerSyntaxFeature`, `requiredVersion`, `runningVersion`), `file-unreadable` to
+`FileUnreadableArgs` (`reason`, an `UnreadableReason`), `git-unavailable` to `GitUnavailableArgs`
+(`reason`, a `GitUnavailableReason`) and `dynamic-call` to `DynamicCallArgs` (`function`), with
+`NoArgs` for codes without args. `Diagnostic` and `UnresolvedProps` bind `args` to that def
+exactly as props are bound, through `dependentSchemas` on `code` and `reasonCode`, and require
+`args` where the def has required keys. The unions `DiagnosticArgs` and `UnresolvedArgs` type the
+fields, and the localization tables of host and webview can type their templates by the mappings,
+so a renamed argument fails validation and the typecheck instead of showing a raw placeholder.
 
 **Protocol v2.** `InitializeParams.storageDirectory` is an absolute directory owned by Hearback
 (the extension's global storage, `engine/`), where the engine keeps Jedi's cache. The params defs
@@ -244,6 +244,16 @@ reported to the owner:
 - Not added now: localized texts for `LanguageServerCheck`, the new reason codes and the args. They
   come with the tables that use them (WP12, WP20, WP24), because `npm run l10n:export` extracts
   only strings that code uses.
+
+**Refinements from the integration of milestone 2**, made before the first release carries
+contract v2 and reported to the owner:
+
+- `NewerSyntaxArgs.feature` is a code of the enum `NewerSyntaxFeature` (`except-star`,
+  `variadic-generics`, `type-aliases`, `type-parameters`, `f-string-syntax`,
+  `type-parameter-defaults`, `except-without-parentheses`, `template-strings`, `lazy-imports`,
+  `comprehension-unpacking`) instead of the English name with the PEP number, which stays in
+  `Diagnostic.message` ([ADR 013](013-python-analysis-model.md)). The host's `diagnosticText.ts`
+  localizes it; the webview's table follows with its other tables.
 
 ## Consequences
 

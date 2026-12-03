@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Final, TypeGuard
 
+from hearback_engine.graph import NewerSyntaxFeature
 from hearback_engine.python_analysis import fstrings
 
 log = logging.getLogger("hearback.syntax")
@@ -31,8 +32,10 @@ RUNNING: Final = (sys.version_info.major, sys.version_info.minor)
 class Feature:
     """A syntax feature with the Python version that introduced it."""
 
-    # NewerSyntaxArgs.feature: a stable key, which the host's and the webview's tables localize
-    # (D24), with this English text as the fallback. Renaming one changes the contract.
+    # NewerSyntaxArgs.feature: a code of the contract's NewerSyntaxFeature, which the host's and
+    # the webview's tables localize (D24). Adding or renaming one changes the contract.
+    code: NewerSyntaxFeature
+    # The English name, only for Diagnostic.message.
     name: str
     pep: int
     version: tuple[int, int]
@@ -43,18 +46,25 @@ class Feature:
         return f"{self.version[0]}.{self.version[1]}"
 
 
-EXCEPT_STAR: Final = Feature("except* (PEP 654)", 654, (3, 11))
-VARIADIC_GENERICS: Final = Feature("variadic generics (PEP 646)", 646, (3, 11))
-TYPE_ALIASES: Final = Feature("type aliases (PEP 695)", 695, (3, 12))
-TYPE_PARAMETERS: Final = Feature("type parameters (PEP 695)", 695, (3, 12))
-FSTRINGS: Final = Feature("f-strings (PEP 701)", 701, (3, 12))
-TYPE_PARAMETER_DEFAULTS: Final = Feature("type parameter defaults (PEP 696)", 696, (3, 13))
-EXCEPT_WITHOUT_PARENTHESES: Final = Feature("except without parentheses (PEP 758)", 758, (3, 14))
-TEMPLATE_STRINGS: Final = Feature("template strings (PEP 750)", 750, (3, 14))
-LAZY_IMPORTS: Final = Feature("lazy imports (PEP 810)", 810, (3, 15))
-COMPREHENSION_UNPACKING: Final = Feature("unpacking in comprehensions (PEP 798)", 798, (3, 15))
+EXCEPT_STAR: Final = Feature("except-star", "except* (PEP 654)", 654, (3, 11))
+VARIADIC_GENERICS: Final = Feature("variadic-generics", "variadic generics (PEP 646)", 646, (3, 11))
+TYPE_ALIASES: Final = Feature("type-aliases", "type aliases (PEP 695)", 695, (3, 12))
+TYPE_PARAMETERS: Final = Feature("type-parameters", "type parameters (PEP 695)", 695, (3, 12))
+FSTRINGS: Final = Feature("f-string-syntax", "f-strings (PEP 701)", 701, (3, 12))
+TYPE_PARAMETER_DEFAULTS: Final = Feature(
+    "type-parameter-defaults", "type parameter defaults (PEP 696)", 696, (3, 13)
+)
+EXCEPT_WITHOUT_PARENTHESES: Final = Feature(
+    "except-without-parentheses", "except without parentheses (PEP 758)", 758, (3, 14)
+)
+TEMPLATE_STRINGS: Final = Feature("template-strings", "template strings (PEP 750)", 750, (3, 14))
+LAZY_IMPORTS: Final = Feature("lazy-imports", "lazy imports (PEP 810)", 810, (3, 15))
+COMPREHENSION_UNPACKING: Final = Feature(
+    "comprehension-unpacking", "unpacking in comprehensions (PEP 798)", 798, (3, 15)
+)
 
-FEATURES: Final = (
+# In the order of NewerSyntaxFeature's enum (tests/test_syntax.py compares the codes with it).
+FEATURES: Final[tuple[Feature, ...]] = (
     EXCEPT_STAR,
     VARIADIC_GENERICS,
     TYPE_ALIASES,

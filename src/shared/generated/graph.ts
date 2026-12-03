@@ -343,6 +343,23 @@ export type DiagnosticArgs =
   | ChangesPartialArgs
   | GitUnavailableArgs;
 /**
+ * The syntax feature of newer-syntax, as a code that the host and the webview localize. except-star: except* (PEP 654). variadic-generics: variadic generics (PEP 646). type-aliases: type aliases (PEP 695). type-parameters: type parameters (PEP 695). f-string-syntax: f-strings (PEP 701). type-parameter-defaults: type parameter defaults (PEP 696). except-without-parentheses: except without parentheses (PEP 758). template-strings: template strings (PEP 750). lazy-imports: lazy imports (PEP 810). comprehension-unpacking: unpacking in comprehensions (PEP 798).
+ *
+ * This interface was referenced by `GraphDocument`'s JSON-Schema
+ * via the `definition` "NewerSyntaxFeature".
+ */
+export type NewerSyntaxFeature =
+  | 'except-star'
+  | 'variadic-generics'
+  | 'type-aliases'
+  | 'type-parameters'
+  | 'f-string-syntax'
+  | 'type-parameter-defaults'
+  | 'except-without-parentheses'
+  | 'template-strings'
+  | 'lazy-imports'
+  | 'comprehension-unpacking';
+/**
  * Why the engine could not read a file. notRegular: not a regular file, e.g. a directory, a FIFO or a device. notFound: the file does not exist. accessDenied: the file may not be read. decodeFailed: its bytes do not decode in the file's encoding (PEP 263). readFailed: another file system error.
  *
  * This interface was referenced by `GraphDocument`'s JSON-Schema
@@ -1091,10 +1108,7 @@ export interface DetailArgs {
  * via the `definition` "NewerSyntaxArgs".
  */
 export interface NewerSyntaxArgs {
-  /**
-   * The syntax feature, e.g. except* or PEP 701 f-strings.
-   */
-  feature: string;
+  feature: NewerSyntaxFeature;
   /**
    * The first Python version that has the feature, e.g. 3.11.
    */

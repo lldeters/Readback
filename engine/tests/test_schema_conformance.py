@@ -325,9 +325,11 @@ def test_args_are_rejected_unless_they_match_the_def_of_their_code(
     assert not diagnostic("self-unused")  # its def has required keys
     assert not diagnostic("self-unused", args={"name": "_log_retry"})  # not a key of its def
     assert not diagnostic("self-unused", args={"detail": "x"})  # a key of another code's def
-    version = {"feature": "except*", "requiredVersion": "3.11", "runningVersion": "3.10.20"}
+    version = {"feature": "except-star", "requiredVersion": "3.11", "runningVersion": "3.10.20"}
     assert diagnostic("newer-syntax", args=version)
     assert not diagnostic("newer-syntax", args={**version, "requiredVersion": 3.11})
+    # A code, not the English name.
+    assert not diagnostic("newer-syntax", args={**version, "feature": "except* (PEP 654)"})
     assert diagnostic("symbol-not-found")  # nothing required
     assert diagnostic("symbol-not-found", args={"symbol": "py:m.f"})
     assert diagnostic("file-unreadable", args={"reason": "notRegular"}, file="/w/fifo.py")

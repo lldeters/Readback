@@ -9,6 +9,7 @@ import type {
   Diagnostic,
   DiagnosticArgsByCode,
   GitUnavailableReason,
+  NewerSyntaxFeature,
   UnreadableReason,
   UnresolvedArgsByCode,
   UnresolvedProps,
@@ -16,6 +17,20 @@ import type {
 
 type Texts<ArgsByCode> = {
   readonly [Code in keyof ArgsByCode]: (args: ArgsByCode[Code]) => string;
+};
+
+/** The syntax features of newer-syntax; the names keep Python's keywords and the PEP numbers. */
+const NEWER_SYNTAX_FEATURES: Readonly<Record<NewerSyntaxFeature, () => string>> = {
+  'except-star': () => vscode.l10n.t('except* (PEP 654)'),
+  'variadic-generics': () => vscode.l10n.t('variadic generics (PEP 646)'),
+  'type-aliases': () => vscode.l10n.t('type aliases (PEP 695)'),
+  'type-parameters': () => vscode.l10n.t('type parameters (PEP 695)'),
+  'f-string-syntax': () => vscode.l10n.t('f-strings (PEP 701)'),
+  'type-parameter-defaults': () => vscode.l10n.t('type parameter defaults (PEP 696)'),
+  'except-without-parentheses': () => vscode.l10n.t('except without parentheses (PEP 758)'),
+  'template-strings': () => vscode.l10n.t('template strings (PEP 750)'),
+  'lazy-imports': () => vscode.l10n.t('lazy imports (PEP 810)'),
+  'comprehension-unpacking': () => vscode.l10n.t('unpacking in comprehensions (PEP 798)'),
 };
 
 const UNREADABLE_REASONS: Readonly<Record<UnreadableReason, () => string>> = {
@@ -76,7 +91,7 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
   'newer-syntax': ({ feature, requiredVersion, runningVersion }) =>
     vscode.l10n.t(
       'This file uses {feature}, which needs Python {requiredVersion}; the engine runs Python {runningVersion}.',
-      { feature, requiredVersion, runningVersion },
+      { feature: NEWER_SYNTAX_FEATURES[feature](), requiredVersion, runningVersion },
     ),
   'base-syntax-error': ({ detail }) =>
     vscode.l10n.t('The base version has a syntax error, so its changes cannot be shown: {detail}', {
@@ -211,6 +226,10 @@ export function unresolvedReasonText(
   fallback: string,
 ): string {
   return localized(UNRESOLVED_REASONS, props.reasonCode, props.args, fallback);
+}
+
+export function newerSyntaxFeatureText(feature: NewerSyntaxFeature): string {
+  return NEWER_SYNTAX_FEATURES[feature]();
 }
 
 export function unreadableReasonText(reason: UnreadableReason): string {
