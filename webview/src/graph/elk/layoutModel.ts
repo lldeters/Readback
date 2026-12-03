@@ -10,6 +10,7 @@ import type {
   Node,
   ViewKind,
 } from '../../../../src/shared/generated/graph';
+import type { RowContent } from '../cardContent';
 import type { DerivedEdge } from '../derive';
 
 /** The two ports of a class-card row: west for attribute accesses, east for calls and overrides. */
@@ -36,6 +37,8 @@ export interface CardRow {
   readonly inheritedFrom?: string;
   /** For a collapsed method: the number of visible nodes it hides (its nested functions). */
   readonly collapsed?: number;
+  /** What the row shows besides its geometry: text, note and badges (measured for the width). */
+  readonly content: RowContent;
   /** Top edge of the row, relative to the card. */
   readonly y: number;
   readonly ports: RowPorts;
@@ -68,6 +71,8 @@ export interface ClassCardModel extends BoxBase {
   readonly decorators: readonly string[];
   /** A class of another file that appears for the MRO only (ClassProps.context). */
   readonly context: boolean;
+  /** Short notes on how the class changed (ChangeDetail), shown in its title line. */
+  readonly notes: readonly string[];
   /** Empty for a collapsed card. */
   readonly sections: readonly CardSection[];
   /** For a collapsed card: the number of visible nodes it hides. */

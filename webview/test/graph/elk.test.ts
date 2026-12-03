@@ -152,7 +152,14 @@ describe('class anatomy', () => {
       const portIds = ports.map((port) => port.id).sort();
       for (const type of ['source', 'target'] as const) {
         const handles = (shown?.handles ?? []).filter((handle) => handle.type === type);
-        expect(handles.map((handle) => handle.id).sort()).toEqual(portIds);
+        // The card's own handle (no id) comes first: edges that name no handle end there.
+        expect(handles[0]?.id).toBeNull();
+        expect(
+          handles
+            .slice(1)
+            .map((handle) => handle.id)
+            .sort(),
+        ).toEqual(portIds);
       }
     }
     // Every edge that docks at a row names that row's port as its handle.

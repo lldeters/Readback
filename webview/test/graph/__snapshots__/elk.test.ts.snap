@@ -177,7 +177,7 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
           "height": 1,
           "id": "#e:py:retrying_client.BaseClient.session",
           "width": 1,
-          "x": 160,
+          "x": 315,
           "y": 58,
         },
         {
@@ -191,11 +191,11 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
           "height": 1,
           "id": "#e:py:retrying_client.BaseClient.__init__",
           "width": 1,
-          "x": 160,
+          "x": 315,
           "y": 98,
         },
       ],
-      "width": 160,
+      "width": 315,
       "x": 43,
       "y": 12,
     },
@@ -214,7 +214,7 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
           "height": 1,
           "id": "#e:py:retrying_client.RetryingClient.max_retries",
           "width": 1,
-          "x": 260,
+          "x": 360,
           "y": 78,
         },
         {
@@ -228,7 +228,7 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
           "height": 1,
           "id": "#e:py:retrying_client.RetryingClient._timeout",
           "width": 1,
-          "x": 260,
+          "x": 360,
           "y": 118,
         },
         {
@@ -242,7 +242,7 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
           "height": 1,
           "id": "#e:py:retrying_client.RetryingClient._cache",
           "width": 1,
-          "x": 260,
+          "x": 360,
           "y": 138,
         },
         {
@@ -256,7 +256,7 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
           "height": 1,
           "id": "#e:["py:retrying_client.RetryingClient","py:retrying_client.BaseClient.session"]",
           "width": 1,
-          "x": 260,
+          "x": 360,
           "y": 178,
         },
         {
@@ -270,7 +270,7 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
           "height": 1,
           "id": "#e:py:retrying_client.RetryingClient.timeout",
           "width": 1,
-          "x": 260,
+          "x": 360,
           "y": 218,
         },
         {
@@ -284,7 +284,7 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
           "height": 1,
           "id": "#e:py:retrying_client.RetryingClient.get",
           "width": 1,
-          "x": 260,
+          "x": 360,
           "y": 258,
         },
         {
@@ -298,7 +298,7 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
           "height": 1,
           "id": "#e:py:retrying_client.RetryingClient.call_by_name",
           "width": 1,
-          "x": 260,
+          "x": 360,
           "y": 278,
         },
         {
@@ -312,7 +312,7 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
           "height": 1,
           "id": "#e:py:retrying_client.RetryingClient._request_with_retry",
           "width": 1,
-          "x": 260,
+          "x": 360,
           "y": 318,
         },
         {
@@ -326,7 +326,7 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
           "height": 1,
           "id": "#e:py:retrying_client.RetryingClient._send",
           "width": 1,
-          "x": 260,
+          "x": 360,
           "y": 338,
         },
         {
@@ -340,7 +340,7 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
           "height": 1,
           "id": "#e:py:retrying_client.RetryingClient._log_retry",
           "width": 1,
-          "x": 260,
+          "x": 360,
           "y": 358,
         },
         {
@@ -354,11 +354,11 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
           "height": 1,
           "id": "#e:py:retrying_client.RetryingClient.__init__",
           "width": 1,
-          "x": 260,
+          "x": 360,
           "y": 398,
         },
       ],
-      "width": 260,
+      "width": 360,
       "x": 43,
       "y": 176,
     },
@@ -366,7 +366,7 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
       "height": 36,
       "id": "unresolved:py:retrying_client.RetryingClient.call_by_name/getattr(self, name)()",
       "width": 208,
-      "x": 224,
+      "x": 379,
       "y": 92,
     },
   ],
@@ -438,31 +438,31 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
         {
           "bendPoints": [
             {
-              "x": 338,
+              "x": 493,
               "y": 574.5,
             },
             {
-              "x": 338,
+              "x": 493,
               "y": 166,
             },
             {
-              "x": 214,
+              "x": 369,
               "y": 166,
             },
             {
-              "x": 214,
+              "x": 369,
               "y": 110.5,
             },
           ],
           "endPoint": {
-            "x": 204,
+            "x": 359,
             "y": 110.5,
           },
           "id": "e:overrides:py:retrying_client.RetryingClient.__init__->py:retrying_client.BaseClient.__init___s0",
           "incomingShape": "#e:py:retrying_client.RetryingClient.__init__",
           "outgoingShape": "#e:py:retrying_client.BaseClient.__init__",
           "startPoint": {
-            "x": 304,
+            "x": 404,
             "y": 574.5,
           },
         },
@@ -481,31 +481,31 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
         {
           "bendPoints": [
             {
-              "x": 338,
+              "x": 493,
               "y": 574.5,
             },
             {
-              "x": 338,
+              "x": 493,
               "y": 166,
             },
             {
-              "x": 214,
+              "x": 369,
               "y": 166,
             },
             {
-              "x": 214,
+              "x": 369,
               "y": 110.5,
             },
           ],
           "endPoint": {
-            "x": 204,
+            "x": 359,
             "y": 110.5,
           },
           "id": "e:calls:py:retrying_client.RetryingClient.__init__->py:retrying_client.BaseClient.__init___s0",
           "incomingShape": "#e:py:retrying_client.RetryingClient.__init__",
           "outgoingShape": "#e:py:retrying_client.BaseClient.__init__",
           "startPoint": {
-            "x": 304,
+            "x": 404,
             "y": 574.5,
           },
         },
@@ -664,23 +664,23 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
         {
           "bendPoints": [
             {
-              "x": 314,
+              "x": 414,
               "y": 434.5,
             },
             {
-              "x": 314,
+              "x": 414,
               "y": 494.5,
             },
           ],
           "endPoint": {
-            "x": 304,
+            "x": 404,
             "y": 494.5,
           },
           "id": "e:calls:py:retrying_client.RetryingClient.get->py:retrying_client.RetryingClient._request_with_retry_s0",
           "incomingShape": "#e:py:retrying_client.RetryingClient.get",
           "outgoingShape": "#e:py:retrying_client.RetryingClient._request_with_retry",
           "startPoint": {
-            "x": 304,
+            "x": 404,
             "y": 434.5,
           },
         },
@@ -769,23 +769,23 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
         {
           "bendPoints": [
             {
-              "x": 314,
+              "x": 414,
               "y": 494.5,
             },
             {
-              "x": 314,
+              "x": 414,
               "y": 514.5,
             },
           ],
           "endPoint": {
-            "x": 304,
+            "x": 404,
             "y": 514.5,
           },
           "id": "e:calls:py:retrying_client.RetryingClient._request_with_retry->py:retrying_client.RetryingClient._send_s0",
           "incomingShape": "#e:py:retrying_client.RetryingClient._request_with_retry",
           "outgoingShape": "#e:py:retrying_client.RetryingClient._send",
           "startPoint": {
-            "x": 304,
+            "x": 404,
             "y": 494.5,
           },
         },
@@ -804,23 +804,23 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
         {
           "bendPoints": [
             {
-              "x": 314,
+              "x": 414,
               "y": 494.5,
             },
             {
-              "x": 314,
+              "x": 414,
               "y": 534.5,
             },
           ],
           "endPoint": {
-            "x": 304,
+            "x": 404,
             "y": 534.5,
           },
           "id": "e:calls:py:retrying_client.RetryingClient._request_with_retry->py:retrying_client.RetryingClient._log_retry_s0",
           "incomingShape": "#e:py:retrying_client.RetryingClient._request_with_retry",
           "outgoingShape": "#e:py:retrying_client.RetryingClient._log_retry",
           "startPoint": {
-            "x": 304,
+            "x": 404,
             "y": 494.5,
           },
         },
@@ -909,19 +909,19 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
         {
           "bendPoints": [
             {
-              "x": 328,
+              "x": 483,
               "y": 454.5,
             },
           ],
           "endPoint": {
-            "x": 328,
+            "x": 483,
             "y": 128,
           },
           "id": "e:calls:py:retrying_client.RetryingClient.call_by_name->unresolved:py:retrying_client.RetryingClient.call_by_name/getattr(self, name)()_s0",
           "incomingShape": "#e:py:retrying_client.RetryingClient.call_by_name",
           "outgoingShape": "unresolved:py:retrying_client.RetryingClient.call_by_name/getattr(self, name)()",
           "startPoint": {
-            "x": 304,
+            "x": 404,
             "y": 454.5,
           },
         },
@@ -936,7 +936,7 @@ exports[`class anatomy > lays out the fixture (ELK snapshot) 1`] = `
   ],
   "height": 604,
   "id": "#root",
-  "width": 444,
+  "width": 599,
   "x": 0,
   "y": 0,
 }

@@ -10,6 +10,24 @@ import { hasKind, isOneOf, propsOf, type NodeOfKind } from '../documentIndex';
 import { visibilityOf } from '../filters';
 import type { MeasureText } from '../measure';
 import {
+  CARD_LINE_HEIGHT,
+  CARD_MAX_WIDTH,
+  CARD_MIN_WIDTH,
+  CARD_PADDING_BOTTOM,
+  CARD_TITLE_HEIGHT,
+  HEADER_CHROME_WIDTH,
+  ROW_CHROME_WIDTH,
+  ROW_HEIGHT,
+  SECTION_TITLE_HEIGHT,
+  basesText,
+  changeNotes,
+  decoratorsText,
+  rowContent,
+  rowWidth,
+  titleWidth,
+} from '../cardContent';
+import { hiddenMembersText } from '../aria';
+import {
   IdAllocator,
   clampWidth,
   usedIds,
@@ -24,23 +42,20 @@ import {
 import { plainBox, rootId } from './boxes';
 import { withLayoutOptions } from './options';
 
-/** The class name line. */
-export const CARD_TITLE_HEIGHT = 28;
-/** The bases line and the decorators line, each when present. */
-export const CARD_LINE_HEIGHT = 20;
-/** The title of a section. */
-export const SECTION_TITLE_HEIGHT = 20;
-/** A member row (WP21: fixed height with ellipsis). */
-export const ROW_HEIGHT = 20;
-export const CARD_PADDING_BOTTOM = 8;
-export const CARD_MIN_WIDTH = 160;
-export const CARD_MAX_WIDTH = 360;
-/** Indentation per nesting level of a function nested in a method. */
-export const ROW_INDENT = 12;
-/** Room beside a row's text: padding, the kind icon and the badges (async, complexity, effects). */
-export const ROW_CHROME_WIDTH = 72;
-/** Room beside the header texts: padding and the context or change marker. */
-export const HEADER_CHROME_WIDTH = 40;
+// The card geometry lives with the row contents (cardContent.ts), which ClassCard renders.
+export {
+  CARD_LINE_HEIGHT,
+  CARD_MAX_WIDTH,
+  CARD_MIN_WIDTH,
+  CARD_PADDING_BOTTOM,
+  CARD_TITLE_HEIGHT,
+  HEADER_CHROME_WIDTH,
+  ROW_CHROME_WIDTH,
+  ROW_HEIGHT,
+  ROW_INDENT,
+  SECTION_TITLE_HEIGHT,
+  rowText,
+} from '../cardContent';
 
 /** The method groups in display order: the schema's MethodGroup order. */
 export const METHOD_GROUPS: readonly MethodGroup[] = [
@@ -76,17 +91,6 @@ export function methodGroupOf(node: Node): MethodGroup {
     }
   }
   return visibilityOf(node) ?? 'public';
-}
-
-/** The text of a row as the card shows it: attributes with annotation and default. */
-export function rowText(node: Node): string {
-  if (hasKind(node, 'attribute')) {
-    const props = propsOf(node);
-    const annotation = typeof props?.annotation === 'string' ? `: ${props.annotation}` : '';
-    const value = typeof props?.default === 'string' ? ` = ${props.default}` : '';
-    return `${node.label}${annotation}${value}`;
-  }
-  return node.label;
 }
 
 /** The class props a card shows, checked: engine output arrives unchecked. */
@@ -249,22 +253,26 @@ function buildCard(
   ids: IdAllocator,
 ): { model: ClassCardModel; elk: ElkNode } {
   const header = headerOf(node);
+  const notes = changeNotes(node);
   let height = CARD_TITLE_HEIGHT;
-  let width = measure(node.label, 'codeStrong') + HEADER_CHROME_WIDTH;
+  let width = titleWidth(node, header.context, notes, measure);
   if (header.bases.length > 0) {
     height += CARD_LINE_HEIGHT;
-    width = Math.max(width, measure(`(${header.bases.join(', ')})`, 'code') + HEADER_CHROME_WIDTH);
+    width = Math.max(width, measure(basesText(header.bases), 'code') + HEADER_CHROME_WIDTH);
   }
   if (header.decorators.length > 0) {
     height += CARD_LINE_HEIGHT;
-    const decorators = header.decorators.map((decorator) => `@${decorator}`).join(' ');
-    width = Math.max(width, measure(decorators, 'code') + HEADER_CHROME_WIDTH);
+    width = Math.max(
+      width,
+      measure(decoratorsText(header.decorators), 'code') + HEADER_CHROME_WIDTH,
+    );
   }
 
   const collapsed = derived.collapsed.get(node.id);
   if (collapsed !== undefined) {
     // The header and one summary row; edges into the hidden members end at the card.
     height += ROW_HEIGHT + CARD_PADDING_BOTTOM;
+    width = Math.max(width, measure(hiddenMembersText(collapsed), 'ui') + ROW_CHROME_WIDTH);
     const model: ClassCardModel = {
       type: 'classCard',
       id: node.id,
@@ -272,6 +280,7 @@ function buildCard(
       width: clampWidth(width, CARD_MIN_WIDTH, CARD_MAX_WIDTH),
       height,
       ...header,
+      notes,
       sections: [],
       collapsed,
     };
@@ -334,11 +343,9 @@ function buildCard(
     for (const row of rows) {
       const west = ids.take(`#w:${row.key}`);
       const east = ids.take(`#e:${row.key}`);
-      placedRows.push({ ...row, y: height, ports: { west, east } });
-      width = Math.max(
-        width,
-        measure(rowText(row.node), 'code') + row.depth * ROW_INDENT + ROW_CHROME_WIDTH,
-      );
+      const content = rowContent(row, index);
+      placedRows.push({ ...row, content, y: height, ports: { west, east } });
+      width = Math.max(width, rowWidth(content, row.depth, measure));
       // Ports as in the perf corpus: west at x -1, east at the card width, both at the row's
       // middle; west indexes count from the bottom row, east ones from the top row.
       ports.push(
@@ -369,6 +376,7 @@ function buildCard(
     width: cardWidth,
     height,
     ...header,
+    notes,
     sections,
   };
   return {

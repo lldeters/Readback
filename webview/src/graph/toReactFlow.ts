@@ -103,12 +103,27 @@ function routeOf(edge: ElkExtendedEdge, dx: number, dy: number): XYPosition[] {
 }
 
 /**
- * The source and target handles of every port of a card, relative to the card and with the port's
- * geometry: 1 × 1 px at the middle of the row, west just outside the left border, east on the
- * right one.
+ * The handles of a card. First the card's own handles, without an id, for the edges that end at
+ * the card (inheritance, and edges into a collapsed card): React Flow takes the first handle when
+ * an edge names none. Inheritance points up, so the source handle sits on the top border and the
+ * target handle on the bottom one. Then the source and target handles of every port, with the
+ * port's geometry: 1 × 1 px at the middle of the row, west just outside the left border, east on
+ * the right one.
  */
-function cardHandles(model: ClassCardModel): NodeHandle[] {
-  const handles: NodeHandle[] = [];
+export function cardHandles(model: ClassCardModel): NodeHandle[] {
+  const center = Math.floor(model.width / 2);
+  const handles: NodeHandle[] = [
+    { id: null, type: 'source', x: center, y: -1, width: 1, height: 1, position: Position.Top },
+    {
+      id: null,
+      type: 'target',
+      x: center,
+      y: model.height,
+      width: 1,
+      height: 1,
+      position: Position.Bottom,
+    },
+  ];
   for (const section of model.sections) {
     for (const row of section.rows) {
       const y = row.y + ROW_HEIGHT / 2;

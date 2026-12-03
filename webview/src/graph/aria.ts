@@ -71,6 +71,23 @@ const EDGE_SENTENCES: Readonly<Record<EdgeKind, EdgeSentence>> = {
   flow: (names) => l10n.t('From {source} to {target}', names),
 };
 
+/** Edge kinds as names of their relation, for toggles and the legend. */
+const EDGE_KINDS: Readonly<Record<EdgeKind, () => string>> = {
+  calls: () => l10n.t('Calls'),
+  reads: () => l10n.t('Reads'),
+  writes: () => l10n.t('Writes'),
+  mutates: () => l10n.t('Mutations'),
+  inherits: () => l10n.t('Inheritance'),
+  overrides: () => l10n.t('Overrides'),
+  imports: () => l10n.t('Imports'),
+  depends_on: () => l10n.t('Dependencies'),
+  lineage: () => l10n.t('Lineage'),
+  joins: () => l10n.t('Joins'),
+  raises: () => l10n.t('Raises'),
+  catches: () => l10n.t('Catches'),
+  flow: () => l10n.t('Control flow'),
+};
+
 const CHANGES: Readonly<Record<ChangeStatus, () => string>> = {
   added: () => l10n.t('added'),
   modified: () => l10n.t('modified'),
@@ -116,6 +133,11 @@ export function edgeSentence(kind: string, source: string, target: string): stri
     : l10n.t('From {source} to {target}', { source, target });
 }
 
+/** The name of an edge kind, e.g. "Calls"; the kind itself for one this page does not know. */
+export function edgeKindText(kind: string): string {
+  return lookup(EDGE_KINDS, kind) ?? kind;
+}
+
 export function changeText(change: string): string {
   return lookup(CHANGES, change) ?? change;
 }
@@ -142,6 +164,13 @@ function hiddenText(count: number): string {
   return count === 1
     ? l10n.t('1 hidden node')
     : l10n.t('{count} hidden nodes', { count: String(count) });
+}
+
+/** The summary row of a collapsed class card or method. */
+export function hiddenMembersText(count: number): string {
+  return count === 1
+    ? l10n.t('1 hidden member')
+    : l10n.t('{count} hidden members', { count: String(count) });
 }
 
 export interface NodeLabelExtras {
