@@ -209,8 +209,8 @@ Spec 6.1.3 exactly (D05). The engine never imports or runs any code it resolves.
    definition's decorators, defaults, bases and keywords for the enclosing scope, as Python
    evaluates them there, leaves out annotations, and lets the bases and keywords of a generic
    class see its type parameters (PEP 695).
-   Receivers and `super()` resolve along the C3 MRO, which the class anatomy adds through
-   `Resolver.inherited_member()`.
+   Receivers and `super()` resolve along the C3 MRO (`Resolver.mro()`, `receiver_member()`), and
+   so does `Class.name` for a member the class inherits (`inherited_member()`).
 2. **Workspace imports: certain.** Aliases, from-imports of names and of submodules, and
    re-export chains up to depth 10; `from p import x` takes a name that `p` binds first and the
    submodule `p.x` otherwise, as Python does. Imports under `TYPE_CHECKING` resolve certain. Star

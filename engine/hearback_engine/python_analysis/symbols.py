@@ -403,11 +403,18 @@ def assigned_names(cls: Symbol) -> frozenset[str]:
         names = set(bound_names(node.body)) if isinstance(node, ast.ClassDef) else set()
         for member in cls.children:
             if member.kind in ("method", "property"):
-                for function in member.nodes:
-                    if isinstance(function, FUNCTION_TYPES):
-                        names.update(_receiver_writes(member, function))
+                names.update(receiver_writes(member))
         cls._assigned = frozenset(names)
     return cls._assigned
+
+
+def receiver_writes(member: Symbol) -> frozenset[str]:
+    """The attributes a method or property assigns through its receiver, in any of its parts."""
+    names: set[str] = set()
+    for function in member.nodes:
+        if isinstance(function, FUNCTION_TYPES):
+            names.update(_receiver_writes(member, function))
+    return frozenset(names)
 
 
 def receiver(member: Symbol, function: FunctionNode) -> str | None:
