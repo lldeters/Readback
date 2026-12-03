@@ -1,4 +1,5 @@
-"""python/classAnatomy (P1-047, P1-052 to P1-066, P1-134 to P1-148, P1-156, ADR 013).
+"""python/classAnatomy (P1-047, P1-052 to P1-066, P1-084 to P1-087, P1-134 to P1-152, P1-156,
+ADR 013, ADR 014).
 
 The fixture retrying_client.py is the specification's example; anatomy_cases.py and
 anatomy_bases.py hold the other cases. Lines are zero-based, as in the facts.
@@ -6,8 +7,9 @@ anatomy_bases.py hold the other cases. Lines are zero-based, as in the facts.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import pytest
 import support
@@ -174,6 +176,110 @@ def test_p1_156_self_unused(client: GraphDocument) -> None:
     assert diagnostic["args"] == {"method": "_log_retry"}
     assert diagnostic["message"] == "_log_retry does not use self."
     assert diagnostic["range"]["start"] == {"line": 35, "character": 8}
+
+
+# --- Side effects and exceptions (P1-084 to P1-087, P1-149 to P1-152, ADR 014) -----------------
+
+
+def infos(found: list[Any]) -> list[tuple[str, str, list[int]]]:
+    """(type or rule, confidence, lines of the evidence)."""
+    return [(item.get("rule", item.get("type")), item["confidence"], lines(item)) for item in found]
+
+
+def test_p1_149_and_150_catches_and_raises(client: GraphDocument) -> None:
+    retry = props(client, f"{CLIENT}._request_with_retry")
+    assert infos(retry["catches"]) == [("TimeoutError", "certain", [28])]
+    assert infos(retry["raises"]) == [("RuntimeError", "certain", [30])]
+    assert retry["raises"][0]["target"] == "py:builtins.RuntimeError"
+
+
+def test_p1_087_a_propagated_exception(client: GraphDocument) -> None:
+    get = props(client, f"{CLIENT}.get")
+    assert infos(get["raises"]) == [("RuntimeError", "inferred", [20])]
+    assert get["raises"][0]["via"] == [f"{CLIENT}._request_with_retry"]
+    assert get["catches"] == []
+
+
+def test_p1_151_and_152_side_effects(client: GraphDocument) -> None:
+    (printed,) = props(client, f"{CLIENT}._log_retry")["sideEffects"]
+    assert (printed["category"], printed["detail"]) == ("output", "print")
+    assert infos([printed]) == [("output.print", "certain", [36])]
+    (sent,) = props(client, f"{CLIENT}._send")["sideEffects"]
+    assert (sent["category"], sent["detail"]) == ("network", "self.session.request")
+    assert infos([sent]) == [("network.request-methods", "inferred", [33])]
+
+
+def test_every_function_carries_its_effects(client: GraphDocument, cases: GraphDocument) -> None:
+    complete = {
+        item["id"]: props(client, item["id"])["sideEffectsComplete"]
+        for item in client["nodes"]
+        if item["kind"] in ("method", "function")
+    }
+    # self.session.request and getattr(self, name)() may call anything; so may their callers.
+    assert complete == {
+        f"{BASE}.__init__": True,
+        f"{CLIENT}.__init__": True,
+        f"{CLIENT}.get": False,
+        f"{CLIENT}._request_with_retry": False,
+        f"{CLIENT}._send": False,
+        f"{CLIENT}._log_retry": True,
+        f"{CLIENT}.call_by_name": False,
+    }
+    # Properties have accessors instead; context cards carry the facts as well.
+    assert "sideEffects" not in props(client, f"{CLIENT}.timeout")
+    ready = props(cases, "py:anatomy_bases.Plugin.ready")
+    assert (ready["sideEffects"], ready["raises"], ready["sideEffectsComplete"]) == ([], [], True)
+    nested = [item["id"] for item in cases["nodes"] if item["kind"] == "function"]
+    assert nested
+    assert all("raises" in props(cases, node_id) for node_id in nested)
+
+
+RULES: Final = {
+    "version": 1,
+    "rules": [
+        {
+            "id": "team.retry-log",
+            "category": "logging",
+            "description": "Logs a retry.",
+            "calls": ["builtins.print"],
+        }
+    ],
+    "disable": ["output.print", "network.request-methods"],
+}
+
+
+def test_p1_084_a_rules_file_from_the_request() -> None:
+    rules = {"path": "/w/hearback-rules.json", "text": json.dumps(RULES)}
+    document = anatomy("retrying_client", options={"sideEffectRules": rules})
+    (logged,) = props(document, f"{CLIENT}._log_retry")["sideEffects"]
+    assert (logged["rule"], logged["category"], logged["description"]) == (
+        "team.retry-log",
+        "logging",
+        "Logs a retry.",
+    )
+    assert props(document, f"{CLIENT}._send")["sideEffects"] == []
+    assert "rules-file-invalid" not in [code for code, _ in codes(document)]
+
+
+def test_p1_086_an_invalid_rules_file(graph_schema: dict[str, Any]) -> None:
+    rules = {"path": "/w/hearback-rules.json", "text": '{"version": 1, "rules": [}'}
+    document = anatomy("retrying_client", options={"sideEffectRules": rules})
+    (diagnostic,) = [d for d in document["diagnostics"] if d["code"] == "rules-file-invalid"]
+    assert diagnostic["severity"] == "warning"
+    assert "nodeId" not in diagnostic
+    assert diagnostic["args"] == {
+        "path": "/w/hearback-rules.json",
+        "detail": "Line 1, column 26: Expecting value.",
+        "reason": "invalidJson",
+    }
+    assert diagnostic["message"] == (
+        "The side-effect rules file /w/hearback-rules.json cannot be used: Line 1, column 26: "
+        "Expecting value. The built-in rules still apply."
+    )
+    # The built-in rules apply.
+    (printed,) = props(document, f"{CLIENT}._log_retry")["sideEffects"]
+    assert printed["rule"] == "output.print"
+    support.assert_valid(graph_schema, None, document)
 
 
 # --- The cards (P1-052 to P1-058) ---------------------------------------------------------------

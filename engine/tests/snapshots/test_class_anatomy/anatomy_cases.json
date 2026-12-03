@@ -1625,6 +1625,7 @@
         "builtinCalls": [
           "abs"
         ],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -1642,7 +1643,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> int",
         "visibility": "public"
       },
@@ -1805,6 +1809,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "dunder",
@@ -1822,7 +1827,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> None",
         "visibility": "dunder"
       },
@@ -1935,6 +1943,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -1952,7 +1961,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> None",
         "visibility": "public"
       },
@@ -2112,6 +2124,7 @@
         "abstract": true,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [
           "abc.abstractmethod"
         ],
@@ -2131,7 +2144,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> float",
         "visibility": "public"
       },
@@ -2167,6 +2183,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [
           "staticmethod"
         ],
@@ -2181,7 +2198,10 @@
           "sloc": 3
         },
         "parameters": [],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "() -> str",
         "visibility": "public"
       },
@@ -2217,6 +2237,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [
           "classmethod"
         ],
@@ -2236,7 +2257,10 @@
             "name": "cls"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": false,
         "signature": "(cls) -> \"Shape\"",
         "visibility": "public"
       },
@@ -2272,6 +2296,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [
           "classmethod"
         ],
@@ -2291,7 +2316,10 @@
             "name": "cls"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": false,
         "signature": "(cls)",
         "visibility": "public"
       },
@@ -2327,6 +2355,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -2363,7 +2392,10 @@
             "name": "extra"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self, prefix=\"shape\", /, *rest, verbose: bool = False, **extra) -> str",
         "visibility": "public"
       },
@@ -2514,6 +2546,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "dunder",
@@ -2536,7 +2569,10 @@
             "name": "side"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self, side: float) -> None",
         "visibility": "dunder"
       },
@@ -2572,6 +2608,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -2589,7 +2626,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> float",
         "visibility": "public"
       },
@@ -2750,6 +2790,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "dunder",
@@ -2767,7 +2808,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> None",
         "visibility": "dunder"
       },
@@ -2803,6 +2847,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -2820,7 +2865,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> int",
         "visibility": "public"
       },
@@ -2855,6 +2903,7 @@
       "props": {
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "metrics": {
@@ -2871,6 +2920,9 @@
             "name": "step"
           }
         ],
+        "raises": [],
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(step: int) -> int",
         "visibility": "public"
       },
@@ -2950,6 +3002,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -2967,7 +3020,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": true,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> int",
         "visibility": "public"
       },
@@ -3244,6 +3300,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "dunder",
@@ -3261,7 +3318,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> None",
         "visibility": "dunder"
       },
@@ -3297,6 +3357,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "private",
@@ -3314,7 +3375,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> None",
         "visibility": "private"
       },
@@ -3350,6 +3414,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -3367,7 +3432,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> None",
         "visibility": "public"
       },
@@ -3446,6 +3514,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -3463,7 +3532,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": true,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> str",
         "visibility": "public"
       },
@@ -3551,6 +3623,7 @@
         "builtinCalls": [
           "super"
         ],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -3568,7 +3641,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> str",
         "visibility": "public"
       },
@@ -3650,6 +3726,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -3667,7 +3744,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> str",
         "visibility": "public"
       },
@@ -4012,6 +4092,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "dunder",
@@ -4029,7 +4110,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> None",
         "visibility": "dunder"
       },
@@ -4065,6 +4149,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -4082,7 +4167,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> None",
         "visibility": "public"
       },
@@ -4118,6 +4206,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -4135,7 +4224,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> int",
         "visibility": "public"
       },
@@ -4171,6 +4263,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -4188,7 +4281,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> None",
         "visibility": "public"
       },
@@ -4224,6 +4320,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -4241,7 +4338,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> int",
         "visibility": "public"
       },
@@ -4337,6 +4437,7 @@
         "abstract": false,
         "async": true,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -4359,7 +4460,10 @@
             "name": "url"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self, url: str) -> str",
         "visibility": "public"
       },
@@ -4395,6 +4499,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -4412,7 +4517,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> str",
         "visibility": "public"
       },
@@ -4682,6 +4790,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "dunder",
@@ -4699,7 +4808,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> None",
         "visibility": "dunder"
       },
@@ -4737,6 +4849,7 @@
         "builtinCalls": [
           "len"
         ],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -4759,7 +4872,10 @@
             "name": "item"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": false,
         "signature": "(self, item: int) -> None",
         "visibility": "public"
       },
@@ -4845,6 +4961,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -4866,7 +4983,10 @@
             "name": "o"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self, o)",
         "visibility": "public"
       },
@@ -5019,6 +5139,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "dunder",
@@ -5036,7 +5157,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> None",
         "visibility": "dunder"
       },
@@ -5074,6 +5198,7 @@
         "builtinCalls": [
           "getattr"
         ],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": true,
         "group": "public",
@@ -5096,7 +5221,10 @@
             "name": "name"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": false,
         "signature": "(self, name: str)",
         "visibility": "public"
       },
@@ -5134,6 +5262,7 @@
         "builtinCalls": [
           "vars"
         ],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": true,
         "group": "public",
@@ -5151,7 +5280,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> dict",
         "visibility": "public"
       },
@@ -5187,6 +5319,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -5204,7 +5337,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self)",
         "visibility": "public"
       },
@@ -5240,6 +5376,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -5257,7 +5394,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": false,
         "signature": "(self)",
         "visibility": "public"
       },
@@ -5338,6 +5478,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -5360,7 +5501,10 @@
             "name": "value"
           }
         ],
+        "raises": [],
         "selfUnused": true,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self, value: int) -> int",
         "visibility": "public"
       },
@@ -5396,6 +5540,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "dunder",
@@ -5413,7 +5558,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> str",
         "visibility": "dunder"
       },
@@ -5449,6 +5597,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -5466,7 +5615,10 @@
             "name": "self"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self)",
         "visibility": "public"
       },
@@ -5550,6 +5702,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -5575,7 +5728,10 @@
             "name": "text"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self, text)",
         "visibility": "public"
       },
@@ -5611,6 +5767,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -5632,7 +5789,10 @@
             "name": "text"
           }
         ],
+        "raises": [],
         "selfUnused": true,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self, text)",
         "visibility": "public"
       },
@@ -5752,6 +5912,7 @@
       "props": {
         "abstract": false,
         "async": true,
+        "catches": [],
         "decorators": [],
         "group": "public",
         "methodKind": "instance",
@@ -5768,6 +5929,9 @@
             "name": "self"
           }
         ],
+        "raises": [],
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> None",
         "visibility": "public"
       },
@@ -5802,6 +5966,7 @@
       "props": {
         "abstract": false,
         "async": false,
+        "catches": [],
         "decorators": [],
         "group": "public",
         "methodKind": "instance",
@@ -5818,6 +5983,9 @@
             "name": "self"
           }
         ],
+        "raises": [],
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self) -> str",
         "visibility": "public"
       },

@@ -18,6 +18,11 @@ methods, properties and nested functions to the nodes of the document (facts.py)
 functions and classes outside the document, of the standard library and of third-party code are
 not drawn; builtins are listed in FunctionProps.builtinCalls.
 
+Every method and nested function, those of context cards included, carries its side effects and
+exceptions (FunctionProps.sideEffects, sideEffectsComplete, raises and catches; side_effects.py,
+ADR 014) under the rules of options.sideEffectRules; a rules file that cannot be used adds a
+rules-file-invalid diagnostic and leaves the built-in rules in force.
+
 The analysis never imports Jedi, whatever options.useJedi says (P1-028). A comparison with a base
 version (params.base, workspace.bases) is the change detection's (WP10).
 """
@@ -40,6 +45,7 @@ from hearback_engine.python_analysis.facts import (
     SiteKind,
 )
 from hearback_engine.python_analysis.modules import Mro, Resolver, Target, mangled
+from hearback_engine.python_analysis.side_effects import Effects, RuleSet, rule_set
 from hearback_engine.python_analysis.state_matrix import AccessKind, state_matrix
 from hearback_engine.python_analysis.symbols import (
     FUNCTION_TYPES,
@@ -109,11 +115,12 @@ def analyze(params: ClassAnatomyParams, job: Job) -> GraphDocument:
         document = graph.empty_document("classAnatomy")
         document["meta"] = job.meta()
         return document
-    anatomy = _Anatomy(resolver, module, job)
+    options = params.get("options", {})
+    anatomy = _Anatomy(resolver, module, job, rule_set(options.get("sideEffectRules")))
     document = anatomy.build()
     _focus(document, module, params)
     document["meta"] = job.meta()
-    cap = graph.node_cap(params.get("options", {}).get("maxNodes"))
+    cap = graph.node_cap(options.get("maxNodes"))
     removed = graph.truncate(document, cap, keep=anatomy.group_of(document.get("focus")))
     if removed:
         _drop_ids(document, removed)
@@ -174,10 +181,12 @@ class _EdgeDraft:
 
 
 class _Anatomy:
-    def __init__(self, resolver: Resolver, module: Module, job: Job) -> None:
+    def __init__(self, resolver: Resolver, module: Module, job: Job, rules: RuleSet) -> None:
         self.resolver = resolver
         self.module = module
         self.job = job
+        self.rules = rules
+        self.effects = Effects(resolver, rules, job)
         self.nodes: dict[str, Node] = {}
         self.placeholders: list[str] = []
         self.edges: dict[str, _EdgeDraft] = {}
@@ -214,7 +223,11 @@ class _Anatomy:
         document = graph.empty_document("classAnatomy")
         document["nodes"] = [*self._ordered_nodes()]
         document["edges"] = [_edge(draft) for draft in self.edges.values()]
-        document["diagnostics"] = [*self._source_diagnostics(), *self.diagnostics]
+        document["diagnostics"] = [
+            *self._source_diagnostics(),
+            *self.rules.diagnostics(),
+            *self.diagnostics,
+        ]
         return document
 
     def group_of(self, node_id: str | None) -> list[str]:
@@ -442,6 +455,9 @@ class _Anatomy:
         props["metrics"] = metrics.function_metrics(
             function, span, self._lines_of(module), receiver=receiver
         )
+        effects = self.effects.of(module, symbol)
+        if effects is not None:
+            effects.add_to(props)
         return props
 
     def _lines_of(self, module: Module) -> frozenset[int]:

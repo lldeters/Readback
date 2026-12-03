@@ -472,6 +472,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "dunder",
@@ -493,7 +494,10 @@
             "name": "session"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self, session) -> None",
         "visibility": "dunder"
       },
@@ -783,6 +787,7 @@
         "builtinCalls": [
           "super"
         ],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "dunder",
@@ -810,7 +815,10 @@
             "name": "timeout"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": true,
         "signature": "(self, session, timeout: float = 5.0) -> None",
         "visibility": "dunder"
       },
@@ -893,6 +901,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "public",
@@ -915,7 +924,32 @@
             "name": "url"
           }
         ],
+        "raises": [
+          {
+            "confidence": "inferred",
+            "evidence": [
+              {
+                "end": {
+                  "character": 51,
+                  "line": 20
+                },
+                "file": "<fixtures>/python/retrying_client.py",
+                "start": {
+                  "character": 15,
+                  "line": 20
+                }
+              }
+            ],
+            "target": "py:builtins.RuntimeError",
+            "type": "RuntimeError",
+            "via": [
+              "py:retrying_client.RetryingClient._request_with_retry"
+            ]
+          }
+        ],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": false,
         "signature": "(self, url: str) -> bytes",
         "visibility": "public"
       },
@@ -954,6 +988,26 @@
           "RuntimeError",
           "range"
         ],
+        "catches": [
+          {
+            "confidence": "certain",
+            "evidence": [
+              {
+                "end": {
+                  "character": 31,
+                  "line": 28
+                },
+                "file": "<fixtures>/python/retrying_client.py",
+                "start": {
+                  "character": 19,
+                  "line": 28
+                }
+              }
+            ],
+            "target": "py:builtins.TimeoutError",
+            "type": "TimeoutError"
+          }
+        ],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "private",
@@ -981,7 +1035,29 @@
             "name": "url"
           }
         ],
+        "raises": [
+          {
+            "confidence": "certain",
+            "evidence": [
+              {
+                "end": {
+                  "character": 47,
+                  "line": 30
+                },
+                "file": "<fixtures>/python/retrying_client.py",
+                "start": {
+                  "character": 8,
+                  "line": 30
+                }
+              }
+            ],
+            "target": "py:builtins.RuntimeError",
+            "type": "RuntimeError"
+          }
+        ],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": false,
         "signature": "(self, method: str, url: str) -> bytes",
         "visibility": "private"
       },
@@ -1017,6 +1093,7 @@
         "abstract": false,
         "async": false,
         "builtinCalls": [],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "private",
@@ -1044,7 +1121,31 @@
             "name": "url"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [
+          {
+            "category": "network",
+            "confidence": "inferred",
+            "description": "Sends a request through the request() method of a client or session.",
+            "detail": "self.session.request",
+            "evidence": [
+              {
+                "end": {
+                  "character": 71,
+                  "line": 33
+                },
+                "file": "<fixtures>/python/retrying_client.py",
+                "start": {
+                  "character": 15,
+                  "line": 33
+                }
+              }
+            ],
+            "rule": "network.request-methods"
+          }
+        ],
+        "sideEffectsComplete": false,
         "signature": "(self, method: str, url: str) -> bytes",
         "visibility": "private"
       },
@@ -1082,6 +1183,7 @@
         "builtinCalls": [
           "print"
         ],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": false,
         "group": "private",
@@ -1104,7 +1206,31 @@
             "name": "attempt"
           }
         ],
+        "raises": [],
         "selfUnused": true,
+        "sideEffects": [
+          {
+            "category": "output",
+            "confidence": "certain",
+            "description": "Writes to standard output with print().",
+            "detail": "print",
+            "evidence": [
+              {
+                "end": {
+                  "character": 33,
+                  "line": 36
+                },
+                "file": "<fixtures>/python/retrying_client.py",
+                "start": {
+                  "character": 8,
+                  "line": 36
+                }
+              }
+            ],
+            "rule": "output.print"
+          }
+        ],
+        "sideEffectsComplete": true,
         "signature": "(self, attempt: int) -> None",
         "visibility": "private"
       },
@@ -1142,6 +1268,7 @@
         "builtinCalls": [
           "getattr"
         ],
+        "catches": [],
         "decorators": [],
         "dynamicSelfAccess": true,
         "group": "public",
@@ -1164,7 +1291,10 @@
             "name": "name"
           }
         ],
+        "raises": [],
         "selfUnused": false,
+        "sideEffects": [],
+        "sideEffectsComplete": false,
         "signature": "(self, name: str)",
         "visibility": "public"
       },
