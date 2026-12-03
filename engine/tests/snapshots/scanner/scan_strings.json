@@ -1,0 +1,161 @@
+{
+  "definitions": [
+    {
+      "id": "py:scan_strings.real_after_strings",
+      "kind": "function",
+      "name": "real_after_strings",
+      "qualname": "real_after_strings",
+      "range": {
+        "end": {
+          "character": 15,
+          "line": 47
+        },
+        "start": {
+          "character": 0,
+          "line": 41
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 22,
+          "line": 41
+        },
+        "start": {
+          "character": 4,
+          "line": 41
+        }
+      }
+    },
+    {
+      "id": "py:scan_strings.after_fstrings",
+      "kind": "function",
+      "name": "after_fstrings",
+      "qualname": "after_fstrings",
+      "range": {
+        "end": {
+          "character": 36,
+          "line": 63
+        },
+        "start": {
+          "character": 0,
+          "line": 62
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 62
+        },
+        "start": {
+          "character": 4,
+          "line": 62
+        }
+      }
+    },
+    {
+      "id": "py:scan_strings.brackets_open",
+      "kind": "function",
+      "name": "brackets_open",
+      "qualname": "brackets_open",
+      "range": {
+        "end": {
+          "character": 5,
+          "line": 79
+        },
+        "start": {
+          "character": 0,
+          "line": 66
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 17,
+          "line": 66
+        },
+        "start": {
+          "character": 4,
+          "line": 66
+        }
+      }
+    },
+    {
+      "id": "py:scan_strings.continued_lines",
+      "kind": "function",
+      "name": "continued_lines",
+      "qualname": "continued_lines",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 85
+        },
+        "start": {
+          "character": 0,
+          "line": 82
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 19,
+          "line": 82
+        },
+        "start": {
+          "character": 4,
+          "line": 82
+        }
+      }
+    },
+    {
+      "id": "py:scan_strings.string_last",
+      "kind": "function",
+      "name": "string_last",
+      "qualname": "string_last",
+      "range": {
+        "end": {
+          "character": 3,
+          "line": 92
+        },
+        "start": {
+          "character": 0,
+          "line": 88
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 15,
+          "line": 88
+        },
+        "start": {
+          "character": 4,
+          "line": 88
+        }
+      }
+    },
+    {
+      "id": "py:scan_strings.AfterAll",
+      "kind": "class",
+      "name": "AfterAll",
+      "qualname": "AfterAll",
+      "range": {
+        "end": {
+          "character": 8,
+          "line": 96
+        },
+        "start": {
+          "character": 0,
+          "line": 95
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 14,
+          "line": 95
+        },
+        "start": {
+          "character": 6,
+          "line": 95
+        }
+      }
+    }
+  ],
+  "module": "scan_strings"
+}

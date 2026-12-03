@@ -1,0 +1,551 @@
+{
+  "definitions": [
+    {
+      "id": "py:scan_layout.Tabbed",
+      "kind": "class",
+      "name": "Tabbed",
+      "qualname": "Tabbed",
+      "range": {
+        "end": {
+          "character": 15,
+          "line": 11
+        },
+        "start": {
+          "character": 0,
+          "line": 3
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 3
+        },
+        "start": {
+          "character": 6,
+          "line": 3
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.Tabbed.method",
+      "kind": "method",
+      "name": "method",
+      "qualname": "Tabbed.method",
+      "range": {
+        "end": {
+          "character": 10,
+          "line": 5
+        },
+        "start": {
+          "character": 1,
+          "line": 4
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 4
+        },
+        "start": {
+          "character": 5,
+          "line": 4
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.Tabbed.other",
+      "kind": "method",
+      "name": "other",
+      "qualname": "Tabbed.other",
+      "range": {
+        "end": {
+          "character": 15,
+          "line": 11
+        },
+        "start": {
+          "character": 1,
+          "line": 7
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 7
+        },
+        "start": {
+          "character": 5,
+          "line": 7
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.Tabbed.other.nested",
+      "kind": "function",
+      "name": "nested",
+      "qualname": "Tabbed.other.nested",
+      "range": {
+        "end": {
+          "character": 7,
+          "line": 9
+        },
+        "start": {
+          "character": 2,
+          "line": 8
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 8
+        },
+        "start": {
+          "character": 6,
+          "line": 8
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.after_form_feed",
+      "kind": "function",
+      "name": "after_form_feed",
+      "qualname": "after_form_feed",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 15
+        },
+        "start": {
+          "character": 1,
+          "line": 14
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 20,
+          "line": 14
+        },
+        "start": {
+          "character": 5,
+          "line": 14
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.Paged",
+      "kind": "class",
+      "name": "Paged",
+      "qualname": "Paged",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 23
+        },
+        "start": {
+          "character": 0,
+          "line": 18
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 18
+        },
+        "start": {
+          "character": 6,
+          "line": 18
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.Paged.first",
+      "kind": "method",
+      "name": "first",
+      "qualname": "Paged.first",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 20
+        },
+        "start": {
+          "character": 4,
+          "line": 19
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 19
+        },
+        "start": {
+          "character": 8,
+          "line": 19
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.Paged.second",
+      "kind": "method",
+      "name": "second",
+      "qualname": "Paged.second",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 23
+        },
+        "start": {
+          "character": 9,
+          "line": 22
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 19,
+          "line": 22
+        },
+        "start": {
+          "character": 13,
+          "line": 22
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.Carried",
+      "kind": "class",
+      "name": "Carried",
+      "qualname": "Carried",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 30
+        },
+        "start": {
+          "character": 0,
+          "line": 26
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 26
+        },
+        "start": {
+          "character": 6,
+          "line": 26
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.Carried.after_backslash_line",
+      "kind": "method",
+      "name": "after_backslash_line",
+      "qualname": "Carried.after_backslash_line",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 30
+        },
+        "start": {
+          "character": 4,
+          "line": 29
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 28,
+          "line": 29
+        },
+        "start": {
+          "character": 8,
+          "line": 29
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.continued_name",
+      "kind": "function",
+      "name": "continued_name",
+      "qualname": "continued_name",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 35
+        },
+        "start": {
+          "character": 0,
+          "line": 33
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 34
+        },
+        "start": {
+          "character": 4,
+          "line": 34
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.continued_async",
+      "kind": "function",
+      "name": "continued_async",
+      "qualname": "continued_async",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 40
+        },
+        "start": {
+          "character": 0,
+          "line": 38
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 20,
+          "line": 39
+        },
+        "start": {
+          "character": 5,
+          "line": 39
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.ContinuedClass",
+      "kind": "class",
+      "name": "ContinuedClass",
+      "qualname": "ContinuedClass",
+      "range": {
+        "end": {
+          "character": 8,
+          "line": 47
+        },
+        "start": {
+          "character": 0,
+          "line": 43
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 14,
+          "line": 44
+        },
+        "start": {
+          "character": 0,
+          "line": 44
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.head_over_lines",
+      "kind": "function",
+      "name": "head_over_lines",
+      "qualname": "head_over_lines",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 55
+        },
+        "start": {
+          "character": 0,
+          "line": 50
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 19,
+          "line": 50
+        },
+        "start": {
+          "character": 4,
+          "line": 50
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.blank_lines_with_spaces",
+      "kind": "function",
+      "name": "blank_lines_with_spaces",
+      "qualname": "blank_lines_with_spaces",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 62
+        },
+        "start": {
+          "character": 0,
+          "line": 58
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 27,
+          "line": 58
+        },
+        "start": {
+          "character": 4,
+          "line": 58
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.trailing_comment",
+      "kind": "function",
+      "name": "trailing_comment",
+      "qualname": "trailing_comment",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 66
+        },
+        "start": {
+          "character": 0,
+          "line": 65
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 20,
+          "line": 65
+        },
+        "start": {
+          "character": 4,
+          "line": 65
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.Deep",
+      "kind": "class",
+      "name": "Deep",
+      "qualname": "Deep",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 75
+        },
+        "start": {
+          "character": 0,
+          "line": 69
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 69
+        },
+        "start": {
+          "character": 6,
+          "line": 69
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.Deep.Deeper",
+      "kind": "class",
+      "name": "Deeper",
+      "qualname": "Deep.Deeper",
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 73
+        },
+        "start": {
+          "character": 4,
+          "line": 70
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 70
+        },
+        "start": {
+          "character": 10,
+          "line": 70
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.Deep.Deeper.Deepest",
+      "kind": "class",
+      "name": "Deepest",
+      "qualname": "Deep.Deeper.Deepest",
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 73
+        },
+        "start": {
+          "character": 8,
+          "line": 71
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 21,
+          "line": 71
+        },
+        "start": {
+          "character": 14,
+          "line": 71
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.Deep.Deeper.Deepest.bottom",
+      "kind": "method",
+      "name": "bottom",
+      "qualname": "Deep.Deeper.Deepest.bottom",
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 73
+        },
+        "start": {
+          "character": 12,
+          "line": 72
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 22,
+          "line": 72
+        },
+        "start": {
+          "character": 16,
+          "line": 72
+        }
+      }
+    },
+    {
+      "id": "py:scan_layout.Deep.after_deep",
+      "kind": "method",
+      "name": "after_deep",
+      "qualname": "Deep.after_deep",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 75
+        },
+        "start": {
+          "character": 4,
+          "line": 74
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 74
+        },
+        "start": {
+          "character": 8,
+          "line": 74
+        }
+      }
+    }
+  ],
+  "module": "scan_layout"
+}
