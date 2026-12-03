@@ -169,7 +169,7 @@ params:
   and revision ranges.
 - Comparison: `base` compares the source file, and `WorkspaceFiles.baseRevision` the folder: a file
   with a `FileBase` gets its status from it, a file in `omittedBases` (changed, but its base was
-  left out, for example beyond the host's 16 MB limit) gets none and the result carries
+  left out, for example beyond the host's 16 MiB limit) gets none and the result carries
   `changes-partial`, and every other file is unchanged. `dependentRequired` ties `bases` and
   `omittedBases` to `baseRevision`. A `FileBase` whose file is not in `files`, or a `SourceFile`
   with null text and a base, is a deleted file whose nodes come back as ghosts.
@@ -195,7 +195,7 @@ entry on both sides, its handler, its entry in `test_server.ENGINE_METHODS`, its
 request in flight. It runs foreground work before background work, coalesces requests per key and
 drops superseded ones before sending, and lets foreground work cancel in-flight background work.
 It calls `EngineConnection.request` only at dispatch, so every deadline starts when the request is
-sent. Workspace-wide work runs through `python/indexFiles` batches of at most 250 files or 4 MB,
+sent. Workspace-wide work runs through `python/indexFiles` batches of at most 250 files or 4 MiB,
 which the schema bounds at 500 files. Each request fits `hearback.engine.timeoutMs`, foreground
 requests interleave, and Retry resumes from the engine's cached summaries (`IndexResult.reused`).
 
@@ -257,7 +257,7 @@ reported to the owner:
 - A request's `prepare(token)` step, which gathers the folder's files and bases, runs outside the
   engine slot. A newer request of the same key supersedes it together with the queued or in-flight
   request, and cancelling the request or its owner cancels its token.
-- The payload budgets (16 MB of overlays, 16 MB of bases) count texts as JSON strings with their
+- The payload budgets (16 MiB of overlays, 16 MiB of bases) count texts as JSON strings with their
   escapes. A text above the engine's 1 MiB limit is never sent or charged: a dirty document leaves
   the request together with its base and gets a host `file-too-large`, a base is omitted
   (`changes-partial`). The client refuses params above 48 MiB of JSON before sending them, as an

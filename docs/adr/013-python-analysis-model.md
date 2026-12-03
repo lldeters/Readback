@@ -257,7 +257,7 @@ call sites, which the call graph and the module graph read:
   (size, mtime_ns) pre-check in front (`SourceCache.unchanged_digest()`), so unchanged files are
   neither read nor hashed again, also when the parse cache no longer holds their parses.
 - At most 5,000 files per folder (`WorkspaceFiles.files`); the host sends them in batches of at
-  most 250 files or 4 MB (`WorkspaceBatch` allows 500), each within `hearback.engine.timeoutMs`.
+  most 250 files or 4 MiB (`WorkspaceBatch` allows 500), each within `hearback.engine.timeoutMs`.
   Summaries built before a cancellation stay in the cache, so Retry resumes from them
   (`IndexResult.reused`).
 - The host decides the file set: the folder's `.py` files outside hidden directories and outside
