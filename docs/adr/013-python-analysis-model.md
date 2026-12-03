@@ -267,6 +267,57 @@ call sites, which the call graph and the module graph read:
   The engine resolves imports only against that set, with the request's source file and overlays,
   so an excluded directory lies outside the workspace for the engine as well.
 
+### Class anatomy
+
+`python/classAnatomy` (`python_analysis/class_anatomy.py`) returns every class of the file, in
+source order: a class with its attributes (in the order of their first assignment), then its
+methods and properties, and the functions nested in a method as children of that method. A class
+nested in a class has the outer class as parent; a class defined in a function has none. Workspace
+classes of other files along the MROs follow as context cards (`ClassProps.context`) with only the
+members and attributes that the file's classes use, override or show as inherited, then the
+unresolved placeholders. It never imports Jedi.
+
+- **Facts** (`facts.py`) come from one walk over a function's code. The receiver is the first
+  parameter of an instance or class method, whatever its name; nested functions and lambdas see it
+  unless they rebind it. Writes, reads plus writes and mutations follow the plan's access kinds;
+  reading or assigning a property is a call of the property. A mutation is certain when the
+  attribute's container type is known from its annotation or initializer and the operation
+  changes that type, inferred when the type is unknown, and a read when the known type has no such
+  mutating method (`list.update()`).
+- **Edges** go only between nodes of the document: `inherits`, `overrides` (to the member it
+  hides along the MRO), `calls`, `reads`, `writes` and `mutates`, one per kind, source and target,
+  with the evidence of every site, the confidence of the surest site and the props of the first.
+  Calls of module functions, the standard library and third-party code are not drawn (D05);
+  builtins go into `FunctionProps.builtinCalls`. A receiver member that nothing assigns along the
+  MRO is `never-assigned`, one that a base outside the workspace may define `external-base`,
+  `getattr(self, name)()` a `dynamic-call`, and calling an attribute's value a `local-value`
+  placeholder, without parent.
+- **Attributes** take `class` scope when the class body assigns a value, a class method assigns
+  them through its receiver or they are annotated `ClassVar`; a bare annotation in the class body
+  (a dataclass field) and a receiver assignment make an instance attribute. An instance attribute
+  is outside the initializers when the class body does not declare it and no initializer of the
+  class or of a workspace class along its MRO, nor a method they call through the receiver
+  (transitively), assigns it.
+- **selfUnused** marks an instance method that does not use its receiver, except dunders, abstract
+  methods, stubs (a docstring, `...`, `pass` or `raise NotImplementedError`) and methods whose name
+  a base along the MRO defines or a base outside the workspace may define.
+- **Components** (LCOM4-like, `metrics.components()`) join the methods and properties that use the
+  receiver through the attributes they access and the members they call; initializers, static and
+  class methods, members that do not use the receiver and members with dynamic self access stay
+  out.
+- **The state matrix** (`state_matrix.py`) has the class's methods and properties as rows and its
+  own attributes, then the inherited attributes it accesses, as columns; a nested function counts
+  for its method, an accessor for its property, and a mutation as W.
+- **Metrics** count like radon (McCabe decisions, `elif` at the nesting of its `if`), `lines` from
+  the first decorator to the end, `sloc` the lines with tokens, and the parameters without the
+  receiver.
+- **Focus:** the class or method that `symbol` names, a symbol inside a member focusing its class or
+  method; else the innermost class or method at `position`; else none. An unknown symbol gets
+  `symbol-not-found` and leaves the decision to the position.
+- **Size:** `graph.truncate()` cuts the document at `graph.node_cap()` (10 × `maxNodes`, at most
+  10,000; [ADR 018](018-elk-layout-and-size-policy.md)), keeping the focused card first and every
+  node with its parents, and removes the cut ids from the matrices and components.
+
 ### Refinements of the approved plan
 
 Reported to the owner:
@@ -306,6 +357,35 @@ Reported to the owner:
 - The integration of milestone 2 replaced the feature names as keys with the codes of
   `NewerSyntaxFeature` ([ADR 012](012-contract-v2-and-analysis-requests.md)): the schema closes the
   set, both sides check it, and rewording an English name no longer changes the contract.
+
+Class anatomy (milestone 3), to be reported to the owner for confirmation:
+
+- `engine/tests/fixtures/python/retrying_client.py` was reconstructed from the plan's facts P1-134
+  to P1-156 and the shared examples, because spec 11.1 is not in the repository; every fact holds
+  with zero-based lines. The fixture ends with a newline, so its module range ends at line 40,
+  character 0; the fixture package (WP11) regenerates the change-summary example, whose module
+  range ends with its last class, from the snapshots.
+- selfUnused also leaves out methods whose name a base outside the workspace may define, beyond
+  the plan's overrides of workspace bases: the engine cannot see whether they override.
+- Components leave out every member that does not use the receiver, not only self-unused ones (an
+  override that ignores self would otherwise be a part of its own); constructors are the
+  initializers of attribute-outside-init.
+- A bare class-body annotation is an instance attribute (PEP 526, dataclass fields), although the
+  schema's `AttributeScope` describes `class` as declared in the class body; an annotation with a
+  value is a class attribute with a default, as `max_retries` in the fixture.
+- Focus: a symbol of an attribute or a nested function focuses its class or method, a position
+  outside every class focuses nothing without a diagnostic, and an unknown symbol gets
+  `symbol-not-found` (warning) while the position still decides.
+- Context cards show only what the file's classes use, override or inherit, and carry no matrix
+  and no components. Bases outside the workspace get no node and no `inherits` edge; they appear in
+  `bases` and `mro` only.
+- Reading or assigning a property is a `calls` edge to the property node, a mutation through a
+  method that the known type lacks a read, and edges of one kind between two nodes merge.
+- Severities: `mro-conflict` error, `self-unused` and `attribute-outside-init` information,
+  `symbol-not-found` and `graph-truncated` warning.
+- `sideEffects`, `sideEffectsComplete`, `raises` and `catches` come with the side-effect package
+  (WP05), and `base` (ghost symbols) with the change detection (WP10); until then the class
+  anatomy leaves them out.
 
 ## Consequences
 
