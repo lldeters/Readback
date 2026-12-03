@@ -1,0 +1,76 @@
+{
+  "diagnostics": [],
+  "edges": [
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.Gateway.endpoint@entry->py:cfg_cases.Gateway.endpoint@body/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.Gateway.endpoint@entry",
+      "target": "py:cfg_cases.Gateway.endpoint@body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.Gateway.endpoint@body/0->py:cfg_cases.Gateway.endpoint@exit",
+      "kind": "flow",
+      "source": "py:cfg_cases.Gateway.endpoint@body/0",
+      "target": "py:cfg_cases.Gateway.endpoint@exit"
+    }
+  ],
+  "focus": "py:cfg_cases.Gateway.endpoint@entry",
+  "meta": {
+    "durationMs": 0,
+    "engineVersion": "<engine>"
+  },
+  "nodes": [
+    {
+      "id": "py:cfg_cases.Gateway.endpoint@entry",
+      "kind": "entry",
+      "label": "def endpoint(self)",
+      "range": {
+        "end": {
+          "character": 22,
+          "line": 111
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 111
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 111
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 111
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.Gateway.endpoint@body/0",
+      "kind": "return",
+      "label": "return self.transport.url",
+      "range": {
+        "end": {
+          "character": 33,
+          "line": 112
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 112
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.Gateway.endpoint@exit",
+      "kind": "exit",
+      "label": "exit"
+    }
+  ],
+  "schemaVersion": 2,
+  "view": "controlFlow"
+}

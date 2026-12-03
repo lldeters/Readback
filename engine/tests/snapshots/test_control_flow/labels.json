@@ -1,0 +1,102 @@
+{
+  "diagnostics": [],
+  "edges": [
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.labels@entry->py:cfg_cases.labels@body/1",
+      "kind": "flow",
+      "source": "py:cfg_cases.labels@entry",
+      "target": "py:cfg_cases.labels@body/1"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.labels@body/1->py:cfg_cases.labels@body/4",
+      "kind": "flow",
+      "source": "py:cfg_cases.labels@body/1",
+      "target": "py:cfg_cases.labels@body/4"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.labels@body/4->py:cfg_cases.labels@exit",
+      "kind": "flow",
+      "source": "py:cfg_cases.labels@body/4",
+      "target": "py:cfg_cases.labels@exit"
+    }
+  ],
+  "focus": "py:cfg_cases.labels@entry",
+  "meta": {
+    "durationMs": 0,
+    "engineVersion": "<engine>"
+  },
+  "nodes": [
+    {
+      "id": "py:cfg_cases.labels@entry",
+      "kind": "entry",
+      "label": "def labels(values)",
+      "range": {
+        "end": {
+          "character": 18,
+          "line": 160
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 0,
+          "line": 160
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 160
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 160
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.labels@body/1",
+      "kind": "block",
+      "label": "total = sum(value for value in values) (+2)",
+      "props": {
+        "statements": 3
+      },
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 170
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 162
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.labels@body/4",
+      "kind": "return",
+      "label": "return helper(total, marker)",
+      "range": {
+        "end": {
+          "character": 32,
+          "line": 172
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 172
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.labels@exit",
+      "kind": "exit",
+      "label": "exit"
+    }
+  ],
+  "schemaVersion": 2,
+  "view": "controlFlow"
+}

@@ -1,0 +1,265 @@
+{
+  "diagnostics": [],
+  "edges": [
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.Gateway._request_with_retry@entry->py:cfg_cases.Gateway._request_with_retry@body/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.Gateway._request_with_retry@entry",
+      "target": "py:cfg_cases.Gateway._request_with_retry@body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.Gateway._request_with_retry@body/0->py:cfg_cases.Gateway._request_with_retry@body/1",
+      "kind": "flow",
+      "source": "py:cfg_cases.Gateway._request_with_retry@body/0",
+      "target": "py:cfg_cases.Gateway._request_with_retry@body/1"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.Gateway._request_with_retry@body/1->py:cfg_cases.Gateway._request_with_retry@body/1/body/0",
+      "kind": "flow",
+      "props": {
+        "branch": "loopNext"
+      },
+      "source": "py:cfg_cases.Gateway._request_with_retry@body/1",
+      "target": "py:cfg_cases.Gateway._request_with_retry@body/1/body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.Gateway._request_with_retry@body/1/body/0->py:cfg_cases.Gateway._request_with_retry@body/1/body/0/body/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.Gateway._request_with_retry@body/1/body/0",
+      "target": "py:cfg_cases.Gateway._request_with_retry@body/1/body/0/body/0"
+    },
+    {
+      "confidence": "inferred",
+      "id": "e:flow:py:cfg_cases.Gateway._request_with_retry@body/1/body/0/body/0->py:cfg_cases.Gateway._request_with_retry@body/1/body/0/handler0",
+      "kind": "flow",
+      "props": {
+        "branch": "exception",
+        "exceptional": true,
+        "text": "TimeoutError"
+      },
+      "source": "py:cfg_cases.Gateway._request_with_retry@body/1/body/0/body/0",
+      "target": "py:cfg_cases.Gateway._request_with_retry@body/1/body/0/handler0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.Gateway._request_with_retry@body/1/body/0/body/0->py:cfg_cases.Gateway._request_with_retry@exit",
+      "kind": "flow",
+      "source": "py:cfg_cases.Gateway._request_with_retry@body/1/body/0/body/0",
+      "target": "py:cfg_cases.Gateway._request_with_retry@exit"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.Gateway._request_with_retry@body/1/body/0/handler0->py:cfg_cases.Gateway._request_with_retry@body/1/body/0/handler0/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.Gateway._request_with_retry@body/1/body/0/handler0",
+      "target": "py:cfg_cases.Gateway._request_with_retry@body/1/body/0/handler0/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.Gateway._request_with_retry@body/1/body/0/handler0/0->py:cfg_cases.Gateway._request_with_retry@body/1",
+      "kind": "flow",
+      "props": {
+        "back": true,
+        "branch": "back"
+      },
+      "source": "py:cfg_cases.Gateway._request_with_retry@body/1/body/0/handler0/0",
+      "target": "py:cfg_cases.Gateway._request_with_retry@body/1"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.Gateway._request_with_retry@body/1->py:cfg_cases.Gateway._request_with_retry@body/2",
+      "kind": "flow",
+      "props": {
+        "branch": "loopDone"
+      },
+      "source": "py:cfg_cases.Gateway._request_with_retry@body/1",
+      "target": "py:cfg_cases.Gateway._request_with_retry@body/2"
+    },
+    {
+      "confidence": "inferred",
+      "id": "e:flow:py:cfg_cases.Gateway._request_with_retry@body/2->py:cfg_cases.Gateway._request_with_retry@exception",
+      "kind": "flow",
+      "props": {
+        "branch": "exception",
+        "exceptional": true,
+        "text": "RuntimeError"
+      },
+      "source": "py:cfg_cases.Gateway._request_with_retry@body/2",
+      "target": "py:cfg_cases.Gateway._request_with_retry@exception"
+    }
+  ],
+  "focus": "py:cfg_cases.Gateway._request_with_retry@entry",
+  "meta": {
+    "durationMs": 0,
+    "engineVersion": "<engine>"
+  },
+  "nodes": [
+    {
+      "id": "py:cfg_cases.Gateway._request_with_retry@entry",
+      "kind": "entry",
+      "label": "def _request_with_retry(self, method, url, **options)",
+      "range": {
+        "end": {
+          "character": 57,
+          "line": 96
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 96
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 27,
+          "line": 96
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 96
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.Gateway._request_with_retry@body/0",
+      "kind": "block",
+      "label": "last_error = None",
+      "props": {
+        "statements": 1
+      },
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 97
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 97
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.Gateway._request_with_retry@body/1",
+      "kind": "loop",
+      "label": "for attempt in range(self.retries)",
+      "range": {
+        "end": {
+          "character": 42,
+          "line": 98
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 98
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.Gateway._request_with_retry@body/1/body/0",
+      "kind": "try",
+      "label": "try",
+      "range": {
+        "end": {
+          "character": 15,
+          "line": 99
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 12,
+          "line": 99
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.Gateway._request_with_retry@body/1/body/0/body/0",
+      "kind": "return",
+      "label": "return self.transport.send(method, url, **options)",
+      "props": {
+        "earlyExit": true
+      },
+      "range": {
+        "end": {
+          "character": 66,
+          "line": 100
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 16,
+          "line": 100
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.Gateway._request_with_retry@body/1/body/0/handler0",
+      "kind": "handler",
+      "label": "except TimeoutError as error",
+      "range": {
+        "end": {
+          "character": 40,
+          "line": 101
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 12,
+          "line": 101
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.Gateway._request_with_retry@body/1/body/0/handler0/0",
+      "kind": "block",
+      "label": "last_error = error (+2)",
+      "props": {
+        "statements": 3
+      },
+      "range": {
+        "end": {
+          "character": 38,
+          "line": 104
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 16,
+          "line": 102
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.Gateway._request_with_retry@body/2",
+      "kind": "raise",
+      "label": "raise RuntimeError(f\"{method} {url} failed after {self.retries} attempts\") from last_error",
+      "range": {
+        "end": {
+          "character": 98,
+          "line": 105
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 105
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.Gateway._request_with_retry@exit",
+      "kind": "exit",
+      "label": "exit"
+    },
+    {
+      "id": "py:cfg_cases.Gateway._request_with_retry@exception",
+      "kind": "exit",
+      "label": "exceptional exit",
+      "props": {
+        "exceptional": true
+      }
+    }
+  ],
+  "schemaVersion": 2,
+  "view": "controlFlow"
+}

@@ -1,0 +1,198 @@
+{
+  "diagnostics": [],
+  "edges": [
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.find@entry->py:cfg_cases.find@body/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.find@entry",
+      "target": "py:cfg_cases.find@body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.find@body/0->py:cfg_cases.find@body/0/body/0",
+      "kind": "flow",
+      "props": {
+        "branch": "loopNext"
+      },
+      "source": "py:cfg_cases.find@body/0",
+      "target": "py:cfg_cases.find@body/0/body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.find@body/0/body/0->py:cfg_cases.find@body/0/body/0/body/0",
+      "kind": "flow",
+      "props": {
+        "branch": "true"
+      },
+      "source": "py:cfg_cases.find@body/0/body/0",
+      "target": "py:cfg_cases.find@body/0/body/0/body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.find@body/0/body/0->py:cfg_cases.find@body/0",
+      "kind": "flow",
+      "props": {
+        "back": true,
+        "branch": "false"
+      },
+      "source": "py:cfg_cases.find@body/0/body/0",
+      "target": "py:cfg_cases.find@body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.find@body/0->py:cfg_cases.find@body/0/orelse/0",
+      "kind": "flow",
+      "props": {
+        "branch": "loopElse"
+      },
+      "source": "py:cfg_cases.find@body/0",
+      "target": "py:cfg_cases.find@body/0/orelse/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.find@body/0/orelse/0->py:cfg_cases.find@body/1",
+      "kind": "flow",
+      "source": "py:cfg_cases.find@body/0/orelse/0",
+      "target": "py:cfg_cases.find@body/1"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.find@body/0/body/0/body/0->py:cfg_cases.find@body/1",
+      "kind": "flow",
+      "source": "py:cfg_cases.find@body/0/body/0/body/0",
+      "target": "py:cfg_cases.find@body/1"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.find@body/1->py:cfg_cases.find@exit",
+      "kind": "flow",
+      "source": "py:cfg_cases.find@body/1",
+      "target": "py:cfg_cases.find@exit"
+    }
+  ],
+  "focus": "py:cfg_cases.find@entry",
+  "meta": {
+    "durationMs": 0,
+    "engineVersion": "<engine>"
+  },
+  "nodes": [
+    {
+      "id": "py:cfg_cases.find@entry",
+      "kind": "entry",
+      "label": "def find(items, wanted)",
+      "range": {
+        "end": {
+          "character": 23,
+          "line": 22
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 0,
+          "line": 22
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 8,
+          "line": 22
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 22
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.find@body/0",
+      "kind": "loop",
+      "label": "for index, item in enumerate(items)",
+      "range": {
+        "end": {
+          "character": 39,
+          "line": 23
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 23
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.find@body/0/body/0",
+      "kind": "condition",
+      "label": "if item == wanted",
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 24
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 24
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.find@body/0/body/0/body/0",
+      "kind": "break",
+      "label": "break",
+      "range": {
+        "end": {
+          "character": 17,
+          "line": 25
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 12,
+          "line": 25
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.find@body/0/orelse/0",
+      "kind": "block",
+      "label": "index = -1",
+      "props": {
+        "statements": 1
+      },
+      "range": {
+        "end": {
+          "character": 18,
+          "line": 27
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 27
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.find@body/1",
+      "kind": "return",
+      "label": "return index",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 28
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 28
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.find@exit",
+      "kind": "exit",
+      "label": "exit"
+    }
+  ],
+  "schemaVersion": 2,
+  "view": "controlFlow"
+}
