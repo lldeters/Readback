@@ -42,18 +42,25 @@ finally block (return, break, continue or raise) as text. Normal edges are certa
 edges inferred.
 
 **Exceptions.** A raise statement's exception runs to every handler of the enclosing try
-statements that may catch it, up to the first that surely catches it, through finally blocks,
-or out of the function to the exceptional exit. Handlers match by name: bare except and
-``BaseException`` catch everything; builtin exception classes match by their hierarchy and are
-never caught by other classes; a workspace or imported class is caught by ``Exception``, by its
-own name, and maybe by any other class; a value of unknown type maybe by every handler. A bare raise re-raises what its handler
-caught. Other statements may raise as well: calls, attribute and item access, operators,
-imports, assertions, iteration and context managers may, names, constants and plain assignments
-of them may not. Their exceptions are drawn only where the function handles them, to the handlers
-that may catch them and into finally blocks; uncaught, they would lead from nearly every node to
-the exceptional exit. A handler that nothing in its try body reaches gets an edge from the try
-node, so it never looks unreachable. A finally block runs once for every way into it: its end
-continues with each pending jump (finallyThen), and with the normal flow if that entered it.
+statements that may catch it, up to the first that surely catches it, through finally blocks, or
+out of the function to the exceptional exit. Handlers match by name: bare except and
+``BaseException`` catch everything, and the same name surely catches its class. Beyond that only
+known classes decide: builtin exception classes and the class statements of the module (bound
+once), whose bases are followed by name. A handler surely catches a class known to derive from
+its class; it never catches a class whose ancestors are all known and do not include its class,
+so a builtin exception passes a class of the module. Everything else maybe matches: an imported
+name or a module-level tuple or alias (``socket.timeout`` is ``TimeoutError``, a library class
+may derive from ``BaseException`` only), a local variable, an expression. A bare raise re-raises
+what its handler caught, an instance of its class or of a subclass, which a handler maybe
+catches when its class may derive from the caught one (a class deriving from two unrelated
+classes is not considered). Other statements may raise as well: calls, attribute and item
+access, operators, imports, assertions, iteration and context managers may, names, constants and
+plain assignments of them may not. Their exceptions are drawn only where the function handles
+them, to the handlers that may catch them and into finally blocks; uncaught, they would lead
+from nearly every node to the exceptional exit. A handler that nothing in its try body reaches
+gets an edge from the try node, so it never looks unreachable. A finally block runs once for
+every way into it: its end continues with each pending jump (finallyThen), and with the normal
+flow if that entered it.
 
 **Flags.** ``unreachable`` marks statement nodes that no path from the entry reaches, for example
 code after a return or after ``while True`` without a break. ``earlyExit`` marks a return or raise
@@ -94,12 +101,14 @@ from hearback_engine.graph import (
 )
 from hearback_engine.python_analysis.modules import Module, SourceRoots
 from hearback_engine.python_analysis.symbols import (
+    DEFINITION_TYPES,
     FUNCTION_TYPES,
     TRY_TYPES,
     FunctionNode,
     ScopeNames,
     Symbol,
     SymbolTable,
+    bound_names,
     dotted,
     edge_id,
     flow_id,
@@ -302,14 +311,36 @@ class _Tail:
 @dataclass(frozen=True, slots=True)
 class _Raised:
     """An exception on its way: the dotted names of its possible classes (None: unknown), the
-    text its edges show, and whether a raise statement raised it."""
+    text its edges show, whether a raise statement raised it, and whether it may also be of a
+    subclass of those classes (a bare raise re-raises what its handler caught)."""
 
     names: tuple[str | None, ...]
     text: str | None
     explicit: bool
+    subclasses: bool = False
 
 
 _IMPLICIT: Final = _Raised((None,), None, explicit=False)
+
+
+@dataclass(frozen=True, slots=True)
+class _Class:
+    """What the module tells about the class that a name in a raise statement or an except
+    clause refers to. ``builtin``: a builtin exception class; ``defined``: a class statement of
+    the module, with ``builtins`` and ``classes`` its known ancestors (itself included) and
+    ``complete`` set when every ancestor is known; neither: an unknown value. ``name`` is the
+    dotted name of a module-level, imported or builtin name, for which the same name means the
+    same class; None for a local variable or another expression."""
+
+    name: str | None
+    builtin: type[BaseException] | None = None
+    defined: bool = False
+    builtins: frozenset[type[BaseException]] = frozenset()
+    classes: frozenset[str] = frozenset()
+    complete: bool = False
+
+
+_UNKNOWN_CLASS: Final = _Class(None)
 
 
 @dataclass(eq=False)
@@ -391,6 +422,9 @@ class _Builder:
         self.job = job
         self.locals: ScopeNames = module.names(function)
         self.globals = module.names(module.tree).bound
+        self.tree = module.tree
+        self._defined: dict[str, ast.ClassDef] | None = None  # module_classes(), on first use
+        self._classes: dict[str | None, _Class] = {}
         self.frames: list[_Frame] = []
         self.nodes: dict[str, Node] = {}
         self.props: dict[str, FlowNodeProps] = {}
@@ -730,11 +764,14 @@ class _Builder:
             target = exception.func if isinstance(exception, ast.Call) else exception
             text = self._label(self._start(target), self._end(target))
             return _Raised((dotted(target),), text, explicit=True)
-        # A bare raise re-raises what the innermost handler around it caught.
+        # A bare raise re-raises what the innermost handler around it caught: an instance of one
+        # of its classes or of a subclass.
         for frame in reversed(self.frames):
             if isinstance(frame, _Try) and frame.handler is not None:
                 handler = frame.handler
-                return _Raised(handler.types or (None,), handler.text, explicit=True)
+                return _Raised(
+                    handler.types or (None,), handler.text, explicit=True, subclasses=True
+                )
         return _Raised((None,), None, explicit=True)
 
     def _match_handler(self, raised: _Raised, handler: _Handler) -> Verdict:
@@ -746,7 +783,7 @@ class _Builder:
         for name in raised.names:
             best: Verdict = "never"
             for kind in handler.types:
-                verdict = self._match_class(name, kind)
+                verdict = self._match_class(name, kind, subclasses=raised.subclasses)
                 if verdict == "sure":
                     best = verdict
                     break
@@ -759,32 +796,89 @@ class _Builder:
             return "sure"
         return "may"
 
-    def _match_class(self, raised: str | None, caught: str | None) -> Verdict:
+    def _match_class(self, raised: str | None, caught: str | None, *, subclasses: bool) -> Verdict:
+        """Whether ``except <caught>`` catches an instance of ``raised``, or with ``subclasses``
+        an instance of ``raised`` or of one of its subclasses."""
         handler, exception = self._classify(caught), self._classify(raised)
-        if handler is BaseException:
-            return "sure"
-        if isinstance(handler, type) and isinstance(exception, type):
-            return "sure" if issubclass(exception, handler) else "never"
-        if handler is Exception and exception == "class":
-            return "sure"  # exception classes of the workspace and of libraries derive from it
-        if handler == "class" and isinstance(exception, type):
-            return "never"  # a class outside the builtins catches no builtin exception
-        same = handler == "class" and exception == "class" and raised == caught
-        return "sure" if same else "may"
+        if handler.builtin is BaseException:
+            return "sure"  # whatever a raise statement raises is one, a TypeError included
+        verdict = _subclass(exception, handler)
+        if verdict != "never" or not subclasses:
+            return verdict
+        # A subclass of the raised class may derive from the handler's class.
+        return "never" if _subclass(handler, exception) == "never" else "may"
 
-    def _classify(self, name: str | None) -> type[BaseException] | Literal["class", "unknown"]:
-        """A builtin exception class, another class (``class``: a module-level or imported name),
-        or a value of unknown type (``unknown``: a local variable or another expression)."""
+    def _classify(self, name: str | None) -> _Class:
+        """What ``name`` (a dotted name in the function, None for another expression) refers to:
+        a builtin exception class, a class statement of the module, or an unknown value. A
+        local variable is unknown; so is a module-level or imported name that no class
+        statement of the module binds alone: it may be a tuple, an alias of a builtin class
+        (``socket.timeout``) or a library class, which may even derive from BaseException
+        only."""
         if name is None:
-            return "unknown"
+            return _UNKNOWN_CLASS
+        known = self._classes.get(name)
+        if known is not None:
+            return known
+        head = name.partition(".")[0]
+        known = _UNKNOWN_CLASS if self.locals.local(head) else self._global_class(name)
+        self._classes[name] = known
+        return known
+
+    def _global_class(self, name: str) -> _Class:
+        """What ``name`` refers to in the module's scope (see _classify())."""
+        builtin = self._builtin(name)
+        if builtin is not None:
+            return (
+                _Class(name, builtin, builtins=frozenset({builtin}), complete=True)
+                if isinstance(builtin, type) and issubclass(builtin, BaseException)
+                else _Class(name)
+            )
+        defined = self._module_classes().get(name)
+        if defined is None:
+            return _Class(name)
+        builtins_found: set[type[BaseException]] = set()
+        classes = {name}
+        complete = True
+        stack = [defined]
+        while stack:
+            for base in stack.pop().bases:
+                base_name = dotted(base)
+                builtin = None if base_name is None else self._builtin(base_name)
+                parent = None if base_name is None else self._module_classes().get(base_name)
+                if isinstance(builtin, type):
+                    if issubclass(builtin, BaseException):
+                        builtins_found.add(builtin)
+                elif base_name is not None and parent is not None:
+                    if base_name not in classes:
+                        classes.add(base_name)
+                        stack.append(parent)
+                else:
+                    complete = False  # an imported class, an alias, an expression, ...
+        return _Class(
+            name,
+            defined=True,
+            builtins=frozenset(builtins_found),
+            classes=frozenset(classes),
+            # A class that derives from no exception class is no exception: raising it raises
+            # a TypeError. Nothing is certain about it then.
+            complete=complete and bool(builtins_found),
+        )
+
+    def _builtin(self, name: str) -> object | None:
+        """The builtin object that ``name`` (``X`` or ``builtins.X``) refers to in the module's
+        scope, if any."""
         head, _, rest = name.partition(".")
-        if self.locals.local(head):
-            return "unknown"
-        if head == "builtins" and rest and "." not in rest and head not in self.globals:
-            return _builtin_exception(rest) or "class"
-        if not rest and head not in self.globals:
-            return _builtin_exception(head) or "class"
-        return "class"
+        if head == "builtins" and rest and "." not in rest:
+            head = rest  # the builtins module, imported or not
+        elif rest or head in self.globals:
+            return None
+        return getattr(builtins, head, None)
+
+    def _module_classes(self) -> dict[str, ast.ClassDef]:
+        if self._defined is None:
+            self._defined = module_classes(self.tree.body)
+        return self._defined
 
     # -- nodes and edges ---------------------------------------------------------------------------
 
@@ -1033,9 +1127,46 @@ def _docstring(statement: ast.stmt) -> bool:
     )
 
 
-def _builtin_exception(name: str) -> type[BaseException] | None:
-    value = getattr(builtins, name, None)
-    return value if isinstance(value, type) and issubclass(value, BaseException) else None
+def module_classes(body: list[ast.stmt]) -> dict[str, ast.ClassDef]:
+    """The class statements of a module's scope (its ``body``), by name, whose names nothing else
+    in that scope binds: no second definition, assignment, import, ... Only those surely name the
+    class."""
+    found: dict[str, list[ast.stmt]] = {}
+    stack: list[ast.AST] = list(body)
+    while stack:
+        item = stack.pop()
+        if isinstance(item, DEFINITION_TYPES):
+            found.setdefault(item.name, []).append(item)
+        else:  # the blocks of a compound statement, its handlers and cases
+            stack.extend(
+                child
+                for child in ast.iter_child_nodes(item)
+                if isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case))
+            )
+    rebound = set(bound_names(body))
+    return {
+        name: definitions[0]
+        for name, definitions in found.items()
+        if len(definitions) == 1
+        and isinstance(definitions[0], ast.ClassDef)
+        and name not in rebound
+    }
+
+
+def _subclass(child: _Class, parent: _Class) -> Verdict:
+    """Whether the class ``child`` derives from ``parent`` (or is it): never, maybe or surely.
+    Only classes with known ancestors are surely no subclass."""
+    if child.name is not None and child.name == parent.name:
+        return "sure"
+    if parent.builtin is not None:
+        if any(issubclass(ancestor, parent.builtin) for ancestor in child.builtins):
+            return "sure"
+    elif parent.defined:
+        if parent.name in child.classes:
+            return "sure"
+    else:
+        return "may"
+    return "never" if child.complete else "may"
 
 
 def _irrefutable(pattern: ast.pattern) -> bool:

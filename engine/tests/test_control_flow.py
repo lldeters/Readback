@@ -458,8 +458,8 @@ def test_raises_reach_the_handlers_that_may_catch_them(
     key, app, unknown = "body/0/body/0/body/0", "body/0/body/1/body/0", "body/0/body/2/body/0"
     # KeyError: never OSError, surely LookupError.
     assert flow.targets(key) == [handlers[1]]
-    # A workspace class: maybe OSError and LookupError, surely itself.
-    assert flow.targets(app) == handlers[:3]
+    # A class of the module whose ancestors are known: only itself (and BaseException) catch it.
+    assert flow.targets(app) == [handlers[2]]
     # A local variable: maybe any, surely BaseException.
     assert flow.targets(unknown) == handlers
     assert flow.edge_props(unknown, handlers[3])["text"] == "error"
@@ -505,13 +505,14 @@ def test_handler_matching(tmp_path: Path, graph_schema: dict[str, Any]) -> None:
         "        pass\n",
     )
     flow = Chart(analyze(params_for(path, symbol="py:sample.f"), graph_schema), "py:sample.f")
-    # Its own class surely catches an imported class; a builtin class never does.
+    # Its own name surely catches an imported class.
     assert flow.targets("body/0/body/0/body/0") == ["body/0/handler0"]
-    assert flow.targets("body/0/body/1") == ["body/0/handler1"]
+    # An imported name may be an alias of a builtin class: maybe; the builtin class surely.
+    assert flow.targets("body/0/body/1") == ["body/0/handler0", "body/0/handler1"]
     assert flow.edge_props("body/0/body/1", "body/0/handler1")["text"] == "builtins.ValueError"
     flow = Chart(analyze(params_for(path, symbol="py:sample.g"), graph_schema), "py:sample.g")
-    # An imported class never catches a builtin exception; a bare except catches everything.
-    assert flow.targets("body/0/body/0") == ["body/0/handler1"]
+    # A bare except catches everything.
+    assert flow.targets("body/0/body/0") == ["body/0/handler0", "body/0/handler1"]
     assert flow.label("body/0/handler1") == "except"
     assert flow.edge_props("body/0/body/0", "body/0/handler1")["text"] == "ValueError"
     assert flow.edge_props("body/0/handler1/0", "exception") == {
@@ -520,9 +521,162 @@ def test_handler_matching(tmp_path: Path, graph_schema: dict[str, Any]) -> None:
     }
     flow = Chart(analyze(params_for(path, symbol="py:sample.h"), graph_schema), "py:sample.h")
     assert flow.edge_props("body/0", "exception") == {"branch": "exception", "exceptional": True}
-    # Exception surely catches a class of the workspace or of a library.
+    # A library class may derive from BaseException only: Exception maybe catches it.
     flow = Chart(analyze(params_for(path, symbol="py:sample.k"), graph_schema), "py:sample.k")
-    assert flow.targets("body/0/body/0") == ["body/0/handler0"]
+    assert flow.targets("body/0/body/0") == ["body/0/handler0", "body/0/handler1"]
+
+
+def test_handlers_match_by_the_known_ancestors(
+    tmp_path: Path, graph_schema: dict[str, Any]
+) -> None:
+    path = write(
+        tmp_path,
+        "import asyncio\n"
+        "import socket\n"
+        "from shop import ShopError\n"
+        "\n"
+        "RETRYABLE = (TimeoutError, ConnectionError)\n"
+        "\n"
+        "class Stop(BaseException):\n"
+        "    pass\n"
+        "\n"
+        "class Base(ValueError, object):\n"
+        "    pass\n"
+        "\n"
+        "class Leaf(Base):\n"
+        "    pass\n"
+        "\n"
+        "class Diamond(Leaf, Base):\n"
+        "    pass\n"
+        "\n"
+        "try:\n"
+        "    import shop\n"
+        "except ImportError:\n"
+        "    class Offline(LookupError):\n"
+        "        pass\n"
+        "\n"
+        "class Mixed(ShopError, KeyError):\n"
+        "    pass\n"
+        "\n"
+        "class Twice(Exception):\n"
+        "    pass\n"
+        "\n"
+        "Twice = KeyError\n"
+        "\n"
+        "def retry(n):\n"
+        "    for attempt in range(n):\n"
+        "        try:\n"
+        "            raise TimeoutError('slow')\n"
+        "        except RETRYABLE:\n"
+        "            continue\n"
+        "\n"
+        "def alias(k):\n"
+        "    try:\n"
+        "        if k:\n"
+        "            raise TimeoutError\n"
+        "        raise OSError\n"
+        "    except socket.timeout:\n"
+        "        pass\n"
+        "    except socket.error:\n"
+        "        pass\n"
+        "\n"
+        "def base(k):\n"
+        "    try:\n"
+        "        if k:\n"
+        "            raise Stop()\n"
+        "        raise asyncio.CancelledError()\n"
+        "    except Exception:\n"
+        "        pass\n"
+        "\n"
+        "def tree(k):\n"
+        "    try:\n"
+        "        if k == 1:\n"
+        "            raise Leaf()\n"
+        "        if k == 2:\n"
+        "            raise Mixed()\n"
+        "        if k == 3:\n"
+        "            raise Diamond()\n"
+        "        if k == 4:\n"
+        "            raise Offline()\n"
+        "        raise Twice()\n"
+        "    except KeyError:\n"
+        "        pass\n"
+        "    except Base:\n"
+        "        pass\n"
+        "    except ValueError:\n"
+        "        pass\n",
+    )
+
+    def flow_of(name: str) -> Chart:
+        function = f"py:sample.{name}"
+        return Chart(analyze(params_for(path, symbol=function), graph_schema), function)
+
+    # A module-level tuple may hold the raised class (the retry shape of P1-153).
+    flow = flow_of("retry")
+    raised = "body/0/body/0/body/0"
+    assert flow.targets(raised) == ["body/0/body/0/handler0", "exception"]
+    assert flow.edge_props(raised, "body/0/body/0/handler0") == {
+        "branch": "exception",
+        "text": "TimeoutError",
+        "exceptional": True,
+    }
+    assert flow.edge_props("body/0/body/0/handler0/0", "body/0") == {
+        "branch": "back",
+        "back": True,
+    }
+    # socket.timeout is TimeoutError, socket.error is OSError: an imported name maybe catches.
+    flow = flow_of("alias")
+    for raised in ("body/0/body/0/body/0", "body/0/body/1"):
+        assert flow.targets(raised) == ["body/0/handler0", "body/0/handler1", "exception"]
+    # A class that derives from BaseException only passes Exception; a library class maybe.
+    flow = flow_of("base")
+    assert flow.targets("body/0/body/0/body/0") == ["exception"]
+    assert flow.targets("body/0/body/1") == ["body/0/handler0", "exception"]
+    # Known ancestors decide; an unknown base (Mixed) or a rebound name (Twice) leaves it open.
+    flow = flow_of("tree")
+    handlers = [f"body/0/handler{index}" for index in range(3)]
+    assert flow.targets("body/0/body/0/body/0") == [handlers[1]]
+    assert flow.targets("body/0/body/1/body/0") == [handlers[0]]
+    assert flow.targets("body/0/body/2/body/0") == [handlers[1]]
+    assert flow.targets("body/0/body/3/body/0") == ["exception"]
+    assert flow.targets("body/0/body/4") == [*handlers, "exception"]
+
+
+def test_a_bare_raise_may_raise_a_subclass(tmp_path: Path, graph_schema: dict[str, Any]) -> None:
+    path = write(
+        tmp_path,
+        "def f():\n"
+        "    try:\n"
+        "        try:\n"
+        "            g()\n"
+        "        except Exception:\n"
+        "            log()\n"
+        "            raise\n"
+        "    except ValueError:\n"
+        "        pass\n"
+        "    except KeyboardInterrupt:\n"
+        "        pass\n"
+        "    except BaseException:\n"
+        "        pass\n"
+        "\n"
+        "def h():\n"
+        "    try:\n"
+        "        try:\n"
+        "            g()\n"
+        "        except LookupError:\n"
+        "            raise\n"
+        "    except Exception:\n"
+        "        pass\n",
+    )
+    flow = Chart(analyze(params_for(path, symbol="py:sample.f"), graph_schema), "py:sample.f")
+    # An Exception or a subclass: maybe ValueError, never KeyboardInterrupt.
+    reraise = "body/0/body/0/handler0/1"
+    assert flow.node(reraise)["kind"] == "raise"
+    assert flow.targets(reraise) == ["body/0/handler0", "body/0/handler2"]
+    assert flow.edge_props(reraise, "body/0/handler0")["text"] == "Exception"
+    flow = Chart(analyze(params_for(path, symbol="py:sample.h"), graph_schema), "py:sample.h")
+    # A LookupError or a subclass: surely an Exception.
+    assert flow.targets("body/0/body/0/handler0/0") == ["body/0/handler0"]
 
 
 def test_what_may_raise(tmp_path: Path, graph_schema: dict[str, Any]) -> None:
