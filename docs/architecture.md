@@ -1,7 +1,8 @@
 # Hearback architecture
 
 This document describes how Hearback is built at the end of Phase 0 ("foundation"). Its overview,
-components and tests also list the Phase 1 modules added so far, whose design is recorded in
+components and tests also list the Phase 1 modules added so far, and its engine protocol, graph
+model and webview sections describe contract v2 and the layout worker; their design is recorded in
 [ADR 012](adr/012-contract-v2-and-analysis-requests.md), [ADR 013](adr/013-python-analysis-model.md)
 and [ADR 018](adr/018-elk-layout-and-size-policy.md). The product specification defines scope and
 phases; the decisions behind this design, with the alternatives that were considered, are recorded
@@ -191,20 +192,29 @@ header. The extension uses vscode-jsonrpc 10.0.0 (imported from `vscode-jsonrpc/
 has a small implementation on the standard library. The engine processes requests one at a time in
 order, and every request gets exactly one response.
 
-**Methods** (protocol version 1):
+**Methods** (protocol version 2, [ADR 012](adr/012-contract-v2-and-analysis-requests.md)):
 
-| Method               | Kind                     | Params                                                                                    | Result                                                                                                                                                                                    |
-| -------------------- | ------------------------ | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `engine/initialize`  | request, must come first | `InitializeParams`: `protocolVersion`, `client`, `logLevel`, `workspaceTrusted`, `locale` | `InitializeResult`: `engineVersion`, `protocolVersion`, `schemaVersion`, `python` (version, implementation, executable, platform), `vendored`, `capabilities.methods`, `pid`, `sandboxed` |
-| `engine/ping`        | request                  | none                                                                                      | `{ "pong": true }`                                                                                                                                                                        |
-| `engine/shutdown`    | request                  | none                                                                                      | `null`                                                                                                                                                                                    |
-| `engine/exit`        | notification             | none                                                                                      | none; the process exits                                                                                                                                                                   |
-| `engine/setLogLevel` | notification             | `{ "level": "trace" \| "debug" \| "info" \| "warning" \| "error" \| "off" }`              | none                                                                                                                                                                                      |
-| `$/cancelRequest`    | notification             | `{ "id": <request id> }`                                                                  | none; the cancelled request answers with -32800                                                                                                                                           |
+| Method               | Kind                     | Params                                                                                                        | Result                                                                                                                                                                                    |
+| -------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `engine/initialize`  | request, must come first | `InitializeParams`: `protocolVersion`, `client`, `logLevel`, `workspaceTrusted`, `locale`, `storageDirectory` | `InitializeResult`: `engineVersion`, `protocolVersion`, `schemaVersion`, `python` (version, implementation, executable, platform), `vendored`, `capabilities.methods`, `pid`, `sandboxed` |
+| `engine/ping`        | request                  | none                                                                                                          | `{ "pong": true }`                                                                                                                                                                        |
+| `engine/shutdown`    | request                  | none                                                                                                          | `null`                                                                                                                                                                                    |
+| `engine/exit`        | notification             | none                                                                                                          | none; the process exits                                                                                                                                                                   |
+| `engine/setLogLevel` | notification             | `{ "level": "trace" \| "debug" \| "info" \| "warning" \| "error" \| "off" }`                                  | none                                                                                                                                                                                      |
+| `$/cancelRequest`    | notification             | `{ "id": <request id> }`                                                                                      | none; the cancelled request answers with -32800                                                                                                                                           |
 
 The client sends its `PROTOCOL_VERSION` in `engine/initialize` and refuses to talk to an engine
-that reports another one. The analysis requests (`python/classAnatomy`, `sql/lineage`, …) arrive
-from Phase 1 and return a `GraphDocument`.
+that reports another one. `storageDirectory` is a folder in the extension's global storage where
+the engine keeps Jedi's cache.
+
+The analysis requests are defined in the schema: `python/classAnatomy`, `python/callGraph`,
+`python/controlFlow` and `python/moduleGraph` return a `GraphDocument`, `python/indexFiles` an
+`IndexResult` and `diff/compare` a `ChangeSummary`. Each one arrives with the package that
+implements its engine handler; until then the engine answers it with -32601, and
+`capabilities.methods` lists the methods it implements. The requests are stateless: the host sends
+the file list and the texts of dirty documents, and the engine reads every other file itself.
+Analysis problems are diagnostics in the result, never JSON-RPC errors. The SQL requests come with
+Phase 2.
 
 **Errors.** Error responses use the standard JSON-RPC codes plus two LSP codes. Their `data` member
 is an `EngineErrorData` object with a machine-readable `kind` and an optional `detail`.
@@ -285,7 +295,7 @@ needs no subprocess.
 [`shared/graph-schema.json`](../shared/graph-schema.json) (JSON Schema 2020-12) is the single
 source of truth for analysis results ([ADR 006](adr/006-graph-schema.md)).
 
-- **`GraphDocument`**: `schemaVersion` (currently 1, bumped on every incompatible change), `view`
+- **`GraphDocument`**: `schemaVersion` (currently 2, bumped on every incompatible change), `view`
   (for example `classAnatomy`), `nodes`, `edges`, `diagnostics` and `meta` (engine version,
   duration, base revision, SQL dialect, truncation).
 - **Nodes** have a stable `id` (for example `py:shop.orders.OrderService.place_order` or
@@ -321,23 +331,29 @@ View), opened beside the active editor ([ADR 008](adr/008-webview.md)).
   `localResourceRoots` is `dist/webview` only, never the workspace.
 - **HTML** (`src/views/webviewHtml.ts`): no inline script or style. The page has the CSP `<meta>`,
   a stylesheet link to `main.css`, the boot data as HTML-escaped JSON in the `data-boot` attribute
-  of `<meta id="hearback-boot">` (view, locale, l10n bundle, worker URI), the root element and one
-  script tag carrying the nonce.
+  of `<meta id="hearback-boot">` (view, locale, l10n bundle, the URIs of the worker script and of
+  elkjs, test mode), the root element and one script tag carrying the nonce.
 - **Content Security Policy**, exactly:
   `default-src 'none'; script-src 'nonce-<NONCE>'; style-src <cspSource>; connect-src <cspSource>; worker-src blob:; base-uri 'none'; form-action 'none';`
   with a fresh 128-bit nonce for every render. There is no `'unsafe-inline'` or `'unsafe-eval'`:
   React 19 and React Flow work without them, and the CSS is loaded as a file. `base-uri` and
   `form-action` are listed because they do not fall back to `default-src`.
-- **Worker:** webviews can only start workers from `blob:` or `data:` URLs. The page fetches
-  `dist/webview/layout.worker.js` (allowed by `connect-src`), creates a Blob URL and starts a
-  classic worker from it. The worker never loads anything itself (no `import()`, `importScripts()`
-  or `fetch()`): VS Code does not support that, and since 1.118 such requests hang
-  (microsoft/vscode#315494). In Phase 0 the worker answers a ping and the page reports
-  `workerReady` with the round-trip time; the ELK layout arrives in Phase 1.
-- **Messages** (`src/shared/webviewProtocol.ts`): host to webview `setGraph`; webview to host
-  `ready`, `workerReady`, `workerError`, `cspViolation` and `error`. Both sides validate messages
-  with type guards. The page forwards every `securitypolicyviolation` event, so the integration
-  test can assert that there are none.
+- **Worker:** webviews can only start workers from `blob:` or `data:` URLs. The page fetches the
+  unmodified elkjs file `dist/webview/elkjs/elk.bundled.js` and `dist/webview/layout.worker.js`
+  (allowed by `connect-src`), joins them into one Blob URL and starts a classic worker from it
+  ([ADR 018](adr/018-elk-layout-and-size-policy.md)). The worker starts with the first layout, or
+  early when the host reports that it is busy, stays alive between layouts and lays out every graph
+  with ELK; the page reports `workerReady` with the round-trip time. The worker never loads
+  anything itself (no `import()`, `importScripts()` or `fetch()`): VS Code does not support that,
+  and since 1.118 such requests hang (microsoft/vscode#315494).
+- **Messages** (`src/shared/webviewProtocol.ts`, version 2 in ADR 018): host to webview
+  `setGraph`, `setBusy`, `setBanner`, `highlight`, `focusNode`, `settings`, `focusSearch`,
+  `exportDone` and, in test mode only, `test`; webview to host `ready`, `workerReady`,
+  `workerError`, `cspViolation`, `error`, `openNode`, `requestView`, `navigate`, `retry`,
+  `selectInterpreter`, `openDiagnostic`, `exportFile`, `copyText`, `compareWithLanguageServer` and
+  `layoutDone`. Messages are closed: both sides validate them with type guards that reject unknown
+  types, unknown keys and oversized values. The page sends node ids only, and it forwards every
+  `securitypolicyviolation` event, so the integration test can assert that there are none.
 - **Theme:** `theme.css` maps VS Code's `--vscode-*` variables onto the page and onto React Flow's
   `--xy-*` variables, each with a fallback, because VS Code defines a variable only if the theme has
   that color. High contrast themes (`vscode-high-contrast`, `vscode-high-contrast-light`) get
@@ -461,7 +477,7 @@ The cloud sandbox used for development cannot run everything CI runs:
   lives in `.vscode-test/user-data/`; in a checkout path longer than about 70 characters it exceeds
   the 107-character limit of Unix sockets, and a short `XDG_RUNTIME_DIR` moves it.
 - Installing extensions in tests (the German language pack, `ms-python.python`) needs the
-  Marketplace CDN hosts `*.gallery.vsassets.io` and `*.gallerycdn.vsassets.io`, which are blocked as
-  well.
+  Marketplace CDN hosts `*.gallery.vsassets.io` and `*.gallerycdn.vsassets.io`, which the sandbox
+  blocks.
 - There is no browser in the sandbox, so the webview's unit tests run under jsdom. The blob worker
   and the CSP are verified by the integration test.
