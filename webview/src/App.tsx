@@ -11,6 +11,8 @@ import { useThemeKind } from './hooks/useThemeKind';
 import type { GraphLayoutController } from './layout/graphLayoutController';
 import { runTestAction } from './testHooks';
 import { truncate } from './text';
+import type { ViewState } from './state/viewState';
+import { ClassAnatomyView } from './views/ClassAnatomyView';
 
 export interface AppProps {
   readonly host: HostApi;
@@ -55,9 +57,28 @@ export function App({ host, boot, layout }: AppProps) {
     },
     [host],
   );
+  const changeViewState = useCallback(
+    (change: Partial<ViewState>) => {
+      layout.updateViewState(change);
+    },
+    [layout],
+  );
+  const view =
+    shown.status === 'pending' || shown.status === 'done' ? shown.document.view : undefined;
   return (
     <main className="graph-view">
-      <GraphCanvas colorMode={colorMode} onFlowError={reportFlowError} />
+      {(shown.status === 'pending' || shown.status === 'done') &&
+      (view === 'classAnatomy' || view === 'stateMatrix') ? (
+        <ClassAnatomyView
+          snapshot={shown}
+          colorMode={colorMode}
+          onFlowError={reportFlowError}
+          onViewStateChange={changeViewState}
+        />
+      ) : (
+        // The other views follow with WP22; until then their canvas stays empty.
+        <GraphCanvas colorMode={colorMode} onFlowError={reportFlowError} />
+      )}
       {shown.status === 'empty' ? <EmptyState /> : null}
       {shown.status === 'failed' ? <ViewError reason={shown.reason} /> : null}
     </main>

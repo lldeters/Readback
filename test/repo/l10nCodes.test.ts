@@ -38,6 +38,8 @@ interface Table {
 const HOST = 'src/views/diagnosticText.ts';
 const WEBVIEW_DIAGNOSTICS = 'webview/src/l10n/diagnostics.ts';
 const WEBVIEW_UNRESOLVED = 'webview/src/l10n/unresolvedReasons.ts';
+const WEBVIEW_FACTS = 'webview/src/l10n/facts.ts';
+const WEBVIEW_ARIA = 'webview/src/graph/aria.ts';
 const noArgs = (): readonly string[] => [];
 
 const TABLES: readonly Table[] = [
@@ -139,6 +141,24 @@ const TABLES: readonly Table[] = [
     codes: enumOf('UnresolvedReasonCode'),
     args: argsByCode('UnresolvedArgsByCode'),
   },
+  // The facts of class cards and the state matrix (WP21).
+  {
+    file: WEBVIEW_FACTS,
+    variable: 'SIDE_EFFECT_CATEGORIES',
+    codes: enumOf('SideEffectCategory'),
+    args: noArgs,
+  },
+  {
+    file: WEBVIEW_FACTS,
+    variable: 'FACT_CONFIDENCES',
+    codes: enumOf('FactConfidence'),
+    args: noArgs,
+  },
+  { file: WEBVIEW_FACTS, variable: 'ACCESSOR_KINDS', codes: enumOf('AccessorKind'), args: noArgs },
+  { file: WEBVIEW_FACTS, variable: 'METHOD_GROUPS', codes: enumOf('MethodGroup'), args: noArgs },
+  { file: WEBVIEW_FACTS, variable: 'STATE_ACCESSES', codes: enumOf('StateAccess'), args: noArgs },
+  // The names of the edge kinds on the toggles (WP21).
+  { file: WEBVIEW_ARIA, variable: 'EDGE_KINDS', codes: enumOf('EdgeKind'), args: noArgs },
 ];
 
 interface Message {

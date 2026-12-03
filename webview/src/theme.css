@@ -34,13 +34,31 @@
   --hearback-change-modified-symbol: '~';
   --hearback-change-deleted-symbol: '\2212';
   --hearback-change-added-border-style: solid;
-  --hearback-change-modified-border-style: dashed;
-  --hearback-change-deleted-border-style: dotted;
+  --hearback-change-modified-border-style: dotted;
+  /* Ghosts (deleted symbols) are dashed and show '−' (WP21). */
+  --hearback-change-deleted-border-style: dashed;
 
   /* Edge confidence (spec 2.2): certain edges are solid, inferred dashed, unresolved dotted. */
   --hearback-edge-dasharray-certain: none;
   --hearback-edge-dasharray-inferred: 6 4;
   --hearback-edge-dasharray-unresolved: 2 4;
+
+  /* Class cards and graph boxes (WP21). */
+  --hearback-card-border-color: var(
+    --vscode-editorWidget-border,
+    var(--vscode-widget-border, rgba(128, 128, 128, 0.35))
+  );
+  --hearback-muted-color: var(--vscode-descriptionForeground, currentColor);
+  --hearback-ui-font-family: var(--vscode-font-family, system-ui, sans-serif);
+  --hearback-ui-font-size: var(--vscode-font-size, 13px);
+
+  /*
+   * Badges describe the code and never judge it (P1-088): neutral colors only, the same for
+   * complexity and side effects.
+   */
+  --hearback-badge-foreground: var(--vscode-descriptionForeground, currentColor);
+  --hearback-badge-background: var(--vscode-keybindingLabel-background, rgba(128, 128, 128, 0.17));
+  --hearback-badge-border-color: var(--hearback-card-border-color);
 }
 
 /* VS Code's default webview stylesheet pads the body; the canvas fills the whole panel. */
@@ -240,6 +258,654 @@ body {
   stroke-width: 2;
 }
 
+/* Text for screen readers only. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Icons: inline SVG drawn with currentColor (WP21). */
+.icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.icon--kind {
+  margin-right: 4px;
+  color: var(--vscode-icon-foreground, currentColor);
+}
+
+.icon--badge {
+  width: 12px;
+  height: 12px;
+}
+
+/*
+ * Change status (P1-043): the symbol in its slot, then the color and the line style of the element
+ * that changed. The status classes set the variables; each element decides where to draw them.
+ */
+.change--added {
+  --hearback-change-color: var(--hearback-change-added-color);
+  --hearback-change-border-style: var(--hearback-change-added-border-style);
+}
+
+.change--modified {
+  --hearback-change-color: var(--hearback-change-modified-color);
+  --hearback-change-border-style: var(--hearback-change-modified-border-style);
+}
+
+.change--deleted {
+  --hearback-change-color: var(--hearback-change-deleted-color);
+  --hearback-change-border-style: var(--hearback-change-deleted-border-style);
+}
+
+.change-mark {
+  flex: none;
+  display: inline-block;
+  width: 10px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.change-mark.change--added,
+.change-mark.change--modified,
+.change-mark.change--deleted {
+  color: var(--hearback-change-color);
+}
+
+/*
+ * Class cards (WP21, spec 6.1). The sizes are those of cardContent.ts, with which the layout
+ * measures the cards: a 28 px title, 20 px header lines, section titles and rows, 8 px at the
+ * bottom; rows padded 6 px with a 10 px change slot, a 14 px icon and a 4 px gap, 12 px per nesting
+ * level; badges 4 px apart with 4 px padding and 12 px icons. Frames are outlines, which take no
+ * room, so the row handles sit exactly where ELK put the ports.
+ */
+.class-card,
+.graph-box {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  color: var(--xy-node-color);
+  background-color: var(--xy-node-background-color);
+  border-radius: var(--xy-node-border-radius);
+  outline: 1px solid var(--hearback-card-border-color);
+  outline-offset: -1px;
+  font-family: var(--hearback-code-font-family);
+  font-size: var(--hearback-code-font-size);
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.class-card {
+  padding-bottom: 8px;
+}
+
+.class-card.change--added,
+.class-card.change--modified,
+.class-card.change--deleted,
+.graph-box.change--added,
+.graph-box.change--modified,
+.graph-box.change--deleted {
+  outline: 2px var(--hearback-change-border-style) var(--hearback-change-color);
+  outline-offset: -2px;
+}
+
+/* Ghosts: what the base revision had. */
+.class-card.change--deleted,
+.graph-box.change--deleted {
+  background-color: color-mix(in srgb, var(--xy-node-background-color) 55%, transparent);
+}
+
+.react-flow__node.selected > .class-card,
+.react-flow__node.selected > .graph-box {
+  box-shadow: var(--xy-node-boxshadow-selected);
+}
+
+.class-card__title {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 6px;
+  font-weight: 600;
+}
+
+.class-card__name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.class-card__context {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  color: var(--hearback-muted-color);
+}
+
+/* Assignment places, the class of an inherited member and change notes of the title. */
+.class-card__note {
+  margin-left: 6px;
+  color: var(--hearback-muted-color);
+  font-family: var(--hearback-ui-font-family);
+  font-size: var(--hearback-ui-font-size);
+  font-weight: normal;
+}
+
+.class-card__title .class-card__note {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.class-card__line {
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 6px 0 34px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--hearback-muted-color);
+}
+
+.class-card__section-title {
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--hearback-muted-color);
+  font-family: var(--hearback-ui-font-family);
+  font-size: 0.85em;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 var(--hearback-card-border-color);
+}
+
+.class-card__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 20px;
+  padding: 0 6px;
+}
+
+.class-card__row[data-depth='1'] {
+  padding-left: 18px;
+}
+
+.class-card__row[data-depth='2'] {
+  padding-left: 30px;
+}
+
+.class-card__row[data-depth='3'] {
+  padding-left: 42px;
+}
+
+.class-card__row[data-depth='4'] {
+  padding-left: 54px;
+}
+
+.class-card__row[data-depth='5'] {
+  padding-left: 66px;
+}
+
+.class-card__row[data-depth='6'] {
+  padding-left: 78px;
+}
+
+/* A changed row: a stripe in the status's color and line style along its left side. */
+.class-card__row.change--added::before,
+.class-card__row.change--modified::before,
+.class-card__row.change--deleted::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-left: 2px var(--hearback-change-border-style) var(--hearback-change-color);
+  content: '';
+}
+
+.class-card__row.change--deleted .class-card__text {
+  color: var(--hearback-muted-color);
+}
+
+.class-card__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.class-card__detail {
+  color: var(--hearback-muted-color);
+}
+
+.class-card__row.is-inherited .class-card__member {
+  font-style: italic;
+}
+
+.class-card__summary {
+  font-family: var(--hearback-ui-font-family);
+  font-size: var(--hearback-ui-font-size);
+}
+
+.class-card__expand,
+.graph-box__count {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  color: var(--vscode-textLink-foreground, LinkText);
+  background: none;
+  border: 0;
+  font: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.class-card__expand:hover,
+.graph-box__count:hover {
+  color: var(--vscode-textLink-activeForeground, LinkText);
+  text-decoration: underline;
+}
+
+/*
+ * Handles: 1 × 1 px and invisible. Row handles sit just outside the left and right border at the
+ * row's middle, the card's own handles on the top and bottom border (toReactFlow.ts, cardHandles).
+ */
+.react-flow__handle.row-handle,
+.react-flow__handle.node-handle {
+  width: 1px;
+  height: 1px;
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  transform: none;
+}
+
+.react-flow__handle.row-handle--west {
+  top: 10px;
+  left: -1px;
+}
+
+.react-flow__handle.row-handle--east {
+  top: 10px;
+  right: -1px;
+  left: auto;
+}
+
+.react-flow__handle.node-handle--top {
+  top: -1px;
+  left: 50%;
+}
+
+.react-flow__handle.node-handle--bottom {
+  top: auto;
+  bottom: -1px;
+  left: 50%;
+}
+
+.react-flow__handle.node-handle--left {
+  top: 50%;
+  left: -1px;
+}
+
+.react-flow__handle.node-handle--right {
+  top: 50%;
+  right: -1px;
+  left: auto;
+}
+
+/* Badges on rows (P1-088: neutral colors only). Outlines take no room, as for the cards. */
+.badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  height: 16px;
+  margin-left: 4px;
+  padding: 0 4px;
+  color: var(--hearback-badge-foreground);
+  background-color: var(--hearback-badge-background);
+  border-radius: 3px;
+  outline: 1px solid var(--hearback-badge-border-color);
+  outline-offset: -1px;
+  font-family: var(--hearback-ui-font-family);
+  font-size: var(--hearback-ui-font-size);
+  font-style: normal;
+  font-weight: normal;
+  line-height: 16px;
+}
+
+/* Inferred side effects are dashed, like inferred edges. */
+.badge--inferred {
+  outline-style: dashed;
+}
+
+/* A change note ('docstring only') is plain text beside the change symbol. */
+.badge--changeNote {
+  background-color: transparent;
+  outline-color: transparent;
+  font-style: italic;
+}
+
+/* Graph boxes: a function, a method or an unresolved target as one box (WP21, WP22). */
+.graph-box {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+}
+
+.graph-box.is-unresolved {
+  color: var(--hearback-muted-color);
+  outline-style: dotted;
+}
+
+.graph-box__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.graph-box__count {
+  flex: none;
+  margin-left: 6px;
+  padding: 0 4px;
+  font-family: var(--hearback-ui-font-family);
+  font-size: var(--hearback-ui-font-size);
+}
+
+span.graph-box__count {
+  color: var(--hearback-muted-color);
+  cursor: default;
+}
+
+/* Edges along ELK's routes: the dash pattern follows the confidence, the color the change. */
+.elk-edge {
+  fill: none;
+  stroke: var(--xy-edge-stroke, currentColor);
+  stroke-width: var(--xy-edge-stroke-width, 1);
+}
+
+.react-flow__edge-path.elk-edge--certain {
+  stroke-dasharray: var(--hearback-edge-dasharray-certain);
+}
+
+.react-flow__edge-path.elk-edge--inferred {
+  stroke-dasharray: var(--hearback-edge-dasharray-inferred);
+}
+
+.react-flow__edge-path.elk-edge--unresolved {
+  stroke-dasharray: var(--hearback-edge-dasharray-unresolved);
+}
+
+.react-flow__edge-path.elk-edge.change--added,
+.react-flow__edge-path.elk-edge.change--modified,
+.react-flow__edge-path.elk-edge.change--deleted {
+  stroke: var(--hearback-change-color);
+  stroke-width: calc(var(--xy-edge-stroke-width, 1) + 1);
+}
+
+.react-flow__edge-path.elk-edge.change--deleted {
+  opacity: 0.7;
+}
+
+.react-flow__edge.selected .react-flow__edge-path.elk-edge {
+  stroke: var(--xy-edge-stroke-selected);
+}
+
+.edge-markers {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.edge-marker__head {
+  fill: var(--xy-edge-stroke, currentColor);
+}
+
+/* The class anatomy page: the canvas and the details pane beside it, below it when narrow. */
+.class-anatomy {
+  display: flex;
+  width: 100%;
+  height: 100%;
+}
+
+.class-anatomy__canvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.graph-panel {
+  max-width: calc(100% - 30px);
+}
+
+.edge-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.edge-toggle,
+.graph-panel__button {
+  padding: 2px 8px;
+  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground, CanvasText));
+  background-color: var(--vscode-button-secondaryBackground, var(--xy-node-background-color));
+  border: 1px solid var(--vscode-button-border, var(--hearback-card-border-color));
+  border-radius: 2px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.edge-toggle:hover,
+.graph-panel__button:hover {
+  background-color: var(
+    --vscode-button-secondaryHoverBackground,
+    var(--vscode-toolbar-hoverBackground, var(--xy-node-background-color))
+  );
+}
+
+/* A hidden edge kind: struck through and dashed, not only paler. */
+.edge-toggle[aria-pressed='false'] {
+  color: var(--hearback-muted-color);
+  background-color: transparent;
+  border-style: dashed;
+  text-decoration: line-through;
+}
+
+.class-details {
+  box-sizing: border-box;
+  flex: none;
+  width: min(380px, 45%);
+  height: 100%;
+  overflow: auto;
+  padding: 8px 12px;
+  background-color: var(--vscode-sideBar-background, var(--vscode-editor-background, Canvas));
+  border-left: 1px solid var(--vscode-panel-border, var(--hearback-card-border-color));
+}
+
+.class-details[hidden] {
+  display: none;
+}
+
+.class-details__title {
+  margin: 0 0 8px;
+  font-family: var(--hearback-code-font-family);
+  font-size: 1.1em;
+}
+
+.class-details__picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.class-details__picker select {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 2px 4px;
+  color: var(--vscode-dropdown-foreground, var(--vscode-foreground, CanvasText));
+  background-color: var(--vscode-dropdown-background, var(--vscode-editor-background, Canvas));
+  border: 1px solid var(--vscode-dropdown-border, var(--hearback-card-border-color));
+  font: inherit;
+}
+
+.details__section {
+  margin: 0 0 16px;
+}
+
+.details__heading {
+  margin: 8px 0 6px;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+.details__empty {
+  margin: 4px 0;
+  color: var(--hearback-muted-color);
+}
+
+/* State matrix (P1-064 to P1-066). */
+.state-matrix__scroll {
+  max-width: 100%;
+  overflow: auto;
+}
+
+.state-matrix__table {
+  border-collapse: collapse;
+  font-family: var(--hearback-code-font-family);
+  font-size: var(--hearback-code-font-size);
+}
+
+.state-matrix__corner,
+.state-matrix__header,
+.state-matrix__cell {
+  padding: 2px 6px;
+  border: 1px solid var(--hearback-card-border-color);
+  white-space: nowrap;
+}
+
+.state-matrix__header {
+  font-weight: normal;
+  text-align: left;
+}
+
+.state-matrix__cell {
+  min-width: 2.5em;
+  text-align: center;
+}
+
+.state-matrix__cell--W,
+.state-matrix__cell--RW {
+  font-weight: 600;
+}
+
+.state-matrix__header.change--added,
+.state-matrix__header.change--modified,
+.state-matrix__header.change--deleted,
+.state-matrix__cell.change--added,
+.state-matrix__cell.change--modified,
+.state-matrix__cell.change--deleted {
+  outline: 1px var(--hearback-change-border-style) var(--hearback-change-color);
+  outline-offset: -3px;
+}
+
+.state-matrix__owner {
+  margin-left: 6px;
+  color: var(--hearback-muted-color);
+  font-family: var(--hearback-ui-font-family);
+}
+
+.state-matrix__parts {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  background-color: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.1));
+  border-left: 2px solid var(--vscode-textBlockQuote-border, var(--hearback-card-border-color));
+}
+
+.state-matrix__parts p {
+  margin: 0;
+}
+
+.state-matrix__parts ol {
+  margin: 4px 0 0;
+  padding-left: 20px;
+  font-family: var(--hearback-code-font-family);
+}
+
+.state-matrix__legend {
+  margin: 6px 0 0;
+  color: var(--hearback-muted-color);
+  font-size: 0.9em;
+}
+
+/* Method resolution order (P1-062). */
+.mro-panel__list {
+  margin: 0;
+  padding-left: 24px;
+  font-family: var(--hearback-code-font-family);
+}
+
+.mro-panel__entry {
+  padding: 1px 0;
+}
+
+.mro-panel__entry--self .mro-panel__name {
+  font-weight: 600;
+}
+
+.mro-panel__entry--unresolved .mro-panel__name {
+  text-decoration: underline dotted;
+}
+
+.mro-panel__note {
+  margin-left: 6px;
+  color: var(--hearback-muted-color);
+  font-family: var(--hearback-ui-font-family);
+}
+
+.mro-panel__conflict {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  background-color: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.1));
+  border-left: 2px solid var(--vscode-textBlockQuote-border, var(--hearback-card-border-color));
+}
+
+@media (max-width: 600px) {
+  .class-anatomy {
+    flex-direction: column;
+  }
+
+  .class-details {
+    width: 100%;
+    height: auto;
+    max-height: 50%;
+    border-top: 1px solid var(--vscode-panel-border, var(--hearback-card-border-color));
+    border-left: 0;
+  }
+}
+
 /*
  * High contrast (dark and light): thicker strokes and visible borders instead of shadows.
  * VS Code also adds vscode-high-contrast to high contrast light themes; both are listed for forks
@@ -297,6 +963,48 @@ body.vscode-high-contrast .react-flow__edge.selectable:focus-visible .react-flow
 body.vscode-high-contrast-light .react-flow__edge.selectable:focus-visible .react-flow__edge-path {
   stroke: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder, Highlight));
   stroke-width: 3;
+}
+
+/*
+ * High contrast for the class anatomy (WP21): frames, badges and separators in the contrast border
+ * color, badges without fill, and wider change stripes.
+ */
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+  --hearback-card-border-color: var(--vscode-contrastBorder, CanvasText);
+  --hearback-muted-color: var(--vscode-foreground, CanvasText);
+  --hearback-badge-foreground: var(--vscode-foreground, CanvasText);
+  --hearback-badge-background: transparent;
+  --hearback-badge-border-color: var(--vscode-contrastBorder, CanvasText);
+}
+
+body.vscode-high-contrast .class-card__row.change--added::before,
+body.vscode-high-contrast .class-card__row.change--modified::before,
+body.vscode-high-contrast .class-card__row.change--deleted::before,
+body.vscode-high-contrast-light .class-card__row.change--added::before,
+body.vscode-high-contrast-light .class-card__row.change--modified::before,
+body.vscode-high-contrast-light .class-card__row.change--deleted::before {
+  border-left-width: 3px;
+}
+
+body.vscode-high-contrast .react-flow__node.selected > .class-card,
+body.vscode-high-contrast .react-flow__node.selected > .graph-box,
+body.vscode-high-contrast-light .react-flow__node.selected > .class-card,
+body.vscode-high-contrast-light .react-flow__node.selected > .graph-box {
+  box-shadow: 0 0 0 2px var(--vscode-contrastActiveBorder, var(--vscode-focusBorder, Highlight));
+}
+
+body.vscode-high-contrast .edge-toggle:hover,
+body.vscode-high-contrast .graph-panel__button:hover,
+body.vscode-high-contrast-light .edge-toggle:hover,
+body.vscode-high-contrast-light .graph-panel__button:hover {
+  outline: 1px dashed var(--vscode-contrastActiveBorder, var(--vscode-focusBorder, Highlight));
+  outline-offset: -1px;
+}
+
+body.vscode-high-contrast .edge-toggle[aria-pressed='true'],
+body.vscode-high-contrast-light .edge-toggle[aria-pressed='true'] {
+  border-width: 2px;
 }
 
 /* VS Code's "reduce motion" setting (workbench.reduceMotion, which follows the OS by default). */

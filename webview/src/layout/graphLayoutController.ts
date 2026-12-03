@@ -74,7 +74,7 @@ export type GraphLayoutSnapshot =
 
 export interface GraphLayoutControllerOptions {
   readonly client: Pick<LayoutClient, 'layout' | 'prewarm'>;
-  readonly store: Pick<ViewStateStore, 'select' | 'layout' | 'putLayout' | 'state'>;
+  readonly store: Pick<ViewStateStore, 'select' | 'layout' | 'putLayout' | 'state' | 'update'>;
   /** Posts a message to the host. */
   readonly report: (message: WebviewToHostMessage) => void;
   readonly now: () => number;
@@ -164,6 +164,18 @@ export class GraphLayoutController {
     if (!this.disposed && this.message !== undefined) {
       this.layOut(receivedAt);
     }
+  }
+
+  /**
+   * Changes the view state (filters, hops, focus, collapse choices) and lays the shown document out
+   * again with it.
+   */
+  updateViewState(change: Partial<ViewState>, receivedAt: number = this.options.now()): void {
+    if (this.disposed) {
+      return;
+    }
+    this.options.store.update(change);
+    this.refresh(receivedAt);
   }
 
   /** Applies new settings (maxNodes, defaultHops) to the shown document. */

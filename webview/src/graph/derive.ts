@@ -64,6 +64,8 @@ export interface GraphSize {
 export interface DerivedGraph {
   readonly view: ViewKind;
   readonly index: DocumentIndex;
+  /** The filters the graph was derived with (the toggles show them). */
+  readonly filters: ViewFilters;
   /** The nodes to draw, in document order: everything visible outside collapsed groups. */
   readonly nodes: readonly Node[];
   readonly edges: readonly DerivedEdge[];
@@ -142,6 +144,7 @@ export function deriveGraph(input: DeriveInput): DerivedGraph {
   return {
     view: index.view,
     index,
+    filters: input.filters,
     nodes,
     edges: mergeEdges(edges, shownAs, new Set(index.nodes.map((node) => node.id))),
     shownAs,
