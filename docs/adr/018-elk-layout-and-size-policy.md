@@ -306,6 +306,49 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
 - The webview's table of the built-in side-effect rule ids (`webview/src/l10n/sideEffectRules.ts`)
   follows once WP05 writes `builtin-rule-ids.json`.
 
+**Refinements of the class anatomy view (WP21)**, to be reported to the owner for confirmation:
+
+- A row is as wide as what it shows. `webview/src/graph/cardContent.ts` holds the row contents (a
+  method's signature, as P1-058 asks, or an attribute's annotation and default; the assignment
+  places or the class an inherited member comes from; the badges) and the card geometry, and both
+  the builder and `ClassCard` use it. The flat 72 px of room beside a row's text becomes 40 px
+  (padding, change slot, icon) plus the measured note and badges; the header gets 40 px plus the
+  context marker and the change notes. Rows longer than the 360 px maximum end in an ellipsis and
+  show their full text as a tooltip. `theme.test.ts` checks that the CSS sizes equal the constants.
+- Cards have two handles of their own without an id, listed first: a source on the top border and a
+  target on the bottom border, for edges that end at a card (inheritance, edges into a collapsed
+  card). React Flow takes the first handle of the right type when an edge names none and reports
+  error 008 without one. Plain and summary boxes have a target on the left and a source on the
+  right.
+- Frames are outlines drawn inwards, which take no room, so the 1 × 1 px row handles just outside
+  the left border and on the right one sit exactly on ELK's ports.
+- Ghosts are dashed with '−', as the plan asks, so the modified status moves from dashed to dotted;
+  added stays solid. Cards and boxes show the status as a 2 px outline, rows as a stripe on the
+  left, matrix cells and headers as an inner outline, each with the symbol and the status's name
+  for screen readers. Change details show as a short note ("docstring only") beside the symbol.
+- Assignment places show the editor's one-based lines (`__init__:11` for the contract's line 10),
+  at most three, then a count.
+- Every function row shows its complexity as a number with an icon, also at 1. Badges use neutral
+  colors only, the same for complexity and side effects (P1-088); side effects show one badge per
+  category, dashed when all of its effects are inferred.
+- The class anatomy page (`ClassAnatomyView`) has a toggle per edge kind (the six of the class
+  anatomy, then any other kind of the document), which changes `filters.hiddenEdgeKinds` and lays
+  the graph out again through `GraphLayoutController.updateViewState`, and a details pane with
+  the MRO and the state matrix of one class: the one the view was opened for, or the one picked in
+  the pane or clicked on the canvas. The state matrix view is the same page with the matrix first.
+  Below 600 px the pane moves under the canvas. WP23's toolbar may take the toggles over.
+- `App.tsx` and `GraphCanvas.tsx` render the laid-out graph for the two class anatomy views; the
+  other views keep the empty canvas until WP22. The canvas keeps the last layout on screen while
+  the next one is computed, fits a new graph with room for the panels and zooms out to 0.1. First
+  versions of `FunctionNode`, `SummaryNode` and `ElkEdge` draw the unresolved targets, collapsed
+  groups and edges of the class anatomy; WP22 extends them. Expanding a collapsed card or box sets
+  its collapse choice to false.
+- The MRO marks the class itself, classes of other files, classes outside the workspace and
+  unresolved bases, and explains `mroError` with the localized `mro-conflict` text. The plan's
+  self-unused marker of the state matrix is the `self` badge in the method's row header.
+- `test/integration/views.test.ts` shows the engine's snapshots through `hearback._test.showDocument`;
+  Hearback: Show Class Anatomy comes with WP16.
+
 ## Consequences
 
 - elkjs ships as published, its license and the code it embeds are listed, and a new elkjs version
