@@ -39,6 +39,21 @@ export const ShutdownRequest = new RequestType0<null, EngineErrorData>(Methods.s
 export const ExitNotification = new NotificationType0(Methods.exit);
 export const SetLogLevelNotification = new NotificationType<SetLogLevelParams>(Methods.setLogLevel);
 
+/**
+ * The EngineErrorData of an error response. The engine sends it with every error; the errors that
+ * vscode-jsonrpc raises itself, such as PendingResponseRejected, have none.
+ */
+function engineErrorData(data: unknown): EngineErrorData | undefined {
+  if (typeof data !== 'object' || data === null) {
+    return undefined;
+  }
+  const { kind, detail } = data as { readonly kind?: unknown; readonly detail?: unknown };
+  if (typeof kind !== 'string') {
+    return undefined;
+  }
+  return typeof detail === 'string' ? { kind, detail } : { kind };
+}
+
 export type EngineStartFailureKind =
   | 'spawnFailed'
   | 'pythonTooOld'
@@ -359,7 +374,7 @@ export class EngineConnection {
       }
       kill();
       if (error instanceof ResponseError) {
-        const data = error.data as EngineErrorData | undefined;
+        const data = engineErrorData(error.data);
         throw new EngineStartFailure(
           data?.kind === 'protocol-mismatch' ? 'protocolMismatch' : 'initializeFailed',
           error.message,
@@ -441,15 +456,16 @@ export class EngineConnection {
       return await pending;
     } catch (error) {
       if (error instanceof ResponseError) {
-        const data = error.data as EngineErrorData | undefined;
+        const data = engineErrorData(error.data);
         if (error.code === ErrorCodes.requestCancelled) {
           throw deadline.passed
             ? timedOut()
             : new EngineRequestFailure('cancelled', `${type.method} was cancelled.`);
         }
-        if (error.code > -32100 && error.code < -32000) {
+        if (data === undefined && error.code > -32100 && error.code < -32000) {
           // vscode-jsonrpc's own codes (e.g. PendingResponseRejected): the connection is gone,
-          // killed after the deadline or crashed.
+          // killed after the deadline or crashed. The engine's errors in that range, such as
+          // -32002 before engine/initialize, carry EngineErrorData and stay engine errors.
           throw deadline.killed
             ? timedOut()
             : new EngineRequestFailure('unavailable', error.message, error.code);

@@ -234,6 +234,22 @@ describe('EngineConnection', () => {
     });
   });
 
+  it("keeps the engine's errors in vscode-jsonrpc's reserved range engine errors", async () => {
+    // -32002 lies in the range of the connection's own codes, but the engine sent it, with its
+    // EngineErrorData, while it runs: no crash.
+    const connection = await launch('not-initialized').started;
+    const failure = await connection
+      .request(PingRequest, { timeoutMs: 2_000 })
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(EngineRequestFailure);
+    expect(failure).toMatchObject({
+      kind: 'engineError',
+      code: -32002,
+      data: { kind: 'not-initialized' },
+    });
+    expect(connection.isRunning).toBe(true);
+  });
+
   it('notices an unexpected exit', async () => {
     const connection = await launch('crash-on-ping').started;
     const exits: unknown[] = [];

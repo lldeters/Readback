@@ -270,6 +270,14 @@ if (scenario === 'silent') {
     if (scenario === 'error') {
       return new rpc.ResponseError(-32603, 'boom', { kind: 'internal', detail: 'boom' });
     }
+    if (scenario === 'not-initialized') {
+      // The engine's answer to a request before engine/initialize, in vscode-jsonrpc's own range.
+      return new rpc.ResponseError(
+        -32002,
+        'engine/ping was rejected: engine/initialize must be the first request.',
+        { kind: 'not-initialized' },
+      );
+    }
     return { pong: true };
   });
 
