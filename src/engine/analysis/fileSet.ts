@@ -309,7 +309,8 @@ export interface Comparison {
  * WorkspaceFiles for a request: the folder's files, overlays for its dirty documents and, when the
  * request compares, the bases within MAX_BASE_BYTES. A dirty document above ENGINE_FILE_LIMIT
  * leaves the files, with its base, and gets a host file-too-large diagnostic instead: the engine
- * would refuse its text, and its saved version on disk is not what the editor shows.
+ * would refuse its text, and its saved version on disk is not what the editor shows. It thereby
+ * leaves the engine's module map as well, unlike a saved file above the limit (open in ADR 012).
  */
 export function workspaceFiles(
   fileSet: FileSet,

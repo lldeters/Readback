@@ -292,6 +292,15 @@ contract v2 and to be reported to the owner for confirmation. The two host-only 
   `mainBranch`, `candidates`) and rejects the others. The host shortens the values before they go
   into the args (`shownValue()`), so no reader has to. The texts of `base-unavailable` replace the
   Changes tree's own texts in `src/changes/changeText.ts`, which now uses the diagnostic tables.
+- Open until the first handlers resolve imports (WP04, WP06): a dirty document above the engine's
+  limit leaves `files`, and with it the module map that the engine builds from `Workspace.paths`
+  ([ADR 013](013-python-analysis-model.md)), while a saved file above the limit stays a workspace
+  module and gets the engine's `file-too-large`. An import of such a dirty module would resolve as
+  if its file did not exist: at the top level to an external node (third-party, or the standard
+  library module of its name), inside a regular package to `module-not-found`, next to the host's
+  `file-too-large`. Recommended: a list of withheld paths in `WorkspaceFiles`, schema first, which
+  the engine keeps in the module map without reading the files. The alternative accepts the
+  difference and pins it with a test of the module graph (WP09).
 
 ## Consequences
 
