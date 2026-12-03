@@ -834,6 +834,45 @@ def test_a_nested_class_is_a_simple_statement(tmp_path: Path, graph_schema: dict
     assert flow.label("body/1") == "return C"
 
 
+def test_definitions_start_at_their_first_decorator(
+    tmp_path: Path, graph_schema: dict[str, Any]
+) -> None:
+    # D22: a cursor on a decorator line selects its definition.
+    path = write(
+        tmp_path,
+        "import functools\n"
+        "\n"
+        "@functools.cache\n"
+        "def f(a):\n"
+        "    x = a\n"
+        "    @functools.wraps(a)\n"
+        "    def inner(b):\n"
+        "        return b\n"
+        "    @dataclass\n"
+        "    class Point:\n"
+        "        x: int\n"
+        "    return inner\n",
+    )
+    flow = Chart(analyze(params_for(path, symbol="py:sample.f"), graph_schema), "py:sample.f")
+    assert flow.label("entry") == "def f(a)"
+    assert flow.node("entry")["range"]["start"] == {"line": 2, "character": 0}
+    assert flow.node("entry")["selectionRange"]["start"] == {"line": 3, "character": 4}
+    assert flow.label("body/0") == "x = a (+2)"
+    assert flow.node("body/0")["range"]["start"] == {"line": 4, "character": 4}
+    assert flow.node("body/0")["range"]["end"] == {"line": 10, "character": 14}
+    position = {"line": 8, "character": 4}  # @dataclass
+    focus = analyze(params_for(path, position=position), graph_schema)["focus"]
+    assert focus == flow.node("entry")["id"]
+    path = write(
+        tmp_path,
+        "def g():\n    @decorate\n    def inner(b):\n        return b\n    return inner\n",
+        "nested.py",
+    )
+    flow = Chart(analyze(params_for(path, symbol="py:nested.g"), graph_schema), "py:nested.g")
+    assert flow.label("body/0") == "def inner(b)"
+    assert flow.node("body/0")["range"]["start"] == {"line": 1, "character": 4}
+
+
 def test_find_function_needs_a_symbol_or_a_position() -> None:
     assert control_flow.find_function(cast("SymbolTable", object()), None, None) is None
 

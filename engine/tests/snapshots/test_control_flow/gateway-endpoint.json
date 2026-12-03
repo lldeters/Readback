@@ -34,7 +34,7 @@
         "file": "<fixtures>/python/cfg_cases.py",
         "start": {
           "character": 4,
-          "line": 111
+          "line": 110
         }
       },
       "selectionRange": {

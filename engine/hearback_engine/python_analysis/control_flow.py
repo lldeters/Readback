@@ -17,9 +17,11 @@ node, so each return and raise is a terminal of its own (D12). Nested functions 
 simple statements: their bodies are flowcharts of their own.
 
 **Labels and ranges** come from the source as written, never from ``ast.unparse()``, so they are
-equal on every Python version: a compound node shows its header without the colon (``for item
-in items``, ``except TimeoutError as error``), a simple statement its text, each on one line,
-with comments left out and at most MAX_LABEL characters. A node's range covers that text.
+equal on every Python version: a compound node shows its header without the colon (``for item in
+items``, ``except TimeoutError as error``), a simple statement its text, each on one line, with
+comments left out and at most MAX_LABEL characters. A node's range covers that text, from the
+'@' of the first decorator for a definition (the entry's function, a nested def or class), so
+that a cursor there selects it (D22).
 
 **Ids** are ``<function id>@<path>`` (symbols.flow_id()). The path names the node's place in the
 function's statement tree: ``entry``, ``exit`` and ``exception`` for the synthetic nodes, and
@@ -112,6 +114,7 @@ from hearback_engine.python_analysis.symbols import (
     Symbol,
     SymbolTable,
     bound_names,
+    definition_start,
     dotted,
     edge_id,
     flow_id,
@@ -449,8 +452,8 @@ class _Builder:
     def build(self) -> Flow:
         function = self.function
         start = self._start(function)
-        label, where = self._header(start, self._def_anchor(function))
-        entry = self._node("entry", ENTRY, label, where)
+        end = self._header_end(start, self._def_anchor(function))
+        entry = self._node("entry", ENTRY, self._label(start, end), self._from(function, end))
         self.nodes[entry]["selectionRange"] = name_range(self.file, self.lines, function)
         body = function.body
         first = 1 if body and _docstring(body[0]) else 0
@@ -492,11 +495,7 @@ class _Builder:
         if len(run) > 1:
             label = f"{label} (+{len(run) - 1})"
         node = self._node(
-            "block",
-            path,
-            label,
-            self._range(self._start(first), self._end(last)),
-            {"statements": len(run)},
+            "block", path, label, self._from(first, self._end(last)), {"statements": len(run)}
         )
         self._connect(ends, node)
         if any(_may_raise(statement) for statement in run):
@@ -1041,6 +1040,14 @@ class _Builder:
         lineno = node.lineno if node.end_lineno is None else node.end_lineno
         column = node.col_offset if node.end_col_offset is None else node.end_col_offset
         return self.lines.offset(lineno, self.lines.codepoint_column(lineno, column))
+
+    def _from(self, statement: ast.stmt, end: int) -> Range:
+        """The range from the start of ``statement`` to ``end``; a definition starts at the '@' of
+        its first decorator, so that a cursor there selects its node (D22)."""
+        if isinstance(statement, DEFINITION_TYPES) and statement.decorator_list:
+            start = definition_start(self.lines, statement)
+            return text_range(self.file, start, self.lines.from_offset(end))
+        return self._range(self._start(statement), end)
 
     def _range(self, start: int, end: int) -> Range:
         return text_range(
