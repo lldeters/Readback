@@ -1,18 +1,12 @@
 // Why an analysis produced no result, and what the panel's banner offers for it.
 // vscode-free: the localized texts live in editorAdapters.ts, the banner itself in the webview.
+import type { AnalysisFailureKind, FailureBanner } from '../../shared/webviewProtocol';
 import { EngineRequestFailure, type EngineStartFailureKind } from '../engineConnection';
 import type { EngineFailure } from '../engineService';
 
-/**
- * noInterpreter: no usable Python (also an interpreter that cannot run the engine). crashed: the
- * engine died during the request or its start. crashLoop: it crashed repeatedly, automatic starts
- * are paused. timeout: no answer within hearback.engine.timeoutMs. engineError: the engine
- * rejected the request or cannot run in this installation. cancelled: the request was cancelled
- * without being replaced. There is no confirmation state: background starts skip the confirmation
- * of workspace interpreters and fall back to PATH (ADR 011).
- */
-export type AnalysisFailureKind =
-  'noInterpreter' | 'crashed' | 'crashLoop' | 'timeout' | 'engineError' | 'cancelled';
+// The failure kinds and the banner are part of the webview contract and defined there once, so
+// the host cannot send a banner that the page's guard rejects.
+export type { AnalysisFailureKind, FailureBanner };
 
 export interface AnalysisFailure {
   readonly kind: AnalysisFailureKind;
@@ -43,18 +37,6 @@ export class RequestTooLargeError extends Error {
     );
     this.name = 'RequestTooLargeError';
   }
-}
-
-/**
- * What the panel shows. Every failure keeps the previous document visible under the banner
- * (the last graph stays); the webview localizes the banner by kind.
- */
-export interface FailureBanner {
-  readonly kind: AnalysisFailureKind;
-  /** rerun: request again; restartEngine: restart the engine first (clears the crash history). */
-  readonly retry: 'rerun' | 'restartEngine';
-  /** Whether the banner offers Select Interpreter… */
-  readonly selectInterpreter: boolean;
 }
 
 const START_FAILURE_KINDS: Readonly<Record<EngineStartFailureKind, AnalysisFailureKind>> = {
@@ -145,7 +127,10 @@ export function classifyFailure(error: unknown, timeoutMs?: number): AnalysisFai
   };
 }
 
-/** The banner for a failure. */
+/**
+ * The banner for a failure: what the panel shows. Every failure keeps the previous document
+ * visible under the banner (the last graph stays); the webview localizes the banner by kind.
+ */
 export function failureBanner(failure: AnalysisFailure): FailureBanner {
   return {
     kind: failure.kind,

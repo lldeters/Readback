@@ -1,5 +1,10 @@
 // Setting keys (contributed in package.json) and their normalization. Kept separate from the editor
 // adapters so pure modules can use them without loading the Python extension facade.
+import type { DiffBase } from '../shared/webviewProtocol';
+
+// The webview contract defines the diff base once; the host uses the same type.
+export type { DiffBase };
+
 export const SETTING_SECTION = 'hearback';
 export const PYTHON_PATH_KEY = 'engine.pythonPath';
 export const PYTHON_PATH_SETTING = `${SETTING_SECTION}.${PYTHON_PATH_KEY}`;
@@ -33,8 +38,6 @@ export const MAIN_BRANCH_PATTERN = '^$|^[A-Za-z0-9._][A-Za-z0-9._/-]*$';
 
 /** The settings that select the diff base; a change recomputes every repository's base. */
 export const CHANGE_SETTINGS: readonly string[] = [DIFF_BASE_SETTING, MAIN_BRANCH_SETTING];
-
-export type DiffBase = 'HEAD' | 'mergeBase';
 
 export interface ChangeSettings {
   /** HEAD: the last commit. mergeBase: the merge base of HEAD and the main branch. */

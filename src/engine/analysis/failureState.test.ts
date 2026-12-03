@@ -1,4 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import {
+  isHostToWebviewMessage,
+  type AnalysisFailureKind as WebviewFailureKind,
+  type FailureBanner as WebviewFailureBanner,
+} from '../../shared/webviewProtocol';
 import {
   EngineRequestFailure,
   EngineStartFailure,
@@ -11,6 +16,7 @@ import {
   failureBanner,
   notifiesUser,
   unavailableReason,
+  type AnalysisFailure,
   type AnalysisFailureKind,
 } from './failureState';
 
@@ -133,6 +139,29 @@ describe('failureBanner', () => {
     });
     for (const kind of ['crashed', 'timeout', 'engineError', 'cancelled'] as const) {
       expect(banner(kind)).toEqual({ kind, retry: 'rerun', selectInterpreter: false });
+    }
+  });
+
+  it('uses the types of the webview protocol, not types of its own', () => {
+    // Checked by the typecheck: a kind or a banner field that only the host knew would fail here.
+    expectTypeOf<AnalysisFailure['kind']>().toEqualTypeOf<WebviewFailureKind>();
+    expectTypeOf(failureBanner).returns.toEqualTypeOf<WebviewFailureBanner>();
+  });
+
+  it('builds only banners that the page accepts', () => {
+    // Complete at compile time: a new kind has to be listed here, and its banner has to pass the
+    // page's guard, which would otherwise drop the whole setBanner message.
+    const kinds: Readonly<Record<AnalysisFailureKind, true>> = {
+      noInterpreter: true,
+      crashed: true,
+      crashLoop: true,
+      timeout: true,
+      engineError: true,
+      cancelled: true,
+    };
+    for (const kind of Object.keys(kinds) as AnalysisFailureKind[]) {
+      const message = { type: 'setBanner', banner: failureBanner({ kind, message: '' }) };
+      expect(isHostToWebviewMessage(message), kind).toBe(true);
     }
   });
 });

@@ -88,7 +88,10 @@ export interface ViewTarget {
   readonly nodeId?: string;
 }
 
-/** hearback.diff.base */
+/**
+ * hearback.diff.base: HEAD compares with the last commit, mergeBase with the merge base of HEAD and
+ * the main branch. The host's settings (src/engine/settings.ts) use this type too.
+ */
 export type DiffBase = 'HEAD' | 'mergeBase';
 
 /** The base a document was compared with (spec 5.4). */
@@ -111,7 +114,16 @@ export const DEFAULT_WEBVIEW_SETTINGS: WebviewSettings = Object.freeze({
   defaultHops: 2,
 });
 
-/** Why an analysis gave no result (src/engine/analysis/failureState.ts). */
+/**
+ * Why an analysis gave no result; src/engine/analysis/failureState.ts classifies the failures with
+ * this type. noInterpreter: no usable Python (also an interpreter that cannot run the engine).
+ * crashed: the engine died during the request or its start. crashLoop: it crashed repeatedly,
+ * automatic starts are paused. timeout: no answer within hearback.engine.timeoutMs. engineError:
+ * the engine rejected the request or cannot run in this installation, or the request was too
+ * large to send. cancelled: the request was cancelled without being replaced. There is no
+ * confirmation state: background starts skip the confirmation of workspace interpreters and fall
+ * back to PATH (ADR 011).
+ */
 export type AnalysisFailureKind =
   'noInterpreter' | 'crashed' | 'crashLoop' | 'timeout' | 'engineError' | 'cancelled';
 
@@ -124,10 +136,13 @@ const ANALYSIS_FAILURE_KINDS: Readonly<Record<AnalysisFailureKind, true>> = {
   cancelled: true,
 };
 
-/** The failure banner; the page localizes it by kind and keeps the last graph visible below it. */
+/**
+ * The failure banner, which the host builds with failureBanner() (failureState.ts). The page
+ * localizes it by kind and keeps the last graph visible below it.
+ */
 export interface FailureBanner {
   readonly kind: AnalysisFailureKind;
-  /** rerun: request again; restartEngine: restart the engine first. */
+  /** rerun: request again; restartEngine: restart the engine first (clears the crash history). */
   readonly retry: 'rerun' | 'restartEngine';
   /** Whether the banner offers Select Interpreter… */
   readonly selectInterpreter: boolean;
