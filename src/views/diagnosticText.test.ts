@@ -9,6 +9,7 @@ import type {
   DiagnosticCode,
   GitUnavailableReason,
   NewerSyntaxFeature,
+  RulesFileInvalidReason,
   UnreadableReason,
   UnresolvedArgsByCode,
   UnresolvedReasonCode,
@@ -30,6 +31,7 @@ const {
   diagnosticText,
   gitUnavailableReasonText,
   newerSyntaxFeatureText,
+  rulesFileInvalidReasonText,
   rulesFileProblemText,
   unreadableReasonText,
   unresolvedReasonText,
@@ -263,6 +265,50 @@ describe('rulesFileProblemText', () => {
     expect(rulesFileProblemText({ reason: 'readFailed', code: 'EIO' })).toBe(
       '«The file could not be read (EIO).»',
     );
+  });
+});
+
+describe('rulesFileInvalidReasonText', () => {
+  const reasons: readonly RulesFileInvalidReason[] = Object.keys({
+    invalidJson: true,
+    schemaViolation: true,
+    duplicateRule: true,
+    unknownRule: true,
+  } satisfies Record<RulesFileInvalidReason, true>) as RulesFileInvalidReason[];
+
+  it('localizes every reason the engine gives for an invalid rules file', () => {
+    for (const reason of reasons) {
+      expectLocalized(rulesFileInvalidReasonText(reason));
+    }
+  });
+
+  it('shows the localized reason instead of the English detail', () => {
+    const english = 'rules[2].category must be one of output, logging, file.';
+    for (const reason of reasons) {
+      for (const rule of [undefined, 2]) {
+        const text = diagnosticText({
+          code: 'rules-file-invalid',
+          args: {
+            path: '/ws/rules.json',
+            detail: english,
+            reason,
+            ...(rule === undefined ? {} : { rule }),
+          },
+          message: 'English',
+        });
+        expectLocalized(text);
+        expect(text).toContain(rulesFileInvalidReasonText(reason));
+        expect(text).not.toContain(english);
+      }
+    }
+    // Without a reason, as from the host, the detail is shown as it is.
+    expect(
+      diagnosticText({
+        code: 'rules-file-invalid',
+        args: { path: '/ws/rules.json', detail: 'Die Datei existiert nicht.' },
+        message: 'English',
+      }),
+    ).toContain('Die Datei existiert nicht.');
   });
 });
 

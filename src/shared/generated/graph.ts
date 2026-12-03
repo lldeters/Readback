@@ -364,6 +364,14 @@ export type NewerSyntaxFeature =
   | 'lazy-imports'
   | 'comprehension-unpacking';
 /**
+ * Why the engine rejected the side-effect rules file; the built-in rules still apply. invalidJson: the text is not JSON. schemaViolation: the file does not match shared/side-effect-rules.schema.json (with rule when the problem lies in one rule). duplicateRule: a rule has the id of an earlier rule or of a built-in rule (with rule). unknownRule: disable names an id that no built-in rule has.
+ *
+ * This interface was referenced by `GraphDocument`'s JSON-Schema
+ * via the `definition` "RulesFileInvalidReason".
+ */
+export type RulesFileInvalidReason =
+  'invalidJson' | 'schemaViolation' | 'duplicateRule' | 'unknownRule';
+/**
  * Why the engine could not read a file. notRegular: not a regular file, e.g. a directory, a FIFO or a device. notFound: the file does not exist. accessDenied: the file may not be read. decodeFailed: its bytes do not decode in the file's encoding (PEP 263). readFailed: another file system error.
  *
  * This interface was referenced by `GraphDocument`'s JSON-Schema
@@ -1200,7 +1208,7 @@ export interface ImportCycleArgs {
   kind: CycleKind;
 }
 /**
- * Args of rules-file-invalid.
+ * Args of rules-file-invalid. The engine sets reason for every problem with the file's contents, which the UI localizes; the host's own problems with reading the file carry no reason and a detail in the display language.
  *
  * This interface was referenced by `GraphDocument`'s JSON-Schema
  * via the `definition` "RulesFileInvalidArgs".
@@ -1211,9 +1219,10 @@ export interface RulesFileInvalidArgs {
    */
   path: string;
   /**
-   * What is wrong, in English and without the file's contents.
+   * What is wrong, without the file's contents: where in the file and which rule of the schema, for the log and as the fallback. English when the engine reports it.
    */
   detail: string;
+  reason?: RulesFileInvalidReason;
   /**
    * The index of the rule at fault in rules, when one rule is.
    */

@@ -37,6 +37,15 @@ interface Table {
 
 const HOST = 'src/views/diagnosticText.ts';
 const noArgs = (): readonly string[] => [];
+const HOST_RULES_FILE_PROBLEMS = [
+  'accessDenied',
+  'needsFolder',
+  'notFound',
+  'notRegular',
+  'notUtf8',
+  'readFailed',
+  'tooLarge',
+];
 
 // WP20 adds the webview's tables (webview/src/l10n/*.ts, with l10n.t from @vscode/l10n) here.
 const TABLES: readonly Table[] = [
@@ -83,16 +92,16 @@ const TABLES: readonly Table[] = [
     // src/engine/analysis/rulesFile.ts, not a schema enum): the detail of rules-file-invalid.
     file: HOST,
     variable: 'RULES_FILE_PROBLEMS',
-    codes: [
-      'accessDenied',
-      'needsFolder',
-      'notFound',
-      'notRegular',
-      'notUtf8',
-      'readFailed',
-      'tooLarge',
-    ],
+    codes: HOST_RULES_FILE_PROBLEMS,
     args: (code) => ({ tooLarge: ['limit'], readFailed: ['code'] })[code] ?? [],
+  },
+  {
+    // The problems the engine finds in the rules file's contents: args.reason of
+    // rules-file-invalid, which replaces the English detail.
+    file: HOST,
+    variable: 'RULES_FILE_INVALID_REASONS',
+    codes: enumOf('RulesFileInvalidReason'),
+    args: noArgs,
   },
 ];
 
@@ -171,6 +180,17 @@ function readTable(file: string, variable: string): Entry[] {
 
 const english = asRecord(readJson('l10n/bundle.l10n.json'));
 const german = asRecord(readJson('l10n/bundle.l10n.de.json'));
+
+describe('the reasons of rules-file-invalid', () => {
+  it('keep the problems of reading the file apart from those of its contents', () => {
+    // Both sets end up in the detail of one diagnostic code, so a reason must name one problem.
+    const engine = enumOf('RulesFileInvalidReason');
+    expect(engine.filter((reason) => HOST_RULES_FILE_PROBLEMS.includes(reason))).toEqual([]);
+    for (const reason of [...engine, ...HOST_RULES_FILE_PROBLEMS]) {
+      expect(reason).toMatch(/^[a-z][A-Za-z0-9]*$/);
+    }
+  });
+});
 
 describe('localization tables of engine codes', () => {
   for (const table of TABLES) {

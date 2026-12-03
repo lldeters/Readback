@@ -201,6 +201,7 @@ NewerSyntaxFeature = Literal[
     "comprehension-unpacking",
 ]
 UnreadableReason = Literal["notRegular", "notFound", "accessDenied", "decodeFailed", "readFailed"]
+RulesFileInvalidReason = Literal["invalidJson", "schemaViolation", "duplicateRule", "unknownRule"]
 GitUnavailableReason = Literal[
     "untrusted", "extensionDisabled", "gitDisabled", "gitMissing", "noRepository", "notOpened"
 ]
@@ -276,6 +277,8 @@ class _RulesFileInvalidArgsRequired(TypedDict):
 
 
 class RulesFileInvalidArgs(_RulesFileInvalidArgsRequired, total=False):
+    # Set by the engine; the host's problems with reading the file have none.
+    reason: RulesFileInvalidReason
     rule: int
 
 

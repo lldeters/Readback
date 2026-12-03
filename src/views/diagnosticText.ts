@@ -13,6 +13,7 @@ import type {
   DiagnosticArgsByCode,
   GitUnavailableReason,
   NewerSyntaxFeature,
+  RulesFileInvalidReason,
   UnreadableReason,
   UnresolvedArgsByCode,
   UnresolvedProps,
@@ -72,6 +73,20 @@ const RULES_FILE_PROBLEMS: {
     code === undefined
       ? vscode.l10n.t('The file could not be read.')
       : vscode.l10n.t('The file could not be read ({code}).', { code }),
+};
+
+/**
+ * Why the engine rejected the contents of the side-effect rules file (RulesFileInvalidReason): the
+ * detail of its rules-file-invalid diagnostic, a sentence in the style of RULES_FILE_PROBLEMS. The
+ * two sets of reasons are disjoint (test/repo/l10nCodes.test.ts); the engine's English detail,
+ * which says where in the file the problem lies, stays for the log and the fallback.
+ */
+const RULES_FILE_INVALID_REASONS: Readonly<Record<RulesFileInvalidReason, () => string>> = {
+  invalidJson: () => vscode.l10n.t('It is not valid JSON.'),
+  schemaViolation: () => vscode.l10n.t('It does not match the schema of side-effect rules files.'),
+  duplicateRule: () =>
+    vscode.l10n.t('Its id is already the id of another rule or a built-in rule.'),
+  unknownRule: () => vscode.l10n.t('Its disable list names an id that no built-in rule has.'),
 };
 
 /** A value that the schema requires for the args' reason; without it the English text is shown. */
@@ -146,8 +161,11 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
   'duplicate-definition': ({ name }) =>
     vscode.l10n.t('{name} is defined more than once in the same scope.', { name }),
   'import-cycle': (args) => IMPORT_CYCLES[args.kind](args),
-  'rules-file-invalid': ({ path, detail, rule }) =>
-    rule === undefined
+  'rules-file-invalid': ({ path, detail: english, reason, rule }) => {
+    // The engine's reasons are localized here; the host's own problems come with a localized
+    // detail and no reason.
+    const detail = reason === undefined ? english : RULES_FILE_INVALID_REASONS[reason]();
+    return rule === undefined
       ? vscode.l10n.t(
           'The side-effect rules file {path} cannot be used: {detail} The built-in rules still apply.',
           { path, detail },
@@ -155,7 +173,8 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
       : vscode.l10n.t(
           'Rule {rule} of the side-effect rules file {path} is invalid: {detail} The built-in rules still apply.',
           { rule, path, detail },
-        ),
+        );
+  },
   'graph-truncated': ({ limit }) =>
     vscode.l10n.t('The graph was cut off at {limit} nodes.', { limit }),
   'file-too-large': ({ size, limit }) =>
@@ -302,6 +321,11 @@ export function gitUnavailableReasonText(reason: GitUnavailableReason): string {
  */
 export function baseUnavailableText(args: BaseUnavailableArgs): string {
   return BASE_UNAVAILABLE_REASONS[args.reason](args);
+}
+
+/** Why the engine rejected the rules file's contents, in the display language. */
+export function rulesFileInvalidReasonText(reason: RulesFileInvalidReason): string {
+  return RULES_FILE_INVALID_REASONS[reason]();
 }
 
 /** The detail of a rules-file problem the host found, in the display language. */

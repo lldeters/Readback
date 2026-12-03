@@ -894,7 +894,7 @@
     },
     "RulesFileInvalidArgs": {
       "title": "RulesFileInvalidArgs",
-      "description": "Args of rules-file-invalid.",
+      "description": "Args of rules-file-invalid. The engine sets reason for every problem with the file's contents, which the UI localizes; the host's own problems with reading the file carry no reason and a detail in the display language.",
       "type": "object",
       "additionalProperties": false,
       "required": ["path", "detail"],
@@ -905,9 +905,10 @@
           "minLength": 1
         },
         "detail": {
-          "description": "What is wrong, in English and without the file's contents.",
+          "description": "What is wrong, without the file's contents: where in the file and which rule of the schema, for the log and as the fallback. English when the engine reports it.",
           "type": "string"
         },
+        "reason": { "$ref": "#/$defs/RulesFileInvalidReason" },
         "rule": {
           "description": "The index of the rule at fault in rules, when one rule is.",
           "type": "integer",
@@ -1241,6 +1242,12 @@
       "description": "Why the engine could not read a file. notRegular: not a regular file, e.g. a directory, a FIFO or a device. notFound: the file does not exist. accessDenied: the file may not be read. decodeFailed: its bytes do not decode in the file's encoding (PEP 263). readFailed: another file system error.",
       "type": "string",
       "enum": ["notRegular", "notFound", "accessDenied", "decodeFailed", "readFailed"]
+    },
+    "RulesFileInvalidReason": {
+      "title": "RulesFileInvalidReason",
+      "description": "Why the engine rejected the side-effect rules file; the built-in rules still apply. invalidJson: the text is not JSON. schemaViolation: the file does not match shared/side-effect-rules.schema.json (with rule when the problem lies in one rule). duplicateRule: a rule has the id of an earlier rule or of a built-in rule (with rule). unknownRule: disable names an id that no built-in rule has.",
+      "type": "string",
+      "enum": ["invalidJson", "schemaViolation", "duplicateRule", "unknownRule"]
     },
     "GitUnavailableReason": {
       "title": "GitUnavailableReason",
