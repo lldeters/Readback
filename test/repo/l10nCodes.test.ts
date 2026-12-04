@@ -36,6 +36,12 @@ interface Table {
 }
 
 const HOST = 'src/views/diagnosticText.ts';
+const HOST_SIDE_EFFECT_RULES = 'src/views/sideEffectRuleText.ts';
+const WEBVIEW_SIDE_EFFECT_RULES = 'webview/src/l10n/sideEffectRules.ts';
+/** The ids of the built-in side-effect rules and detectors (WP05's snapshot). */
+const BUILTIN_RULE_IDS = [
+  ...(readJson('engine/tests/snapshots/rules/builtin-rule-ids.json') as string[]),
+].sort();
 const WEBVIEW_DIAGNOSTICS = 'webview/src/l10n/diagnostics.ts';
 const WEBVIEW_UNRESOLVED = 'webview/src/l10n/unresolvedReasons.ts';
 const WEBVIEW_FACTS = 'webview/src/l10n/facts.ts';
@@ -174,11 +180,17 @@ const TABLES: readonly Table[] = [
   { file: WEBVIEW_FACTS, variable: 'STATE_ACCESSES', codes: enumOf('StateAccess'), args: noArgs },
   // The names of the edge kinds on the toggles (WP21).
   { file: WEBVIEW_ARIA, variable: 'EDGE_KINDS', codes: enumOf('EdgeKind'), args: noArgs },
-  // The built-in side-effect rules and detectors (WP05's snapshot of their ids).
+  // The built-in side-effect rules and detectors, on both sides (P1-011).
   {
-    file: 'webview/src/l10n/sideEffectRules.ts',
+    file: HOST_SIDE_EFFECT_RULES,
     variable: 'SIDE_EFFECT_RULES',
-    codes: [...(readJson('engine/tests/snapshots/rules/builtin-rule-ids.json') as string[])].sort(),
+    codes: BUILTIN_RULE_IDS,
+    args: noArgs,
+  },
+  {
+    file: WEBVIEW_SIDE_EFFECT_RULES,
+    variable: 'SIDE_EFFECT_RULES',
+    codes: BUILTIN_RULE_IDS,
     args: noArgs,
   },
 ];
@@ -267,6 +279,21 @@ describe('the reasons of rules-file-invalid', () => {
     for (const reason of [...engine, ...HOST_RULES_FILE_PROBLEMS]) {
       expect(reason).toMatch(/^[a-z][A-Za-z0-9]*$/);
     }
+  });
+});
+
+describe('the texts of the built-in side-effect rules', () => {
+  it('read the same on the host and in the webview', () => {
+    const texts = (file: string) =>
+      Object.fromEntries(
+        readTable(file, 'SIDE_EFFECT_RULES').map((entry) => [
+          entry.code,
+          entry.messages.map((message) => message.text),
+        ]),
+      );
+    const host = texts(HOST_SIDE_EFFECT_RULES);
+    expect(Object.keys(host).sort()).toEqual(BUILTIN_RULE_IDS);
+    expect(host).toEqual(texts(WEBVIEW_SIDE_EFFECT_RULES));
   });
 });
 

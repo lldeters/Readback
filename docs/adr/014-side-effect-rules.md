@@ -45,8 +45,8 @@ manifest maps `hearback-rules.json` and `*.hearback-rules.json` to it through `j
   order). Three side effects that no call names are found by detectors in code, which have ids
   like rules and can be disabled the same way: `global-state.global-assignment`,
   `global-state.module-mutation` and `argument-mutation.parameter`.
-  `engine/tests/snapshots/rules/builtin-rule-ids.json` lists all 28 ids, sorted; the webview's
-  texts must cover it.
+  `engine/tests/snapshots/rules/builtin-rule-ids.json` lists all 28 ids, sorted; the texts of the
+  webview and the host must cover it.
 
 ### Reading a rules file
 
@@ -202,7 +202,8 @@ To be reported to the owner for confirmation (the decisions step of milestone 4)
 ## Consequences
 
 - One rules format serves the engine, the editor's validation and the UI; adding a built-in rule
-  changes `builtin-rule-ids.json`, and the webview test then asks for its texts.
+  changes `builtin-rule-ids.json`, and `test/repo/l10nCodes.test.ts` then asks for its texts on
+  both sides.
 - A broken rules file never silently disables built-in rules, and its diagnostic names the place
   without exposing the file's contents.
 - The call graph (WP06) builds its `raises` and `catches` edges and their placeholders from

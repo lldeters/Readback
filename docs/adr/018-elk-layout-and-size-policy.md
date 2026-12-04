@@ -323,8 +323,10 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
 - The webview's table of the built-in side-effect rule ids (`webview/src/l10n/sideEffectRules.ts`)
   followed once WP05 wrote `builtin-rule-ids.json`: the integration of milestone 3 added it with
   English and German texts, `test/repo/l10nCodes.test.ts` compares it with that file, and a
-  side-effect badge without a detail shows the rule's text. The host has no such table yet,
-  because nothing on the host shows side effects.
+  side-effect badge without a detail shows the rule's text. The host's table
+  (`src/views/sideEffectRuleText.ts`) followed in the decisions step of milestone 4 with the same
+  wording, which the same test compares; nothing on the host shows side effects before the
+  sidebar (WP19).
 
 **Refinements of the class anatomy view (WP21)**, confirmed by the owner on 2026-12-04:
 
