@@ -24,7 +24,7 @@ export const SECTION_TITLE_HEIGHT = 20;
 export const ROW_HEIGHT = 20;
 export const CARD_PADDING_BOTTOM = 8;
 export const CARD_MIN_WIDTH = 160;
-export const CARD_MAX_WIDTH = 360;
+export const CARD_MAX_WIDTH = 480;
 /** Indentation per nesting level of a function nested in a method. */
 export const ROW_INDENT = 12;
 /** Horizontal padding of rows and header lines, on each side. */

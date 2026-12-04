@@ -295,7 +295,8 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   card's state, and the count stays a plain sum per card. A function nested in a method follows
   it, indented; a nested class gets a card of its own. A collapsed card shows its header and one
   summary row and has no ports. Heights: title 28, bases and decorators 20 each, section title 20,
-  row 20 (WP21), bottom padding 8; widths 160 to 360.
+  row 20 (WP21), bottom padding 8; widths 160 to 480 (360 until the owner's decision of
+  2026-12-04, below).
 - An edge from a row to itself (a recursive method) stays out of ELK, which routes a loop on one
   fixed port as a point; the view draws it at the handle.
 - Control flow: back edges (`FlowEdgeProps.back`) reach ELK reversed, as the schema asks, and
@@ -330,8 +331,11 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   places or the class an inherited member comes from; the badges) and the card geometry, and both
   the builder and `ClassCard` use it. The flat 72 px of room beside a row's text becomes 40 px
   (padding, change slot, icon) plus the measured note and badges; the header gets 40 px plus the
-  context marker and the change notes. Rows longer than the 360 px maximum end in an ellipsis and
-  show their full text as a tooltip. `theme.test.ts` checks that the CSS sizes equal the constants.
+  context marker and the change notes. Rows longer than the 480 px maximum (`CARD_MAX_WIDTH`) end
+  in an ellipsis and show their full text as a tooltip. `theme.test.ts` checks that the CSS sizes
+  equal the constants. The maximum was 360 px; the owner raised it to 480 px on 2026-12-04, because
+  360 px cut four rows of the RetryingClient fixture (480 px cuts two in Chromium). Flat boxes and
+  control-flow boxes keep their 360 px.
 - Cards have two handles of their own without an id, listed first: a source on the top border and a
   target on the bottom border, for edges that end at a card (inheritance, edges into a collapsed
   card). React Flow takes the first handle of the right type when an edge names none and reports
