@@ -39,6 +39,7 @@ import {
 import {
   changesSinceCommit,
   changesSinceHead,
+  hidesCopies,
   repositoryPath,
   type ChangeEntry,
   type FileChange,
@@ -1092,7 +1093,29 @@ export class ChangeTracker {
     }
     const diff = await tracked.repository.diffBetween(revision, commit);
     tracked.commits = { key, diff };
+    await this.warnAboutCopies(tracked);
     return diff;
+  }
+
+  /**
+   * Logs once per merge base and HEAD commit when the repository's diff.renames makes git report
+   * copies, which diffBetween leaves out (hidesCopies()): a file copied since the merge base then
+   * shows no change against it. getConfig reads the repository's own configuration only (git
+   * config --local), so a global diff.renames goes unnoticed (ADR 016).
+   */
+  private async warnAboutCopies(tracked: Tracked): Promise<void> {
+    let renames: string;
+    try {
+      renames = await tracked.repository.getConfig('diff.renames');
+    } catch {
+      return;
+    }
+    if (hidesCopies(renames)) {
+      this.log.warn(
+        `diff.renames is '${renames.trim()}' in ${tracked.root}: Git leaves out the files copied ` +
+          'since the merge base, so they show no change against it.',
+      );
+    }
   }
 
   /**

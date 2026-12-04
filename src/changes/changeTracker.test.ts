@@ -401,23 +401,26 @@ describe('snapshots', () => {
     settings.set('/repo', { base: 'mergeBase', mainBranch: '' });
     await settle(tracker);
     const count = (prefix: string) => repo.calls.filter((call) => call.startsWith(prefix)).length;
-    expect([count('config'), count('merge-base'), count('diffBetween')]).toEqual([1, 1, 1]);
+    // config branch.<HEAD>.vscode-merge-base for the base, config diff.renames for the commits.
+    expect([count('config branch'), count('merge-base'), count('diffBetween')]).toEqual([1, 1, 1]);
+    expect(count('config diff.renames')).toBe(1);
     // Every git status recomputes the changes, but neither the base nor the commits' changes.
     for (let index = 0; index < 3; index++) {
       repo.state.workingTreeChanges = [change(Status.MODIFIED, `/repo/m${String(index)}.py`)];
       repo.changed();
       await settle(tracker);
     }
-    expect([count('config'), count('merge-base'), count('diffBetween')]).toEqual([1, 1, 1]);
+    expect([count('config branch'), count('merge-base'), count('diffBetween')]).toEqual([1, 1, 1]);
+    expect(count('config diff.renames')).toBe(1);
     expect(tracker.state().repositories[0]?.changes.map(({ path }) => path)).toEqual(['m2.py']);
     // A commit moves HEAD: the base is resolved again.
     repo.head('3'.repeat(40));
     repo.changed();
     await settle(tracker);
-    expect([count('config'), count('merge-base')]).toEqual([2, 2]);
+    expect([count('config branch'), count('merge-base')]).toEqual([2, 2]);
     tracker.refresh();
     await settle(tracker);
-    expect([count('config'), count('merge-base')]).toEqual([3, 3]);
+    expect([count('config branch'), count('merge-base')]).toEqual([3, 3]);
   });
 
   it('keeps a base problem until HEAD, the settings or a refresh change it', async () => {
@@ -501,6 +504,34 @@ describe('snapshots', () => {
     api.close(second);
     expect(events()).toBe(before + 1);
     expect(tracker.state().repositories.map(({ root }) => root)).toEqual(['/first']);
+  });
+
+  it('logs that copies are left out when diff.renames reports them', async () => {
+    const repo = repository();
+    repo.mergeBases.set('main', MERGE_BASE);
+    repo.diff = [change(Status.MODIFIED, '/repo/a.py')];
+    repo.config.set('diff.renames', 'copies');
+    const warnings: string[] = [];
+    const { tracker, settings } = setup({
+      repositories: [repo],
+      ports: { log: { ...nullLogger, warn: (message) => warnings.push(message) } },
+    });
+    settings.set('/repo', { base: 'mergeBase', mainBranch: 'main' });
+    await settle(tracker);
+    expect(warnings).toEqual([
+      "diff.renames is 'copies' in /repo: Git leaves out the files copied since the merge base, " +
+        'so they show no change against it.',
+    ]);
+    expect(tracker.state().repositories[0]?.changes.map(({ path }) => path)).toEqual(['a.py']);
+    // Once per merge base and HEAD commit: a git status reads the cached commits' changes.
+    repo.changed();
+    await settle(tracker);
+    expect(warnings).toHaveLength(1);
+    // Against HEAD the commits play no part.
+    settings.set('/repo', { base: 'HEAD', mainBranch: '' });
+    tracker.refresh();
+    await settle(tracker);
+    expect(warnings).toHaveLength(1);
   });
 
   it('keeps the last snapshot when Git fails and tries again on the next change', async () => {

@@ -265,6 +265,9 @@ To be reported to the owner for confirmation:
   most 15 s each and report the rest as `changes-partial` (the plan's code for bases the host
   left out), so 500 such files need three requests. A call graph still loads the base version of
   every candidate caller's module per request, about twice the plain view's cost.
+- **Copies under `diff.renames=copies`** are a logged limit of D07's `diffBetween`, read through
+  the allowed `getConfig`; the review asked for `changes-partial`, which needs a way in the
+  contract to say that unknown files may have changed (see Consequences).
 - **The end of a deleted edge** that still exists has its ranges in the working text, not the
   base revision's (`Range.revision` stays on ghosts and base-only evidence, as the schema says);
   its props remain the base document's view of it, with their ranges in the base revision.
@@ -296,6 +299,13 @@ To be reported to the owner for confirmation:
   unavailable in Restricted Mode.
 - With `git.untrackedChanges` set to `hidden`, untracked files are in no group and show no change;
   above `git.statusLimit` the groups are incomplete. Neither is detected in 0.1.0.
+- With `diff.renames` set to `copies` (or `copy`), git reports a file copied on the branch as C,
+  which `diffBetween` filters out (`--diff-filter=ADMR`): the copy is in neither the commits'
+  changes nor the state groups and shows no change against the merge base, which lacks it. The
+  tracker reads `diff.renames` with `getConfig` once per merge base and HEAD commit and logs a
+  warning (`hidesCopies()`); `getConfig` reads the repository's own configuration only (`git
+config --local`), so a global setting goes unnoticed. The views show no `changes-partial` for
+  it, because the contract has no way to say "unknown files"; that would be a later decision.
 - None of Hearback's calls writes `.git/index` any more: the 'changes' label touches a file
   without changing it and checks that a snapshot against the merge base leaves `.git/index` alone
   (`test/changes/mergeBase.test.ts`), so the end-to-end no-writes proof (WP26) can include it.

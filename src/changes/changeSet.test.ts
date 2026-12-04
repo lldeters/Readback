@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   changesSinceCommit,
   changesSinceHead,
+  hidesCopies,
   repositoryPath,
   type StatusGroups,
 } from './changeSet';
@@ -245,6 +246,24 @@ describe('changesSinceCommit', () => {
     since(diff, parts).map(({ path, kind, basePath }) =>
       basePath === undefined ? `${path} ${kind}` : `${path} ${kind} from ${basePath}`,
     );
+
+  it('cannot see a copy, which diffBetween leaves out (diff.renames = copies)', () => {
+    // a.py copied to b.py on the branch and both edited: git diff --diff-filter=ADMR lists
+    // "M a.py" and "A b.py", but with diff.renames = copies only "M a.py" (b.py is C, filtered),
+    // so b.py shows no change against the merge base, which lacks it (ADR 016).
+    expect(
+      summary([change(Status.MODIFIED, 'a.py'), change(Status.INDEX_ADDED, 'b.py')], {}),
+    ).toEqual(['a.py modified', 'b.py added']);
+    expect(summary([change(Status.MODIFIED, 'a.py')], {})).toEqual(['a.py modified']);
+    expect(['copies', 'copy', ' Copies\n'].map(hidesCopies)).toEqual([true, true, true]);
+    expect(['', 'true', 'false', 'renames', '1'].map(hidesCopies)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
 
   it('keeps the commits’ changes where the working tree leaves the files alone', () => {
     const changes = since(

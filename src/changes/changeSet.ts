@@ -272,6 +272,16 @@ function headChanges(
   return classified;
 }
 
+/**
+ * Whether a value of git's diff.renames makes git report copies (status C): diffBetween filters
+ * them out, so a file copied since the merge base is missing from the commits' changes and shows
+ * no change against it (ADR 016).
+ */
+export function hidesCopies(renames: string): boolean {
+  const value = renames.trim().toLowerCase();
+  return value === 'copies' || value === 'copy';
+}
+
 /** What the commits between the merge base and HEAD did to one path of HEAD. */
 interface CommitChange {
   readonly kind: 'added' | 'modified' | 'renamed';
@@ -323,7 +333,8 @@ export function changesSinceCommit(
         renamedAway.add(key(change.originalUri.fsPath));
         break;
       default:
-        // diffBetween lists only A, M, D and R (git diff --diff-filter=ADMR).
+        // diffBetween lists only A, M, D and R (git diff --diff-filter=ADMR): a copy (C, with
+        // diff.renames set to copies) is missing (hidesCopies()).
         break;
     }
   }
