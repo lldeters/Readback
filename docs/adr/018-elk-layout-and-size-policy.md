@@ -670,6 +670,11 @@ confirmation:
   `setState` in the page, in VS Code 1.149 (stable) under xvfb, saves of 173,000 to 520,000
   characters (one to three cached layouts) took 1.1 to 3.2 ms, at most every 500 ms. The layout
   cache stays in `setState`.
+- The save at hiding does not reach VS Code: hidden behind an editor right after a change, the new
+  page (VS Code 1.149) had neither the filters nor the viewport of that change. A change made
+  within 1.5 s before the panel is hidden (the 500 ms interval and the 1 s idle timeout) is
+  therefore lost; `viewState.test.ts` waits 3 s before hiding. Saving changes of the view state
+  sooner than the layout cache would narrow that window; it is left as described above.
 - Live regions: one polite status for the layout ("N nodes and M edges shown") and one for
   announcements (the number of matches, the focus mode turned on or off, a hidden match).
 - A layout that reaches the 10 s timeout gives the `tooLarge` state, which suggests a lower
