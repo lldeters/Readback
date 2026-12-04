@@ -495,6 +495,12 @@ Call graph and workspace index (milestone 3), to be reported to the owner for co
   by id, and a docstring or formatting edit changes no id.
 - The host's definition scanner (CodeLens, Quick Picks) has to fold and anchor definitions the way
   this record describes; its tests compare it with the engine's symbols.
+- The host's scanner differs from the engine in two known cases (WP15, milestone 3, to be reported
+  to the owner for confirmation): a relative import that the engine cannot resolve (in a top-level
+  module, or beyond the top-level package) still binds its names in the scanner, so `@property` or
+  `@overload` imported that way gives a method instead of a property, and an overload is not
+  folded; and a file with a syntax error still yields the scanner's definitions (by design, for
+  CodeLenses), where the engine has none.
 - A broken or unreadable file still yields its module node and a diagnostic, never an internal
   error.
 - Known limits: a function or class in a package's `__init__.py` with the name of a submodule
