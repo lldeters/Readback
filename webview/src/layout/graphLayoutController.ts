@@ -14,6 +14,7 @@ import type {
 import { deriveGraph, type DerivedGraph } from '../graph/derive';
 import { buildLayoutInput } from '../graph/elk/buildLayoutInput';
 import type { LayoutInput } from '../graph/elk/layoutModel';
+import { estimateLayoutCost, layoutVariantFor } from '../graph/elk/options';
 import { estimateTextWidth, type MeasureText } from '../graph/measure';
 import {
   hopsOf,
@@ -107,6 +108,17 @@ export function afterNextPaint(callback: () => void): void {
   } else {
     setTimeout(callback, 0);
   }
+}
+
+/**
+ * Whether a layout that ran into the timeout failed for the graph's size: one above the limits of
+ * the fast variant, or a document the engine cut at its cap (meta.truncated). The page then says
+ * the graph is too large and suggests a lower maxNodes instead of showing a generic failure.
+ */
+export function isLarge(document: GraphDocument, input: LayoutInput): boolean {
+  return (
+    document.meta.truncated === true || layoutVariantFor(estimateLayoutCost(input.graph)) === 'fast'
+  );
 }
 
 export class GraphLayoutController {
@@ -233,7 +245,8 @@ export class GraphLayoutController {
             this.failed(
               document,
               `The layout failed: ${outcome.message}`,
-              outcome.reason === 'tooLarge',
+              outcome.reason === 'tooLarge' ||
+                (outcome.reason === 'timeout' && isLarge(document, built.input)),
             );
           }
           return;

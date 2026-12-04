@@ -210,6 +210,36 @@ describe('GraphLayoutController', () => {
     ]);
   });
 
+  it("marks a timeout of a graph above the fast variant's limits as too large", async () => {
+    const nodes = Array.from({ length: 101 }, (_, index) => ({
+      id: `py:m.f${String(index)}`,
+      kind: 'function' as const,
+      label: `f${String(index)}`,
+    }));
+    const large: GraphDocument = { ...DOCUMENT, nodes, edges: [], focus: 'py:m.f0' };
+    const { controller, reports, snapshots, pending } = setup();
+    controller.show(graphMessage(large), 0);
+    pending[0]?.resolve({
+      status: 'failed',
+      reason: 'timeout',
+      message: 'The layout did not finish within 10000 ms.',
+    });
+    await settle();
+    expect(snapshots.at(-1)).toEqual({ status: 'failed', document: large, reason: 'tooLarge' });
+    expect(reports).toEqual([
+      { type: 'error', message: 'The layout failed: The layout did not finish within 10000 ms.' },
+    ]);
+  });
+
+  it('marks a timeout of a document the engine cut as too large', async () => {
+    const cut: GraphDocument = { ...DOCUMENT, meta: { ...DOCUMENT.meta, truncated: true } };
+    const { controller, snapshots, pending } = setup();
+    controller.show(graphMessage(cut), 0);
+    pending[0]?.resolve({ status: 'failed', reason: 'timeout', message: 'timeout' });
+    await settle();
+    expect(snapshots.at(-1)).toEqual({ status: 'failed', document: cut, reason: 'tooLarge' });
+  });
+
   it('marks a graph too large for ELK and reports it', async () => {
     const { controller, reports, snapshots, pending } = setup();
     controller.show(graphMessage(), 0);
