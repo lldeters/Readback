@@ -209,6 +209,10 @@ function nodeOf(box: BoxModel, position: XYPosition, size: Placed | undefined): 
     position,
     width,
     height,
+    // The size is known, so React Flow needs no measurement before it fits the view: without it, a
+    // new layout whose boxes mostly keep their size would be fitted to the few that changed, the
+    // only ones its ResizeObserver reports.
+    measured: { width, height },
     ...(box.parent === undefined ? {} : { parentId: box.parent }),
     draggable: false,
     connectable: false,

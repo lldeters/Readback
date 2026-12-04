@@ -329,6 +329,20 @@ describe('class anatomy', () => {
     expect(flow.edges.find((candidate) => candidate.id === loop?.id)?.data?.points).toEqual([]);
   });
 
+  it('gives React Flow the size of every box, so that it fits a new layout to all of them', async () => {
+    // React Flow takes a controlled node's size from `measured` only, and after a new layout its
+    // ResizeObserver reports just the boxes whose size changed: without it, fitView would zoom in
+    // on those.
+    const input = build(anatomyDocument());
+    const laidOut = await layOut(input);
+    const flow = toReactFlow(input, laidOut);
+    expect(flow.nodes.length).toBe(input.boxes.length);
+    for (const shown of flow.nodes) {
+      expect(shown.width).toBeGreaterThan(0);
+      expect(shown.measured).toEqual({ width: shown.width, height: shown.height });
+    }
+  });
+
   it('builds the same input for the same document and state', () => {
     const first = build(anatomyDocument());
     const second = build(anatomyDocument());
