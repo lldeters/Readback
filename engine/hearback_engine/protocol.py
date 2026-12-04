@@ -279,6 +279,7 @@ class Method:
     PING = "engine/ping"
     SHUTDOWN = "engine/shutdown"
     CLASS_ANATOMY = "python/classAnatomy"
+    CALL_GRAPH = "python/callGraph"
     INDEX_FILES = "python/indexFiles"
     EXIT = "engine/exit"
     SET_LOG_LEVEL = "engine/setLogLevel"

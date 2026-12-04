@@ -1,0 +1,797 @@
+"""python/callGraph (P1-019, P1-022, P1-034, P1-067 to P1-069, P1-072, P1-073, P1-136 to P1-140,
+P1-149, P1-150, ADR 013).
+
+ws_calls/ is the multi-file fixture: app.py calls shop.orders.place_order through the package's
+re-export, which calls into shop.pricing and shop.client through every import form, and
+shop/orders.py holds the calls without a target. Lines are zero-based.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+from pathlib import Path
+from typing import Any, Final
+
+import pytest
+import support
+
+from hearback_engine.analysis import Job, Session
+from hearback_engine.graph import Edge, GraphDocument, Node
+from hearback_engine.python_analysis import call_graph, class_anatomy
+from hearback_engine.rpc import CancelToken, RequestCancelledError, RequestContext
+
+PYTHON: Final = support.FIXTURES_DIR / "python"
+WS_CALLS: Final = PYTHON / "ws_calls"
+WS_IMPORTS: Final = PYTHON / "ws_imports"
+TOP_LEVEL: Final = sorted(str(path) for path in PYTHON.glob("*.py"))
+CLIENT: Final = "py:retrying_client.RetryingClient"
+TOTAL: Final = "py:shop.pricing.total"
+SUBTOTAL: Final = "py:shop.pricing.subtotal"
+PRICE: Final = "py:shop.pricing._price"
+PLACE: Final = "py:shop.orders.place_order"
+REPORT: Final = "py:app.report"
+MAIN: Final = "py:app.main"
+VALUE_ERROR: Final = "py:builtins.ValueError"
+
+
+def files_of(root: Path) -> list[str]:
+    return sorted(str(path) for path in root.rglob("*.py"))
+
+
+def graph(
+    root: Path,
+    relative: str,
+    *,
+    job: Job | None = None,
+    files: list[str] | None = None,
+    **params: Any,
+) -> GraphDocument:
+    request: Any = {
+        "source": {"file": str(root / relative)},
+        "hops": 1,
+        "direction": "outgoing",
+        "workspace": {"root": str(root), "files": files_of(root) if files is None else files},
+        "options": {"useJedi": False},
+    }
+    request.update(params)
+    return call_graph.analyze(request, job or support.analysis_job("python/callGraph"))
+
+
+def calls(
+    symbol: str, *, hops: int = 1, direction: str = "outgoing", **params: Any
+) -> GraphDocument:
+    source = symbol.removeprefix("py:").rsplit(".", 1)[0].replace(".", "/")
+    if not (WS_CALLS / f"{source}.py").is_file():
+        source = source.rsplit("/", 1)[0]
+    return graph(WS_CALLS, f"{source}.py", symbol=symbol, hops=hops, direction=direction, **params)
+
+
+def ids(document: GraphDocument, *kinds: str) -> set[str]:
+    return {node["id"] for node in document["nodes"] if not kinds or node["kind"] in kinds}
+
+
+def node(document: GraphDocument, node_id: str) -> Node:
+    found = [item for item in document["nodes"] if item["id"] == node_id]
+    assert len(found) == 1, (node_id, sorted(ids(document)))
+    return found[0]
+
+
+def props(document: GraphDocument, node_id: str) -> dict[str, Any]:
+    found: dict[str, Any] = node(document, node_id).get("props", {})  # type: ignore[assignment]
+    return found
+
+
+def edge(document: GraphDocument, kind: str, source: str, target: str) -> Edge:
+    found = [
+        item
+        for item in document["edges"]
+        if (item["kind"], item["source"], item["target"]) == (kind, source, target)
+    ]
+    assert len(found) == 1, (kind, source, target, [item["id"] for item in document["edges"]])
+    return found[0]
+
+
+def edge_props(item: Edge) -> Any:
+    return item.get("props")
+
+
+def lines(item: Edge) -> list[int]:
+    return [where["start"]["line"] for where in item.get("evidence", [])]
+
+
+def callees(document: GraphDocument, source: str) -> dict[str, Edge]:
+    return {
+        item["target"]: item
+        for item in document["edges"]
+        if item["kind"] == "calls" and item["source"] == source
+    }
+
+
+def placeholder(document: GraphDocument, source: str) -> list[dict[str, Any]]:
+    """The props of the unresolved nodes that ``source`` calls, with their label."""
+    found = []
+    for target in callees(document, source):
+        current = node(document, target)
+        if current["kind"] == "unresolved":
+            found.append({"label": current["label"], **props(document, target)})
+    return found
+
+
+def valid(document: GraphDocument, schema: dict[str, Any]) -> GraphDocument:
+    support.assert_valid(schema, None, document)
+    return document
+
+
+# --- Node sets over k hops (P1-067) -------------------------------------------------------------
+
+CALL_KINDS: Final = ("function", "method", "class", "unresolved")
+
+
+@pytest.mark.parametrize(
+    ("direction", "hops", "expected"),
+    [
+        ("outgoing", 1, {TOTAL, SUBTOTAL}),
+        ("outgoing", 2, {TOTAL, SUBTOTAL, PRICE}),
+        ("incoming", 1, {TOTAL, PLACE, REPORT}),
+        ("incoming", 2, {TOTAL, PLACE, REPORT, MAIN}),
+        ("both", 1, {TOTAL, SUBTOTAL, PLACE, REPORT}),
+        ("both", 2, {TOTAL, SUBTOTAL, PRICE, PLACE, REPORT, MAIN}),
+    ],
+)
+def test_the_node_sets_over_k_hops(
+    graph_schema: dict[str, Any], direction: str, hops: int, expected: set[str]
+) -> None:
+    document = valid(calls(TOTAL, hops=hops, direction=direction), graph_schema)
+    assert document["focus"] == TOTAL
+    assert document["nodes"][0]["id"] == TOTAL
+    assert ids(document, *CALL_KINDS) == expected
+    # place_order may raise the ValueError of shop.pricing.validate, which is not in the graph.
+    assert ids(document, "external") == ({VALUE_ERROR} if PLACE in expected else set())
+    assert "truncated" not in document["meta"]
+
+
+def test_the_hops_go_further_up_the_callers() -> None:
+    document = calls(TOTAL, hops=3, direction="incoming")
+    assert ids(document, *CALL_KINDS) == {TOTAL, PLACE, REPORT, MAIN, "py:app.run"}
+    assert lines(edge(document, "calls", "py:app.run", MAIN)) == [10]
+
+
+def test_calls_across_modules_are_certain_with_their_evidence() -> None:
+    """P1-068: aliases, re-exports, module attributes and classes, with useJedi false."""
+    document = calls(PLACE, hops=2, direction="both")
+    found = callees(document, PLACE)
+    assert lines(found["py:shop.pricing.validate"]) == [10]
+    assert lines(found[TOTAL]) == [11]  # from .pricing import total as order_total
+    assert lines(found["py:shop.client.Client.__init__"]) == [12]  # Client(session)
+    assert lines(edge(document, "calls", MAIN, PLACE)) == [6]  # place, re-exported by shop
+    for item in document["edges"]:
+        if item["kind"] == "calls" and node(document, item["target"])["kind"] != "unresolved":
+            assert item["confidence"] == "certain", item["id"]
+            assert "props" not in item  # resolvedBy is absent for steps 1 and 2
+
+
+def test_a_name_from_outside_the_workspace_leads_to_its_package_node() -> None:
+    """P1-073: json.dumps gives the external json node."""
+    document = calls(PLACE)
+    assert lines(edge(document, "calls", PLACE, "py:json")) == [14]
+    assert node(document, "py:json") == {
+        "id": "py:json",
+        "kind": "external",
+        "label": "json",
+        "props": {"group": "stdlib", "package": "json", "names": ["json.dumps"]},
+    }
+
+
+def test_builtins_are_listed_instead_of_called() -> None:
+    document = calls(TOTAL, hops=2)
+    assert props(document, TOTAL)["builtinCalls"] == ["round"]
+    assert props(document, SUBTOTAL)["builtinCalls"] == ["sum"]
+    assert not ids(document, "external")
+
+
+def test_the_callers_of_a_constructor_call_its_class() -> None:
+    document = calls("py:shop.client.Client.__init__", hops=2, direction="incoming")
+    init = "py:shop.client.Client.__init__"
+    assert ids(document, *CALL_KINDS) == {init, PLACE, "py:shop.orders.status", MAIN}
+    assert lines(edge(document, "calls", "py:shop.orders.status", init)) == [31]
+    assert lines(edge(document, "calls", MAIN, PLACE)) == [6]
+
+
+def test_a_subclass_without_an_initializer_calls_its_bases(tmp_path: Path) -> None:
+    (tmp_path / "base.py").write_text(
+        "class Client:\n    def __init__(self, session):\n        self.session = session\n"
+    )
+    (tmp_path / "auth.py").write_text(
+        "from base import Client as Base\n\n\nclass AuthClient(Base):\n    pass\n"
+    )
+    (tmp_path / "use.py").write_text(
+        "import auth\n\n\ndef login(session):\n    return auth.AuthClient(session)\n"
+    )
+    document = graph(
+        tmp_path, "base.py", symbol="py:base.Client.__init__", direction="incoming", hops=1
+    )
+    found = edge(document, "calls", "py:use.login", "py:base.Client.__init__")
+    assert (found["confidence"], lines(found)) == ("certain", [4])
+
+
+def text_graph(text: str, symbol: str, **params: Any) -> GraphDocument:
+    """The call graph of /w/m.py with ``text``, alone in its workspace."""
+    return graph(
+        Path("/w"),
+        "m.py",
+        files=[],
+        symbol=symbol,
+        source={"file": "/w/m.py", "text": text},
+        **params,
+    )
+
+
+def test_a_recursive_function_calls_itself_once() -> None:
+    text = "def f(n):\n    return f(n - 1) + f(n - 2)\n\n\ndef g():\n    return f(3)\n"
+    document = text_graph(text, "py:m.f", hops=3, direction="both")
+    assert ids(document) == {"py:m.f", "py:m.g"}
+    assert lines(edge(document, "calls", "py:m.f", "py:m.f")) == [1, 1]
+    assert len(document["edges"]) == 2
+
+
+def test_one_package_node_lists_every_name_used() -> None:
+    text = (
+        "import json\nimport os.path\n\n\ndef f():\n"
+        "    json.dumps(1)\n    json.loads('1')\n    json.dumps(2)\n    os.path.join('a')\n"
+    )
+    document = text_graph(text, "py:m.f")
+    assert props(document, "py:json")["names"] == ["json.dumps", "json.loads"]
+    assert lines(edge(document, "calls", "py:m.f", "py:json")) == [5, 6, 7]
+    assert props(document, "py:os") == {
+        "group": "stdlib",
+        "package": "os",
+        "names": ["os.path.join"],
+    }
+
+
+def test_an_edge_is_as_sure_as_its_surest_call(tmp_path: Path) -> None:
+    (tmp_path / "h.py").write_text("def g():\n    pass\n")
+    (tmp_path / "m.py").write_text("import h\nfrom h import *\n\n\ndef f():\n    g()\n    h.g()\n")
+    document = graph(tmp_path, "m.py", symbol="py:m.f")
+    found = edge(document, "calls", "py:m.f", "py:h.g")
+    assert (found["confidence"], lines(found)) == ("certain", [5, 6])
+
+
+# --- Unresolved calls (P1-034, P1-072, P1-073) --------------------------------------------------
+
+
+def test_dict_dispatch_is_a_subscript_call() -> None:
+    document = calls("py:shop.orders.dispatch")
+    target = "unresolved:py:shop.orders.dispatch/handlers[kind]"
+    assert placeholder(document, "py:shop.orders.dispatch") == [
+        {
+            "label": "handlers[kind]",
+            "reasonCode": "subscript-call",
+            "args": {},
+            "expression": "handlers[kind]",
+        }
+    ]
+    found = edge(document, "calls", "py:shop.orders.dispatch", target)
+    assert (found["confidence"], lines(found)) == ("unresolved", [19])
+    assert node(document, target)["reason"] == "The target is the result of a subscript."
+
+
+def test_getattr_is_a_dynamic_call_that_names_getattr() -> None:
+    document = calls("py:shop.orders.by_name")
+    [found] = placeholder(document, "py:shop.orders.by_name")
+    assert found == {
+        "label": "getattr(order, name)()",
+        "reasonCode": "dynamic-call",
+        "args": {"function": "getattr"},
+        "expression": "getattr(order, name)()",
+    }
+    target = "unresolved:py:shop.orders.by_name/getattr(order, name)()"
+    assert "getattr" in node(document, target)["reason"]
+    assert props(document, "py:shop.orders.by_name")["builtinCalls"] == ["getattr"]
+
+
+def test_a_parameter_is_a_local_value() -> None:
+    document = calls("py:shop.orders.notify")
+    [found] = placeholder(document, "py:shop.orders.notify")
+    assert (found["reasonCode"], found["args"]) == ("local-value", {"name": "callback"})
+
+
+def test_a_method_of_an_unknown_receiver_needs_type_resolution() -> None:
+    """P1-073: self.session.request is unresolved with a reason."""
+    document = calls("py:shop.client.Client._send")
+    [found] = placeholder(document, "py:shop.client.Client._send")
+    assert found["reasonCode"] == "type-resolution-off"
+    assert found["args"] == {"receiver": "self.session", "method": "request"}
+    target = "unresolved:py:shop.client.Client._send/self.session.request"
+    assert edge(document, "calls", "py:shop.client.Client._send", target)["confidence"] == (
+        "unresolved"
+    )
+
+
+@pytest.mark.parametrize(
+    ("options", "code"),
+    [
+        ({"useJedi": False}, "type-resolution-off"),
+        ({"useJedi": True}, "unknown-receiver-type"),
+        ({}, "unknown-receiver-type"),
+    ],
+)
+def test_a_method_of_a_local_instance_is_unresolved(options: dict[str, Any], code: str) -> None:
+    """'c = Client(); c.get()': no type inference (D05); Jedi (step 3) arrives with WP07."""
+    document = calls("py:shop.orders.status", options=options)
+    source = "py:shop.orders.status"
+    assert lines(edge(document, "calls", source, "py:shop.client.Client.__init__")) == [31]
+    target = "unresolved:py:shop.orders.status/c.get"
+    assert lines(edge(document, "calls", source, target)) == [32]
+    assert props(document, target)["reasonCode"] == code
+    assert props(document, target)["args"] == {"receiver": "c", "method": "get"}
+    assert not any(edge["target"] == "py:shop.client.Client.get" for edge in document["edges"])
+
+
+def test_names_that_do_not_resolve_keep_their_reason() -> None:
+    document = graph(WS_IMPORTS, "pkg/user.py", symbol="py:pkg.user.main")
+    found = {item["label"]: item for item in placeholder(document, "py:pkg.user.main")}
+    assert found["loop"]["reasonCode"] == "undefined-name"
+    assert found["handler"]["reasonCode"] == "local-value"
+    assert found["Engine().run"]["reasonCode"] == "type-resolution-off"
+
+
+def test_computed_callees_are_local_values() -> None:
+    text = (
+        "class A:\n    handler = None\n\n\n"
+        "def f(make, obj, callback):\n"
+        "    make()()\n    obj.factory()()\n    (lambda: 1)()\n    A.handler()\n"
+        "    callback(1)\n    callback(2)\n    ', '.join([])\n    b'x'.decode()\n"
+    )
+    document = text_graph(text, "py:m.f")
+    found = {
+        item["label"]: (item["reasonCode"], item["args"])
+        for item in placeholder(document, "py:m.f")
+    }
+    assert found == {
+        "make()": ("local-value", {"name": "make()"}),
+        "make": ("local-value", {"name": "make"}),
+        "obj.factory()": ("local-value", {"name": "obj.factory()"}),
+        "obj.factory": ("type-resolution-off", {"receiver": "obj", "method": "factory"}),
+        "lambda: 1": ("local-value", {"name": "lambda: 1"}),
+        "A.handler": ("local-value", {"name": "A.handler"}),
+        "callback": ("local-value", {"name": "callback"}),
+    }
+    assert lines(edge(document, "calls", "py:m.f", "unresolved:py:m.f/callback")) == [9, 10]
+    # The methods of literals have a known type and no edge.
+    assert len(document["edges"]) == len(found)
+
+
+# --- Import forms (P1-069) ----------------------------------------------------------------------
+
+
+def test_every_import_form_gives_certain_edges() -> None:
+    document = graph(WS_IMPORTS, "pkg/user.py", symbol="py:pkg.user.main")
+    found = callees(document, "py:pkg.user.main")
+    certain = {
+        "py:pkg.mod.func": [28],  # import pkg.mod as m
+        "py:pkg.sub.f": [29, 37],  # from .sub import f as g, and a deferred import pkg.sub
+        "py:pkg.x.helper": [30],  # from . import x
+        "py:pkg.core.Engine": [31],  # re-exported by pkg, without an __init__
+        "py:pkg.core.run": [32],  # from .core import run as start, re-exported
+        "py:json": [35],
+        "py:os": [36],
+        "py:requests": [38],
+    }
+    for target, where in certain.items():
+        assert (found[target]["confidence"], lines(found[target])) == ("certain", where), target
+    inferred = {"py:pkg.helpers.fmt": [33], "py:pkg.slow.speedup": [34]}
+    for target, where in inferred.items():
+        assert (found[target]["confidence"], lines(found[target])) == ("inferred", where), target
+    assert node(document, "py:pkg.core.Engine")["kind"] == "class"
+    assert props(document, "py:os")["names"] == ["os.path.join"]
+    assert props(document, "py:requests")["group"] == "thirdParty"
+
+
+# --- The specification's example (P1-136 to P1-140, P1-149, P1-150) -----------------------------
+
+
+def client(member: str, **params: Any) -> GraphDocument:
+    return graph(
+        PYTHON, "retrying_client.py", files=TOP_LEVEL, symbol=f"{CLIENT}.{member}", **params
+    )
+
+
+def test_the_calls_of_the_retrying_client() -> None:
+    init = client("__init__")
+    found = edge(init, "calls", f"{CLIENT}.__init__", "py:retrying_client.BaseClient.__init__")
+    assert (found["confidence"], lines(found)) == ("certain", [9])  # P1-136, through super()
+    document = client("get", hops=2)
+    found = edge(document, "calls", f"{CLIENT}.get", f"{CLIENT}._request_with_retry")
+    assert (found["confidence"], lines(found)) == ("certain", [20])  # P1-137
+    retry = f"{CLIENT}._request_with_retry"
+    found = edge(document, "calls", retry, f"{CLIENT}._send")
+    assert (found["confidence"], lines(found)) == ("certain", [27])  # P1-138
+    found = edge(document, "calls", retry, f"{CLIENT}._log_retry")
+    assert (found["confidence"], lines(found)) == ("certain", [29])  # P1-139
+
+
+def test_call_by_name_has_only_its_dynamic_call() -> None:
+    """P1-140."""
+    document = client("call_by_name")
+    source = f"{CLIENT}.call_by_name"
+    [target] = callees(document, source)
+    assert target == f"unresolved:{source}/getattr(self, name)()"
+    found = edge(document, "calls", source, target)
+    assert (found["confidence"], lines(found)) == ("unresolved", [39])
+    assert props(document, target)["reasonCode"] == "dynamic-call"
+    assert "getattr" in node(document, target)["reason"]
+    assert not [item for item in document["edges"] if item["confidence"] == "certain"]
+
+
+def test_raises_and_catches_edges_of_the_retrying_client() -> None:
+    """P1-149, P1-150, and the propagation to the caller."""
+    document = client("get", hops=2)
+    retry = f"{CLIENT}._request_with_retry"
+    caught = edge(document, "catches", retry, "py:builtins.TimeoutError")
+    assert (caught["confidence"], lines(caught)) == ("certain", [28])
+    raised = edge(document, "raises", retry, "py:builtins.RuntimeError")
+    assert (raised["confidence"], lines(raised), edge_props(raised)) == ("certain", [30], None)
+    propagated = edge(document, "raises", f"{CLIENT}.get", "py:builtins.RuntimeError")
+    assert propagated["confidence"] == "inferred"
+    assert edge_props(propagated) == {"via": [retry]}
+    assert node(document, "py:builtins.TimeoutError") == {
+        "id": "py:builtins.TimeoutError",
+        "kind": "external",
+        "label": "TimeoutError",
+        "props": {"group": "stdlib", "package": "builtins", "symbol": "builtins.TimeoutError"},
+    }
+    # The exception classes come after the functions.
+    kinds = [item["kind"] for item in document["nodes"]]
+    assert kinds == ["method", "method", "method", "method", "external", "external"]
+
+
+def test_the_props_equal_those_of_the_class_anatomy() -> None:
+    """Every view carries the same facts of a function (ADR 012), selfUnused aside."""
+    document = client("get", hops=2, direction="both")
+    anatomy = class_anatomy.analyze(
+        {
+            "source": {"file": str(PYTHON / "retrying_client.py")},
+            "workspace": {"root": str(PYTHON), "files": TOP_LEVEL},
+        },
+        support.analysis_job("python/classAnatomy"),
+    )
+    expected = {item["id"]: item for item in anatomy["nodes"]}
+    compared = 0
+    for item in document["nodes"]:
+        if item["kind"] != "method":
+            continue
+        other = expected[item["id"]]
+        other_props = dict(other["props"])
+        other_props.pop("selfUnused", None)
+        assert props(document, item["id"]) == other_props, item["id"]
+        assert (item["range"], item["selectionRange"]) == (
+            other["range"],
+            other["selectionRange"],
+        )
+        compared += 1
+    assert compared == 4
+
+
+# --- Exceptions ---------------------------------------------------------------------------------
+
+
+def chain(function: str, **params: Any) -> GraphDocument:
+    return graph(
+        PYTHON, "exc_chain.py", files=TOP_LEVEL, symbol=f"py:exc_chain.{function}", **params
+    )
+
+
+def test_handled_raises_and_workspace_exception_classes() -> None:
+    document = chain("guarded")
+    source = "py:exc_chain.guarded"
+    handled = edge(document, "raises", source, "py:exc_chain.RetryError")
+    assert edge_props(handled) == {
+        "handled": True,
+        "via": ["py:exc_chain.load", "py:exc_chain.fetch"],
+    }
+    assert handled["confidence"] == "inferred"
+    escaping = edge(document, "raises", source, VALUE_ERROR)
+    assert edge_props(escaping) == {"via": ["py:exc_chain.load", "py:exc_chain.fetch"]}
+    caught = edge(document, "catches", source, "py:exc_chain.ChainError")
+    assert lines(caught) == [35]
+    assert node(document, "py:exc_chain.ChainError")["kind"] == "class"
+    assert node(document, "py:exc_chain.RetryError")["label"] == "RetryError"
+
+
+def test_exception_classes_outside_the_workspace_and_unresolved_ones() -> None:
+    external = chain("external_error")
+    assert props(external, "py:requests.HTTPError") == {
+        "group": "thirdParty",
+        "package": "requests",
+        "symbol": "requests.HTTPError",
+    }
+    assert node(external, "py:requests.HTTPError")["label"] == "requests.HTTPError"
+    computed = chain("computed")
+    source = "py:exc_chain.computed"
+    for expression in ("error", "factory()"):
+        target = f"unresolved:{source}/{expression}"
+        assert props(computed, target)["reasonCode"] == "computed-class"
+        assert edge(computed, "raises", source, target)["confidence"] == "certain"
+    undefined = chain("undefined")
+    target = "unresolved:py:exc_chain.undefined/MissingError"
+    assert props(undefined, target)["reasonCode"] == "undefined-name"
+    bare = chain("catch_all")
+    assert lines(edge(bare, "catches", "py:exc_chain.catch_all", "py:builtins.BaseException")) == [
+        57
+    ]
+
+
+def test_a_propagated_unresolved_class_points_at_the_raisers_placeholder() -> None:
+    document = graph(
+        Path("/w"),
+        "m.py",
+        files=[],
+        symbol="py:m.outer",
+        hops=2,
+        source={
+            "file": "/w/m.py",
+            "text": "def inner(make):\n    raise make()\n\ndef outer():\n    inner(None)\n",
+        },
+    )
+    target = "unresolved:py:m.inner/make()"
+    assert edge(document, "raises", "py:m.inner", target)["confidence"] == "certain"
+    propagated = edge(document, "raises", "py:m.outer", target)
+    assert edge_props(propagated) == {"via": ["py:m.inner"]}
+
+
+# --- Focus, files and limits --------------------------------------------------------------------
+
+
+def test_the_position_picks_the_innermost_function() -> None:
+    document = graph(WS_CALLS, "shop/pricing.py", position={"line": 6, "character": 12})
+    assert document["focus"] == TOTAL
+    nested = graph(
+        Path("/w"),
+        "m.py",
+        files=[],
+        position={"line": 2, "character": 8},
+        source={"file": "/w/m.py", "text": "def f():\n    def g():\n        h()\n    g()\n"},
+    )
+    assert nested["focus"] == "py:m.f.g"
+    assert node(nested, "py:m.f.g")["label"] == "f.g"
+    # f is not in the graph of g's callees, so g has no parent.
+    assert "parent" not in node(nested, "py:m.f.g")
+
+
+def test_a_node_has_its_parent_when_the_graph_has_the_parent(graph_schema: dict[str, Any]) -> None:
+    text = (
+        "class Failure(Exception):\n"
+        "    def __init__(self, code):\n"
+        "        super().__init__(code)\n\n\n"
+        "def f():\n"
+        "    def g():\n"
+        "        raise Failure(1)\n"
+        "    g()\n"
+    )
+    document = valid(text_graph(text, "py:m.f", hops=2), graph_schema)
+    assert node(document, "py:m.f.g")["parent"] == "py:m.f"
+    # The exception class is in the graph, so the method its raise calls sits in it.
+    assert node(document, "py:m.Failure")["kind"] == "class"
+    assert node(document, "py:m.Failure.__init__")["parent"] == "py:m.Failure"
+    assert "parent" not in node(document, "py:m.f")
+    assert "parent" not in node(document, "py:m.Failure")
+    assert lines(edge(document, "calls", "py:m.f.g", "py:m.Failure.__init__")) == [7]
+    assert lines(edge(document, "raises", "py:m.f.g", "py:m.Failure")) == [7]
+
+
+def test_a_symbol_inside_a_function_focuses_it() -> None:
+    document = graph(
+        Path("/w"),
+        "m.py",
+        files=[],
+        symbol="py:m.f.Local",
+        source={"file": "/w/m.py", "text": "def f():\n    class Local:\n        pass\n"},
+    )
+    assert document["focus"] == "py:m.f"
+    assert document["diagnostics"] == []
+
+
+def test_without_a_function_the_graph_is_empty_with_symbol_not_found(
+    graph_schema: dict[str, Any],
+) -> None:
+    document = valid(
+        graph(
+            WS_CALLS,
+            "shop/pricing.py",
+            symbol="py:shop.pricing.missing",
+            position={"line": 2, "character": 0},
+        ),
+        graph_schema,
+    )
+    assert document["nodes"] == []
+    assert "focus" not in document
+    assert [(d["code"], d["severity"], d.get("args")) for d in document["diagnostics"]] == [
+        ("symbol-not-found", "warning", {"symbol": "py:shop.pricing.missing"}),
+        ("symbol-not-found", "warning", {}),
+    ]
+    assert document["diagnostics"][1]["range"]["start"] == {"line": 2, "character": 0}
+
+
+def test_an_unknown_symbol_leaves_the_decision_to_the_position() -> None:
+    document = graph(
+        WS_CALLS,
+        "shop/pricing.py",
+        symbol="py:shop.pricing.gone",
+        position={"line": 6, "character": 4},
+    )
+    assert document["focus"] == TOTAL
+    assert [d["code"] for d in document["diagnostics"]] == ["symbol-not-found"]
+
+
+def test_a_deleted_source_gives_an_empty_graph(graph_schema: dict[str, Any]) -> None:
+    document = valid(
+        graph(
+            Path("/w"),
+            "gone.py",
+            files=[],
+            symbol="py:gone.f",
+            source={"file": "/w/gone.py", "text": None},
+        ),
+        graph_schema,
+    )
+    assert (document["nodes"], document["edges"], document["diagnostics"]) == ([], [], [])
+
+
+def test_the_text_of_the_source_takes_precedence(graph_schema: dict[str, Any]) -> None:
+    path = WS_CALLS / "shop" / "pricing.py"
+    text = path.read_text(encoding="utf-8").replace(
+        "    return item.price\n", "    return item.price + subtotal([])\n"
+    )
+    document = valid(
+        calls(PRICE, source={"file": str(path), "text": text}),
+        graph_schema,
+    )
+    assert SUBTOTAL in callees(document, PRICE)
+
+
+def test_a_syntax_error_in_the_source_is_a_diagnostic(graph_schema: dict[str, Any]) -> None:
+    document = valid(
+        graph(
+            Path("/w"),
+            "m.py",
+            files=[],
+            symbol="py:m.f",
+            source={"file": "/w/m.py", "text": "def f(:\n"},
+        ),
+        graph_schema,
+    )
+    assert [d["code"] for d in document["diagnostics"]] == ["syntax-error", "symbol-not-found"]
+
+
+def test_a_duplicate_definition_names_its_node_only_when_the_graph_has_it() -> None:
+    text = "def f():\n    g()\n\n\ndef f():\n    g()\n\n\ndef g():\n    pass\n"
+    outgoing = text_graph(text, "py:m.f")
+    assert ids(outgoing) == {"py:m.f", "py:m.g"}
+    assert [d.get("nodeId") for d in outgoing["diagnostics"]] == [None]
+    incoming = text_graph(text, "py:m.g", direction="incoming")
+    assert ids(incoming) == {"py:m.g", "py:m.f", "py:m.f#1"}
+    assert [d.get("nodeId") for d in incoming["diagnostics"]] == ["py:m.f#1"]
+
+
+def test_functions_of_files_that_imports_cannot_reach_keep_ids_of_their_own(
+    tmp_path: Path, graph_schema: dict[str, Any]
+) -> None:
+    """shop.py next to shop/__init__.py: imports reach the package, so the module's nodes get
+    the suffix ~<path>, and the focus may name it."""
+    (tmp_path / "shop").mkdir()
+    (tmp_path / "shop" / "__init__.py").write_text("def helper():\n    return 1\n")
+    (tmp_path / "shop.py").write_text("import shop\n\ndef helper():\n    return shop.helper()\n")
+    document = valid(graph(tmp_path, "shop.py", symbol="py:shop.helper"), graph_schema)
+    assert document["focus"] == "py:shop.helper~shop.py"
+    assert ids(document) == {"py:shop.helper~shop.py", "py:shop.helper"}
+    assert lines(edge(document, "calls", "py:shop.helper~shop.py", "py:shop.helper")) == [3]
+    again = graph(tmp_path, "shop.py", symbol="py:shop.helper~shop.py", direction="both")
+    assert again["focus"] == "py:shop.helper~shop.py"
+    package = graph(tmp_path, "shop/__init__.py", symbol="py:shop.helper", direction="incoming")
+    assert package["focus"] == "py:shop.helper"
+    assert lines(edge(package, "calls", "py:shop.helper~shop.py", "py:shop.helper")) == [3]
+
+
+def test_only_the_suffix_of_the_source_file_names_its_functions(tmp_path: Path) -> None:
+    (tmp_path / "shop").mkdir()
+    (tmp_path / "shop" / "__init__.py").write_text("def helper():\n    return 1\n")
+    (tmp_path / "shop.py").write_text("def helper():\n    return 2\n\n\ndef helper():\n    pass\n")
+    other = graph(tmp_path, "shop.py", symbol="py:shop.helper~other.py")
+    assert "focus" not in other
+    assert [d["code"] for d in other["diagnostics"]] == [
+        "duplicate-definition",
+        "symbol-not-found",
+    ]
+    # The duplicate definition names its node with the suffix when the graph has it.
+    shadowed = graph(tmp_path, "shop.py", symbol="py:shop.helper#1~shop.py")
+    assert shadowed["focus"] == "py:shop.helper#1~shop.py"
+    assert [d.get("nodeId") for d in shadowed["diagnostics"]] == ["py:shop.helper#1~shop.py"]
+    package = graph(tmp_path, "shop/__init__.py", symbol="py:shop.helper~shop.py")
+    assert "focus" not in package
+
+
+def test_the_suffix_is_the_path_relative_to_the_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert call_graph._relative(str(Path("/w", "a", "b.py")), "/w") == "a/b.py"
+    assert call_graph._relative("/w/b.py", None) == "/w/b.py"
+
+    def other_drive(path: str, start: str) -> str:
+        raise ValueError(path, start)
+
+    monkeypatch.setattr(os.path, "relpath", other_drive)
+    assert call_graph._relative("/w/b.py", "/w") == "/w/b.py"
+
+
+def test_the_graph_is_cut_at_the_cap(graph_schema: dict[str, Any]) -> None:
+    count = 520
+    text = "def hub():\n" + "".join(f"    f{i}()\n" for i in range(count))
+    text += "".join(f"def f{i}():\n    pass\n" for i in range(count))
+    document = valid(
+        graph(
+            Path("/w"),
+            "m.py",
+            files=[],
+            symbol="py:m.hub",
+            source={"file": "/w/m.py", "text": text},
+            options={"useJedi": False, "maxNodes": 50},
+        ),
+        graph_schema,
+    )
+    assert len(document["nodes"]) == 500
+    assert document["nodes"][0]["id"] == document["focus"] == "py:m.hub"
+    assert document["meta"]["truncated"] is True
+    assert document["diagnostics"][-1]["code"] == "graph-truncated"
+    assert len(document["edges"]) == 499
+
+
+def test_the_callers_stop_at_the_cap(graph_schema: dict[str, Any]) -> None:
+    count = 520
+    text = "def target():\n    pass\n" + "".join(
+        f"def f{i}():\n    target()\n" for i in range(count)
+    )
+    document = valid(
+        text_graph(text, "py:m.target", direction="incoming", options={"maxNodes": 50}),
+        graph_schema,
+    )
+    assert len(document["nodes"]) == 500
+    assert document["meta"]["truncated"] is True
+    assert document["nodes"][0]["id"] == "py:m.target"
+
+
+def test_a_cancelled_request_stops() -> None:
+    token = CancelToken()
+    token.cancel()
+    job = Job(RequestContext(1, "python/callGraph", token), Session(support.AnalysisSettings()))
+    with pytest.raises(RequestCancelledError):
+        calls(TOTAL, direction="incoming", job=job)
+
+
+def test_callers_come_from_the_index_and_missing_summaries_are_built(tmp_path: Path) -> None:
+    root = tmp_path / "ws"
+    shutil.copytree(WS_CALLS, root)
+    files = files_of(root)
+    for path in files:
+        os.utime(path, ns=(1_600_000_000 * 10**9,) * 2)
+    session = Session(support.AnalysisSettings())
+
+    def job() -> Job:
+        return Job(RequestContext(1, "python/callGraph", CancelToken()), session)
+
+    first = graph(root, "shop/pricing.py", symbol=TOTAL, direction="incoming", job=job())
+    assert ids(first, *CALL_KINDS) == {TOTAL, PLACE, REPORT}
+    assert (session.index.stats.parsed, session.index.stats.reused) == (len(files), 0)
+    reads = session.sources.stats.reads
+    second = graph(root, "shop/pricing.py", symbol=TOTAL, direction="incoming", job=job())
+    assert second == first | {"meta": second["meta"]}
+    assert (session.index.stats.parsed, session.index.stats.reused) == (len(files), len(files))
+    assert session.sources.stats.reads == reads
+
+
+def test_the_snapshot_of_place_order(snapshot: support.Snapshot) -> None:
+    snapshot("place_order_both_2", calls(PLACE, hops=2, direction="both"))
+
+
+def test_the_snapshot_of_the_retrying_client(snapshot: support.Snapshot) -> None:
+    """P1-133: get, k=2, useJedi false."""
+    snapshot("retrying_client_get_both_2", client("get", hops=2, direction="both"))

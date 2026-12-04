@@ -23,6 +23,7 @@ export const Methods = {
   ping: 'engine/ping',
   shutdown: 'engine/shutdown',
   classAnatomy: 'python/classAnatomy',
+  callGraph: 'python/callGraph',
   indexFiles: 'python/indexFiles',
   exit: 'engine/exit',
   setLogLevel: 'engine/setLogLevel',

@@ -22,6 +22,7 @@ ENGINE_METHODS = [
     "engine/ping",
     "engine/shutdown",
     "python/classAnatomy",
+    "python/callGraph",
     "python/indexFiles",
     "engine/exit",
     "engine/setLogLevel",
