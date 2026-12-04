@@ -384,6 +384,22 @@ as before. The descriptions of `AnalysisOptions.maxNodes`, `Meta.truncated` and
 `GraphTruncatedArgs.limit` say so; the schemas change in their text only, and `schemaVersion`
 stays 2.
 
+**The texts of the module graph's contract**, refined by the module graph package (milestone 4,
+WP09), to be reported to the owner for confirmation. The engine's module graph
+([ADR 013](013-python-analysis-model.md), "Module graph") does more than four descriptions said,
+so they now say it; the schemas change in their text only, and `schemaVersion` stays 2:
+
+- `ExternalProps`: a module below a namespace package of the workspace that the workspace lacks
+  gets the node of the first part of its name outside the workspace (`py:google.protobuf`, with
+  `package` `google`) inside the namespace package's node, because the namespace package holds the
+  id `py:google`.
+- `ImportFlag`: `dynamic` covers `__import__()` as well as `importlib.import_module()`, and a
+  computed name too, whose edge leads to a `computed-import` placeholder; with a constant name the
+  edge is inferred. `ImportEdgeProps.flags` counts the dynamic imports behind an edge with its
+  import statements.
+- `ModuleGraphParams.scopes` may name files as well as folders, and an empty list means the whole
+  folder; `focusFile` is read also when it lies outside the scopes.
+
 ## Consequences
 
 - Engine, host and webview share one closed contract. An undocumented props key fails schema
