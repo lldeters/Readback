@@ -412,12 +412,33 @@ def test_the_rule_set_applies_a_file() -> None:
         ),
         ('{"version": NaN, "rules": []}', "NaN is not a JSON value."),
         ('{"version": -Infinity, "rules": []}', "-Infinity is not a JSON value."),
-        ("[" * 100_000, "It nests arrays or objects too deeply to be read."),
         ("// a comment\n{}", "Line 1, column 1: Expecting value."),
     ],
 )
 def test_text_that_is_not_json_is_invalid_json(text: str, detail: str) -> None:
     assert side_effects.read(text) == Problem("invalidJson", detail)
+
+
+def test_deeply_nested_text_is_invalid_json() -> None:
+    """Up to 3.15.0 the decoder runs out of recursion on 100,000 levels; later versions with a
+    stack-based limit reach the end of the text and report the missing value there."""
+    problem = side_effects.read("[" * 100_000)
+    assert isinstance(problem, Problem)
+    assert problem.reason == "invalidJson"
+    assert problem.detail in {
+        "It nests arrays or objects too deeply to be read.",
+        "Line 1, column 100001: Expecting value.",
+    }
+
+
+def test_running_out_of_recursion_is_invalid_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    def too_deep(text: str) -> object:
+        raise RecursionError("maximum recursion depth exceeded while decoding a JSON array")
+
+    monkeypatch.setattr(side_effects, "parse", too_deep)
+    assert side_effects.read("[]") == Problem(
+        "invalidJson", "It nests arrays or objects too deeply to be read."
+    )
 
 
 def test_a_byte_order_mark_and_long_numbers_are_read() -> None:
