@@ -24,6 +24,7 @@ ENGINE_METHODS = [
     "python/classAnatomy",
     "python/callGraph",
     "python/controlFlow",
+    "python/moduleGraph",
     "python/indexFiles",
     "engine/exit",
     "engine/setLogLevel",

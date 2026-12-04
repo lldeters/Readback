@@ -376,6 +376,40 @@ function or method over `hops` levels across the workspace files. It never impor
   `Diagnostic.file` for each other workspace file whose text the graph needed (ADR 012, "The reason
   `module-unavailable`"); then `rules-file-invalid`, `symbol-not-found` and `graph-truncated`.
 
+### Module graph
+
+`python/moduleGraph` (`python_analysis/module_graph.py`) shows the import dependencies of a
+workspace folder (P1-081 to P1-083). It reads the imports from the summaries of the workspace
+index, which the host's index batches usually built; the summaries it lacks are built on demand,
+with a check for cancellation before each file, so a cancelled request answers -32800 after at most
+one file (P1-022). It never resolves a name and never imports Jedi.
+
+- **Nodes:** a module node (`py:<module>`, the whole file as its range) for each file of the scopes
+  (`scopes`, else the whole folder) and the focus file; a package's `__init__.py` has
+  `ModuleProps.packageInit`. Each module sits in the node of its package: the `__init__.py` of a
+  regular package, or a package node with `PackageProps.namespace` for a directory without one. The
+  targets of the imports join them: workspace modules outside the scopes, whose own imports are
+  not drawn; one external node per top-level package outside the workspace (`py:json`, `py:os` for
+  `os.path`, group `stdlib` or `thirdParty`) whose `ExternalProps.names` lists the dotted names
+  behind its edges; and placeholders.
+- **Edges:** one `imports` edge per importing module and target, with the range of every statement
+  or call behind it as evidence. `import a.b.c` imports `a.b.c`; `from m import x` imports the
+  submodule `m.x` when the workspace has it, and always below a namespace package, otherwise `m`.
+  `ImportEdgeProps.flags` keeps the flags that every statement behind the edge has, and the edge is
+  as sure as its surest statement: certain for an import statement that reaches its module,
+  inferred for a dynamic import with a constant name (`importlib.import_module()`, `__import__()`)
+  and for a module that a portion outside the workspace may provide. A relative import without a
+  parent package and a module that a regular workspace package lacks lead to a `module-not-found`
+  placeholder, a computed name to a `computed-import` placeholder.
+- **Cycles:** iterative Tarjan over the modules whose imports the graph draws. A hard cycle is a
+  strongly connected component of the import-time edges (neither `typeOnly`, `deferred` nor
+  `lazy`); a soft cycle is a component of all edges that is no hard cycle. Each edge inside a cycle
+  carries `ImportEdgeProps.cycle`, and each cycle gives one `import-cycle` diagnostic.
+- **Ids, problems and size:** a file that imports cannot reach gets the suffix `~<path>`, as in the
+  call graph. Files without a text and files that do not parse are module nodes without edges,
+  with their problem as a diagnostic that names their node. `graph.truncate()` cuts the document at
+  `graph.node_cap()` (10 × `maxNodes`, at most 10,000) and the edge budget, keeping the focus.
+
 ### Refinements of the approved plan
 
 Confirmed by the owner on 2026-12-03:
@@ -589,6 +623,58 @@ Integration of milestone 3, confirmed by the owner on 2026-12-04:
   then its attributes, the most used first; before, it kept the card in its own order, attributes
   first, so a class with 600 attributes kept none of its methods, edges or matrix rows, and a base
   that the cut left out looked like a class outside the workspace in the MRO.
+
+Module graph (milestone 4, WP09), to be reported to the owner for confirmation:
+
+- The summaries of the workspace index did not hold what the module graph needs, so they gained
+  the range of each import statement (the evidence), the dynamic imports and where the text ends
+  (the module node's range). The import table finds the dynamic imports: calls of
+  `importlib.import_module()` and also of `__import__()`, whose callee the imports of the call's
+  scope or of the module name; the walk over a module's expressions runs only when its text names
+  `import_module` or `__import__`. A constant name resolves as importlib does (a relative name
+  against a constant `package`, `__package__` or the `level`), and a call inside a lambda is
+  deferred. A dynamic import with a computed name keeps the flag `dynamic` on its edge to the
+  `computed-import` placeholder.
+- `from m import x` imports the submodule `m.x` when the workspace has it and `m` otherwise, as
+  grimp (the engine of import-linter) counts it, without asking whether `m` binds a name `x`: the
+  summaries keep no module-level names, and reading `m` would cost the parse that the index
+  avoids. `import a.b.c` draws an edge to `a.b.c` only, not to the packages it imports first.
+- The future statements (`from __future__ import ...`) draw no edge: they are directives to the
+  compiler (PEP 236), and every module that has one would point at the same node.
+- An import that resolves to no module gets a placeholder as spec 5.3 asks, `module-not-found`
+  with the module as written, beyond the plan's `computed-import`.
+- A module below a namespace package of the workspace that the workspace lacks (`google.protobuf`
+  beside a workspace `google/` directory) would take the id `py:google` of the namespace package,
+  so it gets the node `py:google.protobuf` (the first part of its name outside the workspace)
+  inside the namespace package's node, with `package` `google`; the schema's `ExternalProps` text
+  says so ([ADR 012](012-contract-v2-and-analysis-requests.md)). A namespace directory that the
+  standard library takes over, or a package with a builtin module's name, gets no package node,
+  and the files below it (which carry the `~<path>` suffix) have no parent.
+- Containers: the packages around every module node are nodes too, also when they lie outside the
+  scopes, so that `parent` is always set; such a package's `__init__.py` is a module node whose
+  own imports are not drawn.
+- Scopes may name files as well as folders (a multi-select in the Explorer), an empty list means
+  the whole folder, and the focus file is read also when it lies outside the scopes; a focus file
+  outside the request's files gives no focus and no diagnostic.
+- Cycles are found among the modules whose imports the graph draws, so a scope can hide a cycle
+  that runs through a module outside it. An edge between two modules of one hard cycle belongs to
+  it, whatever its own flags; any other edge inside a soft cycle belongs to that. A module that
+  imports itself is a cycle of one. The cycles are numbered by their first module in document
+  order, a hard one before a soft one. `ImportCycleArgs.modules` is a closed walk from the cycle's
+  first module, each time to the nearest module not yet visited, and back: the cycle itself when
+  it is a simple one, otherwise a walk that passes some modules twice (`a → b → a → c → a`), cut
+  with `…` before the way back at 400 code points. Severities: hard `warning`, soft `information`.
+- The problems of every module the graph reads (`file-too-large`, `file-unreadable`,
+  `syntax-error`, `newer-syntax`) are diagnostics with the module's `nodeId`: the module graph is
+  the view of all of them. Modules outside the scopes report nothing, because their text is not
+  needed.
+- Order: the workspace nodes by module name (the file that imports reach before the one they do
+  not), then the external nodes by id, then the placeholders; the edges by importing module, in
+  source order.
+- `workspace.baseRevision`, `bases` and `omittedBases` come with the change detection (WP10); until
+  then the module graph leaves them aside.
+- Measured on a generated workspace of 5,000 modules (4-vCPU sandbox): cold 9 to 15 s (the index
+  batches do this work before), warm 0.3 to 1.6 s; a cancel on 2,000 files answers in 3 to 12 ms.
 
 ## Consequences
 

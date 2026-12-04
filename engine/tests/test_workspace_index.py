@@ -19,6 +19,7 @@ from hearback_engine.python_analysis.modules import ModuleName
 from hearback_engine.python_analysis.workspace_index import (
     Callers,
     ClassSummary,
+    DynamicSummary,
     FileSummary,
     FunctionSummary,
     ImportSummary,
@@ -281,12 +282,65 @@ def test_a_summary_holds_definitions_imports_and_call_sites() -> None:
     )
     assert summary.classes == (ClassSummary("py:shop.orders.Shop", "Shop", ("Base", "C"), True),)
     assert summary.imports == (
-        ImportSummary("json", "json", None, "json", "json", (), 0),
-        ImportSummary("p", "shop", "pricing", None, ".", (), 1),
-        ImportSummary("C", "shop.client", "Client", None, ".client", (), 2),
+        ImportSummary("json", "json", None, "json", "json", (), 0, (0, 0, 0, 11)),
+        ImportSummary("p", "shop", "pricing", None, ".", (), 1, (1, 0, 1, 26)),
+        ImportSummary("C", "shop.client", "Client", None, ".client", (), 2, (2, 0, 2, 31)),
     )
+    assert summary.dynamic == ()
+    assert summary.end == (17, 0)
+    assert summary.range() == {
+        "file": "/w/shop/orders.py",
+        "start": {"line": 0, "character": 0},
+        "end": {"line": 17, "character": 0},
+    }
     assert summary.diagnostics() == []
     assert summary.digest
+
+
+def test_a_summary_holds_the_dynamic_imports() -> None:
+    summary = summary_of(
+        "import importlib\n"
+        "PLUGIN = importlib.import_module('.csv',\n    __package__)\n"
+        "def load(name):\n"
+        "    return importlib.import_module(\n        f'plugins.{name}'  # computed\n    )\n",
+        "plugins.loader",
+    )
+    assert summary.imports == (
+        ImportSummary(
+            "importlib", "importlib", None, "importlib", "importlib", (), 0, (0, 0, 0, 16)
+        ),
+    )
+    assert summary.dynamic == (
+        DynamicSummary(
+            ".csv",
+            "plugins.csv",
+            ("dynamic",),
+            (1, 9, 2, 16),
+            "importlib.import_module('.csv', __package__)",
+            "importlib.import_module('.csv', __package__)",
+        ),
+        DynamicSummary(
+            None,
+            None,
+            ("deferred", "dynamic"),
+            (4, 11, 6, 5),
+            "importlib.import_module(f'plugins.{name}')",
+            "importlib.import_module(f'plugins.{name}')",
+        ),
+    )
+    assert [entry.computed for entry in summary.dynamic] == [False, True]
+
+
+def test_a_summary_without_a_text_spans_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "big.py"
+    path.write_bytes(b"x = 1\n" * (MAX_FILE_BYTES // 6 + 1))
+    sources = Session(support.AnalysisSettings()).sources
+    workspace = Workspace(sources, root=str(tmp_path), files=[str(path)])
+    found = WorkspaceIndex(sources).lookup(str(tmp_path), str(path), workspace, ModuleName("big"))
+    assert found.summary is not None
+    assert (found.summary.digest, found.summary.end, found.summary.imports) == ("", (0, 0), ())
+    assert found.summary.range()["end"] == {"line": 0, "character": 0}
+    assert [d["code"] for d in found.summary.diagnostics()] == ["file-too-large"]
 
 
 def test_callers_follow_aliases_re_exports_and_inherited_initializers() -> None:
