@@ -1008,7 +1008,7 @@
       "required": ["files"],
       "properties": {
         "files": {
-          "description": "The number of changed files without change information (WorkspaceFiles.omittedBases).",
+          "description": "The number of changed files without change information: those in WorkspaceFiles.omittedBases, and those the engine left uncompared because its time for comparing files anew in this request was spent; a later request compares them.",
           "type": "integer",
           "minimum": 1
         }

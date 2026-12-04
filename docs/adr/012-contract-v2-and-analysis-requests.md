@@ -405,6 +405,13 @@ so they now say it; the schemas change in their text only, and `schemaVersion` s
 - `ModuleGraphParams.scopes` may name files as well as folders, and an empty list means the whole
   folder; `focusFile` is read also when it lies outside the scopes.
 
+**`changes-partial` for files left uncompared**, refined by the fix round of milestone 4
+([ADR 016](016-change-detection.md), "Comparisons kept between requests and a budget for new
+ones"), to be reported to the owner for confirmation: `ChangesPartialArgs.files` also counts the
+changed files that the engine left uncompared because its time for comparing files anew in the
+request was spent; a later request compares them. The schema changes in its text only, and
+`schemaVersion` stays 2.
+
 **The shared examples from the fixture's snapshots**, refined by the fixture package (milestone 4,
 WP11), to be reported to the owner for confirmation. The contract itself does not change:
 
