@@ -77,18 +77,18 @@ describe('layout options', () => {
     expect(layoutOptionsFor('callGraph', CHEAP)).not.toHaveProperty('elk.layered.thoroughness');
   });
 
-  it('keeps the model order of a call graph in the default variant only', () => {
-    // A wide layer in the model order took seconds in the fast variant (callerStar600, perf).
-    expect(layoutOptionsFor('callGraph', CHEAP)).toMatchObject({
-      'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
-    });
-    expect(layoutOptionsFor('callGraph', EXPENSIVE)).not.toHaveProperty(
-      'elk.layered.considerModelOrder.strategy',
-    );
-    for (const view of ['classAnatomy', 'stateMatrix', 'controlFlow'] as const) {
-      expect(layoutOptionsFor(view, EXPENSIVE)).toMatchObject({
+  it('keeps the model order in the default variant only', () => {
+    // A wide layer or long edges in the model order took seconds in the fast variant
+    // (callerStar600, elifChain150, match300 and subclasses300 in the perf gate).
+    for (const view of ['classAnatomy', 'stateMatrix', 'callGraph', 'controlFlow'] as const) {
+      expect(layoutOptionsFor(view, CHEAP), view).toMatchObject({
         'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
       });
+    }
+    for (const view of VIEWS) {
+      expect(layoutOptionsFor(view, EXPENSIVE), view).not.toHaveProperty(
+        'elk.layered.considerModelOrder.strategy',
+      );
     }
   });
 

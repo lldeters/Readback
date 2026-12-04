@@ -23,25 +23,18 @@ export const BASE_LAYOUT_OPTIONS: Readonly<LayoutOptions> = Object.freeze({
  * What each view adds. Class anatomy: base classes on top (inherits edges point up). An edge
  * between two rows of one card runs between their fixed ports, so no self-loop option applies:
  * ELK reads selfLoopDistribution from each node, not from the root, and only for free ports.
- * Control flow: top to bottom, with loops broken depth first. Class anatomy, state matrix and
- * control flow keep the model order of the input, which the builders make deterministic; the call
- * graph keeps it in the default variant only (DEFAULT_VARIANT_VIEW_OPTIONS).
+ * Control flow: top to bottom, with loops broken depth first. The model order of the input, which
+ * the builders make deterministic, applies in the default variant only
+ * (DEFAULT_VARIANT_VIEW_OPTIONS).
  */
 export const VIEW_LAYOUT_OPTIONS: Readonly<Record<ViewKind, Readonly<LayoutOptions>>> =
   Object.freeze({
-    classAnatomy: {
-      'elk.direction': 'UP',
-      'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
-    },
-    stateMatrix: {
-      'elk.direction': 'UP',
-      'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
-    },
+    classAnatomy: { 'elk.direction': 'UP' },
+    stateMatrix: { 'elk.direction': 'UP' },
     callGraph: { 'elk.direction': 'RIGHT' },
     controlFlow: {
       'elk.direction': 'DOWN',
       'elk.layered.cycleBreaking.strategy': 'DEPTH_FIRST',
-      'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
     },
     moduleGraph: { 'elk.direction': 'RIGHT' },
     // SQL and dbt views arrive in Phase 2; until then they lay out like a module graph.
@@ -73,16 +66,22 @@ export const FAST_VARIANT_OPTIONS: Readonly<LayoutOptions> = Object.freeze({
 });
 
 /**
- * What a view adds in the default variant only. The model order made a call graph with a wide
- * layer, such as the callers of a widely used helper, take seconds in the fast variant: 0.9 s for
- * 150 callers of one function, 4.1 s for 300 and 31 s for 600, past the layout timeout, against
- * 0.2 to 0.3 s without it (Node, the real builder). Up to the default variant's limits a layer has
- * at most 100 boxes.
+ * What a view adds in the default variant only: the model order (NODES_AND_EDGES) of the class
+ * anatomy, the state matrix, the call graph and the control flow. In the fast variant it made a
+ * wide layer or long edges across many layers take seconds, against 0.1 to 1.2 s without it
+ * (Node, the real builders, ADR 018): 600 callers of one function 31 s, an if/elif chain of 150
+ * branches 16.6 s, a match statement of 600 cases 9 s and 300 subclasses of one class 7.2 s, past
+ * the layout timeout or close to it. ELK's other model-order strategies were as slow. Up to the
+ * default variant's limits a layer has at most 100 boxes; an if/elif chain of 48 branches, the
+ * longest there, takes about 0.4 s.
  */
 export const DEFAULT_VARIANT_VIEW_OPTIONS: Readonly<
   Partial<Record<ViewKind, Readonly<LayoutOptions>>>
 > = Object.freeze({
+  classAnatomy: { 'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES' },
+  stateMatrix: { 'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES' },
   callGraph: { 'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES' },
+  controlFlow: { 'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES' },
 });
 
 /** Above any of these counts the fast variant applies (D12). */
