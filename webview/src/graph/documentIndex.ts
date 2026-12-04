@@ -3,7 +3,10 @@
 // NodePropsByKind and EdgePropsByKind, so reading a key the contract lacks fails the typecheck.
 // DocumentIndex checks the engine's output, which the host passes on unchanged except for `view`
 // (the state matrix shows a class anatomy document as view stateMatrix, ADR 018), and indexes it
-// for the graph model (derive.ts): nodes by id, parents and children, edges by node.
+// for the graph model (derive.ts): nodes by id, parents and children, edges by node. It also
+// escapes the bidirectional control characters in every text it hands on (labels, reasons and the
+// texts in props), so that no view shows a label of analyzed code reordered (Trojan Source); ids,
+// which the page sends back to the host, stay as they are.
 import type {
   ChangeStatus,
   Confidence,
@@ -15,6 +18,7 @@ import type {
   NodeKind,
   NodePropsByKind,
 } from '../../../src/shared/generated/graph';
+import { escapeBidi, hasBidiControl } from '../text';
 
 /** A node whose kind is known to be K, e.g. after hasKind(). */
 export type NodeOfKind<K extends NodeKind> = Node & { readonly kind: K };
@@ -23,6 +27,54 @@ export type NodeOfKind<K extends NodeKind> = Node & { readonly kind: K };
 export type EdgeOfKind<K extends EdgeKind> = Edge & { readonly kind: K };
 
 type UnknownRecord = Readonly<Record<string, unknown>>;
+
+/** Props keys whose values are node ids (or lists or tables of them), never escaped. */
+const ID_KEYS: ReadonlySet<string> = new Set([
+  'mro',
+  'matrix',
+  'components',
+  'owner',
+  'target',
+  'via',
+]);
+
+/** `value` with the bidirectional controls of its texts escaped; the same object if it has none. */
+function displaySafe(value: unknown): unknown {
+  if (typeof value === 'string') {
+    return hasBidiControl(value) ? escapeBidi(value) : value;
+  }
+  if (Array.isArray(value)) {
+    const items: unknown[] = value;
+    const safe = items.map(displaySafe);
+    return safe.some((item, position) => item !== items[position]) ? safe : value;
+  }
+  if (isRecord(value)) {
+    let changed = false;
+    const safe: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      safe[key] = ID_KEYS.has(key) ? item : displaySafe(item);
+      changed ||= safe[key] !== item;
+    }
+    return changed ? safe : value;
+  }
+  return value;
+}
+
+/** A node or edge with its label, reason and props display-safe; the same object if unchanged. */
+function withSafeTexts(candidate: UnknownRecord): UnknownRecord {
+  const label = displaySafe(candidate.label);
+  const reason = displaySafe(candidate.reason);
+  const props = displaySafe(candidate.props);
+  if (label === candidate.label && reason === candidate.reason && props === candidate.props) {
+    return candidate;
+  }
+  return {
+    ...candidate,
+    ...(label === undefined ? {} : { label }),
+    ...(reason === undefined ? {} : { reason }),
+    ...(props === undefined ? {} : { props }),
+  };
+}
 
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -194,9 +246,9 @@ export class DocumentIndex {
       ) {
         continue;
       }
-      const node = (typeof candidate.label === 'string'
-        ? candidate
-        : { ...candidate, label: candidate.id }) as unknown as Node;
+      const node = withSafeTexts(
+        typeof candidate.label === 'string' ? candidate : { ...candidate, label: candidate.id },
+      ) as unknown as Node;
       this.order.set(node.id, nodes.length);
       this.byId.set(node.id, node);
       nodes.push(node);
@@ -236,7 +288,7 @@ export class DocumentIndex {
       ) {
         continue;
       }
-      const edge = candidate as unknown as Edge;
+      const edge = withSafeTexts(candidate) as unknown as Edge;
       edgeIds.add(edge.id);
       edges.push(edge);
       this.push(this.outgoingOf, edge.source, edge);

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GraphDocument } from '../../../src/shared/generated/graph';
 import { deriveGraph, type DeriveInput } from '../../src/graph/derive';
-import { DocumentIndex } from '../../src/graph/documentIndex';
+import { DocumentIndex, edgePropsOf, propsOf } from '../../src/graph/documentIndex';
 import { nameVisibility, visibilityOf } from '../../src/graph/filters';
 import { withinHops } from '../../src/graph/focus';
 import { searchNodes } from '../../src/graph/search';
@@ -368,6 +368,50 @@ describe('derived edges', () => {
         edges: [document.edges[3]],
       },
     ]);
+  });
+});
+
+describe('display-safe texts', () => {
+  it('escapes bidirectional controls in labels and texts, never in ids (Trojan Source)', () => {
+    const trojan = 'if access_level != "user\u202E \u2066# Check if admin\u2069 \u2066"';
+    const placeholder = 'unresolved:py:m.f/handlers["\u202E"]';
+    const index = new DocumentIndex(
+      documentOf(
+        [
+          node('py:m.f@body/0', 'condition', { label: trojan }),
+          node('py:m.f@body/1', 'block', { label: 'x' }),
+          node(placeholder, 'unresolved', {
+            label: 'handlers["\u202E"]',
+            reason: 'handlers["\u202E"] is looked up',
+            props: { reasonCode: 'subscript-call', expression: 'handlers["\u202E"]' },
+          }),
+        ],
+        [
+          edge('flow', 'py:m.f@body/0', 'py:m.f@body/1', {
+            props: { branch: 'true', text: 'case "\u2067x"' },
+          }),
+        ],
+        'controlFlow',
+      ),
+    );
+    expect(index.node('py:m.f@body/0')?.label).toBe(
+      'if access_level != "user⟨U+202E⟩ ⟨U+2066⟩# Check if admin⟨U+2069⟩ ⟨U+2066⟩"',
+    );
+    const unresolved = index.node(placeholder);
+    expect(unresolved?.id).toBe(placeholder);
+    expect([unresolved?.label, unresolved?.reason]).toEqual([
+      'handlers["⟨U+202E⟩"]',
+      'handlers["⟨U+202E⟩"] is looked up',
+    ]);
+    expect(unresolved === undefined ? undefined : propsOf(unresolved)).toMatchObject({
+      expression: 'handlers["⟨U+202E⟩"]',
+    });
+    const [flow] = index.edges;
+    expect(flow === undefined ? undefined : edgePropsOf(flow)).toMatchObject({
+      text: 'case "⟨U+2067⟩x"',
+    });
+    // Untouched nodes stay the engine's objects.
+    expect(index.node('py:m.f@body/1')).toBe(index.document.nodes[1]);
   });
 });
 

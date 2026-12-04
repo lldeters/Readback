@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_REPORTED_LENGTH, describeError, truncate } from '../src/text';
+import {
+  MAX_REPORTED_LENGTH,
+  describeError,
+  escapeBidi,
+  hasBidiControl,
+  truncate,
+} from '../src/text';
 
 describe('truncate', () => {
   it('keeps short text', () => {
@@ -44,5 +50,19 @@ describe('describeError', () => {
     const cyclic: { self?: unknown } = {};
     cyclic.self = cyclic;
     expect(describeError(cyclic)).toBe('Unknown error');
+  });
+});
+
+describe('escapeBidi', () => {
+  it('shows every bidirectional control character as an escape (Trojan Source)', () => {
+    const label = 'if access_level != "user\u202E \u2066# Check if admin\u2069 \u2066"';
+    expect(escapeBidi(label)).toBe(
+      'if access_level != "user⟨U+202E⟩ ⟨U+2066⟩# Check if admin⟨U+2069⟩ ⟨U+2066⟩"',
+    );
+    expect(escapeBidi('\u061C\u200E\u200F\u202A\u202B\u202C\u202D\u2067\u2068')).toBe(
+      '⟨U+061C⟩⟨U+200E⟩⟨U+200F⟩⟨U+202A⟩⟨U+202B⟩⟨U+202C⟩⟨U+202D⟩⟨U+2067⟩⟨U+2068⟩',
+    );
+    expect(escapeBidi('مرحبا x')).toBe('مرحبا x');
+    expect(hasBidiControl('plain')).toBe(false);
   });
 });

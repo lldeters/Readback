@@ -1,4 +1,5 @@
-// Turns errors and browser reports into short plain text for messages to the host.
+// Turns errors and browser reports into short plain text for messages to the host, and makes
+// text from analyzed code safe to display.
 
 /**
  * Longest text the page sends in a report. The host rejects texts above 2000 UTF-16 code units
@@ -48,4 +49,29 @@ function describeObject(value: unknown): string {
     // Cyclic or otherwise unserializable.
     return 'Unknown error';
   }
+}
+
+/**
+ * The bidirectional control characters: the Arabic letter mark, the left-to-right and
+ * right-to-left marks, the embeddings and overrides, and the isolates. In a string literal or a
+ * comment they reorder how a label reads (Trojan Source, CVE-2021-42574).
+ */
+const BIDI_CONTROLS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const HAS_BIDI_CONTROL = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
+
+/** Whether `text` holds a bidirectional control character. */
+export function hasBidiControl(text: string): boolean {
+  return HAS_BIDI_CONTROL.test(text);
+}
+
+/**
+ * `text` with every bidirectional control character as a visible escape (⟨U+202E⟩), as VS Code's
+ * editor highlights them, so a label of analyzed code reads in the order of its source.
+ */
+export function escapeBidi(text: string): string {
+  return text.replace(
+    BIDI_CONTROLS,
+    (character) =>
+      `⟨U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}⟩`,
+  );
 }

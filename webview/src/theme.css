@@ -382,6 +382,8 @@ body {
 
 .class-card__name {
   flex: 0 1 auto;
+  /* A label of analyzed code reads on its own; its bidi controls are escaped (text.ts). */
+  unicode-bidi: isolate;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -485,6 +487,7 @@ body {
 
 .class-card__text {
   flex: 1 1 auto;
+  unicode-bidi: isolate;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -633,6 +636,7 @@ button.badge:focus-visible {
 
 .graph-box__label {
   flex: 1 1 auto;
+  unicode-bidi: isolate;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

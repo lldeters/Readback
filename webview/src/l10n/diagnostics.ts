@@ -28,6 +28,7 @@ import {
   stringsArg,
   type Texts,
 } from '../../../src/shared/localized';
+import { escapeBidi } from '../text';
 
 /** The syntax features of newer-syntax; the names keep Python's keywords and the PEP numbers. */
 const NEWER_SYNTAX_FEATURES: Readonly<Record<NewerSyntaxFeature, () => string>> = {
@@ -227,7 +228,8 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
  * args do not match the schema.
  */
 export function diagnosticText(diagnostic: Pick<Diagnostic, 'code' | 'args' | 'message'>): string {
-  return localized(DIAGNOSTICS, diagnostic.code, diagnostic.args, diagnostic.message);
+  // Args and messages can quote analyzed code (a syntax error's detail, a symbol).
+  return escapeBidi(localized(DIAGNOSTICS, diagnostic.code, diagnostic.args, diagnostic.message));
 }
 
 /** The name of a syntax feature of newer-syntax, in the display language; else the feature. */

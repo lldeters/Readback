@@ -2,6 +2,7 @@
 // independent parts (P1-065) and its method resolution order (P1-062). The engine's output arrives
 // unchecked, so every list is checked here and entries that do not fit are left out.
 import type { ChangeStatus, StateAccess } from '../../../src/shared/generated/graph';
+import { escapeBidi } from '../text';
 import {
   changeOf,
   hasKind,
@@ -33,7 +34,7 @@ export function nameOfId(id: string, index: DocumentIndex): string {
     return node.label;
   }
   const symbol = id.startsWith('py:') ? id.slice(3) : id;
-  return symbol.startsWith('builtins.') ? symbol.slice('builtins.'.length) : symbol;
+  return escapeBidi(symbol.startsWith('builtins.') ? symbol.slice('builtins.'.length) : symbol);
 }
 
 /** A row (method or property) or column (attribute) of the state matrix. */

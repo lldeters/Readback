@@ -402,6 +402,14 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   the workspace: neither has a node. In a cut document (`meta.truncated`), such an entry other than
   a builtin says "outside the workspace, or left out of the cut-off graph"; the engine keeps the
   classes of the focused class's MRO, so its own list is exact.
+- Bidirectional control characters (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069)
+  in a string literal or a comment reordered how a label reads (Trojan Source, CVE-2021-42574): a
+  condition could look like a comparison followed by a comment. `DocumentIndex` hands every text
+  on with each of them as a visible escape (`⟨U+202E⟩`), as VS Code's editor highlights them: node
+  labels, reasons and the texts in props and edge props, but not ids, which the page sends back to
+  the host; diagnostic texts and names taken from ids get the same escape (`escapeBidi()` in
+  `text.ts`). Labels also isolate their direction (`unicode-bidi: isolate`), so a right-to-left
+  identifier does not reorder the text around it. Measuring and drawing use the escaped text.
 - Search: a label that already starts with its container's qualified name (the call graph labels
   functions with theirs, `Service.nested.inner`) replaces it in the qualified name instead of
   repeating it, so the exact dotted name ranks as exact.
