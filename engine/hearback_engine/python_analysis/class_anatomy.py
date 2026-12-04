@@ -505,13 +505,17 @@ class _Anatomy:
     def _outside_init(
         self, module: Module, cls: Symbol, name: str, places: list[Assignment]
     ) -> bool:
-        """No initializer assigns the attribute, nor does a class body declare it, along the
-        workspace classes of the MRO: an attribute that a base's ``__init__`` sets is not first
-        assigned outside the initializers of a subclass that assigns it again elsewhere."""
+        """The class assigns the attribute, but no initializer assigns it, nor does a class body
+        declare it, along the workspace classes of the MRO: an attribute that a base's
+        ``__init__`` sets is not first assigned outside the initializers of a subclass that
+        assigns it again elsewhere. A declaration in a method (``self.conn: Connection``)
+        assigns nothing and counts for neither."""
+        if all(place.declaration for place in places):
+            return False
         initializers = self._initializers_of(module, cls)
         for owner in self.resolver.mro(module, cls).workspace:
             found = places if owner is cls else self._assignments_of(owner).get(name, [])
-            if any(p.member is None or id(p.member) in initializers for p in found):
+            if any(_initializes(place, initializers) for place in found):
                 return False
         return True
 
@@ -765,7 +769,9 @@ class _Anatomy:
         lines = info.module.source.lines
         for name in info.outside:
             node_id = info.attributes[name]
-            first = next(p for p in self._assignments_of(cls)[name] if p.member is not None)
+            first = next(
+                p for p in self._assignments_of(cls)[name] if p.member and not p.declaration
+            )
             method = first.member.name if first.member is not None else name
             self.diagnostics.append(
                 {
@@ -892,6 +898,13 @@ def _add_facts(props: FunctionProps, found: FunctionFacts) -> None:
     """What a function's own code shows: the builtins it calls, its dynamic receiver access."""
     props["builtinCalls"] = sorted(found.builtin_calls)
     props["dynamicSelfAccess"] = found.dynamic_self_access
+
+
+def _initializes(place: Assignment, initializers: set[int]) -> bool:
+    """A declaration in the class body, or an assignment in one of ``initializers``."""
+    if place.member is None:
+        return True
+    return not place.declaration and id(place.member) in initializers
 
 
 def _function(symbol: Symbol) -> FunctionNode:

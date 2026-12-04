@@ -563,6 +563,33 @@ def test_attributes_that_a_base_initializes_are_not_outside_init() -> None:
     assert codes(document) == [("attribute-outside-init", "py:m.Child.late")]
 
 
+def test_a_declaration_through_the_receiver_assigns_nothing() -> None:
+    """``self.conn: int`` declares the attribute: no writes edge, no assignment, no matrix cell,
+    and in __init__ it does not hide the first assignment in another method."""
+    text = (
+        "class A:\n    def __init__(self):\n        self.conn: int\n\n"
+        "    def k(self):\n        self.ann: int\n        self.conn = 3\n"
+    )
+    document = anatomy({"file": "/w/m.py", "text": text})
+    assert [(e["kind"], e["source"], e["target"]) for e in document["edges"]] == [
+        ("writes", "py:m.A.k", "py:m.A.conn")
+    ]
+    conn, ann = props(document, "py:m.A.conn"), props(document, "py:m.A.ann")
+    assert [a["method"] for a in conn["assignments"]] == ["py:m.A.k"]
+    assert (conn["annotation"], conn["outsideInit"]) == ("int", True)
+    assert (ann["assignments"], ann["outsideInit"]) == ([], False)
+    (diagnostic,) = document["diagnostics"]
+    assert (diagnostic["code"], diagnostic["args"]) == (
+        "attribute-outside-init",
+        {"attribute": "conn", "method": "k"},
+    )
+    assert diagnostic["range"]["start"]["line"] == 6
+    cells = props(document, "py:m.A")["matrix"]["cells"]
+    assert [(c["row"], c["column"], c["access"]) for c in cells] == [
+        ("py:m.A.k", "py:m.A.conn", "W")
+    ]
+
+
 def test_a_base_named_like_its_class(tmp_path: Path) -> None:
     """Python evaluates the bases before it binds the class's name, so ``class Base(Base)`` names
     the imported Base and a redefinition ``class A(A)`` the A before it."""

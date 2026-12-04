@@ -115,6 +115,28 @@ def test_augmented_assignments_read_and_write_and_mutations_are_no_reads() -> No
     assert subjects == ["self.items"] * 2 + ["self.a", "self.items"]
 
 
+def test_annotations_without_a_value_declare_and_assign_nothing() -> None:
+    """``self.conn: Connection`` evaluates the receiver but assigns nothing (PEP 526): no write,
+    a declared place, and a subscript target is a read, not a mutation."""
+    text = """\
+        class C:
+            def __init__(self):
+                self.conn: int
+                self.items: list[int] = []
+                self.items[0]: int
+
+            def open(self):
+                self.conn = 1
+        """
+    assert sites(method_facts(text, "C.__init__")) == [
+        ("writes", "py:m.C.items", 3),
+        ("reads", "py:m.C.items", 4),
+    ]
+    _, module = analyzed(text)
+    places = facts.class_assignments(symbol(module, "C"))["conn"]
+    assert [(p.member is not None, p.declaration) for p in places] == [(True, True), (True, False)]
+
+
 def test_the_receiver_is_the_first_parameter_whatever_its_name() -> None:
     text = """\
         class C:

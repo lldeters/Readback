@@ -314,6 +314,8 @@ class _Collector:
             return
         context = node.ctx
         if isinstance(context, (ast.Store, ast.Del)):
+            if _declared(node, parent):
+                return  # self.conn: Connection assigns nothing
             if target.kind == "attribute":
                 if isinstance(parent, ast.AugAssign) and parent.target is node:
                     sites.append(Site("reads", target, node))
@@ -430,11 +432,19 @@ def _mutation(
     if isinstance(top.ctx, ast.Del):
         return "delete", None, top
     if isinstance(top.ctx, ast.Store):
+        if _declared(top, parents.get(id(top))):
+            return None  # self.items[0]: int stores nothing: a read of self.items
         return ("subscript" if isinstance(link, ast.Subscript) else "attribute"), None, top
     call = parents.get(id(link))
     if isinstance(link, ast.Attribute) and isinstance(call, ast.Call) and call.func is link:
         return ("method", link.attr, call) if link.attr in MUTATING_METHODS else None
     return None
+
+
+def _declared(target: ast.expr, parent: ast.AST | None) -> bool:
+    """``target`` is the target of an annotation without a value, which Python evaluates up to
+    the last attribute or subscript but does not assign (PEP 526)."""
+    return isinstance(parent, ast.AnnAssign) and parent.target is target and parent.value is None
 
 
 # --- Types of attributes ------------------------------------------------------------------------
@@ -541,7 +551,8 @@ class Assignment:
     value: ast.expr | None = None
     # Bound on the class itself: in the class body or through the receiver of a class method.
     class_level: bool = True
-    # An annotation without a value in the class body: declared, not assigned.
+    # An annotation without a value, in the class body or through the receiver
+    # (``self.conn: Connection``): declared, not assigned.
     declaration: bool = False
 
     @property
@@ -639,7 +650,7 @@ def _assignment(
     declaration = False
     if isinstance(statement, ast.AnnAssign) and statement.target is target:
         annotation, value = statement.annotation, statement.value
-        declaration = value is None and member is None
+        declaration = value is None
     elif isinstance(statement, ast.Assign) and any(t is target for t in statement.targets):
         value = statement.value
     return Assignment(
