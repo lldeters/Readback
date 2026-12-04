@@ -33,6 +33,7 @@ if TYPE_CHECKING:
         SourceFile,
         WithheldFile,
     )
+    from .python_analysis.jedi_support import JediState
     from .python_analysis.workspace_index import WorkspaceIndex
     from .rpc import MethodTable, RequestContext, RequestHandler
     from .workspace import Workspace
@@ -72,6 +73,7 @@ class Session:
         self.settings = settings
         self._sources = sources
         self._index: WorkspaceIndex | None = None
+        self._jedi: JediState | None = None
 
     @property
     def sources(self) -> SourceCache:
@@ -92,6 +94,18 @@ class Session:
 
             self._index = WorkspaceIndex(self.sources)
         return self._index
+
+    @property
+    def jedi(self) -> JediState:
+        """Jedi's answers (resolution step 3); the first call graph that asks creates them. Jedi
+        itself loads only with the first call site that needs it."""
+        if self._jedi is None:
+            from .python_analysis.jedi_support import (  # noqa: PLC0415 - loaded on first use
+                JediState,
+            )
+
+            self._jedi = JediState()
+        return self._jedi
 
 
 class Job:

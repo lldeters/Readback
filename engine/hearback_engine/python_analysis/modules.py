@@ -220,6 +220,19 @@ class SourceRoots:
         directory, file = os.path.split(normal)
         return _module_name([*self._chain(directory), file]), len(self._roots)
 
+    def search_path(self) -> list[str]:
+        """The folders an import would search to find the modules as these roots name them,
+        deepest root first: a root itself, or for a root inside a chain of packages the folder
+        above the chain (``<folder>/..`` for a folder ``mypkg`` with an ``__init__.py``). Jedi's
+        project gets them as its sys.path (jedi_support)."""
+        found: dict[str, None] = {}
+        for root in self._roots:
+            base = root.path
+            for _ in self._chain(root.path):
+                base = os.path.dirname(base)  # noqa: PTH120 - the host's spelling, as in _chain()
+            found[base] = None
+        return list(found)
+
     def _chain(self, directory: str) -> tuple[str, ...]:
         """The packages a directory is part of: its own name and those of its parents, as long
         as each directory has an ``__init__.py``."""

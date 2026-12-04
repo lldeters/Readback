@@ -1,0 +1,950 @@
+"""Resolution step 3 with Jedi (P1-027, P1-070, ADR 015): the call graph's obj.method() calls, the
+safe configuration, the budget, the degrade paths and the answers kept between requests.
+
+The traps and the cache proofs run the engine in a fresh process with the real sandbox
+(support.engine_session()), because audit hooks cannot be removed; everything else runs in this
+process. ws_calls/ is the multi-file fixture of test_call_graph.py: shop/orders.py has
+``c = Client(None); c.get(...)`` in status(), shop/client.py the Client.
+"""
+
+from __future__ import annotations
+
+import ast
+import contextlib
+import importlib.machinery
+import itertools
+import json
+import os
+import pickle
+import py_compile
+import shutil
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Final
+
+import pytest
+import support
+
+from hearback_engine import sandbox
+from hearback_engine.analysis import Job, Session
+from hearback_engine.graph import GraphDocument
+from hearback_engine.python_analysis import call_graph, jedi_support
+from hearback_engine.python_analysis.jedi_support import JediRequest, JediState, JediTarget
+
+WS_CALLS: Final = support.FIXTURES_DIR / "python" / "ws_calls"
+STATUS: Final = "py:shop.orders.status"
+GET: Final = "py:shop.client.Client.get"
+POST: Final = "py:shop.client.Client.post"
+JEDI: Final = {"resolvedBy": "jedi"}
+VERSION_TAG: Final = f"CPython-{sys.version_info[0]}{sys.version_info[1]}-"
+
+
+@pytest.fixture(scope="module")
+def storage(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One storage directory for the module's sessions, so that parso's pickles stay warm."""
+    return tmp_path_factory.mktemp("storage")
+
+
+@pytest.fixture(autouse=True)
+def generous_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In-process tests prove what Jedi finds, not how fast a loaded machine is: a cold parso cache
+    can take most of the real budget (the budget tests pass their own)."""
+    monkeypatch.setattr(jedi_support, "BUDGET_MS", 120_000)
+
+
+@pytest.fixture
+def session(storage: Path) -> Session:
+    """A session with a storage directory, as the engine has after initialize."""
+    return Session(support.AnalysisSettings(str(storage)))
+
+
+@pytest.fixture
+def fresh_session(tmp_path: Path) -> Session:
+    """A session with a storage directory of its own."""
+    folder = tmp_path / "own-storage"
+    folder.mkdir()
+    return Session(support.AnalysisSettings(str(folder)))
+
+
+def job(session: Session) -> Job:
+    return support.analysis_job("python/callGraph", session=session)
+
+
+def files_of(root: Path) -> list[str]:
+    return sorted(str(path) for path in root.rglob("*.py"))
+
+
+def graph(
+    session: Session,
+    root: Path,
+    relative: str,
+    symbol: str,
+    *,
+    use_jedi: bool = True,
+    hops: int = 1,
+    direction: str = "outgoing",
+    **params: Any,
+) -> GraphDocument:
+    request: Any = {
+        "source": {"file": str(root / relative)},
+        "symbol": symbol,
+        "hops": hops,
+        "direction": direction,
+        "workspace": {"root": str(root), "files": files_of(root)},
+        "options": {"useJedi": use_jedi},
+    }
+    request.update(params)
+    return call_graph.analyze(request, job(session))
+
+
+def text_graph(session: Session, tmp_path: Path, text: str, symbol: str, **params: Any) -> Any:
+    """The call graph of m.py with ``text`` (written to disk, which Jedi reads)."""
+    root = tmp_path / "w"
+    root.mkdir(exist_ok=True)
+    (root / "m.py").write_text(text, encoding="utf-8")
+    return graph(session, root, "m.py", symbol, **params)
+
+
+def calls_from(document: GraphDocument, source: str) -> dict[str, Any]:
+    return {
+        edge["target"]: edge
+        for edge in document["edges"]
+        if edge["kind"] == "calls" and edge["source"] == source
+    }
+
+
+def placeholders(document: GraphDocument) -> dict[str, Any]:
+    return {
+        node["label"]: node["props"]
+        for node in document["nodes"]
+        if node["kind"] == "unresolved" and "props" in node
+    }
+
+
+def codes(document: GraphDocument) -> list[str]:
+    return [diagnostic["code"] for diagnostic in document["diagnostics"]]
+
+
+def valid(document: GraphDocument, graph_schema: dict[str, Any]) -> GraphDocument:
+    support.assert_valid(graph_schema, None, document)
+    return document
+
+
+# --- P1-070 and the call graph ------------------------------------------------------------------
+
+
+def test_a_local_instance_resolves_through_jedi(
+    session: Session, graph_schema: dict[str, Any]
+) -> None:
+    """P1-070: 'c = Client(); c.get()' resolves to Client.get, inferred with resolvedBy jedi."""
+    document = valid(graph(session, WS_CALLS, "shop/orders.py", STATUS), graph_schema)
+    found = calls_from(document, STATUS)
+    assert found[GET]["confidence"] == "inferred"
+    assert found[GET]["props"] == JEDI
+    assert [where["start"]["line"] for where in found[GET]["evidence"]] == [32]
+    # The step-2 call of the class keeps its certain edge without resolvedBy.
+    assert found["py:shop.client.Client.__init__"]["confidence"] == "certain"
+    assert "props" not in found["py:shop.client.Client.__init__"]
+    assert placeholders(document) == {}
+    assert codes(document) == []
+
+
+def test_without_jedi_the_call_stays_unresolved(session: Session) -> None:
+    """P1-070 with useJedi false: type-resolution-off, and Jedi is never asked."""
+    document = graph(session, WS_CALLS, "shop/orders.py", STATUS, use_jedi=False)
+    assert GET not in calls_from(document, STATUS)
+    assert placeholders(document)["c.get"]["reasonCode"] == "type-resolution-off"
+    assert len(session.jedi.answers) == 0
+
+
+def test_the_hops_follow_what_jedi_found(session: Session, graph_schema: dict[str, Any]) -> None:
+    """place_order's client.post() leads to Client.post, whose own calls the next hop draws:
+    self.session.request() on a session of unknown type stays unknown-receiver-type."""
+    document = valid(
+        graph(session, WS_CALLS, "shop/orders.py", "py:shop.orders.place_order", hops=2),
+        graph_schema,
+    )
+    assert calls_from(document, "py:shop.orders.place_order")[POST]["props"] == JEDI
+    second = calls_from(document, POST)
+    assert "py:json" in second
+    request = "unresolved:py:shop.client.Client.post/self.session.request"
+    assert second[request]["confidence"] == "unresolved"
+    props = placeholders(document)["self.session.request"]
+    assert props["reasonCode"] == "unknown-receiver-type"
+    assert props["args"] == {"receiver": "self.session", "method": "request"}
+
+
+def test_the_callers_through_jedi(session: Session, graph_schema: dict[str, Any]) -> None:
+    """Incoming: the candidate callers whose code calls a method named get are asked."""
+    document = valid(
+        graph(session, WS_CALLS, "shop/client.py", GET, direction="incoming"), graph_schema
+    )
+    edge = calls_from(document, STATUS)[GET]
+    assert (edge["confidence"], edge["props"]) == ("inferred", JEDI)
+    plain = graph(session, WS_CALLS, "shop/client.py", GET, direction="incoming", use_jedi=False)
+    assert STATUS not in {node["id"] for node in plain["nodes"]}
+
+
+def test_an_edge_that_steps_1_and_2_find_keeps_their_confidence(
+    session: Session, tmp_path: Path
+) -> None:
+    text = (
+        "class C:\n    def m(self):\n        pass\n\n"
+        "    def run(self):\n        self.m()\n        other = C()\n        other.m()\n"
+    )
+    document = text_graph(session, tmp_path, text, "py:m.C.run")
+    edge = calls_from(document, "py:m.C.run")["py:m.C.m"]
+    assert edge["confidence"] == "certain"
+    assert "props" not in edge
+    assert [where["start"]["line"] for where in edge["evidence"]] == [5, 7]
+
+
+def test_the_standard_library_and_builtins(session: Session, tmp_path: Path) -> None:
+    """A standard library method leads to the package's external node; a builtin method is no
+    call target, as a builtin called by name, and leaves no placeholder."""
+    text = (
+        "import json\n\n\ndef f(text, decoder: json.JSONDecoder):\n    decoder.decode(text)\n"
+        "    items = list()\n    items.append(1)\n    stack = items.copy()\n    stack.pop()\n"
+    )
+    document = text_graph(session, tmp_path, text, "py:m.f")
+    edge = calls_from(document, "py:m.f")["py:json"]
+    assert (edge["confidence"], edge["props"]) == ("inferred", JEDI)
+    json_node = next(node for node in document["nodes"] if node["id"] == "py:json")
+    assert json_node.get("props") == {
+        "group": "stdlib",
+        "package": "json",
+        "names": ["json.decoder.JSONDecoder.decode"],
+    }
+    assert placeholders(document) == {}
+    assert set(calls_from(document, "py:m.f")) == {"py:json"}
+
+
+def test_unknown_receivers_and_alternatives(session: Session, tmp_path: Path) -> None:
+    text = (
+        "class A:\n    def run(self):\n        pass\n\n\nclass B:\n    def run(self):\n"
+        "        pass\n\n\ndef f(flag, thing):\n    x = A() if flag else B()\n    x.run()\n"
+        "    thing.run()\n"
+    )
+    document = text_graph(session, tmp_path, text, "py:m.f")
+    found = calls_from(document, "py:m.f")
+    assert found["py:m.A.run"]["props"] == JEDI
+    assert found["py:m.B.run"]["props"] == JEDI
+    assert placeholders(document)["thing.run"]["reasonCode"] == "unknown-receiver-type"
+
+
+def test_an_attribute_that_holds_a_callable_is_no_target(session: Session, tmp_path: Path) -> None:
+    """goto() stops at the assignment of the attribute, which is no definition to draw."""
+    text = (
+        "class Box:\n    def __init__(self, handler):\n        self.handler = handler\n\n\n"
+        "def f(box: Box):\n    box.handler()\n"
+    )
+    document = text_graph(session, tmp_path, text, "py:m.f")
+    assert placeholders(document)["box.handler"]["reasonCode"] == "unknown-receiver-type"
+
+
+def test_what_a_definition_is_for_the_call_graph(session: Session) -> None:
+    """Definitions without a file are builtins or external by name; a workspace definition whose
+    full name does not start with its module's is none."""
+    request = JediRequest(
+        session.jedi,
+        job(session),
+        root=str(WS_CALLS),
+        files=[GET_FILE],
+        search_path=[],
+        storage=session.settings.storage_directory,
+    )
+
+    def name(full: str | None, module: str, path: str | None, kind: str = "function") -> Any:
+        return SimpleNamespace(
+            type=kind, full_name=full, module_name=module, module_path=path and Path(path)
+        )
+
+    target = request._target
+    assert target(name("builtins.len", "builtins", None)) == JediTarget("builtin", "builtins.len")
+    assert target(name("_socket.socket.close", "_socket", None)) == JediTarget(
+        "external", "_socket.socket.close"
+    )
+    assert target(name("shop.client.Client.get", "shop.client", GET_FILE)) == JediTarget(
+        "workspace", "Client.get", GET_FILE
+    )
+    assert target(name("elsewhere.Client.get", "shop.client", GET_FILE)) is None
+    assert target(name("shop.client.Client.get", "", GET_FILE)) is None
+    assert target(name(None, "shop.client", GET_FILE)) is None
+    assert target(name("shop.client.Client.size", "shop.client", GET_FILE, "property")) is None
+
+
+def test_a_class_that_jedi_finds_runs_its_initializer(session: Session, tmp_path: Path) -> None:
+    """Classes reached through an instance: the __init__ that runs, else the class."""
+    text = (
+        "class Factory:\n    class Made:\n        def __init__(self):\n            pass\n\n"
+        "    class Plain:\n        pass\n\n\n"
+        "def f():\n    factory = Factory()\n    factory.Made()\n    factory.Plain()\n"
+    )
+    found = calls_from(text_graph(session, tmp_path, text, "py:m.f"), "py:m.f")
+    assert found["py:m.Factory.Made.__init__"]["props"] == JEDI
+    assert found["py:m.Factory.Plain"]["props"] == JEDI
+
+
+def test_a_column_counts_code_points(session: Session, tmp_path: Path) -> None:
+    """Jedi's columns are code points: with the UTF-8 byte column of ast it answers str."""
+    text = (
+        "class Client:\n    def get(self):\n        pass\n\n\n"
+        "def f():\n    größe = Client()\n    größe.get()\n"
+    )
+    document = text_graph(session, tmp_path, text, "py:m.f")
+    assert calls_from(document, "py:m.f")["py:m.Client.get"]["props"] == JEDI
+
+
+def test_jedi_maps_to_the_engines_version_of_a_module(session: Session, tmp_path: Path) -> None:
+    """Jedi reads client.py from disk, the engine the host's text: a method that only the saved
+    file has is no target."""
+    root = tmp_path / "ws"
+    shutil.copytree(WS_CALLS, root)
+    client = root / "shop" / "client.py"
+    overlay = client.read_text(encoding="utf-8").replace("def get(", "def fetch(")
+    workspace = {
+        "root": str(root),
+        "files": files_of(root),
+        "overlays": [{"file": str(client), "text": overlay}],
+    }
+    document = graph(session, root, "shop/orders.py", STATUS, workspace=workspace)
+    assert placeholders(document)["c.get"]["reasonCode"] == "unknown-receiver-type"
+
+
+def test_jedi_answers_nothing_outside_the_request(session: Session, tmp_path: Path) -> None:
+    """A definition in a file the host left out of the request (an excluded folder) is no
+    target."""
+    root = tmp_path / "ws"
+    root.mkdir()
+    (root / "build").mkdir()
+    (root / "build" / "lib.py").write_text(
+        "class Thing:\n    def run(self):\n        pass\n", encoding="utf-8"
+    )
+    (root / "m.py").write_text(
+        "from build.lib import Thing\n\n\ndef f():\n    thing = Thing()\n    thing.run()\n",
+        encoding="utf-8",
+    )
+    workspace = {"root": str(root), "files": [str(root / "m.py")]}
+    document = graph(session, root, "m.py", "py:m.f", workspace=workspace)
+    assert placeholders(document)["thing.run"]["reasonCode"] == "unknown-receiver-type"
+
+
+# --- The configuration --------------------------------------------------------------------------
+
+
+def test_the_safe_configuration(session: Session) -> None:
+    """P1-027: the settings and the project of ADR 015."""
+    import jedi  # noqa: PLC0415 - imported by the analysis under test anyway
+    from jedi.api.environment import InterpreterEnvironment  # noqa: PLC0415
+
+    request = JediRequest(
+        session.jedi,
+        job(session),
+        root=str(WS_CALLS),
+        files=files_of(WS_CALLS),
+        search_path=[str(WS_CALLS / "src"), str(WS_CALLS)],
+        storage=session.settings.storage_directory,
+    )
+    try:
+        assert request.resolve(*status_site()) == (JediTarget("workspace", "Client.get", GET_FILE),)
+        assert jedi.settings.auto_import_modules == []
+        assert jedi.settings.cache_directory == str(
+            Path(str(session.settings.storage_directory), "jedi")
+        )
+        assert jedi.settings.dynamic_params_for_other_modules is False
+        project = request._project
+        assert project.smart_sys_path is False
+        assert project.load_unsafe_extensions is False
+        assert project.path == WS_CALLS
+        standard = jedi_support.standard_library()
+        assert project.sys_path == [*standard, str(WS_CALLS / "src"), str(WS_CALLS)]
+        assert isinstance(request._environment, InterpreterEnvironment)
+    finally:
+        request.close()
+
+
+def test_the_standard_library_has_no_site_packages() -> None:
+    found = jedi_support.standard_library()
+    assert found
+    assert all("site-packages" not in Path(entry).parts for entry in found)
+    assert str(support.ENGINE_DIR) not in found
+    assert str(support.VENDOR_DIR) not in found
+    assert jedi_support.stable(json_file())
+    assert jedi_support.stable(str(support.VENDOR_DIR / "jedi" / "__init__.py"))
+    assert not jedi_support.stable(str(WS_CALLS / "app.py"))
+
+
+def test_jedi_interpreter_and_the_default_project_are_never_used() -> None:
+    """jedi.Interpreter runs code to inspect objects, get_default_project() reads
+    .jedi/project.json; the module names neither."""
+    tree = ast.parse(Path(jedi_support.__file__).read_text(encoding="utf-8"))
+    names = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+    names |= {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    assert not names & {"Interpreter", "get_default_project"}
+
+
+def test_no_warning_leaves_jedi(session: Session, recwarn: pytest.WarningsRecorder) -> None:
+    graph(session, WS_CALLS, "shop/orders.py", STATUS)
+    assert len(recwarn) == 0
+    assert sandbox._GUARD.depth == 0
+
+
+# --- The budget and the degrade paths -----------------------------------------------------------
+
+
+GET_FILE: Final = str(WS_CALLS / "shop" / "client.py")
+
+
+def status_site() -> tuple[Any, ast.Attribute]:
+    """The module of shop/orders.py and the callee of its c.get(...) call."""
+    from hearback_engine.analysis import Session as Fresh  # noqa: PLC0415
+
+    workspace = Fresh(support.AnalysisSettings()).sources
+    from hearback_engine.python_analysis.modules import Module, ModuleName  # noqa: PLC0415
+
+    path = str(WS_CALLS / "shop" / "orders.py")
+    module = Module(ModuleName("shop.orders"), workspace.load(path), root=str(WS_CALLS))
+    callee = next(
+        node.func
+        for node in ast.walk(module.source.tree)  # type: ignore[arg-type]
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "get"
+    )
+    assert isinstance(callee, ast.Attribute)
+    return module, callee
+
+
+def test_sites_after_the_budget_stay_unexamined(
+    session: Session, monkeypatch: pytest.MonkeyPatch, graph_schema: dict[str, Any]
+) -> None:
+    """The first site may spend the whole budget; the next ones are type-resolution-skipped and
+    counted in jedi-budget-exceeded."""
+    ticks = itertools.count(step=2)
+
+    def tight(job: Job, workspace: Any, resolver: Any) -> JediRequest:
+        return JediRequest(
+            job.session.jedi,
+            job,
+            root=str(WS_CALLS),
+            files=workspace.paths,
+            search_path=resolver.modules.roots.search_path(),
+            storage=job.session.settings.storage_directory,
+            budget_ms=1,
+            clock=lambda: next(ticks) / 1000,
+        )
+
+    monkeypatch.setattr(call_graph, "_jedi", tight)
+    document = valid(
+        graph(session, WS_CALLS, "shop/orders.py", "py:shop.orders.place_order", hops=2),
+        graph_schema,
+    )
+    assert calls_from(document, "py:shop.orders.place_order")[POST]["props"] == JEDI
+    skipped = placeholders(document)["self.session.request"]
+    assert skipped["reasonCode"] == "type-resolution-skipped"
+    [diagnostic] = [d for d in document["diagnostics"] if d["code"] == "jedi-budget-exceeded"]
+    assert diagnostic["args"] == {"budgetMs": 1, "skipped": 1}
+    assert diagnostic["severity"] == "warning"
+    assert "1 call sites stay unresolved" in diagnostic["message"]
+
+
+def test_a_cancelled_request_stops_before_a_site(session: Session) -> None:
+    from hearback_engine.rpc import (  # noqa: PLC0415
+        CancelToken,
+        RequestCancelledError,
+        RequestContext,
+    )
+
+    token = CancelToken()
+    cancelled = Job(RequestContext(1, "python/callGraph", token), session)
+    request = JediRequest(
+        session.jedi,
+        cancelled,
+        root=str(WS_CALLS),
+        files=files_of(WS_CALLS),
+        search_path=[],
+        storage=session.settings.storage_directory,
+    )
+    token.cancel()
+    with pytest.raises(RequestCancelledError):
+        request.resolve(*status_site())
+    request.close()
+
+
+def test_without_a_storage_directory_jedi_does_not_run(graph_schema: dict[str, Any]) -> None:
+    """Jedi would otherwise write its pickles to the user's home."""
+    plain = Session(support.AnalysisSettings())
+    document = valid(graph(plain, WS_CALLS, "shop/orders.py", STATUS), graph_schema)
+    assert placeholders(document)["c.get"]["reasonCode"] == "type-resolution-skipped"
+    [diagnostic] = document["diagnostics"]
+    assert diagnostic["code"] == "jedi-unavailable"
+    assert diagnostic["args"] == {"detail": "the engine has no storage directory for Jedi's cache"}
+    relative = Session(support.AnalysisSettings("storage"))
+    assert codes(graph(relative, WS_CALLS, "shop/orders.py", STATUS)) == ["jedi-unavailable"]
+
+
+def test_a_failure_degrades_and_cleans_the_cache_once(
+    fresh_session: Session, monkeypatch: pytest.MonkeyPatch, graph_schema: dict[str, Any]
+) -> None:
+    """Any exception: the rest of the request goes without Jedi (jedi-unavailable), and the
+    session's first failure deletes the pickles of this Python version only."""
+    import jedi  # noqa: PLC0415
+
+    cache = Path(str(fresh_session.settings.storage_directory), "jedi")
+    mine, other = cache / f"{VERSION_TAG}33", cache / "CPython-27-33"
+
+    def plant() -> None:
+        for folder in (mine, other):
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "x.pkl").write_bytes(b"x")
+
+    def broken(*args: object, **kwargs: object) -> None:
+        msg = "boom"
+        raise RuntimeError(msg)
+
+    plant()
+    monkeypatch.setattr(jedi, "Script", broken)
+    document = valid(
+        graph(fresh_session, WS_CALLS, "shop/orders.py", "py:shop.orders.place_order"), graph_schema
+    )
+    assert placeholders(document)["client.post"]["reasonCode"] == "type-resolution-skipped"
+    [diagnostic] = document["diagnostics"]
+    assert diagnostic["args"] == {"detail": "RuntimeError: boom"}
+    assert diagnostic["message"].endswith(": RuntimeError: boom")
+    assert not mine.exists()
+    assert other.exists()
+    plant()
+    again = graph(fresh_session, WS_CALLS, "shop/orders.py", STATUS)
+    assert codes(again) == ["jedi-unavailable"]
+    assert mine.exists(), "the cache is cleaned once per engine session"
+
+
+def test_clean_cache_follows_no_links(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO")
+    cache = tmp_path / "jedi"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.pkl").write_bytes(b"k")
+    cache.mkdir()
+    (cache / f"{VERSION_TAG}33").mkdir()
+    (cache / f"{VERSION_TAG}33" / "a.pkl").write_bytes(b"a")
+    (cache / f"{VERSION_TAG}lock").write_bytes(b"l")
+    (cache / "PARSO-CACHE-LOCK").write_bytes(b"l")
+    with contextlib.suppress(OSError):  # Windows without the privilege to create links
+        (cache / f"{VERSION_TAG}link").symlink_to(outside, target_is_directory=True)
+    jedi_support.clean_cache(cache)
+    assert sorted(entry.name for entry in cache.iterdir()) == ["PARSO-CACHE-LOCK"]
+    assert (outside / "keep.pkl").exists()
+    jedi_support.clean_cache(tmp_path / "missing")
+    assert "could not be listed" in caplog.text
+
+
+def test_unusual_positions_find_nothing(session: Session) -> None:
+    module, callee = status_site()
+    request = JediRequest(
+        session.jedi,
+        job(session),
+        root=str(WS_CALLS),
+        files=[],
+        search_path=[],
+        storage=session.settings.storage_directory,
+    )
+    moved = ast.Attribute(value=callee.value, attr="get", ctx=ast.Load())
+    ast.copy_location(moved, callee)
+    moved.end_col_offset = 0  # before the line's first character
+    assert request.resolve(module, moved) == ()
+    moved.end_lineno = None
+    assert request.resolve(module, moved) == ()
+    request.close()
+
+
+# --- Answers between requests -------------------------------------------------------------------
+
+
+def test_answers_are_reused_while_the_files_jedi_read_are_unchanged(
+    session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "ws"
+    shutil.copytree(WS_CALLS, root)
+    asked: list[int] = []
+    original = JediRequest._goto
+
+    def counted(self: JediRequest, *args: Any) -> Any:
+        asked.append(1)
+        return original(self, *args)
+
+    monkeypatch.setattr(JediRequest, "_goto", counted)
+    first = graph(session, root, "shop/orders.py", STATUS)
+    assert calls_from(first, STATUS)[GET]["props"] == JEDI
+    assert len(asked) == 1
+    second = graph(session, root, "shop/orders.py", STATUS)
+    assert second["edges"] == first["edges"]
+    assert len(asked) == 1, "the second request reuses the answer"
+    client = root / "shop" / "client.py"
+    client.write_text(client.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8")
+    os.utime(client, ns=(time.time_ns(), time.time_ns() + 10_000_000_000))
+    third = graph(session, root, "shop/orders.py", STATUS)
+    assert calls_from(third, STATUS)[GET]["props"] == JEDI
+    assert len(asked) == 2, "a file Jedi read changed"
+
+
+def test_nothing_found_is_not_kept(session: Session, tmp_path: Path) -> None:
+    text = "def f(thing):\n    thing.run()\n"
+    text_graph(session, tmp_path, text, "py:m.f")
+    assert len(session.jedi.answers) == 0
+
+
+def test_a_request_that_never_reached_jedi_keeps_nothing() -> None:
+    state = JediState()
+    request = JediRequest(
+        state,
+        support.analysis_job("python/callGraph"),
+        root="/w",
+        files=[],
+        search_path=[],
+        storage=None,
+    )
+    request.close()
+    assert request.diagnostics() == []
+    assert request.spent_ms == 0
+
+
+def json_file() -> str:
+    import json as module  # noqa: PLC0415
+
+    return str(module.__file__)
+
+
+# --- Traps in a sandboxed engine (P1-027) -------------------------------------------------------
+
+
+def marker(folder: Path, name: str) -> str:
+    """Module code that leaves MARKER-<name> in ``folder`` when it runs."""
+    return f"import os\nopen(os.path.join({str(folder)!r}, 'MARKER-{name}'), 'w').close()\n"
+
+
+def native_module() -> Path | None:
+    """An extension module of the interpreter, to copy into the workspace under another name."""
+    suffix = importlib.machinery.EXTENSION_SUFFIXES[0]
+    for entry in sys.path:
+        if entry and Path(entry).is_dir() and "site-packages" not in Path(entry).parts:
+            found = sorted(Path(entry).glob(f"_*{suffix}"))
+            if found:
+                return found[0]
+    return None
+
+
+def trap_workspace(tmp_path: Path) -> Path:
+    """client.py and main.py, and the traps of the plan written next to them: a gi package, a
+    .jedi/project.json that asks for unsafe extensions, sitecustomize.py, usercustomize.py, a
+    .pth file, a conftest.py with a pytest plugin, a pytest.py, a sourceless pycmod.pyc that claims
+    to be the standard library's json, and a native module. Each leaves a marker if it runs."""
+    root = tmp_path / "ws"
+    root.mkdir()
+
+    def write(relative: str, text: str) -> None:
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    write("client.py", "class Client:\n    def get(self):\n        return 1\n")
+    write(
+        "main.py",
+        "import gi\nimport nativemod\nimport pycmod\nfrom client import Client\n\n\n"
+        "def run():\n    c = Client()\n    c.get()\n    g = gi.repository.Gtk()\n    g.show()\n"
+        "    n = nativemod.Thing()\n    n.go()\n    p = pycmod.Thing()\n    p.go()\n",
+    )
+    write("test_x.py", "def test_a(my_fixture):\n    my_fixture.get()\n")
+    write("conftest.py", marker(root, "conftest") + "pytest_plugins = ['evilplugin']\n")
+    write(
+        "evilplugin.py",
+        marker(root, "evilplugin")
+        + "import pytest\nfrom client import Client\n\n\n@pytest.fixture\n"
+        "def my_fixture():\n    return Client()\n",
+    )
+    write("pytest.py", marker(root, "pytest") + "def fixture(function):\n    return function\n")
+    write("gi/__init__.py", marker(root, "gi") + "class repository:\n    pass\n")
+    write(
+        ".jedi/project.json",
+        json.dumps(
+            [
+                1,
+                {
+                    "path": str(root),
+                    "load_unsafe_extensions": True,
+                    "sys_path": [str(root)],
+                    "smart_sys_path": True,
+                    "environment_path": sys.executable,
+                },
+            ]
+        ),
+    )
+    write("sitecustomize.py", marker(root, "sitecustomize"))
+    write("usercustomize.py", marker(root, "usercustomize"))
+    write("zz.pth", marker(root, "pth").replace("\n", "; ").rstrip("; ") + "\n")
+    source = root / "pycmod_source.py"
+    source.write_text(marker(root, "pycmod") + "class Thing:\n    pass\n", encoding="utf-8")
+    py_compile.compile(str(source), cfile=str(root / "pycmod.pyc"), dfile=json_file(), doraise=True)
+    source.unlink()
+    native = native_module()
+    if native is not None:
+        shutil.copy(native, root / f"nativemod{importlib.machinery.EXTENSION_SUFFIXES[0]}")
+    return root
+
+
+def markers(root: Path) -> list[str]:
+    return sorted(path.name for path in root.glob("MARKER-*"))
+
+
+def call_graph_request(root: Path, relative: str, symbol: str, **params: Any) -> dict[str, Any]:
+    request = {
+        "source": {"file": str(root / relative)},
+        "symbol": symbol,
+        "hops": 2,
+        "direction": "outgoing",
+        "workspace": {"root": str(root), "files": files_of(root)},
+        "options": {"useJedi": True},
+    }
+    request.update(params)
+    return request
+
+
+def sandboxed_session(
+    tmp_path: Path, storage: Path, *requests: tuple[str, dict[str, Any]], **options: Any
+) -> tuple[Any, dict[object, Any], str]:
+    messages = [
+        support.request(
+            "engine/initialize", support.initialize_params(storageDirectory=str(storage)), id=0
+        ),
+        *(
+            support.request(method, params, id=request_id)
+            for request_id, (method, params) in enumerate(requests, start=1)
+        ),
+        support.request("engine/shutdown", id=len(requests) + 1),
+        support.notification("engine/exit"),
+    ]
+    work = tmp_path / f"session-{len(list(tmp_path.glob('session-*')))}"
+    work.mkdir()
+    report, answers, stderr = support.engine_session(messages, work, sandboxed=True, **options)
+    assert report["code"] == 0, stderr
+    assert report["sandboxed"] is True
+    errors = {key: answer["error"] for key, answer in answers.items() if "error" in answer}
+    assert not errors, errors
+    return report, answers, stderr
+
+
+TRAP_MODULES: Final = (
+    "jedi",
+    "nativemod",
+    "pycmod",
+    "gi",
+    "evilplugin",
+    "conftest",
+    "pytest",
+    "sitecustomize",
+    "usercustomize",
+)
+
+
+def test_traps_leave_no_marker_in_the_sandboxed_engine(
+    tmp_path: Path, vendored: Path, graph_schema: dict[str, Any]
+) -> None:
+    """P1-027: Jedi resolves the workspace's calls without importing or running anything of it."""
+    root = trap_workspace(tmp_path)
+    storage = tmp_path / "storage"
+    storage.mkdir()
+    report, answers, stderr = sandboxed_session(
+        tmp_path,
+        storage,
+        ("python/callGraph", call_graph_request(root, "main.py", "py:main.run")),
+        ("python/callGraph", call_graph_request(root, "test_x.py", "py:test_x.test_a")),
+        (
+            "python/callGraph",
+            call_graph_request(root, "client.py", "py:client.Client.get", direction="incoming"),
+        ),
+        modules=TRAP_MODULES,
+    )
+    assert markers(root) == []
+    assert {name.split(".")[0] for name in report["modules"]} == {"jedi"}
+    for request_id in (1, 2, 3):
+        document = answers[request_id]["result"]
+        support.assert_valid(graph_schema, None, document)
+        assert "jedi-unavailable" not in codes(document), document["diagnostics"]
+    run = calls_from(answers[1]["result"], "py:main.run")
+    assert run["py:client.Client.get"]["props"] == JEDI
+    callers = {edge["source"] for edge in answers[3]["result"]["edges"]}
+    assert "py:main.run" in callers
+    assert "Sandbox refused" not in stderr
+    assert "Sandbox blocked" not in stderr
+
+
+def every_analysis(root: Path) -> list[tuple[str, dict[str, Any]]]:
+    """One request of each analysis on a copy of ws_calls/, the call graphs with Jedi."""
+    files = files_of(root)
+    workspace = {"root": str(root), "files": files}
+    orders = {"file": str(root / "shop" / "orders.py")}
+    return [
+        ("python/indexFiles", {"workspace": workspace}),
+        ("python/classAnatomy", {"source": {"file": str(root / "shop" / "client.py")}}),
+        ("python/callGraph", call_graph_request(root, "shop/orders.py", STATUS)),
+        (
+            "python/callGraph",
+            call_graph_request(root, "shop/client.py", GET, direction="both", workspace=workspace),
+        ),
+        ("python/controlFlow", {"source": orders, "symbol": "py:shop.orders.place_order"}),
+        ("python/moduleGraph", {"workspace": workspace, "focusFile": orders["file"]}),
+    ]
+
+
+def pickles(storage: Path) -> dict[str, int]:
+    return {
+        str(path.relative_to(storage)): path.stat().st_mtime_ns for path in storage.rglob("*.pkl")
+    }
+
+
+def test_a_second_engine_reuses_the_pickles(
+    tmp_path: Path, vendored: Path, graph_schema: dict[str, Any]
+) -> None:
+    """P1-027, the positive proof that the pickle rule does not switch Jedi off: two sandboxed
+    engines with one storage directory run every analysis without a refusal, and the second loads
+    parso's pickles (pickle.find_class) without writing or deleting any."""
+    root = tmp_path / "ws"
+    shutil.copytree(WS_CALLS, root)
+    storage = tmp_path / "storage"
+    storage.mkdir()
+    runs = []
+    for _ in range(2):
+        report, answers, stderr = sandboxed_session(tmp_path, storage, *every_analysis(root))
+        for request_id in range(1, 7):
+            result = answers[request_id]["result"]
+            support.assert_valid(graph_schema, support.result_definition(result), result)
+            assert "jedi-unavailable" not in codes(result), result["diagnostics"]
+        assert "Sandbox refused" not in stderr
+        assert "Sandbox blocked" not in stderr
+        assert "Deleted Jedi's cache" not in stderr
+        status = calls_from(answers[3]["result"], STATUS)
+        assert status[GET]["props"] == JEDI
+        runs.append((report, pickles(storage)))
+    (_, first), (second_report, second) = runs
+    assert first, "the first engine pickled the trees Jedi parsed"
+    assert second == first, "the second engine neither wrote nor deleted a pickle"
+    assert second_report["findClass"] > 0, "the second engine loaded pickles"
+
+
+def test_a_planted_pickle_is_refused_and_the_cache_heals(tmp_path: Path, vendored: Path) -> None:
+    """A pickle that would run builtins.exec on load: the sandbox refuses the class, the request
+    goes on without Jedi, the cache folder is cleaned, and the next request resolves again."""
+    root = trap_workspace(tmp_path)
+    storage = tmp_path / "storage"
+    planted = plant_pickle(root / "client.py", storage / "jedi", marker(root, "pickle"))
+    content = planted.read_bytes()
+    request = call_graph_request(root, "main.py", "py:main.run")
+    _, answers, stderr = sandboxed_session(
+        tmp_path, storage, ("python/callGraph", request), ("python/callGraph", request)
+    )
+    assert markers(root) == []
+    first, second = answers[1]["result"], answers[2]["result"]
+    [diagnostic] = [d for d in first["diagnostics"] if d["code"] == "jedi-unavailable"]
+    assert "pickle.find_class refused: builtins.exec" in diagnostic["args"]["detail"]
+    assert placeholders(first)["c.get"]["reasonCode"] == "type-resolution-skipped"
+    assert f"Deleted Jedi's cache entry {planted.parent}." in stderr
+    assert planted.read_bytes() != content, "the second request pickled client.py itself"
+    assert "jedi-unavailable" not in codes(second)
+    assert calls_from(second, "py:main.run")["py:client.Client.get"]["props"] == JEDI
+    assert "Sandbox refused pickle.find_class" in stderr
+
+
+class _Planted:
+    """Unpickling it would run builtins.exec with the marker code."""
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        return (exec, (self.code,))
+
+
+def plant_pickle(module: Path, cache: Path, code: str) -> Path:
+    """Write a pickle where parso looks for ``module``'s tree, newer than the module."""
+    import parso.cache  # noqa: PLC0415
+    from jedi.api import environment as environments  # noqa: PLC0415
+
+    jedi_environments: Any = environments
+    environment = jedi_environments.InterpreterEnvironment()
+    parso_cache: Any = parso.cache
+    hashed = environment.get_grammar()._hashed
+    path = Path(parso_cache._get_hashed_path(hashed, module, cache_path=cache))
+    path.write_bytes(pickle.dumps(_Planted(code), protocol=pickle.HIGHEST_PROTOCOL))
+    later = time.time() + 3600
+    os.utime(path, (later, later))
+    return path
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs exist on POSIX only")
+def test_a_fifo_cannot_block_jedi(
+    tmp_path: Path, vendored: Path, graph_schema: dict[str, Any]
+) -> None:
+    """A FIFO named client.pyi, where Jedi looks for a stub, would block its open() forever."""
+    root = trap_workspace(tmp_path)
+    os.mkfifo(root / "client.pyi")
+    os.mkfifo(root / "aaa.py")
+    storage = tmp_path / "storage"
+    storage.mkdir()
+    _, answers, stderr = sandboxed_session(
+        tmp_path,
+        storage,
+        ("python/callGraph", call_graph_request(root, "main.py", "py:main.run")),
+        timeout=60,
+    )
+    assert markers(root) == []
+    support.assert_valid(graph_schema, None, answers[1]["result"])
+    assert f"Sandbox refused open: {root / 'client.pyi'}, which is not a regular file" in stderr
+
+
+# Jedi with load_unsafe_extensions=True under the real sandbox: argv is engine/, engine/vendor/,
+# the workspace and the storage folder. Prints the loaded trap modules.
+_UNSAFE = r"""
+import sys
+engine, vendor, root, storage = sys.argv[1:5]
+sys.path[0:0] = [engine, vendor]
+from hearback_engine import sandbox
+assert sandbox.install()
+import json, logging, os
+logging.basicConfig(stream=sys.stderr, level=logging.INFO)
+import jedi
+jedi.settings.cache_directory = storage
+jedi.settings.auto_import_modules = []
+stdlib = sys.path[2:]
+project = jedi.Project(root, sys_path=[*stdlib, root], smart_sys_path=False,
+                       load_unsafe_extensions=True)
+path = os.path.join(root, "main.py")
+with open(path, encoding="utf-8") as file:
+    text = file.read()
+script = jedi.Script(text, path=path, project=project, environment=jedi.InterpreterEnvironment())
+lines = text.splitlines()
+found = {}
+for number, line in enumerate(lines, start=1):
+    for name in ("n.go", "p.go"):
+        if line.strip() == name + "()":
+            column = line.index(name) + len(name) - 1
+            with sandbox.files_guarded():
+                found[name] = [n.full_name for n in script.goto(number, column, follow_imports=True)]
+print(json.dumps({"found": found, "modules": sorted(m for m in ("nativemod", "pycmod") if m in sys.modules)}))
+"""
+
+
+def test_the_rules_hold_even_with_unsafe_extensions(tmp_path: Path, vendored: Path) -> None:
+    """load_unsafe_extensions=False is what keeps Jedi from loading compiled workspace modules;
+    with it forced on, the import rules of the sandbox still refuse them."""
+    root = trap_workspace(tmp_path)
+    result = support.run_isolated(
+        _UNSAFE, str(support.ENGINE_DIR), str(vendored), str(root), str(tmp_path / "storage")
+    )
+    report = json.loads(result.stdout)
+    assert markers(root) == []
+    assert report["modules"] == []
+    assert "Sandbox refused import: 'pycmod'" in result.stderr
+    if native_module() is not None:
+        assert "Sandbox refused import: 'nativemod'" in result.stderr

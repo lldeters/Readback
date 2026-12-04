@@ -19,13 +19,19 @@ workspace function or method gets an edge to its node, a call of a workspace cla
 name from the standard library or a third-party package one to the external node of its
 top-level package (py:json, ExternalProps.names lists the dotted names behind its edges). Builtins
 are no targets: FunctionProps.builtinCalls lists them. Every other call leads to an unresolved
-node: ``obj.method()`` on a receiver of unknown type is type-resolution-off when step 3 (Jedi,
-options.useJedi) is off and unknown-receiver-type when it found nothing, ``getattr(...)()`` is a
-dynamic-call, ``handlers[key]()`` a subscript-call, and the call of a variable, a parameter, an
-attribute's value or any other computed callee a local-value; names that do not resolve keep
-their reason (undefined-name, module-not-found, module-unavailable, never-assigned,
-external-base). Step 3 itself is WP07's: until then this module never imports Jedi, and useJedi
-true leaves those calls unknown-receiver-type.
+node: ``getattr(...)()`` is a dynamic-call, ``handlers[key]()`` a subscript-call, and the call of a
+variable, a parameter, an attribute's value or any other computed callee a local-value; names that
+do not resolve keep their reason (undefined-name, module-not-found, module-unavailable,
+never-assigned, external-base).
+
+``obj.method()`` on a receiver of unknown type goes to step 3, Jedi (jedi_support.py), when
+options.useJedi is true (the default): outgoing for the calls the hops follow, incoming for the
+calls of the candidate callers whose method name is the target's. What Jedi finds is inferred with
+CallEdgeProps.resolvedBy jedi (an edge that steps 1 and 2 also find keeps their confidence and no
+resolvedBy); a workspace function it finds is followed like any other. Such a call stays
+unresolved: type-resolution-off when useJedi is false, unknown-receiver-type when Jedi found no
+target, and type-resolution-skipped when Jedi did not examine it because its budget was spent
+(jedi-budget-exceeded) or it failed (jedi-unavailable).
 
 Every function and method of the document carries the props of the class anatomy (signature,
 parameters, metrics, side effects, exceptions, builtinCalls, dynamicSelfAccess; not selfUnused,
@@ -51,8 +57,8 @@ from __future__ import annotations
 
 import ast
 from collections import deque
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Final
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Final, Literal
 
 from hearback_engine import graph
 from hearback_engine.python_analysis import facts, metrics
@@ -61,6 +67,7 @@ from hearback_engine.python_analysis.class_anatomy import function_props
 from hearback_engine.python_analysis.facts import ClassContext
 from hearback_engine.python_analysis.modules import (
     Resolver,
+    Target,
     Unresolved,
     external_group,
     relative_path,
@@ -73,6 +80,7 @@ from hearback_engine.python_analysis.workspace_index import Callers
 if TYPE_CHECKING:
     from hearback_engine.analysis import Job
     from hearback_engine.graph import (
+        CallEdgeProps,
         Confidence,
         Diagnostic,
         Edge,
@@ -83,16 +91,20 @@ if TYPE_CHECKING:
         GraphDocument,
         Node,
         Range,
+        ReceiverArgs,
     )
     from hearback_engine.protocol import CallDirection, CallGraphParams
     from hearback_engine.python_analysis.calls import CallSite
     from hearback_engine.python_analysis.exceptions import ExceptionClass, FunctionExceptions
-    from hearback_engine.python_analysis.modules import Module, Target
+    from hearback_engine.python_analysis.jedi_support import Answer, JediRequest, JediTarget
+    from hearback_engine.python_analysis.modules import Module
     from hearback_engine.python_analysis.side_effects import RuleSet
     from hearback_engine.python_analysis.symbols import Symbol
     from hearback_engine.workspace import Workspace
 
 _RANK: Final[dict[Confidence, int]] = {"unresolved": 0, "inferred": 1, "certain": 2}
+# The reasons of an obj.method() call on a receiver of unknown type.
+ReceiverCode = Literal["type-resolution-off", "unknown-receiver-type", "type-resolution-skipped"]
 _SUBSCRIPT_CALL: Final = Unresolved(
     "subscript-call", {}, "The target is the result of a subscript."
 )
@@ -121,20 +133,24 @@ def analyze(params: CallGraphParams, job: Job) -> GraphDocument:
     options = params.get("options", {})
     rules = rule_set(options.get("sideEffectRules"))
     cap = graph.node_cap(options.get("maxNodes"), "callGraph")
-    builder = _CallGraph(
-        resolver, files, job, rules, use_jedi=options.get("useJedi", True), cap=cap
-    )
+    jedi = _jedi(job, files, resolver) if options.get("useJedi", True) else None
+    builder = _CallGraph(resolver, files, job, rules, jedi=jedi, cap=cap)
     focus, diagnostics = _focus(module, params, builder.tag(module))
     focus_id = None
-    if focus is not None:
-        focus_id = builder.build(focus, params["hops"], params["direction"])
-        document["focus"] = focus_id
+    try:
+        if focus is not None:
+            focus_id = builder.build(focus, params["hops"], params["direction"])
+            document["focus"] = focus_id
+    finally:
+        if jedi is not None:
+            jedi.close()
     document["nodes"] = builder.nodes_in_order()
     document["edges"] = [draft.edge() for draft in builder.edges.values()]
     document["diagnostics"] = [
         *builder.source_diagnostics(module),
         *builder.file_diagnostics(module.file),
         *rules.diagnostics(),
+        *([] if jedi is None else jedi.diagnostics()),
         *diagnostics,
     ]
     document["meta"] = job.meta()
@@ -145,6 +161,22 @@ def analyze(params: CallGraphParams, job: Job) -> GraphDocument:
         edge_limit=graph.EDGE_FACTOR * cap,
     )
     return document
+
+
+def _jedi(job: Job, workspace: Workspace, resolver: Resolver) -> JediRequest:
+    """Step 3 for this request (jedi_support.py); Jedi itself loads with the first site."""
+    from hearback_engine.python_analysis.jedi_support import (  # noqa: PLC0415 - P1-028
+        JediRequest,
+    )
+
+    return JediRequest(
+        job.session.jedi,
+        job,
+        root=workspace.root or "",
+        files=workspace.paths,
+        search_path=resolver.modules.roots.search_path(),
+        storage=job.session.settings.storage_directory,
+    )
 
 
 # --- The focus ----------------------------------------------------------------------------------
@@ -215,6 +247,9 @@ class _EdgeDraft:
     confidence: Confidence
     evidence: dict[tuple[int, int, int, int], Range] = field(default_factory=dict)
     props: ExceptionEdgeProps | None = None
+    # Which steps found the edge's sites: Jedi (step 3) or steps 1 and 2.
+    by_jedi: bool = False
+    by_steps: bool = False
 
     def edge(self) -> Edge:
         edge: Edge = {
@@ -228,6 +263,9 @@ class _EdgeDraft:
             edge["evidence"] = [self.evidence[key] for key in sorted(self.evidence)]
         if self.props is not None:
             edge["props"] = self.props
+        elif self.by_jedi and not self.by_steps:
+            props: CallEdgeProps = {"resolvedBy": "jedi"}
+            edge["props"] = props
         return edge
 
 
@@ -239,7 +277,7 @@ class _CallGraph:
         job: Job,
         rules: RuleSet,
         *,
-        use_jedi: bool,
+        jedi: JediRequest | None,
         cap: int,
     ) -> None:
         self.resolver = resolver
@@ -247,7 +285,8 @@ class _CallGraph:
         self.job = job
         self.effects = Effects(resolver, rules, job)
         self.calls = self.effects.calls
-        self.use_jedi = use_jedi
+        # Step 3, None when options.useJedi is false.
+        self.jedi = jedi
         self.cap = cap
         self.nodes: dict[str, Node] = {}
         self.edges: dict[str, _EdgeDraft] = {}
@@ -336,38 +375,107 @@ class _CallGraph:
             self.job.checkpoint()
             source = self._function_node(function)
             for site in self.calls.of(function):
-                callee = self._call(function, source, site)
-                if callee is not None and depth + 1 < hops and _key(callee) not in seen:
-                    seen.add(_key(callee))
-                    queue.append((callee, depth + 1))
+                for callee in self._call(function, source, site):
+                    if depth + 1 < hops and _key(callee) not in seen:
+                        seen.add(_key(callee))
+                        queue.append((callee, depth + 1))
 
-    def _call(self, function: Function, source: str, site: CallSite) -> Function | None:
-        """The edge of one call; the workspace function it leads to, if any."""
+    def _call(self, function: Function, source: str, site: CallSite) -> list[Function]:
+        """The edges of one call; the workspace functions they lead to."""
         target = site.target
         evidence = function.module.source.lines.range(function.module.file, site.node)
         if site.function is not None:
             node_id = self._function_node(site.function)
             self._edge("calls", source, node_id, self._confidence(site), evidence)
-            return site.function
+            return [site.function]
         if target is not None:
             if target.kind == "builtin":
-                return None  # FunctionProps.builtinCalls
+                return []  # FunctionProps.builtinCalls
             if target.kind == "external":
                 node_id = self._package_node(target)
                 self._edge("calls", source, node_id, target.confidence, evidence)
-                return None
+                return []
             cls, module = target.symbol, target.module
             if target.kind == "symbol" and cls is not None and cls.kind == "class" and module:
                 # A class that no workspace class along its MRO gives an __init__.
                 node_id = self._class_node(module, cls)
                 self._edge("calls", source, node_id, target.confidence, evidence)
-                return None
+                return []
         found = self._reason(function, site)
         if found is not None:
             reason, expression = found
+            if self.jedi is not None and _needs_types(reason):
+                return self._typed_call(function, source, reason, expression, evidence)
             node_id = self._placeholder(function, source, reason, expression)
             self._edge("calls", source, node_id, "unresolved", evidence)
-        return None
+        return []
+
+    def _typed_call(
+        self,
+        function: Function,
+        source: str,
+        reason: Unresolved,
+        expression: ast.expr,
+        evidence: Range,
+    ) -> list[Function]:
+        """``obj.method()`` on a receiver of unknown type with step 3: the edges to what Jedi
+        found, or a placeholder that says why there is none."""
+        answer: Answer | None = ()
+        if self.jedi is not None and isinstance(expression, ast.Attribute):
+            answer = self.jedi.resolve(function.module, expression)
+        reached = None if answer is None else self._jedi_edges(source, answer, evidence)
+        if reached is not None:
+            return reached
+        code: ReceiverCode = (
+            "type-resolution-skipped" if answer is None else "unknown-receiver-type"
+        )
+        node_id = self._placeholder(function, source, _receiver(code, reason), expression)
+        self._edge("calls", source, node_id, "unresolved", evidence)
+        return []
+
+    def _jedi_edges(self, source: str, answer: Answer, evidence: Range) -> list[Function] | None:
+        """The inferred edges to what Jedi found (resolvedBy jedi), and the workspace functions
+        among it; None when nothing it found is drawn or a builtin."""
+        reached: list[Function] = []
+        drawn = False
+        for found in answer:
+            if found.kind == "builtin":
+                drawn = True  # no call target, as a builtin called by name
+                continue
+            node = self._jedi_node(found)
+            if node is None:
+                continue
+            node_id, function = node
+            self._edge("calls", source, node_id, "inferred", evidence, jedi=True)
+            drawn = True
+            if function is not None:
+                reached.append(function)
+        return reached if drawn else None
+
+    def _jedi_node(self, found: JediTarget) -> tuple[str, Function | None] | None:
+        """The node of a definition Jedi found, and its workspace function if it is one: a function
+        or method of the engine's module with that qualified name, the __init__ of a class (or the
+        class when no workspace class gives one), or the package node of a name outside the
+        workspace. None when the engine's module has no such definition."""
+        if found.kind == "external":
+            target = Target("external", found.name, group=external_group(found.name))
+            return self._package_node(target), None
+        module = None if found.file is None else self.resolver.module_at(found.file)
+        symbol = None if module is None else module.symbols.get(f"{module.id}.{found.name}")
+        if module is None or symbol is None:
+            return None
+        if symbol.kind in ("function", "method"):
+            function = function_of(module, symbol)
+            return None if function is None else (self._function_node(function), function)
+        if symbol.kind != "class":
+            return None
+        cls = Target("symbol", f"{module.name.name}.{symbol.qualname}", symbol.id, symbol=symbol)
+        initializer = self.resolver.class_member(replace(cls, module=module), "__init__")
+        if initializer.kind == "symbol" and initializer.symbol and initializer.module:
+            function = function_of(initializer.module, initializer.symbol)
+            if function is not None:
+                return self._function_node(function), function
+        return self._class_node(module, symbol), None
 
     def _confidence(self, site: CallSite) -> Confidence:
         """A call of a workspace class is as sure as the lookup of its __init__."""
@@ -414,20 +522,12 @@ class _CallGraph:
         found = self.calls.resolve(function, call.func, site.inner)
         return found is not None and found.kind == "builtin" and found.name == "builtins.getattr"
 
-    def _receiver_reason(self, function: Function, callee: ast.Attribute) -> Unresolved:
-        """``obj.method()`` whose receiver has a type steps 1 and 2 do not know."""
+    @staticmethod
+    def _receiver_reason(function: Function, callee: ast.Attribute) -> Unresolved:
+        """``obj.method()`` whose receiver has a type steps 1 and 2 do not know: the reason
+        without step 3, which _call() replaces with step 3's outcome when useJedi is true."""
         receiver = facts.written(function.module.source.lines, callee.value)
-        method = callee.attr
-        if self.use_jedi:  # step 3 found nothing (WP07)
-            text = f"The type of {receiver} is unknown, so {method}() cannot be resolved."
-            return Unresolved(
-                "unknown-receiver-type", {"receiver": receiver, "method": method}, text
-            )
-        text = (
-            f"{receiver}.{method}() needs type-aware resolution, which is turned off "
-            "(hearback.engine.useJedi)."
-        )
-        return Unresolved("type-resolution-off", {"receiver": receiver, "method": method}, text)
+        return _receiver("type-resolution-off", {"receiver": receiver, "method": callee.attr})
 
     # -- incoming ---------------------------------------------------------------------------
 
@@ -451,17 +551,50 @@ class _CallGraph:
                         for site in self.calls.of(caller)
                         if site.function is not None and _key(site.function) == _key(target)
                     ]
-                    if not sites:
+                    typed = self._typed_calls(caller, target)
+                    if not sites and not typed:
                         continue
                     caller_id = self._function_node(caller)
                     lines = caller.module.source.lines
                     for site in sites:
                         evidence = lines.range(caller.module.file, site.node)
                         self._edge("calls", caller_id, target_id, self._confidence(site), evidence)
+                    for site in typed:
+                        evidence = lines.range(caller.module.file, site.node)
+                        self._edge("calls", caller_id, target_id, "inferred", evidence, jedi=True)
                     if _key(caller) not in seen:
                         seen.add(_key(caller))
                         found.append(caller)
             frontier = found
+
+    def _typed_calls(self, caller: Function, target: Function) -> list[CallSite]:
+        """The ``obj.<name>()`` calls of ``caller`` whose receiver's type steps 1 and 2 do not
+        know and that Jedi finds to reach ``target`` (step 3); none when useJedi is false."""
+        if self.jedi is None:
+            return []
+        found: list[CallSite] = []
+        for site in self.calls.of(caller):
+            if site.method != target.symbol.name or site.function is not None:
+                continue
+            reason = self._reason(caller, site)
+            if reason is None or not _needs_types(reason[0]):
+                continue
+            callee = reason[1]
+            if not isinstance(callee, ast.Attribute):  # pragma: no cover - always one here
+                continue
+            answer = self.jedi.resolve(caller.module, callee)
+            if answer and any(self._reaches(found_target, target) for found_target in answer):
+                found.append(site)
+        return found
+
+    @staticmethod
+    def _reaches(found: JediTarget, target: Function) -> bool:
+        module = target.module
+        return (
+            found.kind == "workspace"
+            and found.file == module.file
+            and f"{module.id}.{found.name}" == target.symbol.id
+        )
 
     def _callers(self) -> Callers:
         """The reverse index over the summaries of the request's files; the workspace index
@@ -649,21 +782,28 @@ class _CallGraph:
             )
         return node_id
 
-    def _edge(
+    def _edge(  # noqa: PLR0913 - the parts of one site
         self,
         kind: EdgeKind,
         source: str,
         target: str,
         confidence: Confidence,
         evidence: Range | None,
+        *,
+        jedi: bool = False,
     ) -> _EdgeDraft:
-        """The edge of ``kind`` between two nodes, as sure as its surest site."""
+        """The edge of ``kind`` between two nodes, as sure as its surest site; ``jedi`` marks a
+        site that step 3 found."""
         key = edge_id(kind, source, target)
         draft = self.edges.get(key)
         if draft is None:
             draft = self.edges[key] = _EdgeDraft(kind, source, target, confidence)
         elif _RANK[confidence] > _RANK[draft.confidence]:
             draft.confidence = confidence
+        if jedi:
+            draft.by_jedi = True
+        else:
+            draft.by_steps = True
         if evidence is not None:
             draft.evidence.setdefault(_range_key(evidence), evidence)
         return draft
@@ -679,6 +819,30 @@ class _CallGraph:
 
 def _key(function: Function) -> tuple[str, str]:
     return function.module.file, function.id
+
+
+def _needs_types(reason: Unresolved) -> bool:
+    """The call is ``obj.method()`` on a receiver of unknown type (_receiver_reason())."""
+    return reason.code == "type-resolution-off"
+
+
+def _receiver(code: ReceiverCode, reason: Unresolved | ReceiverArgs) -> Unresolved:
+    """The reason of an ``obj.method()`` call that stays unresolved, with ``reason``'s args."""
+    args: ReceiverArgs = reason.args if isinstance(reason, Unresolved) else reason  # type: ignore[assignment]
+    receiver, method = args["receiver"], args["method"]
+    texts: dict[ReceiverCode, str] = {
+        "type-resolution-off": (
+            f"{receiver}.{method}() needs type-aware resolution, which is turned off "
+            "(hearback.engine.useJedi)."
+        ),
+        "unknown-receiver-type": (
+            f"The type of {receiver} is unknown, so {method}() cannot be resolved."
+        ),
+        "type-resolution-skipped": (
+            f"Type-aware resolution did not examine {receiver}.{method}()."
+        ),
+    }
+    return Unresolved(code, {"receiver": receiver, "method": method}, texts[code])
 
 
 def _local_value(name: str) -> Unresolved:

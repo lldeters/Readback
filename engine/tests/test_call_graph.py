@@ -339,22 +339,15 @@ def test_a_method_of_an_unknown_receiver_needs_type_resolution() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("options", "code"),
-    [
-        ({"useJedi": False}, "type-resolution-off"),
-        ({"useJedi": True}, "unknown-receiver-type"),
-        ({}, "unknown-receiver-type"),
-    ],
-)
-def test_a_method_of_a_local_instance_is_unresolved(options: dict[str, Any], code: str) -> None:
-    """'c = Client(); c.get()': no type inference (D05); Jedi (step 3) arrives with WP07."""
-    document = calls("py:shop.orders.status", options=options)
+def test_a_method_of_a_local_instance_needs_jedi() -> None:
+    """P1-070 with useJedi false: 'c = Client(); c.get()' stays unresolved, because steps 1 and 2
+    infer no types (D05); test_jedi_support.py has the other half."""
+    document = calls("py:shop.orders.status", options={"useJedi": False})
     source = "py:shop.orders.status"
     assert lines(edge(document, "calls", source, "py:shop.client.Client.__init__")) == [31]
     target = "unresolved:py:shop.orders.status/c.get"
     assert lines(edge(document, "calls", source, target)) == [32]
-    assert props(document, target)["reasonCode"] == code
+    assert props(document, target)["reasonCode"] == "type-resolution-off"
     assert props(document, target)["args"] == {"receiver": "c", "method": "get"}
     assert not any(edge["target"] == "py:shop.client.Client.get" for edge in document["edges"])
 
