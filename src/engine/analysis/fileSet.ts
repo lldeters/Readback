@@ -223,7 +223,9 @@ export function jsonStringBytes(text: string): number {
 
 /**
  * What the engine itself reports for a text above ENGINE_FILE_LIMIT, for a dirty document the host
- * leaves out of a request that cannot withhold it, such as an index batch.
+ * leaves out of a request that cannot withhold it: an index batch (WorkspaceBatch), or the source
+ * of python/controlFlow or diff/compare, whose WorkspaceRoot has no withheld; the host sends
+ * neither request for such a source (ADR 012).
  */
 export function fileTooLargeDiagnostic(file: string, size: number): Diagnostic {
   return {

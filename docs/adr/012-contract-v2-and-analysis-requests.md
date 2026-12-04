@@ -318,6 +318,12 @@ itself" above:
   (`WorkspaceBatch`) have no `withheld`: the workspace indexer still leaves such a document out of
   its batches with a host `file-too-large`, because the index keeps per-file summaries and builds
   no module map.
+- `python/controlFlow` and `diff/compare` take a `WorkspaceRoot` without `files`, so they cannot
+  withhold their source document (added by the engine's fix round of milestone 3, to be reported to
+  the owner for confirmation): without `source.text` the engine would analyze the saved version,
+  and the host never sends a text above the limit. For a dirty source above `ENGINE_FILE_LIMIT` the
+  host sends neither request and reports `fileTooLargeDiagnostic()` itself, as the workspace
+  indexer does for its batches.
 - Not taken: accepting the difference and pinning it with a test of the module graph.
 
 **The reasons of `rules-file-invalid`**, added by the side-effect package (milestone 3) and to be
