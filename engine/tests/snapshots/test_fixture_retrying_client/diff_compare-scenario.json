@@ -1,0 +1,354 @@
+{
+  "baseRevision": "3f2c1d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e",
+  "diagnostics": [],
+  "file": "<fixtures>/python/retrying_client.py",
+  "hunks": [
+    {
+      "base": {
+        "count": 1,
+        "start": 20
+      },
+      "working": {
+        "count": 5,
+        "start": 20
+      }
+    },
+    {
+      "base": {
+        "count": 4,
+        "start": 33
+      },
+      "working": {
+        "count": 2,
+        "start": 37
+      }
+    }
+  ],
+  "meta": {
+    "baseRevision": "3f2c1d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e",
+    "durationMs": 0,
+    "engineVersion": "<engine>"
+  },
+  "module": "retrying_client",
+  "schemaVersion": 2,
+  "symbols": [
+    {
+      "change": "unchanged",
+      "changeDetail": {
+        "changedDescendants": 3
+      },
+      "id": "py:retrying_client",
+      "kind": "module",
+      "label": "retrying_client",
+      "range": {
+        "end": {
+          "character": 0,
+          "line": 42
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 0,
+          "line": 0
+        }
+      }
+    },
+    {
+      "change": "unchanged",
+      "id": "py:retrying_client.BaseClient",
+      "kind": "class",
+      "label": "BaseClient",
+      "parent": "py:retrying_client",
+      "range": {
+        "end": {
+          "character": 30,
+          "line": 2
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 0,
+          "line": 0
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 0
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 6,
+          "line": 0
+        }
+      }
+    },
+    {
+      "change": "unchanged",
+      "id": "py:retrying_client.BaseClient.__init__",
+      "kind": "method",
+      "label": "__init__",
+      "parent": "py:retrying_client.BaseClient",
+      "range": {
+        "end": {
+          "character": 30,
+          "line": 2
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 4,
+          "line": 1
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 1
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 8,
+          "line": 1
+        }
+      }
+    },
+    {
+      "change": "modified",
+      "changeDetail": {
+        "changedDescendants": 2
+      },
+      "id": "py:retrying_client.RetryingClient",
+      "kind": "class",
+      "label": "RetryingClient",
+      "parent": "py:retrying_client",
+      "range": {
+        "end": {
+          "character": 36,
+          "line": 41
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 0,
+          "line": 5
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 20,
+          "line": 5
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 6,
+          "line": 5
+        }
+      }
+    },
+    {
+      "change": "unchanged",
+      "id": "py:retrying_client.RetryingClient.__init__",
+      "kind": "method",
+      "label": "__init__",
+      "parent": "py:retrying_client.RetryingClient",
+      "range": {
+        "end": {
+          "character": 42,
+          "line": 11
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 4,
+          "line": 8
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 8
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 8,
+          "line": 8
+        }
+      }
+    },
+    {
+      "change": "unchanged",
+      "id": "py:retrying_client.RetryingClient.timeout",
+      "kind": "property",
+      "label": "timeout",
+      "parent": "py:retrying_client.RetryingClient",
+      "range": {
+        "end": {
+          "character": 28,
+          "line": 15
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 4,
+          "line": 13
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 15,
+          "line": 14
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 8,
+          "line": 14
+        }
+      }
+    },
+    {
+      "change": "unchanged",
+      "changeDetail": {
+        "formattingOnly": true
+      },
+      "id": "py:retrying_client.RetryingClient.get",
+      "kind": "method",
+      "label": "get",
+      "parent": "py:retrying_client.RetryingClient",
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 26
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 4,
+          "line": 17
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 17
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 8,
+          "line": 17
+        }
+      }
+    },
+    {
+      "change": "unchanged",
+      "id": "py:retrying_client.RetryingClient._request_with_retry",
+      "kind": "method",
+      "label": "_request_with_retry",
+      "parent": "py:retrying_client.RetryingClient",
+      "range": {
+        "end": {
+          "character": 47,
+          "line": 34
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 4,
+          "line": 28
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 27,
+          "line": 28
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 8,
+          "line": 28
+        }
+      }
+    },
+    {
+      "change": "modified",
+      "id": "py:retrying_client.RetryingClient._send",
+      "kind": "method",
+      "label": "_send",
+      "parent": "py:retrying_client.RetryingClient",
+      "range": {
+        "end": {
+          "character": 23,
+          "line": 38
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 4,
+          "line": 36
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 36
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 8,
+          "line": 36
+        }
+      }
+    },
+    {
+      "change": "unchanged",
+      "id": "py:retrying_client.RetryingClient.call_by_name",
+      "kind": "method",
+      "label": "call_by_name",
+      "parent": "py:retrying_client.RetryingClient",
+      "range": {
+        "end": {
+          "character": 36,
+          "line": 41
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 4,
+          "line": 40
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 20,
+          "line": 40
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 8,
+          "line": 40
+        }
+      }
+    },
+    {
+      "change": "deleted",
+      "id": "py:retrying_client.RetryingClient._log_retry",
+      "kind": "method",
+      "label": "_log_retry",
+      "parent": "py:retrying_client.RetryingClient",
+      "range": {
+        "end": {
+          "character": 33,
+          "line": 36
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "revision": "3f2c1d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e",
+        "start": {
+          "character": 4,
+          "line": 35
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 35
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "revision": "3f2c1d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e",
+        "start": {
+          "character": 8,
+          "line": 35
+        }
+      }
+    }
+  ]
+}
