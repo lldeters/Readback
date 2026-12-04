@@ -417,6 +417,24 @@ describe('search', () => {
     ]);
   });
 
+  it('does not repeat a qualified label of the call graph', () => {
+    const document = documentOf([
+      node('py:m.Service', 'class', { label: 'Service' }),
+      node('py:m.Service.nested', 'method', { label: 'Service.nested', parent: 'py:m.Service' }),
+      node('py:m.Service.nested.inner', 'function', {
+        label: 'Service.nested.inner',
+        parent: 'py:m.Service.nested',
+      }),
+    ]);
+    const [match] = searchNodes(new DocumentIndex(document), 'Service.nested.inner');
+    expect(match).toMatchObject({
+      nodeId: 'py:m.Service.nested.inner',
+      text: 'Service.nested.inner',
+      rank: 'exact',
+      start: 0,
+    });
+  });
+
   it('reports offsets in the label when lowercasing changes its length', () => {
     // İ (U+0130), valid in Python identifiers, lowercases to i and a combining dot.
     const document = documentOf(

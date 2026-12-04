@@ -121,12 +121,18 @@ function rankOf(text: string, query: string): Found | undefined {
   return first === undefined ? undefined : { rank: 'substring', ...spanAt(first) };
 }
 
+/**
+ * The containers' labels and the node's label joined with dots. A label that already starts with
+ * its container's qualified name (the call graph labels functions with their qualified name,
+ * `Service.nested.inner`) replaces it rather than repeating it.
+ */
 function qualifiedName(index: DocumentIndex, node: Node): string {
-  const names = index
-    .ancestors(node.id)
-    .map((id) => index.node(id)?.label ?? id)
-    .reverse();
-  return [...names, node.label].join('.');
+  let name = '';
+  for (const id of [...index.ancestors(node.id).reverse(), node.id]) {
+    const label = index.node(id)?.label ?? id;
+    name = name === '' || label.startsWith(`${name}.`) ? label : `${name}.${label}`;
+  }
+  return name;
 }
 
 /**

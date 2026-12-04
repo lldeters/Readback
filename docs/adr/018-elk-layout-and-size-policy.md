@@ -402,6 +402,9 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   the workspace: neither has a node. In a cut document (`meta.truncated`), such an entry other than
   a builtin says "outside the workspace, or left out of the cut-off graph"; the engine keeps the
   classes of the focused class's MRO, so its own list is exact.
+- Search: a label that already starts with its container's qualified name (the call graph labels
+  functions with theirs, `Service.nested.inner`) replaces it in the qualified name instead of
+  repeating it, so the exact dotted name ranks as exact.
 - The layout gate (`npm run test:perf`) also lays out two documents in the shape of WP08's output
   through the real builder, a retry loop with 25 branches and a chain of 60 try statements, since
   a pinned ELK graph cannot show what the builder makes of the engine's edges.
