@@ -163,6 +163,65 @@ describe('the keyboard model of the canvas', () => {
     expect(neighborOf(boxes, 'send', 'ArrowDown')).toBe('logRetry');
   });
 
+  it('moves into a package box and out to it again', () => {
+    // The module graph with package boxes: shop encloses its modules, so none of them lies
+    // beyond its edge, and the box around a module lies beyond none of the module's edges.
+    const box = (id: string, x: number, y: number, width: number, height: number) => ({
+      id,
+      type: 'module',
+      position: { x, y },
+      width,
+      height,
+      data: {},
+    });
+    const boxes = placedBoxes([
+      box('ring', 48, 212, 345, 103),
+      box('shop', 476, 132, 500, 187),
+      { ...box('shop.orders', 16, 46, 130, 36), parentId: 'shop' },
+      { ...box('shop.pricing', 196, 68, 138, 36), parentId: 'shop' },
+      { ...box('shop.audit', 196, 124, 122, 36), parentId: 'shop' },
+      { ...box('shop.models', 354, 40, 130, 36), parentId: 'shop' },
+      box('ujson', 1029, 200, 103, 36),
+    ]);
+    expect(boxes.find((placed) => placed.id === 'shop.audit')).toMatchObject({
+      x: 672,
+      y: 256,
+      parent: 'shop',
+    });
+    // From the package box into its modules, measured between the centers.
+    expect(neighborOf(boxes, 'shop', 'ArrowRight')).toBe('shop.pricing');
+    expect(neighborOf(boxes, 'shop', 'ArrowDown')).toBe('shop.audit');
+    // From a module out to the box around it.
+    expect(neighborOf(boxes, 'shop.pricing', 'ArrowLeft')).toBe('shop');
+    expect(neighborOf(boxes, 'shop.audit', 'ArrowLeft')).toBe('shop');
+    // Other boxes keep the edge rule, inside the package box and beyond it.
+    expect(neighborOf(boxes, 'shop.pricing', 'ArrowRight')).toBe('shop.models');
+    expect(neighborOf(boxes, 'shop.models', 'ArrowRight')).toBe('ujson');
+    expect(neighborOf(boxes, 'shop', 'ArrowLeft')).toBe('ring');
+    expect(neighborOf(boxes, 'ring', 'ArrowRight')).toBe('shop');
+  });
+
+  it('reaches the modules of a package box and the box from them on the page', async () => {
+    const page = await renderLaidOut(moduleGraphSnapshot('workspace'));
+    await nextLayout(page.host, () => {
+      page.layout.updateViewState({ nested: true });
+    });
+    const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const;
+    /** Where each arrow key moves the focus from a box (the page moves it within the key event). */
+    const movesFrom = (from: string): (string | undefined)[] =>
+      keys.map((key) => {
+        const start = node(page.container, from);
+        start.focus();
+        fireEvent.keyDown(start, { key });
+        return (document.activeElement as HTMLElement | null)?.dataset.id;
+      });
+    const ring = ['py:ring.a', 'py:ring.b', 'py:ring.c'];
+    expect(movesFrom('py:ring').some((target) => ring.includes(target ?? ''))).toBe(true);
+    for (const id of ring) {
+      expect(movesFrom(id), id).toContain('py:ring');
+    }
+  });
+
   it('leaves the focus mode with Escape (P1-115)', async () => {
     const page = await renderLaidOut(callGraphSnapshot('retryingGet'));
     const focusMode = screen.getByRole('button', { name: 'Focus mode' });
