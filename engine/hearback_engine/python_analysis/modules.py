@@ -30,8 +30,10 @@ interpreter's builtin modules, and the standard library before workspace directo
 the workspace is external and collapses into one node per top-level package. The engine never
 imports any of it.
 
-Classes: the bases of a class resolve like names in the scope of its class statement, and
-its method resolution order is C3 over them, as CPython computes it. Classes outside the workspace
+Classes: the bases of a class resolve like names in the scope of its class statement, with the
+bindings of that scope that come before the statement (Python binds the class's name after it
+evaluates the bases, so ``class Base(Base)`` names the earlier Base), and its method resolution
+order is C3 over them, as CPython computes it. Classes outside the workspace
 and bases that cannot be resolved enter C3 with object as their only base. Duplicate bases, a cycle
 and an inconsistent order end the MRO early with an English error like CPython's. A lookup along
 the MRO (inherited_member(), receiver_member()) stops at the first class outside the workspace or
@@ -71,6 +73,7 @@ from hearback_engine.python_analysis.symbols import (
     SymbolTable,
     attribute_id,
     attribute_owner,
+    binds_before,
     blocks,
     dotted,
     dotted_id,
@@ -1134,7 +1137,11 @@ class Resolver:
             inner: tuple[InnerScope, ...] = ()
             if isinstance(node, ast.ClassDef) and getattr(node, "type_params", None):
                 inner = (node,)
-            target = self.resolve_expression(module, scope, named, node=cls.enclosing, inner=inner)
+            target = self._before_class(module, cls, named, inner)
+            if target is None:
+                target = self.resolve_expression(
+                    module, scope, named, node=cls.enclosing, inner=inner
+                )
         if target is not None:
             found, origin = target.symbol, target.module
             if target.kind == "symbol" and found is not None and found.kind == "class" and origin:
@@ -1150,6 +1157,56 @@ class Resolver:
         if target is not None and target.kind in ("unresolved", "value") and target.reason:
             reason = target.reason
         return ClassRef(unresolved_id(cls.id, text), text, reason=reason)
+
+    def _before_class(
+        self, module: Module, cls: Symbol, expression: ast.expr, inner: Sequence[InnerScope]
+    ) -> Target | None:
+        """A base ``expression`` (a name or ``a.b``) whose first name the scope of the class
+        statement binds, as the statement evaluates it: Python evaluates the bases before it
+        binds the class's name, so the binding that is live before the statement counts, not the
+        last one in source order. ``from b import Base`` then ``class Base(Base)`` names b.Base,
+        and ``class A`` then ``class A(A)`` the first A (#1). None for other expressions and for
+        names that scope does not bind, which resolve as usual."""
+        name = dotted(expression)
+        if name is None:
+            return None
+        first, *rest = name.split(".")
+        if any(first in module.inner_names(scope) for scope in inner):
+            return None  # a type parameter of a generic class
+        target = self._live_before(module, cls, first)
+        if target is None:
+            return None
+        for attribute in rest:
+            target = self.member(target, attribute)
+        return target
+
+    def _live_before(self, module: Module, cls: Symbol, name: str) -> Target | None:
+        """``name`` just before the class statement of ``cls``, when the statement's scope binds
+        it. Without a binding before the statement, a function's local is undefined (unbound at
+        run time); module and class bodies go on to the module's names and the builtins."""
+        scope, node = cls.parent, cls.enclosing
+        if scope is None or node is None or not module.names(node).local(name):
+            return None
+        before = _start(cls.node)
+        if scope.kind == "module":
+            found = self._find_global(module, name, 0, before=before)
+        else:
+            found = self._binding(module, scope, node, name, 0, before=before)
+            if found is None and binds_before(node, name, before):
+                found = self._attribute(module, scope, name) if scope.kind == "class" else None
+                found = found or _value(name)
+        if found is not None:
+            return found
+        if scope.kind not in ("module", "class"):
+            return _undefined(name)
+        if scope.kind == "class":
+            found = self._global(module, name, 0)
+            if found is not None:
+                return found
+        if name in BUILTIN_NAMES:
+            return Target("builtin", f"builtins.{name}", id=dotted_id(f"builtins.{name}"))
+        before_stars = before if scope.kind == "module" else None
+        return self._external_star(module, name, before=before_stars) or _undefined(name)
 
     def _linearize(self, module: Module, cls: Symbol, own: ClassRef) -> Mro:
         refs = [base.ref for base in self.bases(module, cls)]
@@ -1188,15 +1245,26 @@ class Resolver:
             return self._attribute(module, symbol, name)
         return _value(name)
 
-    def _binding(
-        self, module: Module, symbol: Symbol, node: ScopeNode, name: str, depth: int
+    def _binding(  # noqa: PLR0913 - before narrows the lookup to one position
+        self,
+        module: Module,
+        symbol: Symbol,
+        node: ScopeNode,
+        name: str,
+        depth: int,
+        *,
+        before: tuple[int, int] | None = None,
     ) -> Target | None:
         """A definition or an import of ``name`` in the scope ``node``, whichever comes last in
-        source order. Alternative imports, whose last one sits in a branch that may not run
+        source order; with ``before`` (line, column), the last one that starts before it.
+        Alternative imports, whose last one sits in a branch that may not run
         (ImportBinding.guarded, in any scope), resolve to the first one that names workspace
         code, otherwise to the first one that resolves, and are inferred."""
         definition = symbol.child(name, enclosing=node)
         imports = module.imports.named(node, name)
+        if before is not None:
+            definition = _child_before(symbol, node, name, before)
+            imports = [binding for binding in imports if _start(binding.statement) < before]
         if definition is not None and (
             not imports or _start(definition.node) > _start(imports[-1].statement)
         ):
@@ -1252,15 +1320,25 @@ class Resolver:
             self._globals[key] = found
         return found
 
-    def _find_global(self, module: Module, name: str, depth: int) -> Target | None:
+    def _find_global(
+        self, module: Module, name: str, depth: int, *, before: tuple[int, int] | None = None
+    ) -> Target | None:
+        """``name`` in the namespace of ``module``; with ``before`` (line, column), as the code
+        at that position sees it: only bindings that start before it count (never cached)."""
         tree = module.tree
-        found = self._binding(module, module.symbols.module, tree, name, depth)
+        found = self._binding(module, module.symbols.module, tree, name, depth, before=before)
         if found is not None:
             return found
-        if module.names(tree).local(name) or name in MODULE_GLOBALS:
+        if before is None:
+            bound = module.names(tree).local(name)
+        else:
+            bound = binds_before(tree, name, before)
+        if bound or name in MODULE_GLOBALS:
             return _value(f"{module.name.name}.{name}")
         for star in reversed(module.imports.stars(tree)):
             if star.module is None or not self.modules.owns(star.module):
+                continue
+            if before is not None and _start(star.statement) >= before:
                 continue
             source = self.module(star.module)
             if source is not None and name in source.exports():
@@ -1269,10 +1347,15 @@ class Resolver:
                     return inner.weaker("inferred")
         return None
 
-    def _external_star(self, module: Module, name: str) -> Target | None:
+    def _external_star(
+        self, module: Module, name: str, *, before: tuple[int, int] | None = None
+    ) -> Target | None:
         """A name that a star import from outside the workspace may bind (inferred); the last
-        such import wins. Builtins come first, because the exported names are unknown."""
+        such import (before ``before``, when given) wins. Builtins come first, because the
+        exported names are unknown."""
         for star in reversed(module.imports.stars(module.tree)):
+            if before is not None and _start(star.statement) >= before:
+                continue
             if star.module is not None:
                 target = self.resolve_module(star.module, written=star.written)
                 if target.kind == "external":
@@ -1304,6 +1387,18 @@ def _is_property(symbol: Symbol | None) -> bool:
 
 def _type_parameters(node: ScopeNode) -> set[str]:
     return {getattr(p, "name", "") for p in getattr(node, "type_params", ())}
+
+
+def _child_before(
+    symbol: Symbol, node: ScopeNode, name: str, before: tuple[int, int]
+) -> Symbol | None:
+    """The last definition of ``name`` in the part ``node`` of ``symbol`` that starts before
+    ``before``."""
+    found = None
+    for child in symbol.children:
+        if child.name == name and child.enclosing is node and _start(child.node) < before:
+            found = child
+    return found
 
 
 def _start(node: ast.stmt | ScopeNode) -> tuple[int, int]:

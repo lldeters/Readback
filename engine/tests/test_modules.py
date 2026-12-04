@@ -1135,13 +1135,70 @@ def test_an_inconsistent_mro_stops_with_cpythons_message() -> None:
 
 
 def test_a_cycle_of_bases_ends_the_mro() -> None:
-    text = "class P(Q): pass\nclass Q(P): pass\n"
-    found, module = single(text)
+    # Only modules that import each other can build a cycle: one module's later class is not yet
+    # bound when an earlier class statement evaluates its bases.
+    texts: dict[str, str | None] = {
+        "/w/p.py": "from q import Q\nclass P(Q): pass\n",
+        "/w/q.py": "from p import P\nclass Q(P): pass\n",
+    }
+    workspace = Workspace(SourceCache(), root="/w", files=sorted(texts), texts=texts)
+    found = Resolver.of(workspace)
     for name in ("P", "Q"):
-        symbol = module.symbols.get(f"py:m.{name}")
+        module = loaded(found, name.lower())
+        symbol = module.symbols.get(f"py:{name.lower()}.{name}")
         assert symbol is not None
         mro = found.mro(module, symbol)
-        assert (ids(mro), mro.error) == ([f"py:m.{name}"], f"The bases of {name} form a cycle")
+        assert (ids(mro), mro.error) == (
+            [f"py:{name.lower()}.{name}"],
+            f"The bases of {name} form a cycle",
+        )
+
+
+def test_a_base_resolves_to_the_binding_before_the_class_statement() -> None:
+    # Python evaluates the bases before it binds the class's name.
+    texts: dict[str, str | None] = {
+        "/w/a.py": "from b import Base\nclass Base(Base):\n    pass\n",
+        "/w/b.py": "class Base:\n    pass\n",
+    }
+    workspace = Workspace(SourceCache(), root="/w", files=sorted(texts), texts=texts)
+    found = Resolver.of(workspace)
+    module = loaded(found, "a")
+    symbol = module.symbols.get("py:a.Base")
+    assert symbol is not None
+    mro = found.mro(module, symbol)
+    assert (ids(mro), mro.error) == (["py:a.Base", "py:b.Base", "py:builtins.object"], None)
+    # A redefinition names the definition before it (#1), at module level and in a function.
+    found, module = single(
+        "class A: pass\nclass A(A): pass\n"
+        "def make():\n    class L: pass\n    class L(L): pass\n    return L\n"
+    )
+    for scope, name in (("py:m", "A"), ("py:m.make", "L")):
+        symbol = module.symbols.get(f"{scope}.{name}")
+        assert symbol is not None
+        assert ids(found.mro(module, symbol))[:2] == [f"{scope}.{name}", f"{scope}.{name}#1"]
+    # A class statement before every binding of the name does not see the later ones: a builtin,
+    # a value assigned before it, an attribute of an enclosing class body, or nothing.
+    found, module = single(
+        "class Exception(Exception): pass\n"
+        "class Early(Late): pass\n"
+        "class Late: pass\n"
+        "Made = make()\n"
+        "class Made(Made): pass\n"
+        "class Outer:\n    Inner = object\n    class Inner(Inner): pass\n"
+        "def build():\n    class Local(Local): pass\n    class Local: pass\n"
+    )
+    bases = {
+        name: found.bases(module, symbol)[0].ref
+        for name in ("Exception", "Early", "Made", "Outer.Inner", "build.Local#1")
+        if (symbol := module.symbols.get(f"py:m.{name}")) is not None
+    }
+    assert {name: (ref.id, ref.reason and ref.reason.code) for name, ref in bases.items()} == {
+        "Exception": ("py:builtins.Exception", None),
+        "Early": ("unresolved:py:m.Early/Late", "undefined-name"),
+        "Made": ("unresolved:py:m.Made/Made", "local-value"),
+        "Outer.Inner": ("unresolved:py:m.Outer.Inner/Inner", "computed-class"),
+        "build.Local#1": ("unresolved:py:m.build.Local#1/Local", "undefined-name"),
+    }
 
 
 def test_bases_outside_the_workspace_and_unresolved_bases() -> None:

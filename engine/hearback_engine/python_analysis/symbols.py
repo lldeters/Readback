@@ -519,6 +519,26 @@ def bound_names(body: Iterable[ast.stmt]) -> Iterator[str]:
             stack.extend(ast.iter_child_nodes(item))
 
 
+def binds_before(node: ScopeNode, name: str, before: tuple[int, int]) -> bool:
+    """Code of the scope of ``node`` that starts before ``before`` (line, column) binds ``name``
+    other than by a definition: an assignment or deletion, a loop, with, except or match target,
+    an assignment expression or an import. Nested scopes are left out, as in scope_names()."""
+    stack: list[ast.AST] = list(node.body)
+    while stack:
+        item = stack.pop()
+        if isinstance(item, (*DEFINITION_TYPES, ast.Lambda)):
+            continue
+        if isinstance(item, COMPREHENSION_TYPES):
+            names = set(_walrus_targets(item))
+        else:
+            names = set(_bound_by(item))
+            stack.extend(ast.iter_child_nodes(item))
+        start = (getattr(item, "lineno", 0), getattr(item, "col_offset", 0))
+        if name in names and start < before:
+            return True
+    return False
+
+
 def _bound_by(item: ast.AST) -> Iterator[str]:
     if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
         yield item.id

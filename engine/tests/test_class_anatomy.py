@@ -546,6 +546,33 @@ def test_unresolved_bases_get_a_placeholder() -> None:
     assert edge(document, "inherits", "py:m.A", placeholder)["confidence"] == "unresolved"
 
 
+def test_a_base_named_like_its_class(tmp_path: Path) -> None:
+    """Python evaluates the bases before it binds the class's name, so ``class Base(Base)`` names
+    the imported Base and a redefinition ``class A(A)`` the A before it."""
+    (tmp_path / "a.py").write_text(
+        "from b import Base\n\n\nclass Base(Base):\n    def f(self):\n        return super().g()\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "b.py").write_text("class Base:\n    def g(self):\n        return 1\n", "utf-8")
+    params: Any = {
+        "source": {"file": str(tmp_path / "a.py")},
+        "workspace": {"root": str(tmp_path), "files": sorted(map(str, tmp_path.glob("*.py")))},
+    }
+    document = class_anatomy.analyze(params, support.analysis_job("python/classAnatomy"))
+    assert props(document, "py:a.Base")["mro"] == ["py:a.Base", "py:b.Base", "py:builtins.object"]
+    assert codes(document) == []
+    assert edge(document, "inherits", "py:a.Base", "py:b.Base")["confidence"] == "certain"
+    assert edge(document, "calls", "py:a.Base.f", "py:b.Base.g")["confidence"] == "certain"
+    text = (
+        "class A:\n    def g(self):\n        pass\n\n\n"
+        "class A(A):\n    def f(self):\n        return super().g()\n"
+    )
+    redefined = anatomy({"file": "/w/m.py", "text": text})
+    assert props(redefined, "py:m.A")["mro"] == ["py:m.A", "py:m.A#1", "py:builtins.object"]
+    assert edge(redefined, "calls", "py:m.A.f", "py:m.A#1.g")["confidence"] == "certain"
+    assert codes(redefined) == [("duplicate-definition", "py:m.A#1")]
+
+
 # --- Focus, problems and limits -----------------------------------------------------------------
 
 

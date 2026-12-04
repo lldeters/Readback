@@ -212,7 +212,9 @@ Spec 6.1.3 exactly (D05). The engine never imports or runs any code it resolves.
    analyses find their call sites with it, so they cannot miss a scope. It counts a nested
    definition's decorators, defaults, bases and keywords for the enclosing scope, as Python
    evaluates them there, leaves out annotations, and lets the bases and keywords of a generic
-   class see its type parameters (PEP 695).
+   class see its type parameters (PEP 695). A base sees only the bindings of its class
+   statement's scope that come before the statement, because Python evaluates the bases before
+   it binds the class's name: `class Base(Base)` after `from b import Base` names `b.Base`.
    Receivers and `super()` resolve along the C3 MRO (`Resolver.mro()`, `receiver_member()`), and
    so does `Class.name` for a member the class inherits (`inherited_member()`).
 2. **Workspace imports: certain.** Aliases, from-imports of names and of submodules, and
@@ -435,6 +437,12 @@ Class anatomy (milestone 3), to be reported to the owner for confirmation:
   method that the known type lacks a read, and edges of one kind between two nodes merge.
 - Severities: `mro-conflict` error, `self-unused` and `attribute-outside-init` information,
   `symbol-not-found` and `graph-truncated` warning.
+- A base resolves to the binding that is live before its class statement when that statement's
+  scope binds its first name, not to the last binding in source order as other names do:
+  `class Base(Base)` after `from b import Base` inherits from `b.Base`, a redefinition
+  `class A(A)` from the `A` before it (`#1`), and a base defined only after the class is
+  `undefined-name` (`local-value` after an assignment), as at run time. A cycle of bases
+  therefore needs modules that import each other.
 - `sideEffects`, `sideEffectsComplete`, `raises` and `catches` are on every method and nested
   function of the document, context cards included, and not on properties
   ([ADR 014](014-side-effect-rules.md)). `base` (ghost symbols) comes with the change detection
