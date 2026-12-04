@@ -9,9 +9,15 @@ import type { GraphDocument, Node } from '../../../src/shared/generated/graph';
 import { deriveGraph, type DeriveInput } from '../../src/graph/derive';
 import { ROW_HEIGHT } from '../../src/graph/elk/buildClassAnatomy';
 import { buildLayoutInput, type LayoutInputOptions } from '../../src/graph/elk/buildLayoutInput';
-import { MAX_EXTERNAL_NAMES } from '../../src/graph/elk/buildModuleGraph';
+import {
+  MAX_EXTERNAL_NAMES,
+  NAME_CHROME_WIDTH,
+  TOGGLE_WIDTH,
+  moreNamesText,
+} from '../../src/graph/elk/buildModuleGraph';
 import { CHANGE_MARK_WIDTH, NOTE_GAP } from '../../src/graph/cardContent';
 import {
+  BOX_CHROME_WIDTH,
   BOX_HEIGHT,
   BOX_MAX_WIDTH,
   BOX_PADDING,
@@ -24,6 +30,7 @@ import type {
   BoxModel,
   CardSection,
   ClassCardModel,
+  EdgeModel,
   LayoutInput,
 } from '../../src/graph/elk/layoutModel';
 import {
@@ -42,6 +49,7 @@ import {
   documentOf,
   edge,
   id,
+  moduleGraphSnapshot,
   node,
 } from './fixtures';
 
@@ -692,6 +700,128 @@ describe('module graph', () => {
       moreNames: 5,
       height: BOX_HEIGHT + (MAX_EXTERNAL_NAMES + 1) * 20,
     });
+  });
+
+  it('leaves room for the toggle of an external package that has names', () => {
+    const measure = estimateTextWidth;
+    const boxes = build(
+      moduleDocument([
+        node('py:requests_long_name_package', 'external', {
+          label: 'requests_long_name_package',
+          props: { group: 'thirdParty', package: 'requests_long_name_package' },
+        }),
+        node('py:a_very_long_external_package', 'external', {
+          label: 'a_very_long_external_package',
+          props: { group: 'thirdParty', package: 'a_very_long_external_package', names: ['x'] },
+        }),
+      ]),
+    ).boxes;
+    const box = (boxId: string) => boxes.find((candidate) => candidate.id === boxId);
+    // Without names there is nothing to list, so no toggle.
+    expect(box('py:requests_long_name_package')).toMatchObject({
+      expandable: false,
+      width: Math.ceil(measure('requests_long_name_package', 'code') + BOX_CHROME_WIDTH),
+    });
+    expect(box('py:a_very_long_external_package')).toMatchObject({
+      expandable: true,
+      width: Math.ceil(
+        measure('a_very_long_external_package', 'code') + BOX_CHROME_WIDTH + TOGGLE_WIDTH,
+      ),
+    });
+    expect(box('py:app')).toMatchObject({ type: 'module', expandable: false });
+  });
+
+  it('measures the note on the names an expanded package leaves out', () => {
+    const names = Array.from(
+      { length: MAX_EXTERNAL_NAMES + 1200 },
+      (_, index) => `j${String(index)}`,
+    );
+    const expanded = build(
+      moduleDocument([
+        node('py:j', 'external', {
+          label: 'j',
+          props: { group: 'thirdParty', package: 'j', names },
+        }),
+      ]),
+      { collapsed: { 'py:j': false } },
+    ).boxes.find((candidate) => candidate.id === 'py:j');
+    expect(expanded).toMatchObject({ moreNames: 1200 });
+    expect(expanded?.width).toBeGreaterThanOrEqual(
+      estimateTextWidth(moreNamesText(1200), 'ui') + NAME_CHROME_WIDTH,
+    );
+  });
+
+  it("shows an unresolved import's reason below its label, as the call graph does", () => {
+    const input = build(moduleGraphSnapshot('workspace'));
+    const missing = input.boxes.find(
+      (box) => box.id === 'unresolved:py:plugins.loader/plugins.legacy',
+    );
+    expect(missing).toMatchObject({ type: 'function' });
+    expect(missing?.type === 'function' ? missing.reason?.join(' ') : undefined).toBe(
+      'No workspace file provides the module plugins.legacy.',
+    );
+    expect(missing?.height).toBeGreaterThan(BOX_HEIGHT);
+  });
+
+  it('carries the import cycle and the flags of every edge (ImportEdgeProps)', () => {
+    const input = build(moduleGraphSnapshot('workspace'));
+    const model = (source: string, target: string): EdgeModel | undefined =>
+      input.edges.find((candidate) => candidate.id === `e:imports:py:${source}->py:${target}`);
+    for (const [source, target] of [
+      ['ring.a', 'ring.b'],
+      ['ring.b', 'ring.c'],
+      ['ring.c', 'ring.a'],
+    ] as const) {
+      expect(model(source, target)?.cycle).toEqual({ index: 0, kind: 'hard' });
+    }
+    expect(model('shop.orders', 'shop.audit')).toMatchObject({
+      cycle: { index: 1, kind: 'soft' },
+      importFlags: ['deferred'],
+    });
+    expect(model('shop.orders', 'shop.models')).toMatchObject({ importFlags: ['typeOnly'] });
+    expect(model('shop.orders', 'shop.models')).not.toHaveProperty('cycle');
+    expect(model('app', 'json')).not.toHaveProperty('importFlags');
+  });
+
+  it('merges the cycle and the flags of edges into a collapsed package, ignoring bad props', () => {
+    const document = documentOf(
+      [
+        node('py:a', 'module'),
+        node('py:p', 'package'),
+        node('py:p.x', 'module', { parent: 'py:p' }),
+        node('py:p.y', 'module', { parent: 'py:p' }),
+        node('py:p.z', 'module', { parent: 'py:p' }),
+      ],
+      [
+        edge('imports', 'py:a', 'py:p.x', {
+          props: { flags: ['dynamic', 'deferred', 'bogus'], cycle: { index: 3, kind: 'soft' } },
+        }),
+        edge('imports', 'py:a', 'py:p.y', {
+          props: { flags: ['deferred', 'dynamic'], cycle: { index: 2, kind: 'hard' } },
+        }),
+        edge('imports', 'py:a', 'py:p.z', {
+          props: { flags: ['deferred', 'conditional'], cycle: { index: -1, kind: 'hard' } },
+        }),
+        edge('imports', 'py:p.x', 'py:a', { props: { cycle: { index: 0, kind: 'unknown' } } }),
+      ],
+      'moduleGraph',
+    );
+    const merged = build(document, { collapsed: { 'py:p': true } }).edges;
+    // The flags all three imports share, and the hard cycle before the soft one.
+    expect(merged.find((model) => model.source === 'py:a')).toMatchObject({
+      target: 'py:p',
+      importFlags: ['deferred'],
+      cycle: { index: 2, kind: 'hard' },
+    });
+    // A cycle of an unknown kind is no cycle.
+    expect(merged.find((model) => model.target === 'py:a')).not.toHaveProperty('cycle');
+    // Unknown flags never show; known ones come in the schema's order.
+    const open = build(document).edges;
+    expect(open.find((model) => model.target === 'py:p.x')).toMatchObject({
+      importFlags: ['deferred', 'dynamic'],
+      cycle: { index: 3, kind: 'soft' },
+    });
+    expect(open.find((model) => model.target === 'py:p.z')).not.toHaveProperty('cycle');
   });
 
   it('nests package boxes on request up to MAX_NESTED_BOXES boxes', async () => {

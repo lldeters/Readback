@@ -241,7 +241,7 @@ describe('ControlFlowView', () => {
     const group = at('locked', 'body/0');
     const page = renderControlFlow(await laidOut(document, { collapsed: { [group]: true } }));
     expect(flowNode(page.container, group).querySelector('.graph-box.is-summary')).not.toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Show the members of with lock' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show the statements of with lock' }));
     expect(page.changes).toEqual([{ collapsed: { [group]: false } }]);
   });
 });

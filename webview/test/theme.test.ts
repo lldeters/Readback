@@ -19,9 +19,20 @@ import {
   ROW_PADDING,
   SECTION_TITLE_HEIGHT,
 } from '../src/graph/cardContent';
-import { LABEL_HEIGHT, LABEL_MAX_WIDTH } from '../src/graph/edgeLabels';
-import { BOX_CHROME_WIDTH, BOX_PADDING, REASON_LINE_HEIGHT } from '../src/graph/elk/boxes';
+import { CYCLE_MARK_CHROME, LABEL_HEIGHT, LABEL_MAX_WIDTH } from '../src/graph/edgeLabels';
+import {
+  BOX_CHROME_WIDTH,
+  BOX_HEIGHT,
+  BOX_PADDING,
+  REASON_LINE_HEIGHT,
+} from '../src/graph/elk/boxes';
 import { FLOW_SHAPE_SIZES } from '../src/graph/elk/buildControlFlow';
+import {
+  NAME_CHROME_WIDTH,
+  NAME_ROW_HEIGHT,
+  PACKAGE_PADDING,
+  TOGGLE_WIDTH,
+} from '../src/graph/elk/buildModuleGraph';
 import type { FlowShape } from '../src/graph/elk/layoutModel';
 import { MAX_INDENT_DEPTH } from '../src/components/nodes/ClassCard';
 
@@ -344,6 +355,65 @@ describe('theme.css', () => {
     // Frames are outlines, as for the cards.
     expect(declaration('.flow-box', 'border')).toBeUndefined();
     expect(declaration('.flow-box', 'outline-offset')).toBe('-1px');
+  });
+
+  it('draws module graph boxes with the room the layout gives them (WP22)', () => {
+    const px = (value: number) => `${String(value)}px`;
+    const pixels = (value: string | undefined) => Number.parseInt(value ?? '', 10);
+    // An external package's toggle: the button and its gap.
+    expect(
+      pixels(declaration('.module-box__toggle', 'width')) +
+        pixels(declaration('.module-box__toggle', 'margin-left')),
+    ).toBe(TOGGLE_WIDTH);
+    // An expanded one: its title line as tall as a box, then the names in their rows, indented
+    // within the box's padding.
+    expect(declaration('.module-box--expanded .module-box__title', 'height')).toBe(px(BOX_HEIGHT));
+    expect(declaration('.module-box__name', 'height')).toBe(px(NAME_ROW_HEIGHT));
+    expect(
+      2 * BOX_PADDING + pixels(declaration('.module-box__names', 'padding')?.split(' ')[3]),
+    ).toBe(NAME_CHROME_WIDTH);
+    // A package frame's title fits into the room the layout leaves above its members.
+    const top = Number(/top=(\d+)/.exec(PACKAGE_PADDING)?.[1]);
+    expect(
+      pixels(declaration('.module-box--container .module-box__title', 'height')),
+    ).toBeLessThanOrEqual(top);
+    expect(declaration('.module-box--container', 'border')).toBeUndefined();
+    expect(declaration('.module-box--container', 'outline-offset')).toBe('-1px');
+    // A cycle mark: its icon and gap beside the number, in a label's height.
+    expect(
+      pixels(declaration('.icon--cycle', 'width')) +
+        pixels(declaration('.elk-edge__cycle-mark', 'gap')),
+    ).toBe(CYCLE_MARK_CHROME);
+    expect(declaration('.elk-edge__cycle-mark', 'height')).toBe(px(LABEL_HEIGHT));
+    expect(declaration('.elk-edge__cycle-mark', 'padding')).toBe(
+      declaration('.elk-edge__label', 'padding'),
+    );
+  });
+
+  // P1-082: an import cycle is a symbol and a line style, not only a color.
+  it('draws the edges of an import cycle as a double line, dashed for a soft cycle', () => {
+    const width = (selector: string) => Number(declaration(selector, 'stroke-width'));
+    // Two rails: a wide stroke whose middle the canvas color covers, wider than the line.
+    expect(declaration('.elk-edge__cycle', 'stroke')).toBe('var(--hearback-cycle-color)');
+    expect(declaration('.elk-edge__cycle-gap', 'stroke')).toMatch(/^var\(--xy-background-color/);
+    expect(width('.elk-edge__cycle') - width('.elk-edge__cycle-gap')).toBeGreaterThanOrEqual(2);
+    expect(width('.elk-edge__cycle-gap')).toBeGreaterThan(2);
+    expect(declaration('.elk-edge__cycle', 'stroke-dasharray')).toBeUndefined();
+    expect(declaration('.elk-edge__cycle--soft', 'stroke-dasharray')).toBe('6 3');
+    for (const kind of ['hard', 'soft']) {
+      expect(declaration(`.elk-edge__cycle--${kind}`, '--hearback-cycle-color')).toBe(
+        `var(--hearback-cycle-${kind}-color)`,
+      );
+      expect(declaration(`.elk-edge__cycle-mark--${kind}`, '--hearback-cycle-color')).toBe(
+        `var(--hearback-cycle-${kind}-color)`,
+      );
+    }
+    for (const body of HIGH_CONTRAST) {
+      expect(
+        Number(declaration(`${body} .elk-edge__cycle`, 'stroke-width')) -
+          Number(declaration(`${body} .elk-edge__cycle-gap`, 'stroke-width')),
+      ).toBeGreaterThanOrEqual(4);
+    }
   });
 
   // P1-043 for edges and control-flow boxes (WP22): the status is a line style, not only a color.

@@ -12,6 +12,8 @@ import retry from '../../../engine/tests/snapshots/test_control_flow/gateway-_re
 import guarded from '../../../engine/tests/snapshots/test_control_flow/guarded.json';
 import locked from '../../../engine/tests/snapshots/test_control_flow/locked.json';
 import release from '../../../engine/tests/snapshots/test_control_flow/release.json';
+import retryingModules from '../../../engine/tests/snapshots/test_module_graph/retrying_client.json';
+import modules from '../../../engine/tests/snapshots/test_module_graph/ws_modgraph.json';
 
 /** A fresh copy of python/classAnatomy for retrying_client.py, focused on RetryingClient.get. */
 export function anatomyDocument(): GraphDocument {
@@ -39,6 +41,18 @@ export function controlFlowSnapshot(
   name: 'classify' | 'dispatch' | 'retry' | 'guarded' | 'locked' | 'release',
 ): GraphDocument {
   const snapshots = { classify, dispatch, retry, guarded, locked, release };
+  return structuredClone(snapshots[name]) as unknown as GraphDocument;
+}
+
+/**
+ * python/moduleGraph (engine/tests/snapshots/test_module_graph): workspace for the ws_modgraph
+ * fixture, focused on app.py (the shop package with a type-only import and a soft cycle through a
+ * deferred import, the namespace package ring with the hard cycle ring.a → ring.b → ring.c →
+ * ring.a, plugins with a dynamic, a computed and a missing import, and the external packages
+ * json, os, requests, typing, ujson and importlib), retryingClient for retrying_client.py alone.
+ */
+export function moduleGraphSnapshot(name: 'workspace' | 'retryingClient'): GraphDocument {
+  const snapshots = { workspace: modules, retryingClient: retryingModules };
   return structuredClone(snapshots[name]) as unknown as GraphDocument;
 }
 

@@ -5,8 +5,8 @@
 // readers come from aria.ts, so call this after l10n.config().
 import { Position, type Edge, type Node, type NodeHandle, type XYPosition } from '@xyflow/react';
 import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
-import { edgeAriaLabel, flowEdgeLabel, nodeAriaLabel, nodeText } from './aria';
-import { placeLabels } from './edgeLabels';
+import { cycleNumber, edgeAriaLabel, flowEdgeLabel, nodeAriaLabel, nodeText } from './aria';
+import { CYCLE_MARK_CHROME, placeLabelsInOrder, type LabeledRoute } from './edgeLabels';
 import { ROW_HEIGHT } from './elk/buildClassAnatomy';
 import type {
   BoxModel,
@@ -37,8 +37,14 @@ export type GraphEdge = Edge<
     readonly points: readonly XYPosition[];
     /** Control flow: the localized branch label, if any. */
     readonly label?: string;
-    /** Where the label's center sits, on the route near its start (placeLabels()). */
+    /** Where the label's center sits, on the route near its start (placeLabelsInOrder()). */
     readonly labelAt?: XYPosition;
+    /**
+     * Module graph: where the mark of the edge's import cycle (EdgeModel.cycle) sits, on the
+     * route near its middle (placeLabelsInOrder()); null where an identical mark of another edge
+     * of the cycle covers the only places, which then stands for this one.
+     */
+    readonly cycleAt?: XYPosition | null;
   },
   'elk'
 >;
@@ -258,6 +264,7 @@ function nodeOf(box: BoxModel, position: XYPosition, size: Placed | undefined): 
         ...common,
         type: 'module',
         data: { model: box },
+        handles: boxHandles(width, height, false),
         ariaLabel: nodeAriaLabel(box.node),
       };
   }
@@ -287,14 +294,44 @@ export function toReactFlow(input: LayoutInput, laidOut: ElkNode): FlowGraph {
         : flowEdgeLabel(model.branch, model.text);
     return { model, points, label };
   });
-  const labelPlaces = placeLabels(
-    shown.flatMap(({ model, points, label }) =>
-      label === undefined ? [] : [{ id: model.id, points, label }],
-    ),
-  );
-  const edges = shown.map(({ model, points, label }): GraphEdge => {
+  // Branch labels sit near the start of their route, cycle marks near the middle; placed together,
+  // so that none covers another.
+  const labeled: LabeledRoute[] = [];
+  const owners: { readonly edge: number; readonly cycle: boolean }[] = [];
+  for (const [position, { model, points, label }] of shown.entries()) {
+    if (label !== undefined) {
+      labeled.push({ id: model.id, points, label });
+      owners.push({ edge: position, cycle: false });
+    }
+    if (model.cycle !== undefined) {
+      labeled.push({
+        id: model.id,
+        points,
+        label: cycleNumber(model.cycle),
+        at: 'middle',
+        extraWidth: CYCLE_MARK_CHROME,
+        shareable: true,
+      });
+      owners.push({ edge: position, cycle: true });
+    }
+  }
+  const labelAts = new Map<number, XYPosition>();
+  const cycleAts = new Map<number, XYPosition | null>();
+  for (const [position, place] of placeLabelsInOrder(labeled).entries()) {
+    const owner = owners[position];
+    if (owner === undefined || place === undefined) {
+      continue;
+    }
+    if (owner.cycle) {
+      cycleAts.set(owner.edge, place);
+    } else if (place !== null) {
+      labelAts.set(owner.edge, place);
+    }
+  }
+  const edges = shown.map(({ model, points, label }, position): GraphEdge => {
     const { edge } = model;
-    const labelAt = labelPlaces.get(model.id);
+    const labelAt = labelAts.get(position);
+    const cycleAt = cycleAts.get(position);
     return {
       id: model.id,
       source: model.source,
@@ -307,6 +344,7 @@ export function toReactFlow(input: LayoutInput, laidOut: ElkNode): FlowGraph {
         points,
         ...(label === undefined ? {} : { label }),
         ...(labelAt === undefined ? {} : { labelAt }),
+        ...(cycleAt === undefined ? {} : { cycleAt }),
       },
       ariaLabel: edgeAriaLabel(
         names.get(edge.source) ?? edge.source,
@@ -317,6 +355,8 @@ export function toReactFlow(input: LayoutInput, laidOut: ElkNode): FlowGraph {
           ...(edge.change === undefined ? {} : { change: edge.change }),
           count: edge.edges.length,
           ...(label === undefined ? {} : { branch: label }),
+          ...(model.importFlags === undefined ? {} : { importFlags: model.importFlags }),
+          ...(model.cycle === undefined ? {} : { cycle: model.cycle }),
         },
       ),
     };

@@ -20,7 +20,7 @@ import {
   graphMessage,
   postFromHost,
 } from './fakes';
-import { controlFlowSnapshot } from './graph/fixtures';
+import { controlFlowSnapshot, moduleGraphSnapshot } from './graph/fixtures';
 
 const EMPTY_TITLE = 'No graph to show yet.';
 const EMPTY_DETAIL = 'Hearback visualizations will appear here.';
@@ -283,7 +283,7 @@ describe('App', () => {
     expect(screen.getByRole('status')).toBeTruthy();
   });
 
-  it('shows the call graph and the control flow on pages of their own (WP22)', async () => {
+  it('shows the call graph, the control flow and the module graph on pages of their own (WP22)', async () => {
     const { host, container } = renderApp();
     act(() => {
       postFromHost(graphMessage());
@@ -323,6 +323,19 @@ describe('App', () => {
       expect(container.querySelectorAll('.flow-box')).toHaveLength(flow.nodes.length - 1);
     });
     expect(screen.queryByRole('combobox', { name: 'Call levels' })).toBeNull();
+
+    const modules = moduleGraphSnapshot('workspace');
+    act(() => {
+      postFromHost(graphMessage(modules));
+    });
+    await waitFor(() => {
+      expect(container.querySelectorAll('.module-box')).toHaveLength(
+        modules.nodes.filter((node) => node.kind !== 'unresolved').length,
+      );
+    });
+    expect(container.querySelectorAll('.flow-box')).toHaveLength(0);
+    expect(screen.getByRole('list', { name: 'Legend' })).toBeTruthy();
+    expect(host.ofType('error')).toEqual([]);
   });
 
   it('clicks a node for the tests only in test mode, and only a node it shows', async () => {

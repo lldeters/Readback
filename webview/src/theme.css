@@ -38,6 +38,13 @@
   /* Ghosts (deleted symbols) are dashed and show '−' (WP21). */
   --hearback-change-deleted-border-style: dashed;
 
+  /*
+   * Import cycles (WP22): hard and soft ones in the colors of their diagnostics, warning and
+   * information; the rails and the mark show them without color too.
+   */
+  --hearback-cycle-hard-color: var(--vscode-editorWarning-foreground, #bf8803);
+  --hearback-cycle-soft-color: var(--vscode-editorInfo-foreground, #1a85ff);
+
   /* Edge confidence (spec 2.2): certain edges are solid, inferred dashed, unresolved dotted. */
   --hearback-edge-dasharray-certain: none;
   --hearback-edge-dasharray-inferred: 6 4;
@@ -689,6 +696,107 @@ span.graph-box__count {
 }
 
 /*
+ * Module graph boxes (WP22). An external package's toggle follows its label: 16 px and a 4 px gap
+ * (TOGGLE_WIDTH in buildModuleGraph.ts). An expanded one lists its names in 20 px rows
+ * (NAME_ROW_HEIGHT) below its 36 px title line, indented 8 px within the box's padding
+ * (NAME_CHROME_WIDTH: 2 × 8 + 8).
+ */
+.module-box__toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  padding: 0;
+  color: var(--vscode-icon-foreground, currentColor);
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.module-box__toggle:hover {
+  background-color: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2));
+}
+
+.icon--toggle {
+  width: 14px;
+  height: 14px;
+}
+
+.module-box--expanded {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+}
+
+.module-box--expanded .module-box__title {
+  flex: none;
+  height: 36px;
+}
+
+.module-box__names {
+  margin: 0;
+  padding: 0 0 0 8px;
+  list-style: none;
+}
+
+.module-box__name {
+  height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  unicode-bidi: isolate;
+}
+
+.module-box__more {
+  color: var(--hearback-muted-color);
+  font-family: var(--hearback-ui-font-family);
+  font-size: var(--hearback-ui-font-size);
+}
+
+/*
+ * A package that contains other boxes (the nested module graph, a builder option): a frame with
+ * its name in the room the layout leaves on top (PACKAGE_PADDING), its members drawn inside it.
+ * The frame has no fill: React Flow draws edge labels, such as cycle marks, below every node, so a
+ * fill would cover the marks of the edges inside it.
+ */
+.module-box--container {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0 8px;
+  color: var(--xy-node-color);
+  background-color: transparent;
+  border-radius: var(--xy-node-border-radius);
+  outline: 1px solid var(--hearback-card-border-color);
+  outline-offset: -1px;
+  font-family: var(--hearback-code-font-family);
+  font-size: var(--hearback-code-font-size);
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.module-box--container .module-box__title {
+  height: 32px;
+  font-weight: 600;
+}
+
+.module-box--container.change--added,
+.module-box--container.change--modified,
+.module-box--container.change--deleted {
+  outline: 2px var(--hearback-change-border-style) var(--hearback-change-color);
+  outline-offset: -2px;
+}
+
+.react-flow__node.selected > .module-box--container {
+  box-shadow: var(--xy-node-boxshadow-selected);
+}
+
+/*
  * Control-flow boxes (WP22) in the shape of their kind. The padding on both sides, plus the icon
  * and its gap where there is one, is the room the builder gives each shape beside its text
  * (FLOW_SHAPE_SIZES[shape].chrome in buildControlFlow.ts): block 2 × 12, terminal 2 × 16, handler
@@ -921,6 +1029,114 @@ span.graph-box__count {
   text-overflow: ellipsis;
   unicode-bidi: isolate;
   pointer-events: all;
+}
+
+/*
+ * Import cycles of the module graph (P1-082): the edge runs between two rails, a double line in the
+ * cycle's color (the warning color for a hard cycle, the information color for a soft one, like
+ * their diagnostics), solid for a hard cycle and dashed for a soft one, while the line in the
+ * middle keeps the dash pattern of its confidence. The mark near the middle of the route shows the
+ * cycle icon and the cycle's number: 12 px and a 2 px gap beside the number (CYCLE_MARK_CHROME in
+ * edgeLabels.ts), padded like a branch label.
+ */
+.elk-edge__cycle--hard,
+.elk-edge__cycle-mark--hard {
+  --hearback-cycle-color: var(--hearback-cycle-hard-color);
+}
+
+.elk-edge__cycle--soft,
+.elk-edge__cycle-mark--soft {
+  --hearback-cycle-color: var(--hearback-cycle-soft-color);
+}
+
+.elk-edge__cycle {
+  fill: none;
+  stroke: var(--hearback-cycle-color);
+  stroke-width: 7;
+  pointer-events: none;
+}
+
+.elk-edge__cycle--soft {
+  stroke-dasharray: 6 3;
+}
+
+.elk-edge__cycle-gap {
+  fill: none;
+  stroke: var(--xy-background-color, var(--vscode-editor-background, Canvas));
+  stroke-width: 4;
+  pointer-events: none;
+}
+
+.elk-edge__cycle-mark {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  height: 16px;
+  padding: 0 4px;
+  color: var(--hearback-cycle-color);
+  background-color: var(--xy-edge-label-background-color);
+  border-radius: 8px;
+  outline: 1px solid var(--hearback-cycle-color);
+  outline-offset: -1px;
+  font-family: var(--hearback-ui-font-family);
+  font-size: 0.85em;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: all;
+}
+
+.icon--cycle {
+  width: 12px;
+  height: 12px;
+}
+
+/*
+ * Nested package boxes: React Flow raises the edges of a box inside another above the edge labels
+ * (zIndexMode basic), so their lines and rails would cover the cycle marks. The labels go up to
+ * the same level, after those edges and before the boxes inside packages. Flat graphs have no
+ * raised edges and keep React Flow's order.
+ */
+.react-flow:has(.module-box--container) .react-flow__edgelabel-renderer {
+  z-index: 1;
+}
+
+/*
+ * The legend of the cycle marker: a sample of the rails and the mark beside the kind's name, the
+ * entries in one line where they fit, so that the legend stays in the room the fitted view leaves
+ * above the graph.
+ */
+.cycle-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin: 0;
+  padding: 4px 8px;
+  list-style: none;
+  color: var(--xy-node-color);
+  background-color: var(--xy-node-background-color);
+  border-radius: 4px;
+  outline: 1px solid var(--hearback-card-border-color);
+  outline-offset: -1px;
+}
+
+.cycle-legend__entry {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cycle-legend__sample {
+  flex: none;
+  width: 32px;
+  height: 12px;
+  overflow: visible;
+}
+
+.elk-edge__cycle-mark.cycle-legend__mark {
+  position: static;
 }
 
 /* The class anatomy page: the canvas and the details pane beside it, below it when narrow. */
@@ -1255,6 +1471,22 @@ body.vscode-high-contrast-light .react-flow__node.selected > .flow-box {
 body.vscode-high-contrast .elk-edge__change,
 body.vscode-high-contrast-light .elk-edge__change {
   stroke-opacity: 0.6;
+}
+
+/* High contrast: wider rails around the wider line of a cycle's edge. */
+body.vscode-high-contrast .elk-edge__cycle,
+body.vscode-high-contrast-light .elk-edge__cycle {
+  stroke-width: 10;
+}
+
+body.vscode-high-contrast .elk-edge__cycle-gap,
+body.vscode-high-contrast-light .elk-edge__cycle-gap {
+  stroke-width: 5;
+}
+
+body.vscode-high-contrast .react-flow__node.selected > .module-box--container,
+body.vscode-high-contrast-light .react-flow__node.selected > .module-box--container {
+  box-shadow: 0 0 0 2px var(--vscode-contrastActiveBorder, var(--vscode-focusBorder, Highlight));
 }
 
 body.vscode-high-contrast .elk-edge__label,

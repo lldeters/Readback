@@ -35,7 +35,10 @@ export function useLaidOutFlow(snapshot: ShownSnapshot): FlowGraph | undefined {
   return flow ?? shown;
 }
 
-/** Expanding a collapsed group sets the user's collapse choice for it to false. */
+/**
+ * Expanding a collapsed group sets the user's collapse choice for it to false, collapsing sets it to
+ * true.
+ */
 export function useGraphActionsFor(
   derived: DerivedGraph,
   onViewStateChange: (change: Partial<ViewState>) => void,
@@ -44,6 +47,9 @@ export function useGraphActionsFor(
     () => ({
       expand: (nodeId) => {
         onViewStateChange({ collapsed: { ...derived.choices, [nodeId]: false } });
+      },
+      collapse: (nodeId) => {
+        onViewStateChange({ collapsed: { ...derived.choices, [nodeId]: true } });
       },
     }),
     [derived.choices, onViewStateChange],

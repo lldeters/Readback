@@ -15,6 +15,7 @@ import type { ViewState } from './state/viewState';
 import { CallGraphView, type ViewRequest } from './views/CallGraphView';
 import { ClassAnatomyView } from './views/ClassAnatomyView';
 import { ControlFlowView } from './views/ControlFlowView';
+import { ModuleGraphView } from './views/ModuleGraphView';
 
 export interface AppProps {
   readonly host: HostApi;
@@ -25,7 +26,8 @@ export interface AppProps {
 
 /**
  * The graph view: the page of the shown document's view (class anatomy and state matrix, call
- * graph, control flow), else an empty canvas, plus the empty state while there is nothing to draw.
+ * graph, control flow, module graph), else an empty canvas, plus the empty state while there is
+ * nothing to draw.
  */
 export function App({ host, boot, layout }: AppProps) {
   const { colorMode } = useThemeKind();
@@ -102,9 +104,11 @@ export function App({ host, boot, layout }: AppProps) {
       case 'controlFlow':
         content = <ControlFlowView {...common} />;
         break;
+      case 'moduleGraph':
+        content = <ModuleGraphView {...common} />;
+        break;
       default:
-        // The module graph follows with WP22's second half, the SQL views with Phase 2; until
-        // then their canvas stays empty.
+        // The SQL views follow with Phase 2; until then their canvas stays empty.
         content = <GraphCanvas colorMode={colorMode} onFlowError={reportFlowError} />;
     }
   } else {

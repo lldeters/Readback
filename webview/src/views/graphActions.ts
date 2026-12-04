@@ -4,8 +4,13 @@
 import { createContext, useContext } from 'react';
 
 export interface GraphActions {
-  /** Expands a collapsed group: a class card or a summary box (the user's collapse choice). */
+  /**
+   * Expands a collapsed group, a class card or a summary box, or lists the names of an external
+   * package (the user's collapse choice false).
+   */
   readonly expand: (nodeId: string) => void;
+  /** Collapses a group, or hides the names of an external package again (collapse choice true). */
+  readonly collapse: (nodeId: string) => void;
 }
 
 export const GraphActionsContext = createContext<GraphActions | undefined>(undefined);

@@ -1,5 +1,6 @@
-// Icons of the node kinds a class card and its boxes show (WP21), and of the call graph's external
-// packages and the control flow's loops and handlers (WP22).
+// Icons of the node kinds a class card and its boxes show (WP21), of the call graph's external
+// packages, the control flow's loops and handlers, and the module graph's modules, packages,
+// import cycles and expand toggles (WP22).
 import type { Node } from '../../../../src/shared/generated/graph';
 import { hasKind, propsOf } from '../../graph/documentIndex';
 import { Icon, type IconProps } from './Icon';
@@ -90,6 +91,64 @@ export function HandlerIcon(props: IconProps) {
   );
 }
 
+/** A module: a page with a folded corner. */
+export function ModuleIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M3.5 1.8h6l3 3v9.4h-9z" />
+      <path d="M9.5 1.8v3h3" />
+    </Icon>
+  );
+}
+
+/** A package of the workspace (its __init__.py module): a folder. */
+export function FolderIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M1.8 3.5h4.4l1.5 1.7h6.5v7.8H1.8z" />
+    </Icon>
+  );
+}
+
+/** A namespace package (a directory without __init__.py): a folder with a dashed outline. */
+export function NamespaceIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M1.8 3.5h4.4l1.5 1.7h6.5v7.8H1.8z" strokeDasharray="2 1.6" />
+    </Icon>
+  );
+}
+
+/** An import cycle: two arrows that chase each other round. */
+export function CycleIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M2.9 7A5.2 5.2 0 0 1 12.3 4.6" />
+      <path d="M12.6 1.9v2.9H9.7" />
+      <path d="M13.1 9A5.2 5.2 0 0 1 3.7 11.4" />
+      <path d="M3.4 14.1v-2.9h2.9" />
+    </Icon>
+  );
+}
+
+/** A collapsed disclosure: a chevron pointing right. */
+export function ChevronRightIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M6 3.5 10.5 8 6 12.5" />
+    </Icon>
+  );
+}
+
+/** An expanded disclosure: a chevron pointing down. */
+export function ChevronDownIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M3.5 6 8 10.5 12.5 6" />
+    </Icon>
+  );
+}
+
 /** The icon of a node's kind, for card rows and plain boxes. */
 export function KindIcon({ node, ...props }: IconProps & { readonly node: Node }) {
   if (hasKind(node, 'class')) {
@@ -116,6 +175,21 @@ export function KindIcon({ node, ...props }: IconProps & { readonly node: Node }
       <PackageIcon {...props} />
     ) : (
       <ClassIcon {...props} />
+    );
+  }
+  if (hasKind(node, 'module')) {
+    // The __init__.py of a package stands for the package.
+    return propsOf(node)?.packageInit === true ? (
+      <FolderIcon {...props} />
+    ) : (
+      <ModuleIcon {...props} />
+    );
+  }
+  if (hasKind(node, 'package')) {
+    return propsOf(node)?.namespace === true ? (
+      <NamespaceIcon {...props} />
+    ) : (
+      <FolderIcon {...props} />
     );
   }
   return <FunctionIcon {...props} />;

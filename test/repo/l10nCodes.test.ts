@@ -180,6 +180,28 @@ const TABLES: readonly Table[] = [
   { file: WEBVIEW_FACTS, variable: 'STATE_ACCESSES', codes: enumOf('StateAccess'), args: noArgs },
   // The names of the edge kinds on the toggles (WP21).
   { file: WEBVIEW_ARIA, variable: 'EDGE_KINDS', codes: enumOf('EdgeKind'), args: noArgs },
+  // The module graph (WP22): external groups, import flags and cycles in aria labels, cycle marks
+  // and the legend. The cycle texts fill in the cycle's number, ImportCycle.index + 1.
+  {
+    file: WEBVIEW_ARIA,
+    variable: 'EXTERNAL_GROUPS',
+    codes: enumOf('ExternalGroup'),
+    args: noArgs,
+  },
+  { file: WEBVIEW_ARIA, variable: 'IMPORT_FLAGS', codes: enumOf('ImportFlag'), args: noArgs },
+  { file: WEBVIEW_ARIA, variable: 'CYCLE_KINDS', codes: enumOf('CycleKind'), args: noArgs },
+  {
+    file: WEBVIEW_ARIA,
+    variable: 'CYCLE_TITLES',
+    codes: enumOf('CycleKind'),
+    args: () => ['number'],
+  },
+  {
+    file: WEBVIEW_ARIA,
+    variable: 'CYCLE_MEMBERSHIPS',
+    codes: enumOf('CycleKind'),
+    args: () => ['number'],
+  },
   // The built-in side-effect rules and detectors, on both sides (P1-011).
   {
     file: HOST_SIDE_EFFECT_RULES,

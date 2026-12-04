@@ -6,6 +6,8 @@
 import type { ElkNode } from 'elkjs/lib/elk-api';
 import type {
   FlowBranch,
+  ImportCycle,
+  ImportFlag,
   MethodGroup,
   Node,
   ViewKind,
@@ -111,7 +113,12 @@ export interface FlowBoxModel extends BoxBase {
 /** A module, package or external package of the module graph. */
 export interface ModuleBoxModel extends BoxBase {
   readonly type: 'module';
-  /** An expanded external package: the names behind its edges (ExternalProps.names). */
+  /**
+   * An external package with names behind its edges (ExternalProps.names): the box offers to show
+   * them, and its title line has room for that toggle.
+   */
+  readonly expandable: boolean;
+  /** An expanded external package: the names behind its edges, at most MAX_EXTERNAL_NAMES. */
   readonly names?: readonly string[];
   /** Names left out of `names` because of MAX_EXTERNAL_NAMES. */
   readonly moreNames?: number;
@@ -148,6 +155,16 @@ export interface EdgeModel {
   readonly text?: string;
   /** Control flow: an exception edge (FlowEdgeProps.exceptional). */
   readonly exceptional?: boolean;
+  /**
+   * Module graph: the import cycle the edge belongs to (ImportEdgeProps.cycle); for merged edges a
+   * hard cycle before a soft one, else the first in document order.
+   */
+  readonly cycle?: ImportCycle;
+  /**
+   * Module graph: the flags every import behind the edge has (ImportEdgeProps.flags), in the
+   * schema's order; for merged edges the flags they all share.
+   */
+  readonly importFlags?: readonly ImportFlag[];
 }
 
 export interface LayoutInput {

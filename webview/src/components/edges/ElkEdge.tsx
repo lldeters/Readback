@@ -5,12 +5,23 @@
 // confidence and the change status adds its color, a wider stroke, its own arrowhead and a band
 // beside the line in the status's line style (solid, dotted, dashed), all through classes that
 // theme.css styles; an exception edge of the control flow is dashed. A control-flow edge shows its
-// localized branch label near the start of its route. A row loop (a recursive method) has no route;
-// it is drawn as a small loop beside its handle.
+// localized branch label near the start of its route. An edge of an import cycle (module graph)
+// runs between two rails, a double line in the cycle's color, solid for a hard cycle and dashed
+// for a soft one, and shows the cycle's mark, its icon and number, near the middle of its route
+// (P1-082): a symbol and a line style, so the cycle never depends on color alone. A row loop (a
+// recursive method) has no route; it is drawn as a small loop beside its handle.
 import { BaseEdge, EdgeLabelRenderer, type EdgeProps, type XYPosition } from '@xyflow/react';
-import { placeLabels } from '../../graph/edgeLabels';
+import { cycleNumber, cycleTitleText } from '../../graph/aria';
+import {
+  ARROW_LENGTH,
+  CYCLE_MARK_CHROME,
+  placeLabels,
+  placeLabelsInOrder,
+  trimEnd,
+} from '../../graph/edgeLabels';
 import type { GraphEdge } from '../../graph/toReactFlow';
 import { changeClass, changeSymbol, classNames } from '../ChangeMark';
+import { CycleIcon } from '../icons/KindIcon';
 
 /** The id of the arrowhead marker; ElkEdgeMarkers defines it once per page. */
 export const ARROW_MARKER_ID = 'hearback-arrow';
@@ -69,8 +80,36 @@ export function ElkEdge({ data, sourceX, sourceY, targetX, targetY }: EdgeProps<
     label === undefined || label === ''
       ? undefined
       : (data?.labelAt ?? placeLabels([{ id: '', points: route, label }]).get(''));
+  const cycle = model?.cycle;
+  // null: an identical mark of another edge of the cycle stands for this one (toReactFlow()).
+  const cycleAt =
+    cycle === undefined || data?.cycleAt === null
+      ? undefined
+      : (data?.cycleAt ??
+        placeLabelsInOrder([
+          {
+            id: '',
+            points: route,
+            label: cycleNumber(cycle),
+            at: 'middle',
+            extraWidth: CYCLE_MARK_CHROME,
+          },
+        ])[0] ??
+        undefined);
+  // The rails stop where the arrowhead begins, which would not cover them.
+  const rails = cycle === undefined ? undefined : polylinePath(trimEnd(route, ARROW_LENGTH));
   return (
     <>
+      {cycle !== undefined && rails !== undefined ? (
+        // A double line: a wide stroke in the cycle's color, its middle in the canvas color.
+        <>
+          <path
+            className={classNames('elk-edge__cycle', `elk-edge__cycle--${cycle.kind}`)}
+            d={rails}
+          />
+          <path className="elk-edge__cycle-gap" d={rails} />
+        </>
+      ) : null}
       {changed ? (
         // The change status as a line style, beside the confidence's dash pattern on the line.
         <path className={classNames('elk-edge__change', changeClass(change))} d={path} />
@@ -82,6 +121,7 @@ export function ElkEdge({ data, sourceX, sourceY, targetX, targetY }: EdgeProps<
           edge !== undefined && `elk-edge--${edge.kind}`,
           edge !== undefined && `elk-edge--${edge.confidence}`,
           model?.exceptional === true && 'elk-edge--exceptional',
+          cycle !== undefined && 'elk-edge--cycle',
           changeClass(change),
         )}
         markerEnd={`url(#${arrowMarkerId(change)})`}
@@ -98,6 +138,23 @@ export function ElkEdge({ data, sourceX, sourceY, targetX, targetY }: EdgeProps<
             aria-hidden="true"
           >
             {label}
+          </div>
+        </EdgeLabelRenderer>
+      )}
+      {cycle === undefined || cycleAt === undefined ? null : (
+        <EdgeLabelRenderer>
+          <div
+            className={classNames('elk-edge__cycle-mark', `elk-edge__cycle-mark--${cycle.kind}`)}
+            // Positioned through the CSSOM, which the Content Security Policy allows (ADR 008).
+            style={{
+              transform: `translate(-50%, -50%) translate(${String(cycleAt.x)}px, ${String(cycleAt.y)}px)`,
+            }}
+            title={cycleTitleText(cycle)}
+            // The edge's aria label names the cycle.
+            aria-hidden="true"
+          >
+            <CycleIcon className="icon--cycle" />
+            <span>{cycleNumber(cycle)}</span>
           </div>
         </EdgeLabelRenderer>
       )}

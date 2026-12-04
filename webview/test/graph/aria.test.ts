@@ -1,5 +1,5 @@
 // Aria labels of nodes and edges in English and German (P1-116), on the React Flow graph that
-// toReactFlow() makes of the engine's class anatomy and of a control flow.
+// toReactFlow() makes of the engine's class anatomy, of a control flow and of a module graph.
 import * as l10n from '@vscode/l10n';
 import ELK from 'elkjs/lib/elk.bundled.js';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -11,9 +11,16 @@ import type {
   NodeKind,
 } from '../../../src/shared/generated/graph';
 import {
+  IMPORT_FLAG_ORDER,
   changeText,
   confidenceText,
+  cycleKindText,
+  cycleMembershipText,
+  cycleTitleText,
   edgeAriaLabel,
+  externalGroupText,
+  importFlagText,
+  isImportCycle,
   edgeSentence,
   flowBranchText,
   flowEdgeLabel,
@@ -268,11 +275,72 @@ describe('aria labels', () => {
     );
   });
 
+  it('names import flags, external groups and import cycles of the module graph (WP22)', () => {
+    const texts = () => ({
+      flags: new Set(IMPORT_FLAG_ORDER.map(importFlagText)).size,
+      groups: new Set(['stdlib', 'thirdParty'].map(externalGroupText)).size,
+      cycles: new Set(['hard', 'soft'].map(cycleKindText)).size,
+    });
+    expect(IMPORT_FLAG_ORDER).toEqual([
+      'typeOnly',
+      'deferred',
+      'conditional',
+      'lazy',
+      'star',
+      'dynamic',
+    ]);
+    expect(texts()).toEqual({ flags: 6, groups: 2, cycles: 2 });
+    const hard = { index: 0, kind: 'hard' } as const;
+    const soft = { index: 4, kind: 'soft' } as const;
+    expect(cycleMembershipText(hard)).toBe('part of import cycle 1');
+    expect(cycleTitleText(soft)).toBe('Import cycle 5 through deferred or type-only imports');
+    expect(
+      edgeAriaLabel('a', 'b', {
+        kind: 'imports',
+        confidence: 'inferred',
+        change: 'added',
+        importFlags: ['deferred', 'dynamic'],
+        cycle: soft,
+        count: 1,
+      }),
+    ).toBe(
+      'a imports b, inside a function, dynamic, inferred, added, part of import cycle 5 through deferred or type-only imports',
+    );
+    expect(nodeAriaLabel(node('py:p', 'package', { label: 'p', props: { namespace: true } }))).toBe(
+      'Package p, namespace package',
+    );
+    for (const value of [
+      { index: -1, kind: 'hard' },
+      { index: 1.5, kind: 'hard' },
+      { index: 1, kind: 'other' },
+      { index: '1', kind: 'soft' },
+      null,
+      'hard',
+    ]) {
+      expect(isImportCycle(value)).toBe(false);
+    }
+    expect(isImportCycle(hard)).toBe(true);
+
+    l10n.config({ contents: german });
+    expect(texts()).toEqual({ flags: 6, groups: 2, cycles: 2 });
+    expect(cycleMembershipText(hard)).toBe(
+      german['part of import cycle {number}'].replace('{number}', '1'),
+    );
+    expect(cycleTitleText(hard)).toBe(german['Import cycle {number}'].replace('{number}', '1'));
+    expect(externalGroupText('thirdParty')).toBe(german['third party']);
+    expect(
+      nodeAriaLabel(node('py:shop', 'module', { label: 'shop', props: { packageInit: true } })),
+    ).toBe(`${german.Module} shop, ${german["the package's __init__.py"]}`);
+  });
+
   it('falls back to the code for kinds this page does not know', () => {
     expect(nodeKindText('newKind')).toBe('newKind');
     expect(edgeSentence('newKind', 'a', 'b')).toBe('From a to b');
     expect(flowBranchText('newBranch')).toBe('newBranch');
     expect(flowEdgeLabel(undefined, 'pattern')).toBe('pattern');
     expect(flowEdgeLabel(undefined, undefined)).toBe('');
+    expect(importFlagText('newFlag')).toBe('newFlag');
+    expect(externalGroupText('newGroup')).toBe('newGroup');
+    expect(cycleKindText('newKind')).toBe('newKind');
   });
 });
