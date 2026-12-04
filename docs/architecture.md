@@ -355,10 +355,11 @@ View), opened beside the active editor ([ADR 008](adr/008-webview.md)).
   `setGraph`, `setBusy`, `setBanner`, `highlight`, `focusNode`, `settings`, `focusSearch`,
   `exportDone` and, in test mode only, `test`; webview to host `ready`, `workerReady`,
   `workerError`, `cspViolation`, `error`, `openNode`, `requestView`, `navigate`, `retry`,
-  `selectInterpreter`, `openDiagnostic`, `exportFile`, `copyText`, `compareWithLanguageServer` and
-  `layoutDone`. Messages are closed: both sides validate them with type guards that reject unknown
-  types, unknown keys and oversized values. The page sends node ids only, and it forwards every
-  `securitypolicyviolation` event, so the integration test can assert that there are none.
+  `selectInterpreter`, `openDiagnostic`, `exportFile`, `copyText`, `compareWithLanguageServer`,
+  `layoutDone` and, in test mode only, `viewState`. Messages are closed: both sides validate them
+  with type guards that reject unknown types, unknown keys and oversized values. The page sends
+  node ids only, and it forwards every `securitypolicyviolation` event, so the integration test can
+  assert that there are none.
 - **Theme:** `theme.css` maps VS Code's `--vscode-*` variables onto the page and onto React Flow's
   `--xy-*` variables, each with a fallback, because VS Code defines a variable only if the theme has
   that color. High contrast themes (`vscode-high-contrast`, `vscode-high-contrast-light`) get

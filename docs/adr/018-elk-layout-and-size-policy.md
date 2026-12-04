@@ -586,6 +586,118 @@ confirmation:
   the real webview with zero CSP violations. The documents are the engine's snapshots shown through
   `hearback._test.showDocument`; showing the views through the engine follows with WP16's commands.
 
+**Refinements of the interaction layer (WP23)**, to be reported to the owner for confirmation:
+
+- Files beyond the plan's list for WP23: the hidden `hearback.focusGraphSearch` command and the
+  test hook in `src/views/graphPanel.ts` and `graphPanelState.ts`; the test-only messages in
+  `src/shared/webviewProtocol.ts`; and in the webview `state/viewState.ts`,
+  `layout/graphLayoutController.ts`, `testHooks.ts`, `theme.css`, the views, `graph/derive.ts`,
+  `graph/inherited.ts`, `graph/aria.ts`, `graph/toReactFlow.ts`, `ClassCard.tsx`,
+  `CycleLegend.tsx` and the l10n bundles.
+- Selection: the plan names `useNodesState`, which seeds its state once and would need every new
+  layout passed through `setNodes` during render. The canvas keeps its nodes controlled by props
+  instead: the page holds the selection (a node id, also of a card's row), and the canvas gives
+  each laid-out node `selected`, its `tabIndex` and a localized `aria-roledescription` (React
+  Flow's "node" and "edge" are English, P1-116) through `domAttributes`, copying only the nodes
+  whose decoration changed. React Flow never changes the selection by itself either way.
+  `nodesFocusable` is on and `edgesFocusable` off, as planned.
+- Keyboard (P1-115): React Flow's own keyboard handling is off (`disableKeyboardA11y`: it selects
+  on Enter, and unselects and blurs on Escape), and so are its selection, pan and delete keys and
+  its focus autopan. One box is in the tab order: the selected one, else the one the view was
+  opened for, else the first. The plan's "arrow keys to neighbors" move to the nearest box in the
+  key's direction, measured between the laid-out centers with the distance across the direction
+  counted twice, rather than to graph neighbors, so they work the same in every view and over
+  collapsed groups; Home and End go to the first and the last box. Enter opens the node in the
+  editor and leaves the focus in the graph, Shift+Enter moves the focus to the editor, Space
+  selects, Escape leaves the focus mode. A click selects and opens without moving the focus, a
+  double-click opens and moves it (zooming on double-click is off). A box that is not entirely in
+  view is centered first, without animation under reduced motion (`vscode-reduce-motion` or the
+  media query). Above 300 boxes (`onlyRenderVisibleElements`) the focus waits up to 30 frames for
+  the box to be rendered.
+- Search (P1-104): the APG combobox with `aria-activedescendant` and a list of at most 20 matches;
+  the canvas highlights all of them, and the list marks the matched part, as text. Enter moves to
+  the active match, or the first: the groups that hide it expand, the view centers it and the
+  keyboard focus moves to its box. A match hidden by a filter or the focus mode is announced
+  instead. Escape closes the list; a second one clears the search and returns the focus to the
+  canvas. '/' outside fields and Ctrl+F (Cmd+F) inside the page focus the field as well. VS Code
+  forwards every key of the page to the workbench, so Ctrl+F inside the page also runs
+  `hearback.focusGraphSearch`; focusing is idempotent.
+- Keybinding (D14): the when clause is the plan's, with another reason. VS Code's webview Find
+  binding (`contrib/webviewPanel/browser/webviewCommands.ts`, release/1.105) excludes only
+  `editorFocus` and needs `webviewFindWidgetEnabled`, which this panel never sets. The guards are
+  needed because `activeWebviewPanelId` stays set while the focus is in the sidebar, the panel, the
+  auxiliary bar or a terminal, and extension keybindings outrank the built-in ones. The command
+  reveals the panel with the focus (`reveal(undefined, false)`) and posts `focusSearch`, at once or
+  once a hidden panel's new page is ready.
+- Toolbar (D14): back and forward (`navigate`); the view switcher (`requestView` for the node the
+  view was opened for, with the shown k for the call graph); the search; the filter menu; the focus
+  mode, which starts from the selected node, with a hop control shown while the focus mode or the
+  changes filter applies (the call graph keeps the k control of WP22); "Package boxes" in the module
+  graph (the nested builder option, up to 100 boxes); and a toggle of the details pane. The class
+  anatomy keeps its edge-kind toggles beside the filter menu's.
+- Filters (P1-105, P1-106, P1-109): one menu with private and dunder members, the document's edge
+  kinds, the lowest confidence ("All edges", "Certain and inferred edges", "Certain edges only")
+  and the changes with their neighbors within k hops, which only a compared document offers. The
+  button shows how many filters differ from the defaults.
+- Details pane, beside the canvas (under it below 600 px): the selected node, else the one the view
+  was opened for, with its kind, change, signature, a "Show in editor" button, its side effects in
+  their rules' localized texts with the engine's detail, the exceptions it raises and catches, "May
+  raise more" when `sideEffectsComplete` is false, its diagnostics, its drawn members (a collapsed
+  one expands from there) and its edges as buttons that move to the other end, with the import
+  flags of the module graph. The class views add the MRO and the state matrix, which move here
+  from WP21's pane. The legend (P1-108) closes the pane: the kinds of the drawn nodes and edges, the
+  confidences and the exception edges, the change statuses and the kinds of import cycle, each only
+  when the graph shows it, with samples in the graph's own classes. It replaces WP22's cycle legend
+  in the module graph's corner.
+- Banners (spec 5.5): the host's failure banner (`setBanner`, announced as an alert unless the
+  analysis was cancelled) with Retry or Restart Engine and Select Interpreter…; the indexing
+  progress (`setBusy.progress`); the size warning, which counts members in the card views; and the
+  document's diagnostics that concern the whole view, at most three and then "Show N more messages":
+  a syntax error with "Go to the Error" (`openDiagnostic`), newer syntax with Select Interpreter…,
+  a syntax error in the base, Git or the base unavailable, partial changes, a cut graph (with the
+  edge budget), capped, too large or unreadable files, a missing symbol, Jedi unavailable or over
+  its budget and an invalid rules file. The diagnostics of single nodes show in the details pane.
+- P1-025 on the page's side: the engine answers a file it cannot parse with a document without
+  nodes that carries the syntax error. When such a document (no nodes, `syntax-error` or
+  `newer-syntax`) arrives for the view and target the page shows, the page keeps the last graph and
+  shows the banner over it; the first document of a target shows it over the empty canvas.
+- Viewport (P1-117): saved with the view state when a move ends, and restored by a new page for
+  its first graph. A new layout is fitted into the view only when what it was laid out for changes
+  (`fitKey`: target, view, anchor, filters, hops, focus, collapse choices, package boxes, maxNodes),
+  so a new analysis of the same target keeps the viewport. The view state gains `nested` (package
+  boxes) and `showDetails`; changing the viewport or the details pane lays nothing out again.
+- The `setState` cost in VS Code, which this record left to WP23: with a temporary timer around
+  `setState` in the page, in VS Code 1.149 (stable) under xvfb, saves of 173,000 to 520,000
+  characters (one to three cached layouts) took 1.1 to 3.2 ms, at most every 500 ms. The layout
+  cache stays in `setState`.
+- Live regions: one polite status for the layout ("N nodes and M edges shown") and one for
+  announcements (the number of matches, the focus mode turned on or off, a hidden match).
+- A layout that reaches the 10 s timeout gives the `tooLarge` state, which suggests a lower
+  `hearback.graph.maxNodes`, when its graph is above the fast variant's limits or the engine cut the
+  document (`meta.truncated`); other timeouts stay generic failures.
+- Inherited rows are listed only for the open cards that are drawn; the size policy counts the
+  others without making row objects.
+- Test hooks (D19): in test mode only, the page reports its filters and viewport after it loaded
+  and after every change (`viewState`, page to host), the panel keeps them in
+  `GraphPanelState.viewState`, and `hearback._test.webviewAction` (registered only in
+  ExtensionMode.Test) takes `setFilters` and `setViewport` besides `clickNode`.
+  `test/integration/viewState.test.ts` sets both, hides the panel behind an editor and finds both
+  again in the new page.
+- High contrast and forced colors (P1-044, P1-098): forced colors (Windows High Contrast) force the
+  colors of HTML but not the strokes and fills of SVG, so edges, arrowheads, rails, flow shapes and
+  legend samples take `CanvasText` and `Canvas`, changed edges included. Forced colors also drop
+  every `box-shadow`, so the selected box gets a 2 px `Highlight` outline and the focused one a
+  2 px ring outside it; pressed toolbar buttons and the active search option keep `Highlight`. In
+  VS Code's High Contrast themes a node's focus ring is 2 px, and a deleted edge keeps full
+  opacity. An automated check in Chromium 158 (Playwright, enforced CSP, stub host) lays out the
+  four views in Dark and Light High Contrast (the body classes with the themes' colors) and under
+  forced colors over both and over a dark theme. It asserts at least 3:1 for frames, edges,
+  arrowheads, rails, legend samples, focus rings and selection outlines, and 4.5:1 for text (3:1
+  for the change symbols; disabled buttons are exempt), distinct dash patterns, a cue besides
+  color for every change, and a 2 px focus ring that real Tab presses reach. It found the gaps
+  above. The check runs outside the repository, because playwright-core is approved for README
+  screenshots only; the manual check in VS Code's two High Contrast themes stays with the owner.
+
 ## Consequences
 
 - elkjs ships as published, its license and the code it embeds are listed, and a new elkjs version
