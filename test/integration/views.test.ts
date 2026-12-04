@@ -1,8 +1,10 @@
-// The views of the graph panel in the real webview (WP21): the class anatomy and the state matrix
-// of the engine's own output render their cards, rows, badges and details pane, are laid out in the
-// blob worker, and cause no CSP violations or page errors. The documents are the engine's snapshots
-// of the class anatomy fixtures, so the page gets what the engine really returns. Showing the views
-// through the engine (Hearback: Show Class Anatomy) follows with WP16's commands.
+// The views of the graph panel in the real webview (WP21): documents of the class anatomy and the
+// state matrix reach layoutDone in the real blob worker, with no CSP violations and no page or
+// React Flow errors while the page renders them. The documents are the engine's snapshots of the
+// class anatomy fixtures, so the page gets what the engine really returns. What the cards, rows,
+// badges and details pane show is checked by the webview's unit tests (ClassCard, StateMatrix,
+// MroPanel, ClassAnatomyView); showing the views through the engine (Hearback: Show Class Anatomy)
+// follows with WP16's commands.
 import * as assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
