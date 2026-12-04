@@ -1360,8 +1360,7 @@ span.graph-box__count {
   stroke-width: 1.5;
 }
 
-.legend__line--certain,
-.legend__line--plain {
+.legend__line--certain {
   stroke-dasharray: var(--hearback-edge-dasharray-certain);
 }
 
@@ -1371,6 +1370,11 @@ span.graph-box__count {
 
 .legend__line--unresolved {
   stroke-dasharray: var(--hearback-edge-dasharray-unresolved);
+}
+
+.legend__note {
+  margin: -4px 0 8px;
+  color: var(--vscode-descriptionForeground, inherit);
 }
 
 .legend__change {

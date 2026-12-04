@@ -406,6 +406,7 @@
   "The graph shows nothing yet.": "Der Graph zeigt noch nichts.",
   "Kinds of nodes": "Knotenarten",
   "Kinds of edges": "Kantenarten",
+  "Edges of every kind are drawn alike; the details pane names the kind of each edge.": "Kanten aller Arten werden gleich gezeichnet; der Detailbereich nennt die Art jeder Kante.",
   "Line styles": "Linienstile",
   "Changes": "Änderungen",
   "Import cycles": "Importzyklen",

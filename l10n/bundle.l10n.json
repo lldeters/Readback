@@ -406,6 +406,7 @@
   "The graph shows nothing yet.": "The graph shows nothing yet.",
   "Kinds of nodes": "Kinds of nodes",
   "Kinds of edges": "Kinds of edges",
+  "Edges of every kind are drawn alike; the details pane names the kind of each edge.": "Edges of every kind are drawn alike; the details pane names the kind of each edge.",
   "Line styles": "Line styles",
   "Changes": "Changes",
   "Import cycles": "Import cycles",

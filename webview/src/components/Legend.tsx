@@ -1,7 +1,9 @@
 // The legend of the shown graph (WP23, P1-108): the kinds of nodes and edges it draws, the line
 // styles of the confidences, the change statuses and the import cycles among them, so it never
 // explains what the graph does not show. The samples use the classes of the graph itself where
-// they can (the cycle marker), so they look like it in every theme.
+// they can (the cycle marker), so they look like it in every theme. Edges of every kind look
+// alike, so the kinds of edges are listed without a sample, with a note that the details pane
+// names the kind of each edge.
 import * as l10n from '@vscode/l10n';
 import { useId } from 'react';
 import type {
@@ -148,14 +150,20 @@ export function Legend({ content }: LegendProps) {
         </ul>
       )}
       {edges.length === 0 ? null : (
-        <ul className="legend__list" aria-label={l10n.t('Kinds of edges')}>
-          {edges.map((kind) => (
-            <li key={kind} className="legend__entry">
-              <LineSample className="legend__line--plain" />
-              <span>{edgeKindText(kind)}</span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="legend__list" aria-label={l10n.t('Kinds of edges')}>
+            {edges.map((kind) => (
+              <li key={kind} className="legend__entry">
+                {edgeKindText(kind)}
+              </li>
+            ))}
+          </ul>
+          <p className="legend__note">
+            {l10n.t(
+              'Edges of every kind are drawn alike; the details pane names the kind of each edge.',
+            )}
+          </p>
+        </>
       )}
       {confidences.length === 0 && !exceptional ? null : (
         <ul className="legend__list" aria-label={l10n.t('Line styles')}>

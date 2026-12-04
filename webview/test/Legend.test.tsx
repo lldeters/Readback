@@ -64,6 +64,18 @@ describe('the legend', () => {
     }
   });
 
+  it('lists the kinds of edges without a sample line, since they are drawn alike', async () => {
+    await renderLegend(callGraphSnapshot('placeOrder'));
+    const kinds = screen.getByRole('list', { name: 'Kinds of edges' });
+    expect(entries('Kinds of edges').length).toBeGreaterThan(1);
+    expect(kinds.querySelector('svg')).toBeNull();
+    expect(
+      screen.getByText(
+        'Edges of every kind are drawn alike; the details pane names the kind of each edge.',
+      ),
+    ).toBeDefined();
+  });
+
   it('lists the kinds of import cycles with their marker', async () => {
     await renderLegend(moduleGraphSnapshot('workspace'));
     expect(entries('Import cycles')).toEqual([cycleKindText('hard'), cycleKindText('soft')]);
