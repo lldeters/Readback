@@ -275,7 +275,8 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
 - Search matches labels, and qualified names (the containers' labels joined with dots) when the
   query contains a dot; matches rank exact, exact ignoring case, prefix, word start (after a
   non-alphanumeric character or at a camelCase boundary), substring, then shorter text, then
-  document order; at most 50.
+  document order; at most 50. Case is ignored code point by code point, and a match's offsets
+  refer to the label itself, also where lowercasing changes its length (İ).
 - Class cards list their members in sections: class attributes, instance attributes, inherited
   members, properties, then the method groups in the schema's `MethodGroup` order (public,
   private, dunder, static, class, abstract). Inherited members are the visible members of the

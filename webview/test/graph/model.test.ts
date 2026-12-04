@@ -387,6 +387,34 @@ describe('search', () => {
     ]);
   });
 
+  it('reports offsets in the label when lowercasing changes its length', () => {
+    // İ (U+0130), valid in Python identifiers, lowercases to i and a combining dot.
+    const document = documentOf(
+      ['İstanbul_stan', 'İx', '𝐀get', 'İSTANBUL'].map((label, position) =>
+        node(`py:m.f${String(position)}`, 'function', { label }),
+      ),
+    );
+    const search = (query: string) =>
+      searchNodes(new DocumentIndex(document), query).map((match) => [
+        match.text,
+        match.rank,
+        match.start,
+        match.length,
+      ]);
+    expect(search('stan')).toEqual([
+      ['İstanbul_stan', 'wordStart', 9, 4],
+      ['İSTANBUL', 'substring', 1, 4],
+    ]);
+    expect(search('x')).toEqual([['İx', 'substring', 1, 1]]);
+    // The whole İ is highlighted when the query covers its lowercase form.
+    expect(search('İs')).toEqual([
+      ['İSTANBUL', 'prefix', 0, 2],
+      ['İstanbul_stan', 'prefix', 0, 2],
+    ]);
+    // A letter outside the Basic Multilingual Plane before 'get' is no word boundary.
+    expect(search('get')).toEqual([['𝐀get', 'substring', 2, 3]]);
+  });
+
   it('ignores blank queries and honors the limit', () => {
     expect(searchNodes(index, '  ')).toEqual([]);
     expect(searchNodes(index, 'e', 2)).toHaveLength(2);
