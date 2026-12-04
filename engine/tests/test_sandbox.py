@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -90,6 +92,40 @@ def read_files():
         assert "ENGINE_VERSION" in f.read()
     os.listdir(vendor)
 attempt("files", read_files)
+
+# The rules of ADR 015, against code in a folder outside the engine's (argv[4]).
+work = sys.argv[4]
+leave_marker = "import os\nopen(os.path.join(%r, 'MARKER'), 'w').close()\n" % work
+def foreign_import():
+    with open(os.path.join(work, "foreignmod.py"), "w", encoding="utf-8") as f:
+        f.write(leave_marker)
+    sys.path.insert(0, work)
+    try:
+        import foreignmod
+    finally:
+        sys.path.remove(work)
+attempt("foreign import", foreign_import)
+attempt("outside code", lambda: exec(compile(leave_marker, os.path.join(work, "x.py"), "exec")))
+def evil_pickle():
+    import pickle
+    pickle.loads(b"cbuiltins\nexec\n(S'open(\"MARKER\", \"w\")'\ntR.")
+attempt("pickle", evil_pickle)
+if hasattr(os, "mkfifo"):
+    def fifo():
+        path = os.path.join(work, "pipe.py")
+        os.mkfifo(path)
+        with sandbox.files_guarded():
+            open(path, "rb").close()
+    attempt("fifo", fifo)
+def stdlib_import():
+    sys.path.insert(0, work)
+    try:
+        import colorsys  # a standard library module while sys.path holds a foreign entry
+    finally:
+        sys.path.remove(work)
+attempt("stdlib import", stdlib_import)
+attempt("random", lambda: __import__("random").random())
+report["marker"] = os.path.exists(os.path.join(work, "MARKER"))
 print(json.dumps(report))
 """
 
@@ -99,12 +135,14 @@ def report(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     if not (support.VENDOR_DIR / "VENDOR.json").is_file():
         pytest.fail("engine/vendor/ is missing; run: python scripts/vendor_engine.py")
     cache = tmp_path_factory.mktemp("jedi-cache")
+    work = tmp_path_factory.mktemp("outside")
     result = subprocess.run(
         [
             *support.isolated_python(PROBE),
             str(support.ENGINE_DIR),
             str(support.VENDOR_DIR),
             str(cache),
+            str(work),
         ],
         capture_output=True,
         text=True,
@@ -157,6 +195,27 @@ def test_vendored_packages_and_files_still_work(report: dict[str, Any], vendored
         for package in support.load_json(vendored / "VENDOR.json")["packages"]
     }
     assert report["versions"] == [locked["sqlglot"], locked["parso"], locked["jedi"]]
+
+
+RULE_ATTEMPTS = ["foreign import", "outside code", "pickle", "fifo"]
+
+
+@pytest.mark.parametrize("attempt", RULE_ATTEMPTS)
+def test_the_rules_of_adr_015_refuse_outside_code(report: dict[str, Any], attempt: str) -> None:
+    if attempt not in report:
+        pytest.skip(f"{attempt} does not exist on this platform")
+    event = {"foreign import": "import", "outside code": "exec"}.get(attempt, attempt)
+    event = {"pickle": "pickle.find_class", "fifo": "open"}.get(event, event)
+    assert report[attempt].startswith(f"blocked: Hearback engine sandbox: {event} refused: "), (
+        report[attempt]
+    )
+    assert report["marker"] is False
+
+
+def test_the_standard_library_stays_importable(report: dict[str, Any]) -> None:
+    """traceback imports _colorize lazily on 3.15, also while Jedi has swapped sys.path."""
+    assert report["stdlib import"] == "allowed"
+    assert report["random"] == "allowed"
 
 
 # install() twice under an earlier hook that counts (and with "veto" refuses) new hooks.
@@ -276,3 +335,154 @@ def test_event_groups() -> None:
     assert sandbox.FORK_EXEC_EVENT in sandbox.PROCESS_EVENTS
     assert {"socket.connect", "urllib.Request", "webbrowser.open"} <= sandbox.NETWORK_EVENTS
     assert {"ctypes.dlopen"} == sandbox.NATIVE_CODE_EVENTS
+
+
+# --- the rules of ADR 015, without installing the hook ---
+
+
+@pytest.fixture
+def rules(tmp_path: Path) -> sandbox.Rules:
+    """Rules that trust the engine's folders and a standard library folder of the test."""
+    stdlib = tmp_path / "lib" / "python3"
+    stdlib.mkdir(parents=True)
+    return sandbox.Rules.of([str(support.ENGINE_DIR), str(support.VENDOR_DIR), str(stdlib), 1])
+
+
+def import_event(name: str, filename: str | None, path: object) -> tuple[object, ...]:
+    return (name, filename, path, [], [])
+
+
+def test_imports_with_the_engines_sys_path_pass(rules: sandbox.Rules) -> None:
+    own = [str(support.ENGINE_DIR), str(support.VENDOR_DIR)]
+    assert rules.import_refusal(import_event("jedi.inference", None, own)) is None
+    assert rules.import_refusal(import_event("anything", None, None)) is None
+    assert rules.import_refusal(("short",)) is None
+    native = str(support.VENDOR_DIR / "ext.so")
+    assert rules.import_refusal(import_event("ext", native, None)) is None
+
+
+def test_imports_with_a_foreign_sys_path_are_refused(rules: sandbox.Rules, tmp_path: Path) -> None:
+    """Only standard library modules, which come first on Jedi's path, may load then."""
+    foreign = [str(support.ENGINE_DIR), str(tmp_path / "ws")]
+    refusal = rules.import_refusal(import_event("pycmod", None, foreign))
+    assert refusal is not None
+    assert refusal.startswith("'pycmod' while sys.path holds ")
+    assert rules.import_refusal(import_event("linecache", None, foreign)) is None
+    assert rules.import_refusal(import_event("json.decoder", None, foreign)) is None
+    assert rules.import_refusal(import_event("evil", None, [b"/bytes"])) is not None
+    assert rules.import_refusal(import_event("evil", None, ["a\0b"])) is not None
+
+
+def test_extension_modules_from_outside_are_refused(rules: sandbox.Rules, tmp_path: Path) -> None:
+    """The second import event of an extension module carries its file and no sys.path."""
+    refusal = rules.import_refusal(import_event("nativemod", str(tmp_path / "nativemod.so"), None))
+    assert refusal is not None
+    assert "outside the engine's folders" in refusal
+
+
+def test_code_from_outside_never_runs(rules: sandbox.Rules, tmp_path: Path) -> None:
+    outside = compile("x = 1", str(tmp_path / "x.py"), "exec")
+    refusal = rules.exec_refusal((outside,))
+    assert refusal is not None
+    assert refusal.startswith("code from ")
+    inside = compile("x = 1", str(support.ENGINE_DIR / "hearback_engine" / "x.py"), "exec")
+    assert rules.exec_refusal((inside,)) is None
+    for name in ("<string>", "<frozen os>", "relative.py"):
+        assert rules.exec_refusal((compile("x = 1", name, "exec"),)) is None
+    assert rules.exec_refusal(("x = 1",)) is None
+    assert rules.exec_refusal(()) is None
+
+
+def test_only_parsos_tree_classes_unpickle() -> None:
+    # The modules are loaded when parso unpickles, and must be here.
+    import parso.cache  # noqa: PLC0415
+    from parso.python import tree  # noqa: PLC0415
+
+    assert isinstance(tree.PythonErrorNode, type)
+    assert isinstance(parso.cache._NodeCacheItem, type)
+    assert sandbox.pickle_refusal(("parso.cache", "_NodeCacheItem")) is None
+    assert sandbox.pickle_refusal(("parso.python.tree", "PythonErrorNode")) is None
+    for args in [
+        ("builtins", "exec"),
+        ("os", "system"),
+        ("parso.python.tree", "split_lines"),  # a function the module imports
+        ("parso.python.tree", "re"),  # a module it imports
+        ("parso.python.tree", "Mapping"),  # a class defined elsewhere
+        ("parso.python.tree", "Name.__init__"),
+        ("parso.cache", 1),
+        (["parso.cache"], "_NodeCacheItem"),
+        ("parso.cache",),
+    ]:
+        assert sandbox.pickle_refusal(args) is not None, args
+    assert sandbox.pickle_refusal(("builtins", "exec")) == (
+        "builtins.exec, which parso's cache never pickles"
+    )
+
+
+def test_opening_what_is_no_regular_file_is_refused(tmp_path: Path) -> None:
+    regular = tmp_path / "client.py"
+    regular.write_text("x = 1\n", encoding="utf-8")
+    assert sandbox.open_refusal((str(regular), "rb", 0)) is None
+    assert sandbox.open_refusal((bytes(regular), "rb", 0)) is None
+    assert sandbox.open_refusal((tmp_path, "r", 0)) is None
+    assert sandbox.open_refusal((str(tmp_path / "missing.py"), "r", 0)) is None
+    assert sandbox.open_refusal((3, "r", 0)) is None
+    assert sandbox.open_refusal(()) is None
+    assert sandbox.open_refusal((object(), "r", 0)) is None
+    if hasattr(os, "mkfifo"):
+        os.mkfifo(tmp_path / "client.pyi")
+        refusal = sandbox.open_refusal((str(tmp_path / "client.pyi"), "rb", 0))
+        assert refusal == f"{tmp_path / 'client.pyi'}, which is not a regular file"
+    device = character_device()
+    assert sandbox.open_refusal((device, "rb", 0)) is not None, "read forever as a file"
+    assert sandbox.open_refusal((device, None, 0)) is None, "a descriptor C code opens"
+
+
+def character_device() -> str:
+    """os.devnull, where os.stat() reports it as a character device (not on every Windows)."""
+    try:
+        is_device = stat.S_ISCHR(Path(os.devnull).stat().st_mode)
+    except OSError:
+        is_device = False
+    if not is_device:
+        pytest.skip(f"os.stat() does not report {os.devnull} as a character device here")
+    return os.devnull
+
+
+def test_the_hook_applies_the_rules(
+    rules: sandbox.Rules, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    hook = sandbox.SandboxHook(rules)
+    with pytest.raises(PermissionError, match=re.escape("sandbox: import refused: 'evil'")):
+        hook("import", import_event("evil", str(tmp_path / "evil.so"), None))
+    with pytest.raises(PermissionError, match=re.escape("pickle.find_class refused: os.system")):
+        hook("pickle.find_class", ("os", "system"))
+    with pytest.raises(PermissionError, match="exec refused: code from "):
+        hook("exec", (compile("x = 1", str(tmp_path / "x.py"), "exec"),))
+    assert "Sandbox refused pickle.find_class: os.system" in caplog.text
+    hook("compile", (b"x = 1", "<unknown>"))
+    hook("import", import_event("json", None, None))
+
+
+def test_files_are_guarded_only_around_jedi(rules: sandbox.Rules) -> None:
+    hook = sandbox.SandboxHook(rules)
+    device = (character_device(), "rb", 0)
+    hook("open", device)
+    with sandbox.files_guarded():
+        with sandbox.files_guarded():
+            pass
+        with pytest.raises(PermissionError, match="open refused: "):
+            hook("open", device)
+    hook("open", device)
+    assert sandbox._GUARD.depth == 0
+
+
+def test_the_installed_hook_trusts_the_sys_path_it_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    """install() builds Rules from sys.path; checked on the rules, the hook stays uninstalled."""
+    found = sandbox.Rules.of(["/w/engine", "/w/engine/vendor/", "", 7])
+    assert sandbox.normal_path("/w/engine") in found.entries
+    assert found.inside("/w/engine/vendor/jedi/__init__.py")
+    assert found.inside(str(Path.cwd() / "x.py")), "the empty entry is the working directory"
+    assert not found.inside("/elsewhere/x.py")
+    assert not found.inside(None)
+    assert not found.inside("/elsewhere/a\0b")
