@@ -99,8 +99,9 @@ page reports it to the host like its own.
 placement; NETWORK_SIMPLEX node placement is never used, while layering keeps ELK's default,
 network simplex, which the measured times include. Per view: class anatomy `UP`, call graph
 `RIGHT`, control flow `DOWN` with `DEPTH_FIRST` cycle breaking, module graph `RIGHT`; class
-anatomy, call graph and control flow keep the input's model order (`NODES_AND_EDGES`), which the
-builders make deterministic. No self-loop option is set: an edge between two rows of a class card
+anatomy and control flow keep the input's model order (`NODES_AND_EDGES`), which the builders make
+deterministic, and the call graph keeps it in the default variant only (fix round of milestone 4,
+below). No self-loop option is set: an edge between two rows of a class card
 runs between their fixed ports. The fast variant (`layered.thoroughness` 1, greedy switch `OFF`)
 applies when an estimate counts more than 100 boxes, 150 ports or 300 edges at any level of the
 hierarchy. Nested package boxes use `INCLUDE_CHILDREN` with `ROOT` coordinates and are only built
@@ -194,8 +195,9 @@ reject unknown types, unknown keys and oversized values.
 
 **View state (`webview/src/state/viewState.ts`).** The page keeps the view, the target key (root,
 node id), filters, hops, focus, collapse choices and viewport, plus a cache of finished layouts, in
-`setState`, at most every 500 ms and when idle; a page that is hidden saves at once (`pagehide`,
-`visibilitychange`). A layout is cached under a hash of its ELK input including the options, and the
+`setState`, at most every 500 ms: a change of the view state as soon as that interval allows, a new
+layout when the page is idle as well (fix round of milestone 4, below); a page that is hidden also
+tries to save at once (`pagehide`, `visibilitychange`), which does not reach VS Code 1.149. A layout is cached under a hash of its ELK input including the options, and the
 whole cache stays under 512 KB of JSON: the least recently used layouts go first, and one that
 alone is larger is not cached. Adding a layout serializes it and every kept layout once:
 rejecting a 1.9 MB layout (5,000 nodes) next to 45 cached ones took 308 ms while shorter and
@@ -204,7 +206,7 @@ and serializes it only after a layout, so a viewport change does not serialize t
 the page. VS Code's `setState` still runs `JSON.stringify` on the whole state with every call and
 posts the text to the workbench (`pre/index.html` of VS Code 1.105), so every save copies the cache
 string with its quotes escaped: with three 300-node layouts cached (419,000 characters), a save
-stringifies 496,000 characters, 1.2 ms in Node, at most every 500 ms and when the page is idle. If
+stringifies 496,000 characters, 1.2 ms in Node, at most every 500 ms. If
 the measurements in VS Code of the toolbar package (WP23) show a cost, the cache leaves the
 viewport saves, for example to the host or to a less frequent save. For another target the focus,
 collapse choices and viewport start over, while filters and hops stay. The hops are stored only
@@ -605,15 +607,15 @@ confirmation:
   on Enter, and unselects and blurs on Escape), and so are its selection, pan and delete keys and
   its focus autopan. One box is in the tab order: the selected one, else the one the view was
   opened for, else the first. The plan's "arrow keys to neighbors" move to the nearest box in the
-  key's direction, measured between the laid-out centers with the distance across the direction
-  counted twice, rather than to graph neighbors, so they work the same in every view and over
+  key's direction (beyond the focused box's edge since the fix round, below), with the distance
+  across the direction counted twice, rather than to graph neighbors, so they work the same in every view and over
   collapsed groups; Home and End go to the first and the last box. Enter opens the node in the
   editor and leaves the focus in the graph, Shift+Enter moves the focus to the editor, Space
   selects, Escape leaves the focus mode. A click selects and opens without moving the focus, a
   double-click opens and moves it (zooming on double-click is off). A box that is not entirely in
   view is centered first, without animation under reduced motion (`vscode-reduce-motion` or the
   media query). Above 300 boxes (`onlyRenderVisibleElements`) the focus waits up to 30 frames for
-  the box to be rendered.
+  the box to be rendered; the fix round (below) keeps such a graph in the tab order.
 - Search (P1-104): the APG combobox with `aria-activedescendant` and a list of at most 20 matches;
   the canvas highlights all of them, and the list marks the matched part, as text. Enter moves to
   the active match, or the first: the groups that hide it expand, the view centers it and the
@@ -647,8 +649,8 @@ confirmation:
   flags of the module graph. The class views add the MRO and the state matrix, which move here
   from WP21's pane. The legend (P1-108) closes the pane: the kinds of the drawn nodes and edges, the
   confidences and the exception edges, the change statuses and the kinds of import cycle, each only
-  when the graph shows it, with samples in the graph's own classes. It replaces WP22's cycle legend
-  in the module graph's corner.
+  when the graph shows it, with samples in the graph's own classes (the kinds of edges without one
+  since the fix round, below). It replaces WP22's cycle legend in the module graph's corner.
 - Banners (spec 5.5): the host's failure banner (`setBanner`, announced as an alert unless the
   analysis was cancelled) with Retry or Restart Engine and Select Interpreter…; the indexing
   progress (`setBusy.progress`); the size warning, which counts members in the card views; and the
@@ -656,7 +658,8 @@ confirmation:
   a syntax error with "Go to the Error" (`openDiagnostic`), newer syntax with Select Interpreter…,
   a syntax error in the base, Git or the base unavailable, partial changes, a cut graph (with the
   edge budget), capped, too large or unreadable files, a missing symbol, Jedi unavailable or over
-  its budget and an invalid rules file. The diagnostics of single nodes show in the details pane.
+  its budget and an invalid rules file. The diagnostics of single nodes show in the details pane
+  (as banners when the document lacks the node, since the fix round, below).
 - P1-025 on the page's side: the engine answers a file it cannot parse with a document without
   nodes that carries the syntax error. When such a document (no nodes, `syntax-error` or
   `newer-syntax`) arrives for the view and target the page shows, the page keeps the last graph and
@@ -674,7 +677,7 @@ confirmation:
   page (VS Code 1.149) had neither the filters nor the viewport of that change. A change made
   within 1.5 s before the panel is hidden (the 500 ms interval and the 1 s idle timeout) is
   therefore lost; `viewState.test.ts` waits 3 s before hiding. Saving changes of the view state
-  sooner than the layout cache would narrow that window; it is left as described above.
+  sooner than the layout cache would narrow that window; the fix round (below) does so.
 - Live regions: one polite status for the layout ("N nodes and M edges shown") and one for
   announcements (the number of matches, the focus mode turned on or off, a hidden match).
 - A layout that reaches the 10 s timeout gives the `tooLarge` state, which suggests a lower
@@ -682,8 +685,8 @@ confirmation:
   document (`meta.truncated`); other timeouts stay generic failures.
 - Inherited rows are listed only for the open cards that are drawn; the size policy counts the
   others without making row objects.
-- Test hooks (D19): in test mode only, the page reports its filters and viewport after it loaded
-  and after every change (`viewState`, page to host), the panel keeps them in
+- Test hooks (D19): in test mode only, the page reports its filters and viewport (the viewport its
+  canvas shows, since the fix round, below) after it loaded and after every change (`viewState`, page to host), the panel keeps them in
   `GraphPanelState.viewState`, and `hearback._test.webviewAction` (registered only in
   ExtensionMode.Test) takes `setFilters` and `setViewport` besides `clickNode`.
   `test/integration/viewState.test.ts` sets both, hides the panel behind an editor and finds both
@@ -702,6 +705,79 @@ confirmation:
   color for every change, and a 2 px focus ring that real Tab presses reach. It found the gaps
   above. The check runs outside the repository, because playwright-core is approved for README
   screenshots only; the manual check in VS Code's two High Contrast themes stays with the owner.
+
+**Refinements of the webview fix round of milestone 4**, to be reported to the owner for
+confirmation:
+
+- The call graph keeps ELK's model order in the default variant only (at most 100 boxes, 150 ports
+  and 300 edges, where a layer has at most 100 boxes). With the model order the fast variant took
+  seconds for a wide layer, such as the callers of a widely used helper: in Node, through the real
+  builder, 150 callers of one function took 0.9 s, 300 took 4.1 s and 600 took 31 s, past the
+  10 s timeout, and in Chromium every star of more than about 450 callers ended in the
+  `tooLarge` state, which lowering `hearback.graph.maxNodes` could not help. Without it they take
+  0.1 to 0.3 s (2,999 callers, the engine's cap, 2.8 s in Chromium; a call tree of 3,280 nodes
+  1.1 s in Node). This keeps the premise of the owner's decision of 2026-12-04 (D-M3-1) that every
+  engine result stays within what ELK can lay out. The perf gate (P1-131) gains `callerStar600`,
+  600 callers built through the real builder (0.23 s median). The class anatomy and the control
+  flow keep the model order in both variants: a match statement with 150 cases took 0.4 s. The
+  `tooLarge` text stays: for the call graph and the control flow, a lower maxNodes lowers the
+  engine's cap (min(10 × maxNodes, 3,000)).
+- The control flow's merged edge for the implicit exceptions of a try body takes the merged change
+  status of the edges it stands for, by the generic merge's rule (P1-046): an added `except` clause
+  has an added edge into it.
+- Diagnostics: one of a node-level code (`self-unused`, `attribute-outside-init`, `mro-conflict`,
+  `duplicate-definition`, `import-cycle`) shows as a banner when it names no node of the shown
+  document, such as the module graph's import cycles (with their module walk) or a duplicate
+  definition whose node a result left out; a broken document's diagnostics are all banners. A
+  banner about a file (`Diagnostic.file`, else `range.file`) other than the file of the node the
+  view was opened for starts with that file's path relative to the workspace folder
+  (`ViewTarget.root`; Windows paths compare without case), bidi controls escaped ("pkg/a.py: …").
+  `file-too-large` groups its byte counts in the page's language (`<html lang>`, VS Code's display
+  language). "Show N more messages" applies to the document it was chosen for.
+- Tab order (P1-115): the buttons inside boxes (an external package's names, a summary's count, a
+  collapsed card's members, the +N badges) leave the tab order (`tabindex="-1"`) and stay
+  clickable; the details pane lists the names and offers the same expand button. Above 300 boxes,
+  while the box in the tab order lies outside the view and React Flow does not render it, a
+  stand-in ("Graph canvas") takes its place in the tab order and, when focused, moves to that box,
+  centering it, and hands the focus on to it; without it Tab skipped the graph.
+- Arrow keys: a box counts in the key's direction only when it lies wholly beyond the focused box's
+  edge (1 px of tolerance), measured edge to edge; without one the focus stays. Measured between
+  centers, Left and Right moved within a column of boxes of different widths, and Left from the
+  last column of a call graph never reached the caller.
+- The viewport keeper waits for React Flow's pan and zoom instance and repeats its step (the saved
+  viewport or the fit) for a new instance: in React's StrictMode, which the development bundle
+  uses (F5, the integration tests), the instance was replaced and a cached layout on a new canvas
+  sat at the origin at zoom 1 while the page reported the saved viewport. The test-mode
+  `viewState` report names the viewport the canvas shows instead of the saved copy, so
+  `viewState.test.ts` fails when the canvas does not restore it (checked with the old keeper).
+- The view's builder names the nodes it leaves out (`LayoutInput.omitted`: the control flow's
+  exits that only returns and raises reach). The live region's count, the legend and the search
+  skip them, and a move to one is announced ("Exit is not drawn in this view."). A drawn exit is
+  listed in the search under its localized name.
+- The legend lists the kinds of edges without a sample line, with the note that edges of every
+  kind are drawn alike and the details pane names the kind of each edge: the canvas styles edges
+  by confidence and change only, as the plan says, and the identical samples suggested more.
+- Text contrast in the default themes (measured in Chromium with Light Modern and Dark Modern
+  colors): the muted details of a search-matched card row, the kind of the active search option,
+  the numbers of the cycle marks (in the warning and information colors) and the card badges fell
+  below 4.5:1 (3.1:1 to 4.4:1). They take the text colors (`--vscode-editor-foreground`,
+  `--vscode-foreground`); the cycle mark keeps its color in the outline and the icon. The change
+  symbols stay at 3:1 or more, as graphical symbols.
+- View state (P1-117): a change of the view state (filters, hops, focus, collapse choices,
+  viewport, package boxes, details pane) is saved as soon as the 500 ms interval allows, without
+  waiting for idle time; only a new layout waits for idle time as well. This changes the accepted
+  save rule of this record ("at most every 500 ms and when idle; a page that is hidden saves at
+  once"), whose save at hiding does not reach VS Code 1.149, so a change made within about 1.5 s
+  before hiding was lost. Every save stringifies the cache string as well, 1.1 to 3.2 ms in VS Code
+  1.149 for the largest caches, at most every 500 ms while the user changes the view.
+  `viewState.test.ts` waits 1 s before hiding instead of 3 s; in this environment the webview's
+  idle callbacks run promptly, so the unit tests of the store guard the rule.
+- "Package boxes" is disabled and not pressed above 100 boxes, where the builder keeps the module
+  graph flat, and its tooltip says so.
+- The integration tests of compared documents are named for what they check (they lay out without
+  errors); the change markers are checked by the unit tests. P1-025's integration part ("types an
+  error and sees the banner") needs the commands that drive the engine into the panel and follows
+  with WP16; the page's side is covered by `Banner.test.tsx`.
 
 ## Consequences
 
