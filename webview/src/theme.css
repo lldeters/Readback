@@ -593,6 +593,20 @@ body {
   line-height: 16px;
 }
 
+/* The '+N' of a method with collapsed nested functions expands it (ClassCard's HiddenBadge). */
+button.badge {
+  border: 0;
+  cursor: pointer;
+}
+
+button.badge:hover .badge__text {
+  text-decoration: underline;
+}
+
+button.badge:focus-visible {
+  outline-color: var(--hearback-focus-color);
+}
+
 /* Inferred side effects are dashed, like inferred edges. */
 .badge--inferred {
   outline-style: dashed;

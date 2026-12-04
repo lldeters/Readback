@@ -289,6 +289,24 @@ describe('ClassCard', () => {
     expect(page.changes).toEqual([{ collapsed: { [RETRYING_CLIENT]: false } }]);
   });
 
+  // P1-110: a method whose nested functions the size policy or the user collapsed expands again.
+  it('expands a method row whose nested functions are collapsed', async () => {
+    const run = cases('Outer.run');
+    const snapshot = await laidOut(anatomyCasesDocument(), { collapsed: { [run]: true } });
+    const page = renderAnatomy(snapshot);
+    const card = flowNode(page.container, cases('Outer'));
+    const row = cardRow(card, 'run');
+    expect(
+      [...card.querySelectorAll('.class-card__member')].map((name) => name.textContent),
+    ).not.toContain('helper');
+    const expand = within(row).getByRole('button', { hidden: true });
+    expect(expand.classList.contains('badge')).toBe(true);
+    expect(expand.querySelector('.badge__text')?.textContent).toBe('+1');
+    expect(expand.getAttribute('title')).toBe('Show the members of run');
+    fireEvent.click(expand);
+    expect(page.changes).toEqual([{ collapsed: { [run]: false } }]);
+  });
+
   it('labels sections and badges in German', async () => {
     l10n.config({ contents: german });
     const { card } = await renderRetryingClient();

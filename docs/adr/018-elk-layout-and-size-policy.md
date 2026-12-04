@@ -347,7 +347,8 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   the next one is computed, fits a new graph with room for the panels and zooms out to 0.1. First
   versions of `FunctionNode`, `SummaryNode` and `ElkEdge` draw the unresolved targets, collapsed
   groups and edges of the class anatomy; WP22 extends them. Expanding a collapsed card or box sets
-  its collapse choice to false.
+  its collapse choice to false; so does the '+N' badge of a method row whose nested functions are
+  collapsed, which is a button for that reason.
 - The MRO marks the class itself, classes of other files, classes outside the workspace and
   unresolved bases, and explains `mroError` with the localized `mro-conflict` text. The plan's
   self-unused marker of the state matrix is the `self` badge in the method's row header.

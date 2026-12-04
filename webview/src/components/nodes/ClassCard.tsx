@@ -9,7 +9,13 @@ import * as l10n from '@vscode/l10n';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { useId } from 'react';
 import { hiddenMembersText } from '../../graph/aria';
-import { basesText, decoratorsText, rowNote } from '../../graph/cardContent';
+import {
+  badgeText,
+  basesText,
+  decoratorsText,
+  rowNote,
+  type RowBadge,
+} from '../../graph/cardContent';
 import { changeOf } from '../../graph/documentIndex';
 import type { CardRow, CardSection, ClassCardModel } from '../../graph/elk/layoutModel';
 import type { ClassCardNode } from '../../graph/toReactFlow';
@@ -29,6 +35,39 @@ function rowTitle(row: CardRow): string {
   const note = rowNote(content);
   const text = `${content.name}${content.detail}`;
   return note === '' ? text : `${text}  ${note}`;
+}
+
+/**
+ * The '+N' badge of a method whose nested functions are collapsed: a button that expands the
+ * method when the page offers that (P1-110), else a plain badge.
+ */
+function HiddenBadge({
+  row,
+  badge,
+}: {
+  readonly row: CardRow;
+  readonly badge: Extract<RowBadge, { readonly kind: 'hidden' }>;
+}) {
+  const actions = useGraphActions();
+  if (actions === undefined) {
+    return <Badge badge={badge} />;
+  }
+  const label = l10n.t('Show the members of {name}', { name: row.node.label });
+  return (
+    <button
+      type="button"
+      className="badge badge--hidden"
+      title={label}
+      onClick={() => {
+        actions.expand(row.node.id);
+      }}
+    >
+      <span className="badge__text" aria-hidden="true">
+        {badgeText(badge)}
+      </span>
+      <span className="visually-hidden">{label}</span>
+    </button>
+  );
 }
 
 function MemberRow({ row }: { readonly row: CardRow }) {
@@ -69,10 +108,14 @@ function MemberRow({ row }: { readonly row: CardRow }) {
         )}
         {note === '' ? null : <span className="class-card__note">{note}</span>}
       </span>
-      {content.badges.map((badge, position) => (
+      {content.badges.map((badge, position) =>
         // Badges never move within a row, so their position is a stable key.
-        <Badge key={`${badge.kind}:${String(position)}`} badge={badge} />
-      ))}
+        badge.kind === 'hidden' ? (
+          <HiddenBadge key={`${badge.kind}:${String(position)}`} row={row} badge={badge} />
+        ) : (
+          <Badge key={`${badge.kind}:${String(position)}`} badge={badge} />
+        ),
+      )}
       <Handle
         id={row.ports.east}
         type="target"
