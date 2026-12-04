@@ -39,6 +39,8 @@ function NamesToggle({ node, expanded }: { readonly node: Node; readonly expande
     <button
       type="button"
       className="module-box__toggle"
+      // One box is in the tab order (P1-115); the details pane lists the names.
+      tabIndex={-1}
       aria-expanded={expanded}
       title={text}
       onClick={() => {

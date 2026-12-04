@@ -58,6 +58,8 @@ function HiddenBadge({
     <button
       type="button"
       className="badge badge--hidden"
+      // One box is in the tab order (P1-115); the details pane offers the same expand button.
+      tabIndex={-1}
       title={label}
       onClick={() => {
         actions.expand(row.node.id);
@@ -199,6 +201,8 @@ function CollapsedRow({
         <button
           type="button"
           className="class-card__expand"
+          // One box is in the tab order (P1-115); the details pane offers the same expand button.
+          tabIndex={-1}
           title={l10n.t('Show the members of {name}', { name: model.node.label })}
           onClick={() => {
             actions.expand(model.id);

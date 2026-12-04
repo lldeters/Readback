@@ -48,6 +48,8 @@ export function SummaryNode({ data }: NodeProps<SummaryFlowNode>) {
         <button
           type="button"
           className="graph-box__count"
+          // One box is in the tab order (P1-115); the details pane offers the same expand button.
+          tabIndex={-1}
           title={expand}
           onClick={() => {
             actions.expand(node.id);

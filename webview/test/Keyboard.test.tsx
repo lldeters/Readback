@@ -7,8 +7,8 @@ import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
 import german from '../../l10n/bundle.l10n.de.json';
 import { neighborOf, placedBoxes } from '../src/hooks/useKeyboardModel';
-import { renderLaidOut } from './app';
-import { callGraphSnapshot } from './graph/fixtures';
+import { nextLayout, renderLaidOut } from './app';
+import { anatomyDocument, callGraphSnapshot, id, moduleGraphSnapshot } from './graph/fixtures';
 
 afterEach(() => {
   l10n.config({ contents: {} });
@@ -39,6 +39,28 @@ describe('the keyboard model of the canvas', () => {
     for (const edge of container.querySelectorAll('.react-flow__edge')) {
       expect(edge.getAttribute('tabindex')).toBeNull();
     }
+  });
+
+  it('keeps the buttons inside the boxes out of the tab order (P1-115)', async () => {
+    /** Everything inside the canvas's boxes that Tab stops at. */
+    const tabStops = (container: HTMLElement): HTMLElement[] =>
+      [
+        ...container.querySelectorAll<HTMLElement>(
+          '.react-flow__node, .react-flow__node button, .react-flow__node [tabindex]',
+        ),
+      ].filter((element) => element.tabIndex >= 0);
+    // The module graph's external packages have a button that lists their names.
+    const modules = await renderLaidOut(moduleGraphSnapshot('workspace'));
+    expect(modules.container.querySelectorAll('.module-box__toggle').length).toBeGreaterThan(0);
+    expect(tabStops(modules.container)).toHaveLength(1);
+    modules.unmount();
+    // A collapsed class card has a button that shows its members.
+    const cards = await renderLaidOut(anatomyDocument());
+    await nextLayout(cards.host, () => {
+      cards.layout.updateViewState({ collapsed: { [id('BaseClient')]: true } });
+    });
+    expect(cards.container.querySelectorAll('.class-card__expand')).toHaveLength(1);
+    expect(tabStops(cards.container)).toHaveLength(1);
   });
 
   it('opens a node with Enter, and moves to the editor with Shift+Enter (P1-115)', async () => {
