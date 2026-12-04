@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import textwrap
+import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -330,6 +331,28 @@ def test_a_prefix_matches_every_name_below_it() -> None:
         ("team.metrics", "certain", "metrics.emit", [4]),
         ("team.metrics", "certain", "metrics.client.send", [5]),
     ]
+
+
+def test_names_match_many_prefixes_in_rule_order() -> None:
+    """A rules file of 1 MiB holds about 90,000 prefixes; comparing every call's name with each
+    made a request ten times slower. The matcher looks each dotted prefix of the name up."""
+    many = [f"p{i}.*" for i in range(50_000)]
+    ruleset = rules_file(
+        [
+            {"id": "team.b", "category": "network", "description": "B.", "calls": ["a.b.*"]},
+            {"id": "team.many", "category": "file", "description": "M.", "calls": many},
+            {"id": "team.a", "category": "output", "description": "A.", "calls": ["a.*", "a.b.c"]},
+        ]
+    )
+    matcher = side_effects.Matcher.of(ruleset)
+    assert [rule.id for rule in matcher.by_name("a.b.c")] == ["team.a", "team.b"]
+    assert [rule.id for rule in matcher.by_name("a.b")] == ["team.a"]
+    assert [rule.id for rule in matcher.by_name("p49999.x")] == ["team.many"]
+    assert matcher.by_name("p1") == []
+    started = time.perf_counter()
+    for index in range(20_000):
+        matcher.by_name(f"q{index}.module.function")
+    assert time.perf_counter() - started < 2  # about 100 s before
 
 
 def test_rules_that_name_the_same_call_match_once_each() -> None:

@@ -461,20 +461,27 @@ class Effects:
 
 @dataclass(frozen=True)
 class Matcher:
-    """The rules of a RuleSet, indexed by name and by method."""
+    """The rules of a RuleSet, indexed by name and by method.
+
+    ``prefixes`` maps the prefix of an ``x.*`` name (``x.``) to its rules, each with its place in
+    the order of all prefix names, so a call's name is looked up once per dot in it rather than
+    compared with every prefix of a rules file that may hold tens of thousands.
+    """
 
     ruleset: RuleSet
     names: dict[str, list[Rule]] = field(default_factory=dict)
-    prefixes: list[tuple[str, Rule]] = field(default_factory=list)
+    prefixes: dict[str, list[tuple[int, Rule]]] = field(default_factory=dict)
     methods: dict[str, list[Rule]] = field(default_factory=dict)
 
     @classmethod
     def of(cls, ruleset: RuleSet) -> Matcher:
         matcher = cls(ruleset)
+        count = 0
         for rule in ruleset.rules:
             for name in rule.calls:
                 if name.endswith(".*"):
-                    matcher.prefixes.append((name[:-1], rule))
+                    matcher.prefixes.setdefault(name[:-1], []).append((count, rule))
+                    count += 1
                 else:
                     matcher.names.setdefault(name, []).append(rule)
             for method in rule.methods:
@@ -483,7 +490,14 @@ class Matcher:
 
     def by_name(self, name: str) -> list[Rule]:
         """The rules whose calls name ``name``, in rule order, each once."""
-        found = [*self.names.get(name, ()), *(r for p, r in self.prefixes if name.startswith(p))]
+        found = list(self.names.get(name, ()))
+        if self.prefixes:
+            matches: list[tuple[int, Rule]] = []
+            dot = name.find(".")
+            while dot != -1:
+                matches.extend(self.prefixes.get(name[: dot + 1], ()))
+                dot = name.find(".", dot + 1)
+            found += [rule for _, rule in sorted(matches, key=lambda match: match[0])]
         return list(dict.fromkeys(found)) if len(found) > 1 else found
 
     def by_method(self, method: str, receiver: str | None) -> list[Rule]:
