@@ -99,9 +99,9 @@ page reports it to the host like its own.
 placement; NETWORK_SIMPLEX node placement is never used, while layering keeps ELK's default,
 network simplex, which the measured times include. Per view: class anatomy `UP`, call graph
 `RIGHT`, control flow `DOWN` with `DEPTH_FIRST` cycle breaking, module graph `RIGHT`; class
-anatomy and control flow keep the input's model order (`NODES_AND_EDGES`), which the builders make
-deterministic, and the call graph keeps it in the default variant only (fix round of milestone 4,
-below). No self-loop option is set: an edge between two rows of a class card
+anatomy, state matrix, call graph and control flow keep the input's model order
+(`NODES_AND_EDGES`), which the builders make deterministic, in the default variant only (fix
+rounds of milestone 4, below). No self-loop option is set: an edge between two rows of a class card
 runs between their fixed ports. The fast variant (`layered.thoroughness` 1, greedy switch `OFF`)
 applies when an estimate counts more than 100 boxes, 150 ports or 300 edges at any level of the
 hierarchy. Nested package boxes use `INCLUDE_CHILDREN` with `ROOT` coordinates and are only built
@@ -130,7 +130,8 @@ more, in network simplex layering, so a control flow at the cap can still overfl
 the decisions step of milestone 4, below). The other views stay below the limit as long as
 maxNodes does, which goes up to 5,000. The worker therefore answers a RangeError with the reason
 `tooLarge`; the page shows a localized "too large to lay out" state that suggests a lower
-`hearback.graph.maxNodes`, reports the error to the log, and keeps the worker. The VS Code gate
+`hearback.graph.maxNodes` (since the second fix round of milestone 4 only where that makes the
+graph smaller, below), reports the error to the log, and keeps the worker. The VS Code gate
 (WP27) lays out a document of the largest size, since only a real worker shows the limit.
 
 **Graph model (`webview/src/graph/`, WP20).** Pure functions from the document and the UI state
@@ -607,7 +608,8 @@ confirmation:
   on Enter, and unselects and blurs on Escape), and so are its selection, pan and delete keys and
   its focus autopan. One box is in the tab order: the selected one, else the one the view was
   opened for, else the first. The plan's "arrow keys to neighbors" move to the nearest box in the
-  key's direction (beyond the focused box's edge since the fix round, below), with the distance
+  key's direction (beyond the focused box's edge, and into and out of package boxes, since the fix
+  rounds, below), with the distance
   across the direction counted twice, rather than to graph neighbors, so they work the same in every view and over
   collapsed groups; Home and End go to the first and the last box. Enter opens the node in the
   editor and leaves the focus in the graph, Shift+Enter moves the focus to the editor, Space
@@ -615,7 +617,7 @@ confirmation:
   double-click opens and moves it (zooming on double-click is off). A box that is not entirely in
   view is centered first, without animation under reduced motion (`vscode-reduce-motion` or the
   media query). Above 300 boxes (`onlyRenderVisibleElements`) the focus waits up to 30 frames for
-  the box to be rendered; the fix round (below) keeps such a graph in the tab order.
+  the box to be rendered; the fix rounds (below) keep such a graph in the tab order.
 - Search (P1-104): the APG combobox with `aria-activedescendant` and a list of at most 20 matches;
   the canvas highlights all of them, and the list marks the matched part, as text. Enter moves to
   the active match, or the first: the groups that hide it expand, the view centers it and the
@@ -681,7 +683,8 @@ confirmation:
 - Live regions: one polite status for the layout ("N nodes and M edges shown") and one for
   announcements (the number of matches, the focus mode turned on or off, a hidden match).
 - A layout that reaches the 10 s timeout gives the `tooLarge` state, which suggests a lower
-  `hearback.graph.maxNodes`, when its graph is above the fast variant's limits or the engine cut the
+  `hearback.graph.maxNodes` (since the second fix round only where that makes the graph smaller,
+  below), when its graph is above the fast variant's limits or the engine cut the
   document (`meta.truncated`); other timeouts stay generic failures.
 - Inherited rows are listed only for the open cards that are drawn; the size policy counts the
   others without making row objects.
@@ -706,22 +709,55 @@ confirmation:
   above. The check runs outside the repository, because playwright-core is approved for README
   screenshots only; the manual check in VS Code's two High Contrast themes stays with the owner.
 
-**Refinements of the webview fix round of milestone 4**, to be reported to the owner for
-confirmation:
+**Refinements of the webview fix rounds of milestone 4**, to be reported to the owner for
+confirmation (the second round corrected the first bullet and added to the tab order and the arrow
+keys):
 
-- The call graph keeps ELK's model order in the default variant only (at most 100 boxes, 150 ports
-  and 300 edges, where a layer has at most 100 boxes). With the model order the fast variant took
-  seconds for a wide layer, such as the callers of a widely used helper: in Node, through the real
-  builder, 150 callers of one function took 0.9 s, 300 took 4.1 s and 600 took 31 s, past the
-  10 s timeout, and in Chromium every star of more than about 450 callers ended in the
-  `tooLarge` state, which lowering `hearback.graph.maxNodes` could not help. Without it they take
-  0.1 to 0.3 s (2,999 callers, the engine's cap, 2.8 s in Chromium; a call tree of 3,280 nodes
-  1.1 s in Node). This keeps the premise of the owner's decision of 2026-12-04 (D-M3-1) that every
-  engine result stays within what ELK can lay out. The perf gate (P1-131) gains `callerStar600`,
-  600 callers built through the real builder (0.23 s median). The class anatomy and the control
-  flow keep the model order in both variants: a match statement with 150 cases took 0.4 s. The
-  `tooLarge` text stays: for the call graph and the control flow, a lower maxNodes lowers the
-  engine's cap (min(10 × maxNodes, 3,000)).
+- ELK's model order (`NODES_AND_EDGES`) applies in the default variant only (at most 100 boxes,
+  150 ports and 300 edges, where a layer has at most 100 boxes), in every view that sets it: the
+  call graph since the first round, the class anatomy, the state matrix and the control flow since
+  the second. In the fast variant it made a wide layer, or edges that span many layers, take
+  seconds. In Node, through the real builders, with the model order against without it:
+  - 150, 300 and 600 callers of one function: 0.9 s, 4.1 s and 31 s, against 0.1 to 0.3 s;
+  - an if/elif chain of 100, 150 and 300 branches (203, 303 and 603 boxes): 3.8 s, 16.6 s and
+    about 250 s, against 0.5 s, 1.0 s and 4.3 to 5.3 s;
+  - a match statement of 300, 600 and 1,400 cases (605, 1,205 and 2,805 boxes): 1.7 to 2.0 s, 9 to
+    10 s and 144 s, against 0.25 s, 0.7 s and 2.4 s;
+  - 150 and 300 subclasses of one class: 1.1 to 1.5 s and 7.2 s, against 0.1 and 0.2 s.
+
+  ELK's other model-order settings were as slow (`PREFER_NODES`, `PREFER_EDGES` and
+  `forceNodeModelOrder`: 16.7 to 18.1 s for the chain of 150 branches, 8.9 to 9.5 s for 600
+  cases). In Chromium, on the real page, every star of more than about 450 callers and the chain
+  of 150 branches ended in the `tooLarge` state, and 600 cases took 7.4 s. Without the model order
+  in the fast variant, Chromium lays out the chains of 100, 150 and 300 branches in 0.8 s, 1.25 s
+  and 3.9 s, 300, 600 and 1,400 cases in 0.55 s, 0.9 s and 2.8 s, 150 and 300 subclasses in
+  0.4 s, and 2,999 callers (the engine's cap) in 2.8 s. In the default variant the model order
+  stays cheap: a chain of 48 branches (99 boxes), the longest there, takes about 0.4 s. The perf
+  gate (P1-131) gains `callerStar600`, `elifChain150`, `match300`, `subclasses150` and
+  `subclasses300`, built through the real builders from documents in the engine's shape (the
+  chain, the cases and the classes compared with the engine's own output); their medians are
+  about 0.2 s, 1.0 to 1.1 s, 0.2 s, 0.1 s and 0.2 s. `subclasses300` guards the class anatomy,
+  since 150 subclasses took only 1.0 to 1.5 s with the model order. **For the owner:** in the fast
+  variant the order of the boxes within a layer follows ELK's crossing minimization instead of the
+  source order, so in a large class anatomy or control flow the subclasses, the cases or the
+  branches need not stand in the order of the code (the branch labels still name them). This
+  changes the layout decided under D12.
+
+- **For the owner:** the fast variant does not make every engine result one that ELK can lay out,
+  the premise of D-M3-1. An if/elif chain costs time that grows with the square of its length,
+  because the edges from its blocks to the statement after it span the chain's layers: 600
+  branches (1,203 boxes, far below the control flow's cap of 3,000 nodes) took 17 to 18.5 s in Node
+  and reached the 10 s timeout in Chromium. The `tooLarge` state therefore suggests a lower
+  `hearback.graph.maxNodes` only where that makes the graph smaller: when the document has more
+  nodes or edges than the engine keeps at the lowest setting (500 nodes and 2,000 edges at
+  maxNodes 50; `ENGINE_NODE_FACTOR` and `ENGINE_EDGE_FACTOR` in `graphLayoutController.ts`, which a
+  unit test compares with the engine's `_CAP_FACTOR` and `EDGE_FACTOR`), or when the size policy
+  closes more groups at that setting (the page derives and builds the graph again with maxNodes 50
+  and compares the boxes, ports and edges). Otherwise it says only that the graph is too large.
+  The chain of 600 branches gets the suggestion: at maxNodes 50 the engine keeps 500 nodes, which
+  lay out in about 3 s. Options: accept this (recommended: such chains are rare, and the state
+  names the remedy), or lower the control flow's cap below 3,000 nodes, which would also cut
+  large control flows that lay out well (1,400 cases in 2.8 s).
 - The control flow's merged edge for the implicit exceptions of a try body takes the merged change
   status of the edges it stands for, by the generic merge's rule (P1-046): an added `except` clause
   has an added edge into it.
@@ -739,11 +775,24 @@ confirmation:
   clickable; the details pane lists the names and offers the same expand button. Above 300 boxes,
   while the box in the tab order lies outside the view and React Flow does not render it, a
   stand-in ("Graph canvas") takes its place in the tab order and, when focused, moves to that box,
-  centering it, and hands the focus on to it; without it Tab skipped the graph.
+  centering it, and hands the focus on to it; without it Tab skipped the graph. Since the second
+  round the stand-in asks for the focus only (`focusBox`), as Tab onto a rendered box does, and
+  selects nothing; and the canvas hands the focus on only while it is still where the request came
+  from (`FocusRequest.from`) or nowhere (the stand-in leaves the page once its box is rendered).
+  With motion the centering takes 200 ms, and a user who pressed Tab again in that time landed on
+  "Zoom in" and was then pulled back onto the graph, which also changed the selection and the
+  details pane. The check applies to every focus request (arrow keys, search, details pane).
 - Arrow keys: a box counts in the key's direction only when it lies wholly beyond the focused box's
   edge (1 px of tolerance), measured edge to edge; without one the focus stays. Measured between
   centers, Left and Right moved within a column of boxes of different widths, and Left from the
-  last column of a call graph never reached the caller.
+  last column of a call graph never reached the caller. Since the second round two exceptions
+  apply to package boxes, which enclose their modules, so that with the edge rule alone no key
+  entered a package box or left a module for it: a box that encloses the focused box, or that the
+  focused box encloses, counts when its center lies ahead of the focused box's center, measured
+  between the centers; and where no box lies ahead, the key moves to the box around the focused
+  one. In the nested module graph of `ws_modgraph`, checked in Chromium, every package box reaches
+  one of its modules, every box stays reachable (21 of 21), and a module whose package box lies
+  ahead of none of its keys, such as `shop.models`, reaches it through another module.
 - The viewport keeper waits for React Flow's pan and zoom instance and repeats its step (the saved
   viewport or the fit) for a new instance: in React's StrictMode, which the development bundle
   uses (F5, the integration tests), the instance was replaced and a cached layout on a new canvas
