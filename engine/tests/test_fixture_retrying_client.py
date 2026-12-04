@@ -14,10 +14,16 @@ call_by_name, the module graph, and diff/compare of the reformat pair and of the
 test_class_anatomy.py, test_call_graph.py and test_module_graph.py keep identical snapshots of the
 class anatomy, the call graph and the module graph, because tests outside the engine read them by
 those paths (the webview's graph fixtures and the integration tests).
+
+Three of the shared examples in shared/examples/ are results of this module with the fixtures
+folder spelled /workspace/ (EXAMPLES): pytest --snapshot-update writes them as well, and
+npm run snapshots:update then formats them with Prettier. This module and
+test/repo/examples.test.ts compare them with the results and the snapshots.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 from typing import Any, Final, cast
@@ -25,6 +31,7 @@ from typing import Any, Final, cast
 import pytest
 import support
 
+from hearback_engine import ENGINE_VERSION
 from hearback_engine.graph import Edge, GraphDocument, Node
 
 PYTHON: Final = support.FIXTURES_DIR / "python"
@@ -129,6 +136,16 @@ FACT_REQUESTS: Final = {
     "call_graph-call_by_name": _call_graph("call_by_name"),
 }
 
+# The shared examples that are results of this module, and the snapshot each one equals.
+EXAMPLES: Final = {
+    "graph-class-anatomy.json": "class_anatomy",
+    "graph-control-flow.json": "control_flow-_request_with_retry",
+    "change-summary.json": "diff_compare-scenario",
+}
+# How the examples spell the fixtures folder of the normalized snapshots.
+SNAPSHOT_ROOT: Final = "<fixtures>/python/"
+EXAMPLE_ROOT: Final = "/workspace/"
+
 
 @pytest.fixture(scope="module")
 def results() -> dict[str, Any]:
@@ -209,6 +226,68 @@ def test_the_snapshots(name: str, results: dict[str, Any], snapshot: support.Sna
     codes = [diagnostic["code"] for diagnostic in result["diagnostics"]]
     assert codes == (["self-unused"] if name == "class_anatomy" else []), name
     snapshot(name, result)
+
+
+def example_of(result: object) -> object:
+    """A result as its shared example: normalized as a snapshot, with the fixtures folder spelled
+    /workspace/ and the engine's own version."""
+
+    def walk(item: object, key: str | None = None) -> object:
+        if isinstance(item, dict):
+            return {name: walk(entry, name) for name, entry in item.items()}
+        if isinstance(item, list):
+            return [walk(entry) for entry in item]
+        if key == "engineVersion":
+            return ENGINE_VERSION
+        if isinstance(item, str):
+            return item.replace(SNAPSHOT_ROOT, EXAMPLE_ROOT)
+        return item
+
+    return walk(support.normalize_snapshot(result))
+
+
+def snapshot_of(example: object) -> object:
+    """A shared example as the normalized snapshot it was made from (test/repo/examples.test.ts
+    maps it the same way)."""
+
+    def walk(item: object, key: str | None = None) -> object:
+        if isinstance(item, dict):
+            return {name: walk(entry, name) for name, entry in item.items()}
+        if isinstance(item, list):
+            return [walk(entry) for entry in item]
+        if key == "durationMs":
+            return 0
+        if key == "engineVersion":
+            return "<engine>"
+        if isinstance(item, str):
+            return item.replace(EXAMPLE_ROOT, SNAPSHOT_ROOT)
+        return item
+
+    return walk(example)
+
+
+@pytest.mark.parametrize(("example", "name"), EXAMPLES.items())
+def test_the_shared_examples_are_results(
+    example: str,
+    name: str,
+    results: dict[str, Any],
+    snapshot: support.Snapshot,
+    graph_schema: JsonObject,
+) -> None:
+    """With --snapshot-update this writes the example; otherwise it compares the two."""
+    expected = example_of(results[name])
+    support.assert_valid(graph_schema, support.result_definition(expected), expected)
+    assert snapshot_of(expected) == support.normalize_snapshot(results[name])
+    path = support.EXAMPLES_DIR / example
+    if snapshot.update:
+        # On one line: Prettier then puts each object on one line where it fits, and breaks the
+        # others (it keeps an object broken whose first key starts a new line).
+        text = json.dumps(expected, ensure_ascii=False) + "\n"
+        path.write_text(text, encoding="utf-8", newline="\n")
+        return
+    assert snapshot_of(support.load_json(path)) == support.normalize_snapshot(results[name]), (
+        f"{example} differs from the result; run npm run snapshots:update"
+    )
 
 
 # --- Inheritance and calls (P1-134 to P1-140) ----------------------------------------------------

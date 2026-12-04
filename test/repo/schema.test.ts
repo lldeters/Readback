@@ -2,6 +2,7 @@
 // examples through Python's jsonschema (engine/tests/test_schema_conformance.py).
 import { Ajv2020 } from 'ajv/dist/2020';
 import { execFileSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type {
@@ -59,6 +60,15 @@ interface ExampleDocument extends JsonObject {
 }
 
 const anatomy = readJson('shared/examples/graph-class-anatomy.json') as ExampleDocument;
+const controlFlow = readJson('shared/examples/graph-control-flow.json') as ExampleDocument;
+
+/** Every file in shared/examples/ and the def it is an instance of (WP11). */
+const EXAMPLES: [file: string, schema: 'graph' | 'protocol', name: string][] = [
+  ['change-summary.json', 'graph', 'ChangeSummary'],
+  ['graph-class-anatomy.json', 'graph', 'GraphDocument'],
+  ['graph-control-flow.json', 'graph', 'GraphDocument'],
+  ['initialize-result.json', 'protocol', 'InitializeResult'],
+];
 
 /** A one-node document for checks of the node rules. */
 function documentWith(node: JsonObject): JsonObject {
@@ -80,20 +90,25 @@ function defsOf(schema: JsonObject): Record<string, JsonObject> {
   return schema.$defs as Record<string, JsonObject>;
 }
 
-describe('graph schema', () => {
-  it('accepts the example document', () => {
-    expect(validateGraph(anatomy), JSON.stringify(validateGraph.errors)).toBe(true);
+describe('shared examples', () => {
+  it('are the examples listed here', () => {
+    const files = readdirSync(path.join(repoRoot, 'shared', 'examples'))
+      .filter((name) => name.endsWith('.json'))
+      .sort();
+    expect(files).toEqual(EXAMPLES.map(([file]) => file));
   });
 
-  it('accepts the example change summary', () => {
-    const validate = definition('graph', 'ChangeSummary');
-    const example = readJson('shared/examples/change-summary.json');
+  it.each(EXAMPLES)('accepts %s as a %s %s', (file, schema, name) => {
+    const validate = definition(schema, name);
+    const example = readJson(`shared/examples/${file}`);
     expect(validate(example), JSON.stringify(validate.errors)).toBe(true);
   });
+});
 
+describe('graph schema', () => {
   it('has examples whose ids refer to their own nodes', () => {
     const summary = readJson('shared/examples/change-summary.json') as { symbols: ExampleNode[] };
-    for (const nodes of [anatomy.nodes, summary.symbols]) {
+    for (const nodes of [anatomy.nodes, controlFlow.nodes, summary.symbols]) {
       const ids = new Set(nodes.map((node) => node.id));
       expect(ids.size).toBe(nodes.length);
       for (const node of nodes) {
@@ -106,13 +121,15 @@ describe('graph schema', () => {
     for (const symbol of summary.symbols) {
       expect(symbol.kind === 'module' || symbol.parent !== undefined, symbol.id).toBe(true);
     }
-    const ids = new Set(anatomy.nodes.map((node) => node.id));
-    expect(anatomy.focus !== undefined && ids.has(anatomy.focus)).toBe(true);
-    for (const edge of anatomy.edges) {
-      expect(ids.has(edge.source) && ids.has(edge.target), JSON.stringify(edge)).toBe(true);
-    }
-    for (const diagnostic of anatomy.diagnostics) {
-      expect(diagnostic.nodeId === undefined || ids.has(diagnostic.nodeId)).toBe(true);
+    for (const document of [anatomy, controlFlow]) {
+      const ids = new Set(document.nodes.map((node) => node.id));
+      expect(document.focus !== undefined && ids.has(document.focus)).toBe(true);
+      for (const edge of document.edges) {
+        expect(ids.has(edge.source) && ids.has(edge.target), JSON.stringify(edge)).toBe(true);
+      }
+      for (const diagnostic of document.diagnostics) {
+        expect(diagnostic.nodeId === undefined || ids.has(diagnostic.nodeId)).toBe(true);
+      }
     }
   });
 
@@ -379,12 +396,6 @@ describe('graph schema', () => {
 });
 
 describe('engine protocol schema', () => {
-  it('accepts the example initialize result', () => {
-    const validate = definition('protocol', 'InitializeResult');
-    const example = readJson('shared/examples/initialize-result.json');
-    expect(validate(example), JSON.stringify(validate.errors)).toBe(true);
-  });
-
   it('rejects an initialize result without python info', () => {
     const validate = definition('protocol', 'InitializeResult');
     const example = asRecord(clone(readJson('shared/examples/initialize-result.json')));
