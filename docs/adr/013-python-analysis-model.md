@@ -322,6 +322,54 @@ unresolved placeholders. It never imports Jedi.
   10,000; [ADR 018](018-elk-layout-and-size-policy.md)), keeping the focused card first and every
   node with its parents, and removes the cut ids from the matrices and components.
 
+### Call graph
+
+`python/callGraph` (`python_analysis/call_graph.py`) shows the callers and callees of one
+function or method over `hops` levels across the workspace files. It never imports Jedi.
+
+- **Focus:** the function or method that `symbol` names (a symbol inside one, such as a nested
+  class, focuses it), else the innermost one at `position`. Without one the document is empty and
+  carries `symbol-not-found`: with `args.symbol` for an unknown symbol, with a range at the
+  position for a position outside every function.
+- **outgoing** reads the calls of the focus and, hop by hop, of the workspace functions they lead
+  to; the resolver parses the files they reach on demand. **incoming** asks the reverse index
+  over the summaries of the workspace index (`workspace_index.Callers`) for the functions whose
+  code calls a name the function can be called by (its name, the aliases imports give it, and for
+  an `__init__` its class and the subclasses that inherit it), builds the summaries the index
+  lacks, checking for cancellation before each file, and resolves only the calls of those
+  candidates. **both** is the union. The functions of the last hop are leaves: their own calls
+  are not drawn.
+- **Targets:** a workspace function or method gets a `calls` edge to its node, a workspace class
+  one to the `__init__` that runs (along its MRO), or to the class node when no workspace class
+  defines one. A name from the standard library or a third-party package leads to the one node of
+  its top-level package (`py:json`), whose `ExternalProps.names` lists the dotted names behind its
+  edges. Builtins and the methods of literals have no edge; `FunctionProps.builtinCalls` lists the
+  builtins called by name, as in the class anatomy. Every other call leads to an unresolved node
+  for its expression: `obj.method()` on a receiver of unknown type is `type-resolution-off` with
+  `useJedi` false and `unknown-receiver-type` otherwise, `getattr(...)()` is a `dynamic-call` for
+  the whole call, `handlers[key]()` a `subscript-call`, a call of a parameter, a variable, an
+  attribute's value or any other computed callee (`make()()`, a lambda) a `local-value`, and
+  names that do not resolve keep their reason (`undefined-name`, `module-not-found`,
+  `never-assigned`, `external-base`).
+- **Exceptions:** every function node carries the class anatomy's props (`function_props()`,
+  without `selfUnused`, which needs the whole class) and draws `raises` edges for
+  `FunctionProps.raises` and for the raises its handlers surely catch (`handled`), and `catches`
+  edges, to the workspace class's node, an external node per class (`py:builtins.TimeoutError`,
+  `ExternalProps.symbol`) or an unresolved node. An unresolved class that a callee raises points at
+  the placeholder beside the function that raises it (the last id of `via`).
+- **Ids:** a file that imports cannot reach (`ModuleMap.reachable()`) shares its symbol ids with
+  the file they reach, so the ids of its nodes get the suffix `~<path>`, the path relative to the
+  workspace folder (`py:shop.helper~shop.py`); `symbol` may carry the suffix of the source file.
+  Ids in props (`ExceptionInfo.target`, `via`) stay symbol ids.
+- **Parents:** a node's parent is the node of the definition around it (the class of a method, the
+  function around a nested function) when the document has that node for its own sake; the call
+  graph adds no container nodes.
+- **Order and size:** nodes come in the order the hops find them, the exception classes last.
+  `graph.truncate()` cuts the document at `graph.node_cap()`, keeping the focus, and the hops stop
+  once the document exceeds the cap.
+- **Diagnostics:** those of the source file's parse and its duplicate definitions (with `nodeId`
+  when the document has the node), `rules-file-invalid`, `symbol-not-found` and `graph-truncated`.
+
 ### Refinements of the approved plan
 
 Reported to the owner:
@@ -391,6 +439,36 @@ Class anatomy (milestone 3), to be reported to the owner for confirmation:
   function of the document, context cards included, and not on properties
   ([ADR 014](014-side-effect-rules.md)). `base` (ghost symbols) comes with the change detection
   (WP10); until then the class anatomy leaves it out.
+
+Call graph and workspace index (milestone 3), to be reported to the owner for confirmation:
+
+- A summary keeps, per function, its distinct calls as (form, called name) in the order of their
+  first occurrence, not every call site with its position: the reverse index only narrows the
+  candidates, whose calls the call graph then resolves from the parse. A summary is valid for its
+  text's digest, its module name and the engine version, because adding an `__init__.py` above a
+  file renames its module and changes its ids. A file that cannot be read has no summary, and one
+  with a syntax error a summary without definitions that keeps its diagnostic.
+- The functions of the last hop are leaves, and the edges among the nodes of one hop are drawn
+  only where a function of an earlier hop makes the call, so the graph shows exactly the hops it
+  followed.
+- A call of a workspace class without a workspace `__init__` leads to the class node, also when
+  the class is an exception (`raise Failure(...)`), because it runs no workspace code but shows
+  what the function builds.
+- A call of a computed callee other than a subscript or `getattr`, such as `make()()` or a lambda,
+  and of an attribute's value is `local-value` with the callee's text as `name`, as the class
+  anatomy names attribute values. `cls()` in a class method is a `local-value` too: step 1 resolves
+  receivers only in attribute access.
+- With `useJedi` true (the default) a call that needs type-aware resolution is
+  `unknown-receiver-type` until step 3 arrives (WP07).
+- Module-level code, class bodies and property accessors are not part of the call graph: their
+  calls have no source node, a symbol of a class or property finds no function, and a property
+  read is no call here.
+- The `~<path>` suffix for files that imports cannot reach, the parents of nodes whose container
+  is in the document for its own sake, an external exception node labelled with its short name
+  for Python's own classes and its dotted name otherwise, and function nodes labelled with their
+  qualified name (`Client._send`).
+- `base` and the ghost symbols of a deleted function come with the change detection (WP10); until
+  then the call graph leaves `base`, `workspace.baseRevision`, `bases` and `omittedBases` aside.
 
 ## Consequences
 
