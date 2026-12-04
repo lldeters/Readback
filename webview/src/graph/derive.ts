@@ -17,7 +17,7 @@ import { collapseGroups, hidingGroups } from './collapse';
 import { CONFIDENCE_RANK, DocumentIndex, changeOf } from './documentIndex';
 import { changedNeighborhood, filterEdges, filterNodes } from './filters';
 import { focusNeighborhood, withAncestors } from './focus';
-import { inheritedMembers, type InheritedMember } from './inherited';
+import { inheritedCounts, inheritedMembers, type InheritedMember } from './inherited';
 
 export interface DeriveInput {
   readonly document: GraphDocument;
@@ -86,8 +86,9 @@ export interface DerivedGraph {
    */
   readonly collapsed: ReadonlyMap<string, number>;
   /**
-   * The inherited rows of every visible class in the views with class cards (inherited.ts); a
-   * drawn card that is not collapsed lists them.
+   * The inherited rows of the drawn class cards that are not collapsed, in the views with class
+   * cards (inherited.ts). The size policy counts the rows of every visible class, but only these
+   * cards list them.
    */
   readonly inherited: ReadonlyMap<string, readonly InheritedMember[]>;
   /** The groups the size policy collapsed. */
@@ -136,13 +137,12 @@ export function deriveGraph(input: DeriveInput): DerivedGraph {
     edges = filterEdges(edges, input.filters, visible);
   }
 
-  const inherited = inheritedMembers(index, visible);
   const attached = attachedPlaceholders(index, visible, edges);
   const collapse = collapseGroups(index, visible, {
     maxNodes: input.maxNodes,
     choices: input.collapsed,
     keepOpen: pinned,
-    extraRows: new Map([...inherited].map(([id, rows]) => [id, rows.length])),
+    extraRows: inheritedCounts(index, visible),
     attached,
   });
   const shownAs = new Map<string, string>();
@@ -160,6 +160,12 @@ export function deriveGraph(input: DeriveInput): DerivedGraph {
     shownAs.set(node.id, shownBy);
   }
   const nodes = index.nodes.filter((node) => shownAs.get(node.id) === node.id);
+  // Only the open cards list their inherited rows.
+  const inherited = inheritedMembers(
+    index,
+    nodes.filter((node) => !collapse.collapsed.has(node.id)).map((node) => node.id),
+    visible,
+  );
 
   return {
     view: index.view,

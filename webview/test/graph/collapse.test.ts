@@ -154,6 +154,46 @@ describe('collapsing large graphs', () => {
     expect(graph.collapsed.get('py:m.Sub0')).toBe(35);
     expect(graph.inherited.get('py:m.Sub19')).toHaveLength(30);
     expect(graph.collapsed.has('py:m.Base')).toBe(false);
+    // Only the open cards list their rows; the collapsed ones are counted only.
+    expect(graph.inherited.has('py:m.Sub0')).toBe(false);
+    expect([...graph.inherited.keys()].every((id) => !graph.collapsed.has(id))).toBe(true);
+  });
+
+  it('lists inherited rows only for the drawn cards of a deep hierarchy', () => {
+    // A chain of 400 classes with 5 methods each: every class inherits from all classes above it
+    // (at most the 100 of its MRO, the engine's cap), 2,000 nodes and 173,250 rows.
+    const nodes: Node[] = [];
+    const ids: string[] = [];
+    for (let level = 0; level < 400; level++) {
+      const classId = `py:m.C${String(level)}`;
+      ids.unshift(classId);
+      nodes.push(node(classId, 'class', { props: { mro: ids.slice(0, 100) } }));
+      for (let member = 0; member < 5; member++) {
+        nodes.push(
+          node(`${classId}.m${String(level)}_${String(member)}`, 'method', { parent: classId }),
+        );
+      }
+    }
+    const graph = deriveGraph({
+      document: documentOf(nodes, [], 'classAnatomy'),
+      filters: DEFAULT_FILTERS,
+      hops: 1,
+      collapsed: {},
+      maxNodes: 300,
+      anchor: 'py:m.C399',
+    });
+    // Class k inherits the 5 methods of each of its min(k, 99) bases.
+    expect(graph.size.total).toBe(2400 + 5 * ((99 * 100) / 2 + 300 * 99));
+    // 399 collapsed cards and the anchor's open card: itself, its 5 methods and 495 inherited rows.
+    expect(graph.size.shown).toBe(399 + 1 + 5 + 495);
+    expect(graph.size.warning).toBe(true);
+    expect(drawnRows(graph)).toBe(graph.size.shown);
+    // The anchor's card stays open and lists the 99 bases' methods; no collapsed card lists any.
+    expect(graph.inherited.get('py:m.C399')).toHaveLength(495);
+    expect(graph.inherited.size).toBe(
+      graph.nodes.filter((shown) => shown.kind === 'class' && !graph.collapsed.has(shown.id))
+        .length,
+    );
   });
 
   it('keeps many subclasses of a large base at maxNodes drawn rows', () => {
