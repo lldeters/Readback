@@ -12,6 +12,7 @@ from typing import Any, cast
 import pytest
 import support
 
+from hearback_engine import graph
 from hearback_engine.analysis import Job, Session
 from hearback_engine.graph import Edge, GraphDocument, Node
 from hearback_engine.protocol import ControlFlowParams, ErrorCode, Method, TextPosition
@@ -1109,6 +1110,40 @@ def test_the_safety_cap(tmp_path: Path, graph_schema: dict[str, Any]) -> None:
     # The default maxNodes (300) allows 3,000 nodes.
     del params["options"]
     assert len(analyze(params, graph_schema)["nodes"]) == 603
+
+
+def test_the_chain_cap(tmp_path: Path, graph_schema: dict[str, Any]) -> None:
+    """A flowchart has few groups for the webview to collapse, and ELK overflows its stack on a
+    chain of about 3,550 boxes, so the engine cuts it at 3,000 nodes, also where 10 x maxNodes
+    allows more (owner decision of 2026-12-04, ADR 018)."""
+    path = long_function(tmp_path, 1600)  # 3,203 nodes
+    params = params_for(path, symbol="py:sample.f", options={"maxNodes": 1000})
+    document = analyze(params, graph_schema)
+    flow = Chart(document, "py:sample.f")
+    assert len(document["nodes"]) == graph.MAX_CHAIN_VIEW_NODES == 3000
+    assert list(flow.nodes)[:1] == ["entry"]
+    assert list(flow.nodes)[-1:] == ["exit"]
+    assert document["meta"].get("truncated") is True
+    truncated = [
+        {
+            "severity": "warning",
+            "code": "graph-truncated",
+            "message": "The graph was cut off at 3000 nodes.",
+            "args": {"limit": 3000},
+        }
+    ]
+    assert document["diagnostics"] == truncated
+    ids = {node["id"] for node in document["nodes"]}
+    assert all(edge["source"] in ids and edge["target"] in ids for edge in document["edges"])
+    # The largest maxNodes and the default give the same cap (not validated again: slow).
+    for options in ({"maxNodes": 5000}, None):
+        if options is None:
+            del params["options"]
+        else:
+            params["options"] = options
+        other = control_flow.analyze(cast("ControlFlowParams", params), job())
+        assert len(other["nodes"]) == 3000
+        assert other["diagnostics"] == truncated
 
 
 def test_a_truncated_chart_keeps_the_exceptional_exit_only_when_reached(

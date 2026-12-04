@@ -440,7 +440,7 @@ Before WP01, the owner approves this plan with its defaults, in particular D06, 
 - outgoing hops parse reachable files on demand;
 - incoming and both use a reverse index over the cached summaries;
 - files missing from the cache are parsed on demand, cancellably.
-- The engine cap is 10 × maxNodes, at most 10,000. Beyond it, meta.truncated is set with graph-truncated.
+- The engine cap is 10 × maxNodes, at most 3,000 for the call graph (owner decision of 2026-12-04, ADR 018; the plan had at most 10,000). Beyond it, meta.truncated is set with graph-truncated.
 
 **Tests:**
 
@@ -1622,7 +1622,7 @@ Before WP01, the owner approves this plan with its defaults, in particular D06, 
 - ChangeSummary {schemaVersion, file, module, baseRevision?, symbols: Node[], hunks: Hunk[], diagnostics, meta};
 - Hunk {base: {start, count}, working: {start, count}};
 - IndexResult {schemaVersion, root, files, parsed, reused, diagnostics, meta}.
-- Meta.truncated description corrected: set when the engine reaches its safety cap (10 × maxNodes, at most 10,000).
+- Meta.truncated description corrected: set when the engine reaches its safety cap (10 × maxNodes, at most 10,000; at most 3,000 for control flows and call graphs, owner decision of 2026-12-04).
 - Examples:
 - graph-class-anatomy.json corrected by hand, then regenerated;
 - new graph-control-flow.json and change-summary.json;
@@ -1653,7 +1653,7 @@ Before WP01, the owner approves this plan with its defaults, in particular D06, 
 - hearback.diff.base: enum HEAD | mergeBase, default HEAD, scope resource, localized enumDescriptions.
 - hearback.diff.mainBranch: string, default '' (empty means detect: branch.<HEAD>.vscode-merge-base read only, then origin/HEAD, origin/main, origin/master, main, master), scope resource. Manifest pattern ^$|^[A-Za-z0-9._][A-Za-z0-9._/-]*$ plus checks in code.
 - hearback.codeLens.enabled: boolean, default true, scope window. Read live.
-- hearback.graph.maxNodes: integer, default 300, range 50–5,000, scope window. Counts visible graph nodes, member rows included; the engine cap is 10 × this value, at most 10,000.
+- hearback.graph.maxNodes: integer, default 300, range 50–5,000, scope window. Counts visible graph nodes, member rows included; the engine cap is 10 × this value, at most 10,000, and at most 3,000 for control flows and call graphs (owner decision of 2026-12-04).
 - hearback.graph.defaultHops: integer, default 2, range 1–10, scope window.
 - hearback.sideEffects.rulesFile: string, default '' (built-in rules only), scope resource. Relative to the folder or absolute; read with the bounded regular-file reader; not restricted.
 - Unchanged: hearback.engine.pythonPath and hearback.engine.timeoutMs (still the single per-request timeout).
@@ -1864,7 +1864,7 @@ hearback.graph.maxNodes (default 300) counts visible GraphDocument nodes, member
 
 ELK switches to its fast variant (thoroughness 1, greedySwitch OFF) when there are more than 100 boxes, 150 ports or 300 edges. NETWORK_SIMPLEX is never used.
 
-The module graph is flat by default, with nested package boxes only up to 100 boxes. Control flow gets one terminal per return and raise. The engine caps at 10 × maxNodes (at most 10,000) and sets meta.truncated.
+The module graph is flat by default, with nested package boxes only up to 100 boxes. Control flow gets one terminal per return and raise. The engine caps at 10 × maxNodes (at most 10,000; control flows and call graphs at most 3,000, owner decision of 2026-12-04, ADR 018) and sets meta.truncated.
 
 Alternatives:
 

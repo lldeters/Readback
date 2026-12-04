@@ -92,8 +92,24 @@ def test_empty_document() -> None:
 @pytest.mark.parametrize(
     ("max_nodes", "cap"), [(None, 3000), (50, 500), (300, 3000), (1000, 10_000), (5000, 10_000)]
 )
-def test_the_node_cap(max_nodes: int | None, cap: int) -> None:
-    assert graph.node_cap(max_nodes) == cap
+@pytest.mark.parametrize("view", ["classAnatomy", "moduleGraph"])
+def test_the_node_cap(max_nodes: int | None, cap: int, view: graph.ViewKind) -> None:
+    assert graph.node_cap(max_nodes, view) == cap
+
+
+@pytest.mark.parametrize(
+    ("max_nodes", "cap"),
+    [(None, 3000), (50, 500), (299, 2990), (300, 3000), (301, 3000), (1000, 3000), (5000, 3000)],
+)
+@pytest.mark.parametrize("view", ["callGraph", "controlFlow"])
+def test_the_node_cap_of_the_chain_views(
+    max_nodes: int | None, cap: int, view: graph.ViewKind
+) -> None:
+    """ELK lays control flows and call graphs out flat, and overflows its stack on a chain of
+    about 3,550 boxes in a Chromium worker: these views stop at 3,000 nodes (ADR 018)."""
+    assert view in graph.CHAIN_VIEWS
+    assert graph.node_cap(max_nodes, view) == cap
+    assert graph.MAX_CHAIN_VIEW_NODES == 3000
 
 
 def tree_document() -> graph.GraphDocument:

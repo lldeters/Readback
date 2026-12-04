@@ -23,9 +23,15 @@ from typing import Final, Literal, TypedDict, cast
 from . import ENGINE_VERSION
 
 # hearback.graph.maxNodes when a request leaves it out, and the most nodes a result may have: the
-# engine cuts a graph at 10 x maxNodes, at most MAX_RESULT_NODES (ADR 018).
+# engine cuts a graph at 10 x maxNodes, at most MAX_RESULT_NODES, and a control flow or a call
+# graph at most MAX_CHAIN_VIEW_NODES (node_cap(), ADR 018).
 DEFAULT_MAX_NODES: Final = 300
 MAX_RESULT_NODES: Final = 10_000
+# ELK recurses along chains of boxes and overflows the stack of a Chromium worker at about 3,550 of
+# them. Collapsing keeps the views with groups (classes, modules, packages) at maxNodes drawn
+# boxes, but control flows and call graphs have few groups to collapse, so the engine cuts these
+# CHAIN_VIEWS at 3,000 nodes whatever maxNodes says (owner decision of 2026-12-04, ADR 018).
+MAX_CHAIN_VIEW_NODES: Final = 3_000
 _CAP_FACTOR: Final = 10
 # A result keeps at most EDGE_FACTOR x its node cap edges (truncate()): a graph well below the
 # node cap can hold tens of thousands of edges (classes with many bases, attributes that every
@@ -826,7 +832,7 @@ class _MetaRequired(TypedDict):
 class Meta(_MetaRequired, total=False):
     baseRevision: str
     dialect: str
-    # The engine reached its safety cap (10 x maxNodes, at most 10,000) and cut the graph.
+    # The engine reached its safety cap (node_cap()) or its edge budget and cut the graph.
     truncated: bool
 
 
@@ -981,11 +987,16 @@ def empty_document(view: ViewKind, *, duration_ms: float = 0.0) -> GraphDocument
 
 # --- The safety cap ---------------------------------------------------------------------------
 
+# The views whose results the engine cuts at MAX_CHAIN_VIEW_NODES.
+CHAIN_VIEWS: Final[frozenset[ViewKind]] = frozenset({"callGraph", "controlFlow"})
 
-def node_cap(max_nodes: int | None) -> int:
-    """The most nodes a result may have for ``hearback.graph.maxNodes`` (ADR 018)."""
+
+def node_cap(max_nodes: int | None, view: ViewKind) -> int:
+    """The most nodes a result of ``view`` may have for ``hearback.graph.maxNodes`` (ADR 018):
+    10 x maxNodes, at most MAX_RESULT_NODES, and at most MAX_CHAIN_VIEW_NODES for CHAIN_VIEWS."""
     limit = DEFAULT_MAX_NODES if max_nodes is None else max_nodes
-    return min(_CAP_FACTOR * limit, MAX_RESULT_NODES)
+    ceiling = MAX_CHAIN_VIEW_NODES if view in CHAIN_VIEWS else MAX_RESULT_NODES
+    return min(_CAP_FACTOR * limit, ceiling)
 
 
 def truncate(

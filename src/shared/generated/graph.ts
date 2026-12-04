@@ -1256,7 +1256,7 @@ export interface RulesFileInvalidArgs {
  */
 export interface GraphTruncatedArgs {
   /**
-   * The safety cap on nodes: 10 × maxNodes, at most 10,000 nodes.
+   * The safety cap on nodes: 10 × maxNodes, at most 10,000 nodes, and at most 3,000 for a control flow or a call graph.
    */
   limit: number;
   /**
@@ -1399,7 +1399,7 @@ export interface Meta {
    */
   dialect?: string;
   /**
-   * True when the engine reached its safety cap (10 × hearback.graph.maxNodes, at most 10,000 nodes) or its edge budget (4 × that cap in edges) and cut the graph; a graph-truncated diagnostic explains it. The webview collapses graphs above maxNodes itself.
+   * True when the engine reached its safety cap (10 × hearback.graph.maxNodes, at most 10,000 nodes, and at most 3,000 for a control flow or a call graph) or its edge budget (4 × that cap in edges) and cut the graph; a graph-truncated diagnostic explains it. The webview collapses graphs above maxNodes itself.
    */
   truncated?: boolean;
 }

@@ -250,7 +250,7 @@ export interface AnalysisOptions {
    */
   useJedi?: boolean;
   /**
-   * hearback.graph.maxNodes, default 300: the engine cuts the graph at 10 × maxNodes, at most 10,000 nodes, and sets meta.truncated.
+   * hearback.graph.maxNodes, default 300: the engine cuts the graph at 10 × maxNodes, at most 10,000 nodes and at most 3,000 for a control flow or a call graph, and sets meta.truncated.
    */
   maxNodes?: number;
   sideEffectRules?: RulesSource;

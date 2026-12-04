@@ -19,7 +19,14 @@ import pytest
 import support
 
 from hearback_engine.analysis import Job, Session
-from hearback_engine.graph import MAX_LABEL, MAX_REASON, Edge, GraphDocument, Node
+from hearback_engine.graph import (
+    MAX_CHAIN_VIEW_NODES,
+    MAX_LABEL,
+    MAX_REASON,
+    Edge,
+    GraphDocument,
+    Node,
+)
 from hearback_engine.python_analysis import call_graph, class_anatomy, control_flow, modules
 from hearback_engine.rpc import CancelToken, RequestCancelledError, RequestContext
 from hearback_engine.workspace import MAX_FILE_BYTES
@@ -908,6 +915,34 @@ def test_the_graph_is_cut_at_the_cap(graph_schema: dict[str, Any]) -> None:
     assert document["meta"]["truncated"] is True
     assert document["diagnostics"][-1]["code"] == "graph-truncated"
     assert len(document["edges"]) == 499
+
+
+def test_the_chain_cap(graph_schema: dict[str, Any]) -> None:
+    """The webview lays a call graph out flat, and ELK overflows its stack on a chain of about
+    3,550 boxes, so the engine cuts it at 3,000 nodes, also where 10 x maxNodes allows more
+    (owner decision of 2026-12-04, ADR 018)."""
+    count = 3100
+    text = "def hub():\n" + "".join(f"    f{i}()\n" for i in range(count))
+    text += "".join(f"def f{i}():\n    pass\n" for i in range(count))
+    document = valid(
+        text_graph(text, "py:m.hub", options={"useJedi": False, "maxNodes": 1000}), graph_schema
+    )
+    assert len(document["nodes"]) == MAX_CHAIN_VIEW_NODES == 3000
+    assert document["nodes"][0]["id"] == document["focus"] == "py:m.hub"
+    assert document["meta"]["truncated"] is True
+    truncated = {
+        "severity": "warning",
+        "code": "graph-truncated",
+        "message": "The graph was cut off at 3000 nodes.",
+        "args": {"limit": 3000},
+    }
+    assert document["diagnostics"][-1] == truncated
+    assert len(document["edges"]) == 2999
+    # The largest maxNodes and the default give the same cap (not validated again: slow).
+    for options in ({"useJedi": False, "maxNodes": 5000}, {"useJedi": False}):
+        other = text_graph(text, "py:m.hub", options=options)
+        assert len(other["nodes"]) == 3000
+        assert other["diagnostics"][-1] == truncated
 
 
 def test_a_long_inheritance_chain_needs_no_recursion() -> None:

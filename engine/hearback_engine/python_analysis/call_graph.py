@@ -42,9 +42,9 @@ Node.parent requires; the call graph adds no container nodes. A function of a fi
 cannot reach (ModuleMap.reachable(): ``shop.py`` next to ``shop/__init__.py``) shares its symbol id
 with the file that imports do reach, so its node id gets the suffix ``~<path relative to the
 workspace folder>``; params.symbol may carry it. Calls at module level and in class bodies are
-not modeled, and neither are property accessors. The document is cut at graph.node_cap()
-(meta.truncated, graph-truncated), keeping the focus; nodes come in the order the hops find them,
-the exception classes last.
+not modeled, and neither are property accessors. The document is cut at graph.node_cap(), which
+is at most 3,000 nodes for the call graph (meta.truncated, graph-truncated), keeping the focus;
+nodes come in the order the hops find them, the exception classes last.
 """
 
 from __future__ import annotations
@@ -120,7 +120,7 @@ def analyze(params: CallGraphParams, job: Job) -> GraphDocument:
         return document
     options = params.get("options", {})
     rules = rule_set(options.get("sideEffectRules"))
-    cap = graph.node_cap(options.get("maxNodes"))
+    cap = graph.node_cap(options.get("maxNodes"), "callGraph")
     builder = _CallGraph(
         resolver, files, job, rules, use_jedi=options.get("useJedi", True), cap=cap
     )

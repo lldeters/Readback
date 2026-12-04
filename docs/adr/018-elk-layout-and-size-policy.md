@@ -115,17 +115,22 @@ The view builders of WP20 (`webview/src/graph/elk/build*.ts`) replaced the flat 
 member rows included. Above it the webview collapses groups, deepest and largest first, and keeps
 the focused symbol's group open. The module graph is flat by default; control flow gets one
 terminal per return and raise. The engine caps a result at 10 × maxNodes, at most 10,000 nodes, and
-sets `meta.truncated`. The webview's graph model collapses (below).
+a control flow or a call graph at most 3,000 nodes (below), and sets `meta.truncated`. The
+webview's graph model collapses (below).
 
-ELK's stack limit is part of the size policy. At the default maxNodes, the engine's cap (3,000
-nodes) stays below it, but larger values exceed it until the view builders collapse graphs, and
-maxNodes itself goes up to 5,000. The worker therefore answers a RangeError with the reason
+ELK's stack limit is part of the size policy. Collapsing keeps the drawn boxes and rows of
+documents with groups (classes, modules, packages) at maxNodes, the inherited rows of class cards
+included, but a control flow and a flat call graph have few groups to collapse. The engine
+therefore cuts these two views at min(10 × maxNodes, 3,000) nodes (`graph.node_cap()`, owner
+decision of 2026-12-04), so that a chain of theirs stays near or below the roughly 3,550 boxes at
+which a plain chain overflows ELK in a Chromium worker. The depth at which ELK overflows depends on
+the shape, though: a control flow of `if` statements in a row overflowed at 2,903 boxes and
+more, in network simplex layering, so a control flow at the cap can still overflow (measured in
+the decisions step of milestone 4, below). The other views stay below the limit as long as
+maxNodes does, which goes up to 5,000. The worker therefore answers a RangeError with the reason
 `tooLarge`; the page shows a localized "too large to lay out" state that suggests a lower
-`hearback.graph.maxNodes`, reports the error to the log, and keeps the worker. Collapsing keeps the
-drawn boxes and rows of documents with groups (classes, modules, packages) at maxNodes, the
-inherited rows of class cards included, but a control flow and a flat call graph have few groups
-to collapse, so a chain beyond the limit still ends in that state. The VS Code gate lays out a document of the largest size, since only a real worker shows the
-limit.
+`hearback.graph.maxNodes`, reports the error to the log, and keeps the worker. The VS Code gate
+(WP27) lays out a document of the largest size, since only a real worker shows the limit.
 
 **Graph model (`webview/src/graph/`, WP20).** Pure functions from the document and the UI state
 to the laid-out React Flow graph. `documentIndex.ts` checks and indexes the engine's output and is
@@ -365,11 +370,13 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
 **Refinements of the integration of milestone 3**, to be reported to the owner for confirmation:
 
 - WP20 changed the confirmed sentence of the size policy above: before, it said that the view
-  builders keep laid-out chains below ELK's stack limit; now it says that a control flow and a flat
+  builders keep laid-out chains below ELK's stack limit; WP20 said that a control flow and a flat
   call graph have few groups to collapse, so a chain beyond the limit still ends in the
-  `tooLarge` state. Above a maxNodes of about 350 the engine's cap (10 × maxNodes) allows chains
-  longer than the roughly 3,550 nodes that overflow ELK in a Chromium worker. Which limit should
-  hold for these two views is an open question for the owner.
+  `tooLarge` state. Above a maxNodes of about 350 the engine's cap (10 × maxNodes) allowed chains
+  longer than the roughly 3,550 nodes that overflow ELK in a Chromium worker. The owner decided on
+  2026-12-04 to cap these two views in the engine at min(10 × maxNodes, 3,000) nodes, with
+  `graph-truncated`, rather than to cap maxNodes for them or to keep the state and only document
+  it; the size policy above now states the resulting limits.
 - The class anatomy draws one placeholder per member and expression (`self.tk` is never assigned,
   once for each of 177 methods of tkinter), without a parent, so the size policy could not hide
   them: tkinter kept 353 to 380 boxes beside 42 collapsed cards, far above maxNodes, and took 3.4
@@ -423,6 +430,27 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
 - The layout gate (`npm run test:perf`) also lays out two documents in the shape of WP08's output
   through the real builder, a retry loop with 25 branches and a chain of 60 try statements, since
   a pinned ELK graph cannot show what the builder makes of the engine's edges.
+
+**Refinements of the owner's decisions of 2026-12-04** (the decisions step of milestone 4), to be
+reported to the owner for confirmation:
+
+- `graph.node_cap(max_nodes, view)` takes the view. `graph.MAX_CHAIN_VIEW_NODES` (3,000) and
+  `graph.CHAIN_VIEWS` (`callGraph`, `controlFlow`) hold the decision; the class anatomy and the
+  module graph keep 10 × maxNodes, at most 10,000, because their groups collapse. The edge budget
+  stays 4 × the node cap, so 12,000 edges for these two views.
+- The descriptions of `hearback.graph.maxNodes`, `AnalysisOptions.maxNodes`, `Meta.truncated` and
+  `GraphTruncatedArgs.limit` name the 3,000-node cap; the schemas change in their text only
+  ([ADR 012](012-contract-v2-and-analysis-requests.md)).
+- The cap does not keep every control flow within ELK's stack in a Chromium worker. Measured with
+  Chromium 153 (Playwright) on the engine's output, laid out through the real builder and the
+  shipped worker after its warm-up: a function of `if` statements in a row laid out at up to 2,853
+  boxes in 3 of 3 runs, but overflowed at 2,903 boxes in 3 of 3 runs, at 2,953 in 2 of 3, and cut
+  at 3,000 nodes in every run. The overflow is in ELK's network simplex layering, a recursive walk
+  along its spanning tree, and how deep it gets varies with how far the worker's code is
+  optimized. A chain of 700 try statements cut at 3,000 nodes (3,498 boxes with the exit copies)
+  laid out in 1.5 s. Such functions are rare, the page shows the "too large to lay out" state for
+  them, and a cap of about 2,500 nodes would keep them within the limit; the cap stays at the
+  owner's 3,000 until the owner decides otherwise.
 
 ## Consequences
 

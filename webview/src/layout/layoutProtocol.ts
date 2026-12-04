@@ -50,7 +50,8 @@ export interface FailedResponse {
   readonly message: string;
   /**
    * tooLarge: ELK threw a RangeError, which means it ran out of the worker's stack (a chain of
-   * about 3,500 nodes in Chromium, ADR 018) or of another limit: the graph is too large for it.
+   * about 2,900 to 3,550 boxes in Chromium, by its shape; ADR 018) or of another limit: the graph
+   * is too large for it.
    */
   readonly reason?: 'tooLarge';
 }

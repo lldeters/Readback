@@ -138,7 +138,7 @@ def analyze(params: ClassAnatomyParams, job: Job) -> GraphDocument:
     document = anatomy.build()
     _focus(document, module, params, tag)
     document["meta"] = job.meta()
-    cap = graph.node_cap(options.get("maxNodes"))
+    cap = graph.node_cap(options.get("maxNodes"), "classAnatomy")
     removed = graph.truncate(
         document,
         cap,

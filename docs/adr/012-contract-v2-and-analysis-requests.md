@@ -77,8 +77,9 @@ property, and each `anyOf` alternative declares its property again (`true`) for 
   `Hunk` and `LineSpan` (zero-based `start`, `count`), and `IndexResult` (`root`, `files`,
   `parsed`, `reused`, `diagnostics`, `meta`).
 - `Meta.truncated` means that the engine reached its safety cap: 10 × `hearback.graph.maxNodes`, at
-  most 10,000 nodes. The webview collapses graphs above `maxNodes` itself. `Meta.baseRevision` is
-  set whenever the request compared, also when nothing changed.
+  most 10,000 nodes (3,000 for a control flow or a call graph, see "The node cap of control flows
+  and call graphs" below). The webview collapses graphs above `maxNodes` itself.
+  `Meta.baseRevision` is set whenever the request compared, also when nothing changed.
 
 **Typed props.** Every props def is closed (`additionalProperties: false`):
 
@@ -374,6 +375,14 @@ Host and webview say "The graph was cut off at {edges} edges, before it reached 
 `ClassProps.mro` lists at most 100 classes (`maxItems`): every class lists its whole order, so a
 deep hierarchy made the props grow with the square of its depth (38 MiB of 55 for 2,000 classes).
 `schemaVersion` stays 2, as for the other additions of milestone 3 before the release.
+
+**The node cap of control flows and call graphs**, decided by the owner on 2026-12-04
+([ADR 018](018-elk-layout-and-size-policy.md), size policy). The webview lays these two views out
+with few groups to collapse, and ELK overflows its stack on long chains, so the engine cuts them at
+min(10 × `maxNodes`, 3,000) nodes instead of 10,000, with `meta.truncated` and `graph-truncated`
+as before. The descriptions of `AnalysisOptions.maxNodes`, `Meta.truncated` and
+`GraphTruncatedArgs.limit` say so; the schemas change in their text only, and `schemaVersion`
+stays 2.
 
 ## Consequences
 

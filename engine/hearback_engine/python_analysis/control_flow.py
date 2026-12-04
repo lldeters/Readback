@@ -78,14 +78,15 @@ its loop body: one that is not the last statement of the function (loop body), c
 statement as last when it is the last of an if, else, with, case, handler or finally block that is
 last itself, of a try body without an else block, or of a loop's else block.
 
-**Size.** The engine keeps at most 10 x ``maxNodes`` nodes (at most 10,000; ADR 018): above that
-it keeps the entry, the first statement nodes in source order and the exits, sets
-``meta.truncated`` and reports graph-truncated; the exceptional exit stays only when a kept edge
-reaches it. Exception edges fan out from every node that may raise to every handler that may
-catch, so the builder also stops adding nodes once the edges exceed EDGE_FACTOR times the node
-cap; the flowchart then holds the nodes built so far, with the edges between them, and is
-reported as truncated at that many nodes. Every node built before the stop has all the edges
-that lead into it, so its flags hold. The webview collapses graphs above ``maxNodes`` itself.
+**Size.** The engine keeps at most 10 x ``maxNodes`` nodes, and at most 3,000, which ELK can still
+lay out as a chain (graph.node_cap(); ADR 018): above that it keeps the entry, the first statement
+nodes in source order and the exits, sets ``meta.truncated`` and reports graph-truncated; the
+exceptional exit stays only when a kept edge reaches it. Exception edges fan out from every node
+that may raise to every handler that may catch, so the builder also stops adding nodes once the
+edges exceed EDGE_FACTOR times the node cap; the flowchart then holds the nodes built so far, with
+the edges between them, and is reported as truncated at that many nodes. Every node built before
+the stop has all the edges that lead into it, so its flags hold. The webview collapses graphs
+above ``maxNodes`` itself.
 
 Comparing with a base version (``params.base``, ghost functions) is the change detection's part
 (WP10); this module builds the flowchart of the working text.
@@ -219,7 +220,7 @@ def analyze(params: ControlFlowParams, job: Job) -> GraphDocument:
             document["diagnostics"].append(_not_found(path, params.get("symbol"), position))
         else:
             options = params.get("options", {})
-            cap = graph.node_cap(options.get("maxNodes"))
+            cap = graph.node_cap(options.get("maxNodes"), "controlFlow")
             flow = _Builder(module, *found, job, edge_budget=EDGE_FACTOR * cap).build()
             document["nodes"], document["edges"] = flow.nodes, flow.edges
             document["focus"] = flow.entry
