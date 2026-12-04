@@ -9,7 +9,14 @@ import type { SideEffect } from '../../src/shared/generated/graph';
 import { MAX_PLACES } from '../src/graph/cardContent';
 import type { ClassCardModel } from '../src/graph/elk/layoutModel';
 import { cardRow, flowNode, laidOut, renderAnatomy, withNode, withProps } from './anatomy';
-import { anatomyCasesDocument, anatomyDocument, id } from './graph/fixtures';
+import {
+  anatomyCasesDocument,
+  anatomyDocument,
+  documentOf,
+  edge,
+  id,
+  node,
+} from './graph/fixtures';
 
 const RETRYING_CLIENT = id('RetryingClient');
 
@@ -274,6 +281,28 @@ describe('ClassCard', () => {
     expect(plugin.querySelector('.class-card__context')?.getAttribute('title')).toBe(
       'Defined in another file',
     );
+  });
+
+  it('draws a function nested in a property as an indented row of the card', async () => {
+    const document = documentOf(
+      [
+        node('py:m.C', 'class', {
+          label: 'C',
+          props: { bases: [], decorators: [], mro: ['py:m.C'] },
+        }),
+        node('py:m.C.expensive', 'property', { label: 'expensive', parent: 'py:m.C' }),
+        node('py:m.C.expensive.compute', 'function', {
+          label: 'compute',
+          parent: 'py:m.C.expensive',
+        }),
+      ],
+      [edge('calls', 'py:m.C.expensive', 'py:m.C.expensive.compute')],
+      'classAnatomy',
+    );
+    const page = renderAnatomy(await laidOut(document));
+    const card = flowNode(page.container, 'py:m.C');
+    expect(cardRow(card, 'compute')).toBeDefined();
+    expect(page.container.querySelector('[data-id="py:m.C.expensive.compute"]')).toBeNull();
   });
 
   it('collapses a card to one row that expands it again', async () => {

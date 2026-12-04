@@ -273,6 +273,26 @@ describe('class anatomy', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  it('nests functions under a property too, as rows of its card', () => {
+    const document = documentOf(
+      [
+        node('py:m.C', 'class', { label: 'C' }),
+        node('py:m.C.expensive', 'property', { label: 'expensive', parent: 'py:m.C' }),
+        node('py:m.C.expensive.compute', 'function', {
+          label: 'compute',
+          parent: 'py:m.C.expensive',
+        }),
+      ],
+      [edge('calls', 'py:m.C.expensive', 'py:m.C.expensive.compute')],
+      'classAnatomy',
+    );
+    const input = build(document);
+    expect(sectionsOf(card(input, 'py:m.C'))).toEqual([['properties', ['expensive', '  compute']]]);
+    expect(input.boxes.map((box) => box.id)).toEqual(['py:m.C']);
+    const [call] = input.edges;
+    expect([call?.source, call?.target]).toEqual(['py:m.C', 'py:m.C']);
+  });
+
   it('leaves out hidden members, also from the inherited rows', () => {
     const input = build(anatomyDocument(), { filters: { ...DEFAULT_FILTERS, showPrivate: false } });
     expect(sectionsOf(card(input, id('RetryingClient')))).toEqual([

@@ -389,6 +389,9 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   into the exceptional exit, the ends of many branches into the plain exit) gets a copy of itself,
   a box with an id of its own (`<exit id>#2`, …), for each further edge. One shared exceptional
   exit made a chain of 150 try statements take 110 s; it now takes about 0.35 s.
+- A function nested in a property's accessor follows the property's row, indented, as one nested
+  in a method follows the method's; before, it was a box outside the card, with a call edge from
+  the property's row to it.
 - The MRO panel cannot tell a workspace class that the engine's cut left out from a class outside
   the workspace: neither has a node. In a cut document (`meta.truncated`), such an entry other than
   a builtin says "outside the workspace, or left out of the cut-off graph"; the engine keeps the

@@ -309,8 +309,8 @@ function buildCard(
       ...(section.owner === undefined ? {} : { inheritedFrom: section.owner }),
       ...collapsedOf(derived, member.id),
     });
-    // Functions nested in a method follow it, indented.
-    if (section.kind === 'methods') {
+    // Functions nested in a method or a property's accessors follow it, indented.
+    if (section.kind === 'methods' || section.kind === 'properties') {
       const nest = (parent: string, depth: number): void => {
         for (const nested of index.children(parent)) {
           if (drawn.has(nested.id) && hasKind(nested, 'function', 'method')) {
