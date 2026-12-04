@@ -23,9 +23,9 @@ export const BASE_LAYOUT_OPTIONS: Readonly<LayoutOptions> = Object.freeze({
  * What each view adds. Class anatomy: base classes on top (inherits edges point up). An edge
  * between two rows of one card runs between their fixed ports, so no self-loop option applies:
  * ELK reads selfLoopDistribution from each node, not from the root, and only for free ports.
- * Control flow: top to bottom, with loops broken depth first. Class anatomy, state matrix, call
- * graph and control flow keep the model order of the input, which the builders make
- * deterministic.
+ * Control flow: top to bottom, with loops broken depth first. Class anatomy, state matrix and
+ * control flow keep the model order of the input, which the builders make deterministic; the call
+ * graph keeps it in the default variant only (DEFAULT_VARIANT_VIEW_OPTIONS).
  */
 export const VIEW_LAYOUT_OPTIONS: Readonly<Record<ViewKind, Readonly<LayoutOptions>>> =
   Object.freeze({
@@ -37,10 +37,7 @@ export const VIEW_LAYOUT_OPTIONS: Readonly<Record<ViewKind, Readonly<LayoutOptio
       'elk.direction': 'UP',
       'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
     },
-    callGraph: {
-      'elk.direction': 'RIGHT',
-      'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
-    },
+    callGraph: { 'elk.direction': 'RIGHT' },
     controlFlow: {
       'elk.direction': 'DOWN',
       'elk.layered.cycleBreaking.strategy': 'DEPTH_FIRST',
@@ -73,6 +70,19 @@ export const MAX_NESTED_BOXES = 100;
 export const FAST_VARIANT_OPTIONS: Readonly<LayoutOptions> = Object.freeze({
   'elk.layered.thoroughness': '1',
   'elk.layered.crossingMinimization.greedySwitch.type': 'OFF',
+});
+
+/**
+ * What a view adds in the default variant only. The model order made a call graph with a wide
+ * layer, such as the callers of a widely used helper, take seconds in the fast variant: 0.9 s for
+ * 150 callers of one function, 4.1 s for 300 and 31 s for 600, past the layout timeout, against
+ * 0.2 to 0.3 s without it (Node, the real builder). Up to the default variant's limits a layer has
+ * at most 100 boxes.
+ */
+export const DEFAULT_VARIANT_VIEW_OPTIONS: Readonly<
+  Partial<Record<ViewKind, Readonly<LayoutOptions>>>
+> = Object.freeze({
+  callGraph: { 'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES' },
 });
 
 /** Above any of these counts the fast variant applies (D12). */
@@ -121,10 +131,11 @@ export function layoutVariantFor(cost: LayoutCost): LayoutVariant {
 
 /** The root layout options for a graph of the view with the given cost. */
 export function layoutOptionsFor(view: ViewKind, cost: LayoutCost): LayoutOptions {
+  const fast = layoutVariantFor(cost) === 'fast';
   return {
     ...BASE_LAYOUT_OPTIONS,
     ...VIEW_LAYOUT_OPTIONS[view],
-    ...(layoutVariantFor(cost) === 'fast' ? FAST_VARIANT_OPTIONS : {}),
+    ...(fast ? FAST_VARIANT_OPTIONS : DEFAULT_VARIANT_VIEW_OPTIONS[view]),
   };
 }
 

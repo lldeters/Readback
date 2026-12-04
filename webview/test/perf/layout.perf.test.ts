@@ -2,9 +2,10 @@
 // inside the worker stays at or under 1.3 s with the shipped options. It gates on Linux and reports
 // elsewhere, with warm-ups and up to three rounds; the random port graph is reported only. Run it
 // with `npm run test:perf`; it is not part of test:unit, and CI does not run it yet (the perf job
-// on ubuntu-latest comes with WP27). The corpora come from scripts/gen-perf-graphs.mjs; two more
-// are built here from documents in the shape of python/controlFlow's output (WP08) through the
-// real view builder, since their cost depends on what the builder makes of the engine's edges.
+// on ubuntu-latest comes with WP27). The corpora come from scripts/gen-perf-graphs.mjs; three more
+// are built here from documents in the shape of python/controlFlow's and python/callGraph's output
+// (WP08, WP06) through the real view builder, since their cost depends on what the builder makes
+// of the engine's edges and on the options it picks.
 import ELK from 'elkjs/lib/elk.bundled.js';
 import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
 import { describe, expect, it } from 'vitest';
@@ -164,7 +165,37 @@ function tryChainFlow(count: number): GraphDocument {
   return flow.document();
 }
 
-/** The ELK input the control-flow builder makes of a document. */
+/**
+ * The callers of one widely used function, as python/callGraph returns them: one layer of
+ * `callers` boxes. ELK's model order made such a layer take 31 s for 600 callers (ADR 018).
+ */
+function callerStar(callers: number): GraphDocument {
+  const focus = 'py:util.log';
+  const nodes: Node[] = [{ id: focus, kind: 'function', label: 'log' }];
+  const edges: Edge[] = [];
+  for (let i = 0; i < callers; i++) {
+    const id = `py:mod${String(i % 40)}.caller_${String(i)}`;
+    nodes.push({ id, kind: 'function', label: `caller_${String(i)}` });
+    edges.push({
+      id: `e:calls:${id}->${focus}`,
+      kind: 'calls',
+      source: id,
+      target: focus,
+      confidence: 'certain',
+    });
+  }
+  return {
+    schemaVersion: 2,
+    view: 'callGraph',
+    focus,
+    nodes,
+    edges,
+    diagnostics: [],
+    meta: { engineVersion: '0.0.1', durationMs: 0 },
+  };
+}
+
+/** The ELK input the view's builder makes of a document. */
 function builtCorpus(name: string, description: string, document: GraphDocument): Corpus {
   const derived = deriveGraph({
     document,
@@ -174,7 +205,7 @@ function builtCorpus(name: string, description: string, document: GraphDocument)
     maxNodes: 300,
   });
   const { graph } = buildLayoutInput(derived, estimateTextWidth);
-  return { name, view: 'controlFlow', gate: true, description, graph };
+  return { name, view: document.view, gate: true, description, graph };
 }
 
 const BUILT: Readonly<Record<string, () => Corpus>> = {
@@ -182,6 +213,8 @@ const BUILT: Readonly<Record<string, () => Corpus>> = {
     builtCorpus('retryFlow25', 'a retry loop with 25 branches (WP08)', retryFlow(25)),
   tryChain60: () =>
     builtCorpus('tryChain60', '60 try/except/finally statements (WP08)', tryChainFlow(60)),
+  callerStar600: () =>
+    builtCorpus('callerStar600', '600 callers of one function (WP06)', callerStar(600)),
 };
 
 async function loadCorpus(name: string): Promise<Corpus> {
@@ -352,6 +385,17 @@ describe('perf corpora', () => {
     expect(exits).toHaveLength(60);
   });
 
+  it('callerStar600: one layer of 600 callers, flat, in the fast variant', async () => {
+    const { graph, view } = await loadCorpus('callerStar600');
+    expect(view).toBe('callGraph');
+    expect(graph.children).toHaveLength(601);
+    expect(graph.children?.every((child) => child.children === undefined)).toBe(true);
+    const edges = (graph.edges ?? []).map(endsOf);
+    expect(edges).toHaveLength(600);
+    expect(new Set(edges.map(([, target]) => target))).toEqual(new Set(['py:util.log']));
+    expect(layoutVariantFor(estimateLayoutCost(graph))).toBe('fast');
+  });
+
   it('randomPorts300: 30 cards and 400 random row edges, reported only', async () => {
     const corpus = await loadCorpus('randomPorts300');
     expect(corpus.gate).toBe(false);
@@ -366,6 +410,7 @@ describe.each([
   'controlFlow300',
   'retryFlow25',
   'tryChain60',
+  'callerStar600',
   'randomPorts300',
 ])('layout of %s', (name) => {
   it('stays within the gate in the worker', async () => {
