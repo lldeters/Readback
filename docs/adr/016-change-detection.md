@@ -131,10 +131,13 @@ view builds its document of both versions the same way and merges them
   and the ids and details of its ghosts), its status as a whole, the base version's summary and
   the problems of its base text. Two equal texts are unchanged without being parsed. A request of
   the module graph or the call graph compares files anew only during its first
-  `COMPARE_BUDGET_MS` (15 s, half the host's default timeout); a changed file whose comparison or
-  base summary is not kept yet stays uncompared after that, like a file in `omittedBases` (no
-  status, its working version standing in for the base, counted in `changes-partial`), and a
-  later request compares it. A file whose comparison the request already used gets the rest.
+  `COMPARE_BUDGET_MS` (15 s, half the host's default timeout), and in any case during
+  `COMPARE_SHARE_MS` (2 s) from its first new comparison. The request decides once per changed
+  file, when it first needs the file's comparison, base summary or base module: a file whose
+  comparison is not kept is left uncompared once both have passed, like a file in
+  `omittedBases` (no status, its working version standing in for the base, counted in
+  `changes-partial`), and a later request compares it; every other file the request takes
+  whole. The request's own file (`params.source`) is always compared.
 - `params.symbol` is looked up in the working text, then in the base (ADR 012): a ghost symbol
   gets the same views, focused on its ghost.
 
@@ -265,6 +268,22 @@ To be reported to the owner for confirmation:
   most 15 s each and report the rest as `changes-partial` (the plan's code for bases the host
   left out), so 500 such files need three requests. A call graph still loads the base version of
   every candidate caller's module per request, about twice the plain view's cost.
+- **Every request makes progress past the budget.** The review of the fix round found that the
+  working call graph, which no cache keeps, could use up the 15 s before the first comparison: an
+  incoming call graph over a common method name in 1,000 files of 7 KB takes 27 s cold and 17 s
+  warm without a base. Then no request ever compared a file, not even the focus's, and every
+  refresh reported `changes-partial`. Now the request's own file is compared whatever the budget,
+  and the budget is spent only when both `COMPARE_BUDGET_MS` since the request started and
+  `COMPARE_SHARE_MS` since its first new comparison have passed, so every request compares at
+  least one file anew and keeps it for the next; the comparisons it finishes are kept also when
+  the host cancels it at its timeout. With every file changed, that call graph compared all of
+  them in six requests. Each changed file is decided once per request, when the request first
+  needs anything of its base version (before, a file whose summary the request had used could
+  still be left uncompared for its comparison, and a base module loaded before the decision kept
+  the base text). The cost: with its focus compared, such a request builds the base version's
+  call graph as well, as every compared call graph does, and took 30 to 37 s instead of 17 s,
+  beyond the host's default timeout of 30 s (before, it answered in 17 s with no change
+  information). The budget bounds only the comparing of files, not the base version's view.
 - **Copies under `diff.renames=copies`** are a logged limit of D07's `diffBetween`, read through
   the allowed `getConfig`; the review asked for `changes-partial`, which needs a way in the
   contract to say that unknown files may have changed (see Consequences).

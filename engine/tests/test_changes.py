@@ -8,6 +8,7 @@ import difflib
 import itertools
 import random
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -1228,24 +1229,82 @@ def test_a_second_request_compares_from_the_session_cache() -> None:
     assert len(session.comparisons.records) == 6
 
 
-def test_files_left_uncompared_when_the_budget_is_spent(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Comparing a file anew costs parsing both versions; once the request's budget is spent,
-    the files the session has not compared yet stay uncompared (no status, changes-partial),
-    with their working version standing in for the base, and a later request compares them."""
+def _partial(document: GraphDocument) -> list[object]:
+    return [d["args"] for d in document["diagnostics"] if d["code"] == "changes-partial"]
+
+
+def test_every_request_compares_a_file_anew_past_its_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Comparing a file anew costs parsing both versions; once the request's budget and its
+    share since its first new comparison are spent, the files the session has not compared yet
+    stay uncompared (no status, changes-partial), with their working version standing in for
+    the base. Before its first new comparison a request may always compare one more file, so
+    every request makes progress, and the kept comparisons need no budget."""
     session = Session(support.AnalysisSettings())
     files, bases = _changed_package(3)
     monkeypatch.setattr(module_graph, "COMPARE_BUDGET_MS", -1)
-    spent = _session_graph(session, files, bases)
-    assert set(_statuses(spent).values()) == {None}
-    assert set(_edges(spent).values()) == {None}
-    [partial] = spent["diagnostics"][1:]
-    assert (partial["code"], partial["args"]) == ("changes-partial", {"files": 3})
+    monkeypatch.setattr(module_graph, "COMPARE_SHARE_MS", -1)
+    rounds = [_session_graph(session, files, bases) for _ in range(4)]
+    assert [list(_statuses(found).values()).count("modified") for found in rounds] == [1, 2, 3, 3]
+    assert [list(_statuses(found).values()).count(None) for found in rounds] == [2, 1, 0, 0]
+    assert [_partial(found) for found in rounds] == [[{"files": 2}], [{"files": 1}], [], []]
     monkeypatch.setattr(module_graph, "COMPARE_BUDGET_MS", 60_000)
-    compared = _session_graph(session, files, bases)
+    compared = _session_graph(Session(support.AnalysisSettings()), files, bases)
     assert set(_statuses(compared).values()) == {"modified"}
     assert [d["code"] for d in compared["diagnostics"]] == ["import-cycle"]
-    monkeypatch.setattr(module_graph, "COMPARE_BUDGET_MS", -1)
-    assert _session_graph(session, files, bases) == compared, "kept: no budget needed"
+    assert rounds[-1] == compared
+
+
+def _callers_graph(session: Session, files: dict[str, str], bases: dict[str, str]) -> GraphDocument:
+    """The callers of m.g, with a base for every file."""
+    request: Any = {
+        "source": {"file": "/w/m.py"},
+        "symbol": "py:m.g",
+        "hops": 1,
+        "direction": "incoming",
+        "workspace": {
+            "root": "/w",
+            "files": sorted(f"/w/{name}" for name in files),
+            "overlays": [{"file": f"/w/{name}", "text": text} for name, text in files.items()],
+            "baseRevision": REVISION,
+            "bases": [
+                {"file": f"/w/{name}", "base": {"revision": REVISION, "text": text}}
+                for name, text in bases.items()
+            ],
+        },
+        "options": {"useJedi": False},
+    }
+    job = support.analysis_job("python/callGraph", session=session)
+    document = call_graph.analyze(request, job)
+    _valid(document)
+    document["meta"]["durationMs"] = 0
+    return document
+
+
+def test_a_call_graph_past_its_budget_compares_its_own_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The working call graph, which no cache keeps, can use up the budget before the first
+    comparison (a large incoming graph): the request's own file is compared whatever the
+    budget, so the focus has its status, and every request compares one more file anew."""
+    files = {"m.py": "def g():\n    return 2\n"}
+    bases = {"m.py": "def g():\n    return 1\n"}
+    for name in ("a", "b", "c"):
+        files[f"{name}.py"] = f"from m import g\n\n\ndef f{name}():\n    return g() + 1\n"
+        bases[f"{name}.py"] = f"from m import g\n\n\ndef f{name}():\n    return g()\n"
+    monkeypatch.setattr(call_graph, "COMPARE_BUDGET_MS", -1)
+    monkeypatch.setattr(call_graph, "COMPARE_SHARE_MS", -1)
+    session = Session(support.AnalysisSettings())
+    rounds = [_callers_graph(session, files, bases) for _ in range(4)]
+    assert [_statuses(found)["py:m.g"] for found in rounds] == ["modified"] * 4
+    callers = [[_statuses(found)[f"py:{n}.f{n}"] for n in "abc"] for found in rounds]
+    assert [found.count("modified") for found in callers] == [1, 2, 3, 3]
+    assert [found.count(None) for found in callers] == [2, 1, 0, 0]
+    assert [_partial(found) for found in rounds] == [[{"files": 2}], [{"files": 1}], [], []]
+    monkeypatch.setattr(call_graph, "COMPARE_BUDGET_MS", 60_000)
+    compared = _callers_graph(Session(support.AnalysisSettings()), files, bases)
+    assert rounds[-1] == compared
 
 
 def test_two_equal_texts_compare_without_parsing() -> None:
@@ -1279,8 +1338,16 @@ def test_two_equal_texts_compare_without_parsing() -> None:
     assert versions.file_change("/w/new.py") == ("unchanged", {})
 
 
-def _versions(session: Session, budget_ms: int | None) -> changes.Versions:
-    """a.py and b.py with an edit each, and the withheld w.py."""
+def _versions(
+    session: Session,
+    budget_ms: int | None,
+    *,
+    share_ms: int = changes.COMPARE_SHARE_MS,
+    source: str | None = None,
+    clock: Callable[[], float] | None = None,
+) -> changes.Versions:
+    """a.py and b.py with an edit each, and the withheld w.py; ``source`` is the request's own
+    file."""
     workspace: Any = {
         "root": "/w",
         "files": ["/w/a.py", "/w/b.py", "/w/w.py"],
@@ -1298,39 +1365,83 @@ def _versions(session: Session, budget_ms: int | None) -> changes.Versions:
             for name in ("a", "b", "w")
         ],
     }
-    job = support.analysis_job("python/callGraph", session=session)
+    job = support.analysis_job("python/callGraph", session=session, clock=clock)
     working = job.workspace(
         root="/w",
         files=workspace["files"],
         overlays=workspace["overlays"],
         withheld=workspace["withheld"],
     )
-    found = changes.Versions.of(job, working, workspace=workspace, budget_ms=budget_ms)
+    found = changes.Versions.of(
+        job,
+        working,
+        source=None if source is None else {"file": source},
+        workspace=workspace,
+        budget_ms=budget_ms,
+        share_ms=share_ms,
+    )
     assert found is not None
     return found
 
 
 def test_a_file_left_uncompared_stays_so_for_the_request() -> None:
     session = Session(support.AnalysisSettings())
-    spent = _versions(session, -1)
-    assert spent.changes_of("/w/a.py") is None
-    assert spent.left_uncompared("/w/a.py")
-    assert spent.record("/w/a.py") is None
-    stand_in = spent.load_base("/w/a.py")
+    spent = _versions(session, -1, share_ms=-1)
+    assert spent.symbol_change("/w/a.py", "py:a.a") == ("modified", {}), "the first: compared"
+    assert spent.changes_of("/w/b.py") is None
+    assert spent.left_uncompared("/w/b.py")
+    assert spent.record("/w/b.py") is None
+    stand_in = spent.load_base("/w/b.py")
     assert stand_in is not None
-    assert stand_in.text == "def a():\n    return 2\n", "the working version stands in"
-    assert spent.file_change("/w/a.py") is None
-    assert spent.symbol_change("/w/a.py", "py:a.a") is None
+    assert stand_in.text == "def b():\n    return 2\n", "the working version stands in"
+    assert spent.file_change("/w/b.py") is None
+    assert spent.symbol_change("/w/b.py", "py:b.b") is None
     assert [d["args"] for d in spent.partial()] == [{"files": 1}]
     # Withheld: its text is unknown, so its key says so.
     assert spent._digests_of("/w/w.py")[0] == "withheld"
     # A request within its budget compares b.py; a later one uses that also past its budget.
     generous = _versions(session, None)
     assert generous.symbol_change("/w/b.py", "py:b.b") == ("modified", {})
-    later = _versions(session, -1)
+    later = _versions(session, -1, share_ms=-1)
     assert not later.left_uncompared("/w/b.py")
     assert later.symbol_change("/w/b.py", "py:b.b") == ("modified", {})
+    assert later.symbol_change("/w/a.py", "py:a.a") == ("modified", {})
     assert later.partial() == []
+
+
+def test_a_request_stops_comparing_anew_when_budget_and_share_are_spent() -> None:
+    """The budget counts from the request's start and the share from its first new
+    comparison; both must pass. A request whose view used up the budget before comparing still
+    compares the files it reaches during the share, and its own file whatever the budget."""
+    now = [0.0]
+    late = _versions(
+        Session(support.AnalysisSettings()),
+        100,
+        share_ms=50,
+        source="/w/a.py",
+        clock=lambda: now[0],
+    )
+    now[0] = 0.2
+    assert not late.left_uncompared("/w/a.py"), "its own file, past the budget"
+    assert not late.over_budget(), "no new comparison yet: its own file is not one"
+    assert not late.left_uncompared("/w/b.py")
+    now[0] = 0.24
+    assert not late.over_budget(), "within the share"
+    now[0] = 0.26
+    assert late.over_budget()
+    assert late.left_uncompared("/w/w.py")
+    assert not late.left_uncompared("/w/b.py"), "decided once per request"
+    assert late.symbol_change("/w/b.py", "py:b.b") == ("modified", {})
+    assert [d["args"] for d in late.partial()] == [{"files": 1}]
+    now[0] = 0.0
+    early = _versions(Session(support.AnalysisSettings()), 100, share_ms=50, clock=lambda: now[0])
+    now[0] = 0.01
+    assert not early.left_uncompared("/w/a.py")
+    now[0] = 0.09
+    assert not early.over_budget(), "the share is spent, the budget not"
+    now[0] = 0.101
+    assert early.over_budget()
+    assert early.left_uncompared("/w/b.py")
 
 
 def test_the_working_place_of_a_node_that_still_exists() -> None:

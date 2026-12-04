@@ -64,7 +64,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final, cast
 
 from hearback_engine import graph
-from hearback_engine.python_analysis.changes import COMPARE_BUDGET_MS, BaseIndex, Versions
+from hearback_engine.python_analysis.changes import (
+    COMPARE_BUDGET_MS,
+    COMPARE_SHARE_MS,
+    BaseIndex,
+    Versions,
+)
 from hearback_engine.python_analysis.modules import (
     ModuleMap,
     external_group,
@@ -132,7 +137,9 @@ def analyze(params: ModuleGraphParams, job: Job) -> GraphDocument:
     scopes = params.get("scopes", ())
     focus = builder.build(scopes, params.get("focusFile"))
     document = builder.document(focus)
-    versions = Versions.of(job, files, workspace=workspace, budget_ms=COMPARE_BUDGET_MS)
+    versions = Versions.of(
+        job, files, workspace=workspace, budget_ms=COMPARE_BUDGET_MS, share_ms=COMPARE_SHARE_MS
+    )
     if versions is not None:
         document = _compare(document, versions, builder, job, params)
     document["meta"] = job.meta(base_revision=None if versions is None else versions.revision)

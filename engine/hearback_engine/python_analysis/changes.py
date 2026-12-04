@@ -71,9 +71,11 @@ graph). Jedi is never asked about base code: it reads the working tree from disk
 **Between requests** the session keeps, per changed file and without syntax trees, what its
 comparison yielded (ComparisonCache, FileRecord): a request that compares the same two texts
 again parses neither. The module graph and the call graph compare files anew only during the
-first COMPARE_BUDGET_MS of a request; the changed files they reach later without a kept
-comparison stay uncompared for that request, like omitted ones (Versions.left_uncompared()), and
-the next request compares them.
+first COMPARE_BUDGET_MS of a request, and in any case during COMPARE_SHARE_MS from their first
+new comparison; the changed files they reach later without a kept comparison stay uncompared
+for that request, like omitted ones (Versions.left_uncompared()). The request's own file
+(params.source) is always compared. So every request compares some files anew, also when the
+view's own work used up the budget, and later requests go on where it stopped.
 """
 
 from __future__ import annotations
@@ -876,8 +878,8 @@ class BaseIndex:
     """The summaries of the base version: those of a file with a base are built from the base
     version (Versions.load_base()) and kept in the session's FileRecord of the file, so the
     workspace index keeps the working version's; every other file is the same in both versions.
-    A file that the request left uncompared (Versions.record()) takes the working version's
-    summary, as an omitted file does."""
+    A file that the request leaves uncompared (Versions.left_uncompared()) takes the working
+    version's summary, as an omitted file does."""
 
     def __init__(self, index: Index, versions: Versions) -> None:
         self.index = index
@@ -888,14 +890,13 @@ class BaseIndex:
         if path in self.changed:
             versions = self.versions
             working_path = versions.working_path(path)
-            record = versions.record(working_path)
-            if record is not None and record.summary is not None:
-                return Lookup(record.summary, reused=True)
-            if record is not None and versions.left_uncompared(working_path):
-                record = None
-            if record is None:
+            if versions.left_uncompared(working_path):
                 working_name = versions.working_resolver.modules.name_of(working_path)
                 return self.index.lookup(root, working_path, versions.working, working_name)
+            record = versions.record(working_path)
+            assert record is not None  # noqa: S101 - not left uncompared
+            if record.summary is not None:
+                return Lookup(record.summary, reused=True)
             module = versions.base_resolver.module_at(path)
             if module is not None:
                 record.summary = summarize(module)
@@ -907,9 +908,14 @@ class BaseIndex:
 COMPARISON_CAPACITY: Final = 5_000
 # How long a request of the module graph or the call graph may compare files that the session
 # has not compared before, in milliseconds since the request started: the files after that are
-# left uncompared for this request (changes-partial), and the next request compares them. The
-# host gives up on a request after engine.timeoutMs, 30 s by default.
+# left uncompared for this request (changes-partial), and later requests compare them. The host
+# gives up on a request after engine.timeoutMs, 30 s by default.
 COMPARE_BUDGET_MS: Final = 15_000
+# How long such a request may compare files anew in any case, in milliseconds since its first
+# new comparison: when the view's own work (the working call graph, which no cache keeps) used
+# up COMPARE_BUDGET_MS before its first comparison, the request still compares some files, so
+# that every request makes progress.
+COMPARE_SHARE_MS: Final = 2_000
 
 # (folder, working path, SHA-256 of the working text, base path, SHA-256 of the base text,
 # working module, base module); None for a missing text.
@@ -977,10 +983,14 @@ class Versions:
         omitted: Iterable[str] = (),
         withheld: Iterable[WithheldFile] = (),
         resolver: Resolver | None = None,
+        source: str | None = None,
         budget_ms: int | None = None,
+        share_ms: int = COMPARE_SHARE_MS,
     ) -> None:
-        """``budget_ms``: how long the request may compare files that the session has not
-        compared before (record()); None for no limit."""
+        """``source``: the request's own file (params.source), which is compared whatever the
+        budget. ``budget_ms``: how long since the request started it may compare files that the
+        session has not compared before, None for no limit; ``share_ms``: how long since its
+        first such comparison it may do so in any case (left_uncompared())."""
         self.job = job
         self.revision = revision
         self.working = working
@@ -1022,13 +1032,19 @@ class Versions:
         self.base_resolver = Resolver(ModuleMap.of(self.base), self.load_base)
         self._changes: dict[str, FileChanges] = {}
         self._cache = job.session.comparisons
+        self.source = source
         self._budget_ms = budget_ms
+        self._share_ms = share_ms
+        # When (job.elapsed_ms()) the request first took on a file the session had not compared.
+        self._first_new_ms: float | None = None
         # The session's records of the changed files this request used, and the digests of both
         # versions.
         self._records: dict[str, FileRecord] = {}
         self._digests: dict[str, tuple[str | None, str | None]] = {}
-        # The changed files this request left uncompared because its budget was spent.
+        # The changed files this request left uncompared because its budget was spent, and those
+        # it compares (left_uncompared() decides once per file).
         self.deferred: set[str] = set()
+        self._taken: set[str] = set()
         # The base paths for which load_base() gave the working version.
         self._stand_ins: set[str] = set()
 
@@ -1043,9 +1059,11 @@ class Versions:
         workspace: WorkspaceFiles | None = None,
         resolver: Resolver | None = None,
         budget_ms: int | None = None,
+        share_ms: int = COMPARE_SHARE_MS,
     ) -> Versions | None:
         """The comparison of a request, None when it does not compare. ``base`` compares the
-        source file and takes precedence over its entry in the workspace's bases."""
+        source file and takes precedence over its entry in the workspace's bases; the source
+        file is compared whatever the budget."""
         revision = None if workspace is None else workspace.get("baseRevision")
         if revision is None and base is not None:
             revision = base["revision"]
@@ -1072,7 +1090,9 @@ class Versions:
             omitted=omitted,
             withheld=() if workspace is None else workspace.get("withheld", ()),
             resolver=resolver,
+            source=None if source is None else source["file"],
             budget_ms=budget_ms,
+            share_ms=share_ms,
         )
 
     # -- files --------------------------------------------------------------------------------
@@ -1097,7 +1117,7 @@ class Versions:
         imports into it compare as they are rather than as resolved against one version only."""
         working_path = self.working_path(base_path)
         changed = working_path in self.bases and working_path not in self.deleted
-        if changed and working_path in self.deferred:  # left uncompared: as an omitted file
+        if changed and self.left_uncompared(working_path):  # as an omitted file
             working = self.working_resolver.module_at(working_path)
             self._stand_ins.add(base_path)
             return None if working is None else working.source
@@ -1119,47 +1139,56 @@ class Versions:
             return IDENTICAL
         found = self._changes.get(working_path)
         if found is None:
-            record = self.record(working_path)
-            if record is None:
+            if self.left_uncompared(working_path):
                 return None
+            record = self.record(working_path)
+            assert record is not None  # noqa: S101 - not left uncompared
             if record.changes is None:
-                if self.left_uncompared(working_path):
-                    return None
                 self.job.checkpoint()
                 record.changes = self._compare_file(working_path)
             found = self._changes[working_path] = record.changes
         return found
 
-    def compared(self, working_path: str) -> bool:
-        """changes_of() gave this request the comparison of the file."""
-        return working_path in self._changes
-
     def left_uncompared(self, working_path: str) -> bool:
-        """Whether this request leaves a changed file uncompared (``deferred``): it already
-        does, or the session keeps no comparison of the file yet, the request has not used one,
-        and the budget is spent; then it does from now on. Comparing a file anew costs parsing
-        both versions and building their symbols; a file whose comparison is kept costs only its
-        share of the views' own work."""
+        """Whether this request leaves a changed file (one in ``bases``) uncompared, decided
+        when the request first needs anything of its base version (its comparison, its base
+        summary or its base module) and kept for the whole request: it is left uncompared
+        (``deferred``) when the session keeps no comparison of it, it is not the request's own
+        file, and the budget is spent (over_budget()). Every other file is taken: the request
+        gets all of it, so its comparison, its summary and its module are of one version.
+        Comparing a file anew costs parsing both versions and building their symbols; a file
+        whose comparison is kept costs only its share of the views' own work."""
         if working_path in self.deferred:
             return True
-        if self.compared(working_path) or not self.over_budget():
+        if working_path in self._taken:
             return False
-        record = self.record(working_path)
-        if record is not None and record.changes is not None:
-            return False
-        self.deferred.add(working_path)
-        return True
+        if working_path != self.source:
+            record = self.record(working_path)
+            if record is not None and record.changes is None:
+                if self.over_budget():
+                    self.deferred.add(working_path)
+                    return True
+                if self._first_new_ms is None:
+                    self._first_new_ms = self.job.elapsed_ms()
+        self._taken.add(working_path)
+        return False
 
     def over_budget(self) -> bool:
-        """The request's budget for comparing files anew is spent."""
-        return self._budget_ms is not None and self.job.elapsed_ms() > self._budget_ms
+        """The request's time for comparing files anew is spent: more than ``budget_ms`` since
+        the request started and more than ``share_ms`` since its first new comparison. Before
+        that first comparison the request may always compare one more file, so a request whose
+        view used up the budget on its own work still compares files for ``share_ms``."""
+        if self._budget_ms is None:
+            return False
+        elapsed = self.job.elapsed_ms()
+        first = self._first_new_ms
+        return elapsed > self._budget_ms and first is not None and elapsed - first > self._share_ms
 
     def record(self, working_path: str) -> FileRecord | None:
         """The session's record of a changed file (one in ``bases``); None for a file that this
-        request left uncompared (``deferred``): its changes are unknown for the whole request,
-        and its working version stands in for the base, as for an omitted file. A file is left
-        uncompared when its comparison or its base summary is not kept yet and the budget is
-        spent (changes_of(), BaseIndex); once a request has its comparison, it gets the rest."""
+        request left uncompared (``deferred``, left_uncompared()): its changes are unknown for
+        the whole request, and its working version stands in for the base, as for an omitted
+        file."""
         if working_path in self.deferred:
             return None
         found = self._records.get(working_path)

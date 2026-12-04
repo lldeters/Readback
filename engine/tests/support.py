@@ -14,7 +14,7 @@ import re
 import subprocess
 import sys
 import threading
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, Final, cast
 
@@ -327,12 +327,19 @@ class AnalysisSettings:
 
 
 def analysis_job(
-    method: str, token: CancelToken | None = None, *, session: Session | None = None
+    method: str,
+    token: CancelToken | None = None,
+    *,
+    session: Session | None = None,
+    clock: Callable[[], float] | None = None,
 ) -> Job:
     """A Job for calling an analysis directly, without the engine around it; ``session`` keeps
-    state across jobs (the default is a new session without a storage directory)."""
+    state across jobs (the default is a new session without a storage directory), and
+    ``clock`` (seconds) stands in for time.perf_counter."""
     context = RequestContext(1, method, token or CancelToken())
-    return Job(context, session or Session(AnalysisSettings()))
+    if clock is None:
+        return Job(context, session or Session(AnalysisSettings()))
+    return Job(context, session or Session(AnalysisSettings()), clock=clock)
 
 
 # --- Processes --------------------------------------------------------------------------------

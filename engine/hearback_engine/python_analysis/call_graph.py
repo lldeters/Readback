@@ -70,7 +70,12 @@ from typing import TYPE_CHECKING, Final, Literal, Protocol
 from hearback_engine import graph
 from hearback_engine.python_analysis import facts, metrics
 from hearback_engine.python_analysis.calls import LITERALS, Function, function_of
-from hearback_engine.python_analysis.changes import COMPARE_BUDGET_MS, BaseIndex, Versions
+from hearback_engine.python_analysis.changes import (
+    COMPARE_BUDGET_MS,
+    COMPARE_SHARE_MS,
+    BaseIndex,
+    Versions,
+)
 from hearback_engine.python_analysis.class_anatomy import function_props
 from hearback_engine.python_analysis.facts import ClassContext
 from hearback_engine.python_analysis.modules import (
@@ -147,6 +152,7 @@ def analyze(params: CallGraphParams, job: Job) -> GraphDocument:
         workspace=workspace,
         resolver=resolver,
         budget_ms=COMPARE_BUDGET_MS,
+        share_ms=COMPARE_SHARE_MS,
     )
     document = graph.empty_document("callGraph")
     module = resolver.module_at(source["file"])
