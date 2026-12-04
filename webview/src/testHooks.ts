@@ -1,6 +1,6 @@
 // Test hooks of the page (D19): actions the integration tests drive through the host's hidden
 // test commands. The page honors them only when the boot data has testMode, and in test mode it
-// reports its filters and viewport (viewState) so that a test can check that they survive hiding
+// reports its filters and the viewport its canvas shows (viewState) so that a test can check that they survive hiding
 // and showing the panel (P1-117).
 import type { TestAction } from '../../src/shared/webviewProtocol';
 import type { HostApi } from './hostApi';
@@ -41,11 +41,19 @@ export function runTestAction(
   }
 }
 
-/** The view state report of test mode. */
-export function reportViewState(state: ViewState, host: Pick<HostApi, 'postMessage'>): void {
+/**
+ * The view state report of test mode: the filters of the view state, and the viewport the canvas
+ * shows (null before it showed one), not the saved copy, so that a viewport the canvas failed to
+ * restore cannot pass for restored.
+ */
+export function reportViewState(
+  state: ViewState,
+  shownViewport: Viewport | undefined,
+  host: Pick<HostApi, 'postMessage'>,
+): void {
   host.postMessage({
     type: 'viewState',
     filters: { ...state.filters, hiddenEdgeKinds: [...state.filters.hiddenEdgeKinds] },
-    viewport: state.viewport ?? null,
+    viewport: shownViewport ?? null,
   });
 }

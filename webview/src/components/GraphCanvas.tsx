@@ -165,6 +165,18 @@ function onControl(event: { readonly target: EventTarget | null }): boolean {
   return event.target instanceof Element && event.target.closest('button, input, select') !== null;
 }
 
+const selectPanZoom = (state: ReactFlowState): ReactFlowState['panZoom'] => state.panZoom;
+const selectTransform = (state: ReactFlowState): ReactFlowState['transform'] => state.transform;
+
+/** Reports every viewport the canvas shows (test mode, GraphInteraction.viewportShown). */
+function ViewportReporter({ onChange }: { readonly onChange: (viewport: Viewport) => void }) {
+  const [x, y, zoom] = useStore(selectTransform);
+  useEffect(() => {
+    onChange({ x, y, zoom });
+  }, [x, y, zoom, onChange]);
+  return null;
+}
+
 interface ViewportKeeperProps {
   readonly nodes: readonly Node[];
   readonly fitKey: unknown;
@@ -191,23 +203,36 @@ function ViewportKeeper({
 }: ViewportKeeperProps) {
   const flow = useReactFlow();
   const store = useStoreApi();
-  const fitted = useRef<{ readonly key: unknown } | undefined>(undefined);
+  // React Flow's pan and zoom instance: a viewport set on one that is then replaced is lost.
+  const panZoom = useStore(selectPanZoom);
+  const fitted = useRef<
+    { readonly key: unknown; readonly panZoom: unknown; readonly restored: boolean } | undefined
+  >(undefined);
   const handled = useRef<number | undefined>(undefined);
   // Only the first graph of the canvas takes the saved viewport.
   const [initialViewport] = useState(savedViewport);
 
   useEffect(() => {
-    if (nodes.length === 0 || fitted.current?.key === fitKey) {
+    if (nodes.length === 0 || panZoom === null) {
       return;
     }
-    const first = fitted.current === undefined;
-    fitted.current = { key: fitKey };
-    if (first && initialViewport !== undefined) {
+    const last = fitted.current;
+    if (last !== undefined && last.key === fitKey && last.panZoom === panZoom) {
+      return;
+    }
+    // A new instance for the same graph repeats what the last one did: React's StrictMode mounts
+    // React Flow twice in development builds (F5, the integration tests), and the viewport set on
+    // the first instance is gone.
+    const restored =
+      initialViewport !== undefined &&
+      (last === undefined || (last.key === fitKey && last.restored));
+    fitted.current = { key: fitKey, panZoom, restored };
+    if (restored) {
       void flow.setViewport(initialViewport);
     } else {
       void flow.fitView(FIT_VIEW_OPTIONS);
     }
-  }, [nodes, fitKey, flow, initialViewport]);
+  }, [nodes, fitKey, flow, initialViewport, panZoom]);
 
   useEffect(() => {
     if (viewportRequest !== undefined) {
@@ -512,6 +537,9 @@ export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>({
         boxOf={boxOf}
         reduceMotion={interaction.reduceMotion}
       />
+      {interaction.viewportShown === undefined ? null : (
+        <ViewportReporter onChange={interaction.viewportShown} />
+      )}
       <TabStop
         boxId={current}
         onlyVisible={onlyVisible}

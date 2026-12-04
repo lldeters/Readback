@@ -48,6 +48,11 @@ export interface GraphInteraction {
   readonly escape: () => void;
   /** The viewport after the user or the page moved it. */
   readonly viewportChanged: (viewport: Viewport) => void;
+  /**
+   * Test mode: the viewport the canvas shows, whenever it changes (also one that React Flow set
+   * itself, which viewportChanged does not hear of).
+   */
+  readonly viewportShown?: ((viewport: Viewport) => void) | undefined;
 }
 
 export const GraphInteractionContext = createContext<GraphInteraction | undefined>(undefined);

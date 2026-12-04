@@ -81,6 +81,50 @@ describe('the view state across hiding and showing the panel (P1-117)', () => {
     expect(second.host.ofType('viewState').at(-1)?.viewport).toEqual({ x: 40, y: -30, zoom: 0.75 });
   });
 
+  it('restores the viewport in StrictMode too, where React Flow mounts twice', async () => {
+    // Development builds (F5, the integration tests) render in StrictMode. In Chromium the pan and
+    // zoom instance that took the saved viewport was replaced at once and the viewport lost; jsdom
+    // replaces it before the canvas sets the viewport, so the Chromium check and viewState.test.ts
+    // (integration) cover that case.
+    const boot = bootData({ testMode: true });
+    const first = await renderLaidOut(anatomyDocument(), { boot, strict: true });
+    act(() => {
+      postFromHost({
+        type: 'test',
+        action: { kind: 'setViewport', viewport: { x: 40, y: -30, zoom: 0.75 } },
+      });
+    });
+    await waitFor(
+      () => {
+        const saved = first.host.state as { view?: { viewport?: unknown } };
+        expect(saved.view?.viewport).toEqual({ x: 40, y: -30, zoom: 0.75 });
+      },
+      { timeout: 4 * SAVE_INTERVAL_MS },
+    );
+    first.unmount();
+
+    const second = await renderLaidOut(anatomyDocument(), {
+      boot,
+      host: new FakeHost(first.host.state),
+      strict: true,
+    });
+    await waitFor(() => {
+      expect(transform(second.container)).toBe('translate(40px,-30px) scale(0.75)');
+    });
+    // The report names the viewport the canvas shows, not the saved copy.
+    expect(second.host.ofType('viewState').at(-1)?.viewport).toEqual({ x: 40, y: -30, zoom: 0.75 });
+    // A graph the page has no viewport for is fitted, in StrictMode too.
+    const other = anatomyDocument();
+    other.focus = other.nodes.find((node) => node.kind === 'class')?.id;
+    await nextLayout(second.host, () => {
+      postFromHost({ ...graphMessage(other), target: { root: '/work', nodeId: 'py:x.other' } });
+    });
+    await waitFor(() => {
+      expect(transform(second.container)).not.toBe('translate(40px,-30px) scale(0.75)');
+    });
+    expect(transform(second.container)).not.toBe('translate(0px,0px) scale(1)');
+  });
+
   it('keeps the viewport for a new analysis of the same target and fits a filtered graph', async () => {
     const boot = bootData({ testMode: true });
     const page = await renderLaidOut(anatomyDocument(), { boot });

@@ -6,6 +6,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -191,17 +192,29 @@ export function App({ host, boot, layout }: AppProps) {
     }
   });
 
-  // Test mode: the page reports its filters and viewport after it loaded and after each change.
+  // Test mode: the page reports its filters and the viewport its canvas shows after it loaded and
+  // after each change of either.
+  const shownViewport = useRef<Viewport | undefined>(undefined);
   useEffect(() => {
     if (!boot.testMode) {
       return undefined;
     }
     const report = (): void => {
-      reportViewState(layout.getViewState(), host);
+      reportViewState(layout.getViewState(), shownViewport.current, host);
     };
     report();
     return layout.subscribeViewState(report);
   }, [boot.testMode, layout, host]);
+  const viewportShown = useMemo(
+    () =>
+      boot.testMode
+        ? (viewport: Viewport) => {
+            shownViewport.current = viewport;
+            reportViewState(layout.getViewState(), viewport, host);
+          }
+        : undefined,
+    [boot.testMode, layout, host],
+  );
 
   // '/' and Ctrl+F (Cmd+F) focus the search; VS Code also sends Ctrl+F to the workbench, whose
   // keybinding answers with focusSearch, so focusing is idempotent.
@@ -314,6 +327,7 @@ export function App({ host, boot, layout }: AppProps) {
       open,
       escape: leaveFocusMode,
       viewportChanged,
+      viewportShown,
     }),
     [
       validSelected,
@@ -328,6 +342,7 @@ export function App({ host, boot, layout }: AppProps) {
       open,
       leaveFocusMode,
       viewportChanged,
+      viewportShown,
     ],
   );
 

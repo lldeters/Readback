@@ -55,6 +55,8 @@ export interface AppOptions {
   readonly starter?: StartLayoutWorker;
   /** The host, e.g. one with a saved state; a new FakeHost unless given. */
   readonly host?: FakeHost;
+  /** Renders in React's StrictMode, as bootstrap does: effects run twice in development. */
+  readonly strict?: boolean;
 }
 
 /** Renders the app with the layout pipeline that bootstrap assembles, on a fake worker. */
@@ -81,7 +83,9 @@ export function renderApp(options: AppOptions = {}) {
     afterNextPaint,
     longTasksSince: () => undefined,
   });
-  const view = render(<App host={host} boot={options.boot ?? bootData()} layout={layout} />);
+  const view = render(<App host={host} boot={options.boot ?? bootData()} layout={layout} />, {
+    reactStrictMode: options.strict === true,
+  });
   return {
     host,
     starter: starter as ReturnType<typeof fakeWorkerStarter>,
