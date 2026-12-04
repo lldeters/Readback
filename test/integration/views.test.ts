@@ -1,16 +1,17 @@
 // The views of the graph panel in the real webview (WP21, WP22): documents of the class anatomy,
-// the state matrix, the call graph and the control flow reach layoutDone in the real blob worker,
-// with no CSP violations and no page or React Flow errors while the page renders them. The
-// documents are the engine's snapshots of its fixtures, so the page gets what the engine really
-// returns. What the cards, rows, boxes, edges and labels show is checked by the webview's unit
-// tests (ClassCard, StateMatrix, MroPanel, ClassAnatomyView, CallGraphView, ControlFlowView);
+// the state matrix, the call graph, the control flow and the module graph reach layoutDone in the
+// real blob worker, with no CSP violations and no page or React Flow errors while the page renders
+// them; every view of the panel does so on the engine's fixture (WP22). The documents are the
+// engine's snapshots of its fixtures, so the page gets what the engine really returns. What the
+// cards, rows, boxes, edges and labels show is checked by the webview's unit tests (ClassCard,
+// StateMatrix, MroPanel, ClassAnatomyView, CallGraphView, ControlFlowView, ModuleGraphView);
 // showing the views through the engine (Hearback: Show Class Anatomy and the others) follows with
 // WP16's commands.
 import * as assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { GraphDocument, ViewKind } from '../../src/shared/generated/graph';
-import type { GraphPanelState } from '../../src/shared/webviewProtocol';
+import type { GraphPanelState, PanelView } from '../../src/shared/webviewProtocol';
 import { command, extension, waitFor } from './helpers';
 
 let documents = 0;
@@ -35,10 +36,12 @@ function snapshot(
   const document = JSON.parse(readFileSync(file, 'utf8')) as GraphDocument;
   documents += 1;
   const id = `py:views_test.f${String(documents)}_${String(Date.now())}`;
+  // A node of a kind the view draws anyway: a module in the module graph, else a function.
+  const kind = view === 'moduleGraph' ? 'module' : 'function';
   return {
     ...document,
     view,
-    nodes: [...document.nodes, { id, kind: 'function', label: id }],
+    nodes: [...document.nodes, { id, kind, label: id }],
   };
 }
 
@@ -156,6 +159,29 @@ suite('Graph views', function () {
     }
   });
 
+  test('lays out module graphs: packages, namespace packages, cycles and external packages', async () => {
+    for (const name of ['ws_modgraph', 'retrying_client']) {
+      assertCleanLayout(await show(snapshot(name, 'moduleGraph', 'test_module_graph')));
+    }
+  });
+
+  // WP22: every view of the panel reaches layoutDone on the fixture retrying_client.py (the
+  // control flow on its counterpart in cfg_cases.py, Gateway._request_with_retry) with zero CSP
+  // violations. The record type makes a new panel view fail to compile until it is added here.
+  test('lays out every view of the panel on the fixture without CSP violations', async () => {
+    const views: Readonly<Record<PanelView, GraphDocument>> = {
+      classAnatomy: snapshot('retrying_client'),
+      stateMatrix: snapshot('retrying_client', 'stateMatrix'),
+      callGraph: snapshot('retrying_client_get_both_2', 'callGraph', 'test_call_graph'),
+      controlFlow: snapshot('gateway-_request_with_retry', 'controlFlow', 'test_control_flow'),
+      moduleGraph: snapshot('retrying_client', 'moduleGraph', 'test_module_graph'),
+    };
+    for (const [view, document] of Object.entries(views)) {
+      assert.strictEqual(document.view, view);
+      assertCleanLayout(await show(document));
+    }
+  });
+
   test('draws change markers in the call graph and the control flow', async () => {
     const calls = snapshot('place_order_both_2', 'callGraph', 'test_call_graph');
     assertCleanLayout(
@@ -177,6 +203,22 @@ suite('Graph views', function () {
           'py:cfg_cases.classify@body/0': 'modified',
           'py:cfg_cases.classify@body/0/body/0': 'added',
           'e:flow:py:cfg_cases.classify@body/0->py:cfg_cases.classify@body/0/body/0': 'added',
+        }),
+      ),
+    );
+  });
+
+  test('draws change markers in the module graph, on the edges of a cycle too', async () => {
+    const modules = snapshot('ws_modgraph', 'moduleGraph', 'test_module_graph');
+    assertCleanLayout(
+      await show(
+        compared(modules, {
+          'py:shop.pricing': 'modified',
+          'py:shop.audit': 'added',
+          'py:requests': 'deleted',
+          'e:imports:py:shop.pricing->py:ujson': 'modified',
+          'e:imports:py:shop.audit->py:shop.orders': 'added',
+          'e:imports:py:app->py:requests': 'deleted',
         }),
       ),
     );
