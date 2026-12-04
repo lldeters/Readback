@@ -274,14 +274,16 @@ jobs:
       - name: Check that the VSIX is complete
         # The expected files come from the tree, not from a hand-kept list: every engine and
         # vendored file and every bundle, plus the manifest and its translations, the runtime l10n
-        # bundles, the license files, readme and changelog. vsce stores LICENSE as LICENSE.txt and
-        # the readme and changelog under lowercase names.
+        # bundles, the schema of rules files that the manifest's jsonValidation references, the
+        # license files, readme and changelog. vsce stores LICENSE as LICENSE.txt and the readme
+        # and changelog under lowercase names.
         run: |
           {
             find engine/run_engine.py engine/hearback_engine engine/vendor -type f \
               ! -path '*/__pycache__/*' ! -name '*.py[co]'
             find dist -type f ! -name '*.map'
             printf '%s\n' package.json package.nls*.json l10n/bundle.l10n.*.json \
+              shared/side-effect-rules.schema.json \
               THIRD_PARTY_NOTICES.md LICENSE.txt readme.md changelog.md
           } | sort > vsix-expected.txt
           while IFS= read -r file; do
