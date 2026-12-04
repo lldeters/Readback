@@ -4,7 +4,7 @@
 import { fireEvent, render, waitFor } from '@testing-library/react';
 import type { Edge, Node } from '@xyflow/react';
 import { describe, expect, it } from 'vitest';
-import { GraphCanvas } from '../src/components/GraphCanvas';
+import { GraphCanvas, RENDER_VISIBLE_ONLY_ABOVE } from '../src/components/GraphCanvas';
 
 const NODES: Node[] = [
   {
@@ -53,5 +53,39 @@ describe('GraphCanvas', () => {
     const after = [...container.querySelectorAll<HTMLElement>('.react-flow__node')];
     expect(after[1]?.classList.contains('selected')).toBe(true);
     expect(after.map((node) => node.tabIndex)).toEqual([-1, 0]);
+  });
+
+  it('keeps a large graph in the tab order while its box in the tab order is out of view (P1-115)', async () => {
+    // A long row of boxes: fitted at the lowest zoom, only the middle is in the view, so React
+    // Flow renders neither the first box (the one in the tab order) nor the last.
+    const count = RENDER_VISIBLE_ONLY_ABOVE + 1;
+    const nodes: Node[] = Array.from({ length: count }, (_, index) => ({
+      id: `n${String(index)}`,
+      position: { x: index * 400, y: 0 },
+      width: 80,
+      height: 30,
+      measured: { width: 80, height: 30 },
+      data: { label: `n${String(index)}` },
+    }));
+    const { container } = render(
+      <GraphCanvas colorMode="dark" onFlowError={() => undefined} nodes={nodes} edges={[]} />,
+    );
+    const rendered = () =>
+      [...container.querySelectorAll<HTMLElement>('.react-flow__node')].map(
+        (node) => node.dataset.id,
+      );
+    await waitFor(() => {
+      expect(rendered().length).toBeLessThan(count);
+    });
+    expect(rendered()).not.toContain('n0');
+    // The stand-in is the canvas's one tab stop, and it hands the focus on to the first box.
+    const stop = container.querySelector<HTMLElement>('.graph-canvas__tab-stop');
+    expect(stop?.tabIndex).toBe(0);
+    expect(stop?.getAttribute('aria-label')).toBe('Graph canvas');
+    stop?.focus();
+    await waitFor(() => {
+      expect((document.activeElement as HTMLElement | null)?.dataset.id).toBe('n0');
+    });
+    expect(container.querySelector('.graph-canvas__tab-stop')).toBeNull();
   });
 });

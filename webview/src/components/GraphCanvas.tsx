@@ -6,13 +6,15 @@
 // details pane lists them as buttons. A new graph is fitted into the view, the first one of a page
 // takes the viewport the page saved instead, and a graph laid out again with the same view state
 // (a new analysis of the same target) keeps the viewport. Above 300 boxes only the visible part is
-// rendered.
+// rendered; while the box in the tab order is outside the view, a stand-in keeps the graph in the
+// tab order and moves the focus to that box.
 import * as l10n from '@vscode/l10n';
 import {
   Background,
   Controls,
   ReactFlow,
   useReactFlow,
+  useStore,
   useStoreApi,
   type AriaLabelConfig,
   type Edge,
@@ -22,6 +24,7 @@ import {
   type NodeMouseHandler,
   type NodeTypes,
   type OnMoveEnd,
+  type ReactFlowState,
 } from '@xyflow/react';
 import {
   useCallback,
@@ -259,6 +262,67 @@ function ViewportKeeper({
   return null;
 }
 
+/**
+ * Whether React Flow renders the box: with onlyRenderVisibleElements only the boxes that overlap
+ * the viewport, and those it has not measured yet (getNodesInside() of @xyflow/system).
+ */
+function rendersBox(state: ReactFlowState, boxId: string, onlyVisible: boolean): boolean {
+  if (!onlyVisible) {
+    return true;
+  }
+  const node = state.nodeLookup.get(boxId);
+  if (node === undefined) {
+    return false;
+  }
+  if (node.internals.handleBounds === undefined) {
+    return true;
+  }
+  const [tx, ty, zoom] = state.transform;
+  const width = node.measured.width ?? node.width ?? node.initialWidth ?? 0;
+  const height = node.measured.height ?? node.height ?? node.initialHeight ?? 0;
+  const { x, y } = node.internals.positionAbsolute;
+  const left = -tx / zoom;
+  const top = -ty / zoom;
+  const overlapX = Math.min(left + state.width / zoom, x + width) - Math.max(left, x);
+  const overlapY = Math.min(top + state.height / zoom, y + height) - Math.max(top, y);
+  return overlapX > 0 && overlapY > 0;
+}
+
+interface TabStopProps {
+  /** The box in the tab order (the roving tabindex). */
+  readonly boxId: string | undefined;
+  readonly onlyVisible: boolean;
+  readonly label: string;
+  /** Moves the keyboard focus to the box, centering it first. */
+  readonly onEnter: () => void;
+}
+
+/**
+ * Keeps the graph in the tab order while the box in the tab order is not rendered (above
+ * RENDER_VISIBLE_ONLY_ABOVE boxes, outside the viewport): a stand-in that Tab reaches, which hands
+ * the focus on to that box once the canvas has moved it into view (P1-115).
+ */
+function TabStop({ boxId, onlyVisible, label, onEnter }: TabStopProps) {
+  const rendered = useStore(
+    useCallback(
+      (state: ReactFlowState) => boxId === undefined || rendersBox(state, boxId, onlyVisible),
+      [boxId, onlyVisible],
+    ),
+  );
+  if (rendered) {
+    return null;
+  }
+  return (
+    <div
+      className="graph-canvas__tab-stop visually-hidden"
+      tabIndex={0}
+      role="group"
+      aria-label={label}
+      onFocus={onEnter}
+    />
+  );
+}
+
 /** The interaction of a canvas rendered without the page (tests): its own selection only. */
 function useOwnInteraction(): GraphInteraction {
   const [selected, setSelected] = useState<string | undefined>();
@@ -373,6 +437,12 @@ export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>({
     [selected, boxOf],
   );
   const onKeyDown = useKeyboardModel({ boxes, selectedIn, moveTo, select, open, escape });
+  const enterGraph = useCallback(() => {
+    if (current !== undefined) {
+      moveTo(selectedIn(current) ?? current);
+    }
+  }, [current, selectedIn, moveTo]);
+  const onlyVisible = source.length > RENDER_VISIBLE_ONLY_ABOVE;
 
   const handleNodeClick = useCallback<NodeMouseHandler<N>>(
     (event, node) => {
@@ -428,7 +498,7 @@ export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>({
       panActivationKeyCode={null}
       deleteKeyCode={null}
       zoomOnDoubleClick={false}
-      onlyRenderVisibleElements={source.length > RENDER_VISIBLE_ONLY_ABOVE}
+      onlyRenderVisibleElements={onlyVisible}
       aria-label={l10n.t('Graph canvas')}
       ariaLabelConfig={ariaLabels}
       onError={handleError}
@@ -441,6 +511,12 @@ export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>({
         viewportRequest={interaction.viewportRequest}
         boxOf={boxOf}
         reduceMotion={interaction.reduceMotion}
+      />
+      <TabStop
+        boxId={current}
+        onlyVisible={onlyVisible}
+        label={l10n.t('Graph canvas')}
+        onEnter={enterGraph}
       />
       <div id={hintId} className="visually-hidden">
         {ariaLabels['node.a11yDescription.default']}
