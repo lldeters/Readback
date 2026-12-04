@@ -6,8 +6,8 @@
 // a code or argument the schema renames or adds fails the typecheck, and
 // test/repo/l10nCodes.test.ts checks the placeholders and the German bundle. The host shortens
 // the values in base-unavailable's args before it sends them (one line, 80 characters), so they
-// are shown as they come. Every value is checked against the schema (localized.ts): args that do
-// not fit show the English message.
+// are shown as they come. Every value is checked against the schema (src/shared/localized.ts):
+// args that do not fit show the English message.
 import * as l10n from '@vscode/l10n';
 import type {
   BaseUnavailableArgs,
@@ -20,7 +20,14 @@ import type {
   RulesFileInvalidReason,
   UnreadableReason,
 } from '../../../src/shared/generated/graph';
-import { entryOf, localized, numberArg, stringArg, stringsArg, type Texts } from './localized';
+import {
+  entryOf,
+  localized,
+  numberArg,
+  stringArg,
+  stringsArg,
+  type Texts,
+} from '../../../src/shared/localized';
 
 /** The syntax features of newer-syntax; the names keep Python's keywords and the PEP numbers. */
 const NEWER_SYNTAX_FEATURES: Readonly<Record<NewerSyntaxFeature, () => string>> = {

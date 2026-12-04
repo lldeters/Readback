@@ -5,7 +5,7 @@ import * as l10n from '@vscode/l10n';
 import type { UnresolvedArgsByCode } from '../../../src/shared/generated/graph';
 import type { NodeOfKind } from '../graph/documentIndex';
 import { propsOf } from '../graph/documentIndex';
-import { localized, stringArg, type Texts } from './localized';
+import { localized, stringArg, type Texts } from '../../../src/shared/localized';
 
 const UNRESOLVED_REASONS: Texts<UnresolvedArgsByCode> = {
   'dynamic-call': ({ function: lookup }) =>

@@ -243,6 +243,80 @@ describe('diagnosticText', () => {
       'Fallback.',
     );
   });
+
+  it('falls back to the English message for keys of Object.prototype', () => {
+    const fallback = (code: string, args: unknown): string =>
+      diagnosticText({ code: code as DiagnosticCode, args: args as never, message: 'English' });
+    // As codes: Object.prototype's functions would return "[object Object]" or a boolean.
+    for (const code of ['toString', 'constructor', 'hasOwnProperty', '__proto__']) {
+      expect(fallback(code, {}), code).toBe('English');
+    }
+    // As keys of the nested tables.
+    for (const key of ['toString', 'constructor', '__proto__', 'valueOf']) {
+      expect(fallback('file-unreadable', { reason: key }), key).toBe('English');
+      expect(fallback('git-unavailable', { reason: key }), key).toBe('English');
+      expect(fallback('base-unavailable', { reason: key }), key).toBe('English');
+      expect(fallback('import-cycle', { kind: key, count: 2, modules: 'a → b → a' }), key).toBe(
+        'English',
+      );
+      const versions = { requiredVersion: '3.12', runningVersion: '3.10.20' };
+      expect(fallback('newer-syntax', { feature: key, ...versions }), key).toBe('English');
+      expect(fallback('rules-file-invalid', { path: '/r.json', detail: 'Bad.', reason: key })).toBe(
+        'English',
+      );
+    }
+    for (const reasonCode of ['toString', 'constructor', '__proto__']) {
+      expect(
+        unresolvedReasonText({ reasonCode: reasonCode as UnresolvedReasonCode }, 'English reason'),
+      ).toBe('English reason');
+    }
+  });
+
+  it('falls back to the English message for missing or mistyped placeholder values', () => {
+    const fallback = (code: string, args: unknown): string =>
+      diagnosticText({ code: code as DiagnosticCode, args: args as never, message: 'English' });
+    expect(fallback('syntax-error', {})).toBe('English');
+    expect(fallback('syntax-error', undefined)).toBe('English');
+    expect(fallback('syntax-error', null)).toBe('English');
+    expect(fallback('self-unused', { method: { name: 'get' } })).toBe('English');
+    expect(fallback('graph-truncated', { limit: '3000' })).toBe('English');
+    expect(fallback('file-too-large', { size: Number.NaN, limit: 1_048_576 })).toBe('English');
+    expect(fallback('import-cycle', { kind: 'hard', count: 2 })).toBe('English');
+    expect(fallback('rules-file-invalid', { path: '/r.json', rule: 2 })).toBe('English');
+    expect(fallback('rules-file-invalid', { path: '/r.json', detail: 'Bad.', rule: '2' })).toBe(
+      'English',
+    );
+    expect(fallback('base-unavailable', { reason: 'noMainBranch', candidates: [1] })).toBe(
+      'English',
+    );
+    expect(fallback('base-unavailable', { reason: 'invalidMainBranch', value: 7 })).toBe('English');
+    expect(fallback('files-capped', { root: '/ws', limit: 5000 })).toBe('English');
+    expect(fallback('symbol-not-found', { symbol: 42 })).toBe('English');
+    // Optional args may be left out.
+    expectLocalized(fallback('symbol-not-found', {}));
+    expectLocalized(fallback('rules-file-invalid', { path: '/r.json', detail: 'Bad.' }));
+    // Missing or mistyped args of unresolved reasons: the English reason, never a placeholder.
+    expect(unresolvedReasonText({ reasonCode: 'dynamic-call' }, 'English reason')).toBe(
+      'English reason',
+    );
+    expect(
+      unresolvedReasonText({ reasonCode: 'dynamic-call', args: { function: 7 } }, 'English reason'),
+    ).toBe('English reason');
+    expect(
+      unresolvedReasonText(
+        { reasonCode: 'undefined-name', args: { name: 'x', module: null } },
+        'English reason',
+      ),
+    ).toBe('English reason');
+  });
+
+  it('shows a reason or feature that its table lacks as it is', () => {
+    expect(newerSyntaxFeatureText('toString' as NewerSyntaxFeature)).toBe('toString');
+    expect(unreadableReasonText('constructor' as UnreadableReason)).toBe('constructor');
+    expect(gitUnavailableReasonText('__proto__' as GitUnavailableReason)).toBe('__proto__');
+    expect(rulesFileInvalidReasonText('valueOf' as RulesFileInvalidReason)).toBe('valueOf');
+    expect(() => baseUnavailableText({ reason: 'toString' } as never)).toThrow(TypeError);
+  });
 });
 
 describe('rulesFileProblemText', () => {

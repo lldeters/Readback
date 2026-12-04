@@ -2,7 +2,10 @@
 // notifications on the host: the engine's codes and the host's own (git-unavailable,
 // base-unavailable and files-capped). The webview keeps its own tables (@vscode/l10n). Every table
 // is typed by the schema's mappings, so a code or argument that the schema renames or adds fails
-// the typecheck; test/repo/l10nCodes.test.ts checks the placeholders and the German bundle.
+// the typecheck; test/repo/l10nCodes.test.ts checks the placeholders and the German bundle. The
+// args come from the engine unchecked, so every text function checks each value it shows and
+// looks up nested tables by their own keys only (src/shared/localized.ts): args that do not fit
+// show the English message, never "[object Object]", a placeholder or a value of another type.
 import * as vscode from 'vscode';
 import type { RulesFileProblem, RulesFileProblemReason } from '../engine/analysis/rulesFile';
 import type {
@@ -18,10 +21,14 @@ import type {
   UnresolvedArgsByCode,
   UnresolvedProps,
 } from '../shared/generated/graph';
-
-type Texts<ArgsByCode> = {
-  readonly [Code in keyof ArgsByCode]: (args: ArgsByCode[Code]) => string;
-};
+import {
+  entryOf,
+  localized,
+  numberArg,
+  stringArg,
+  stringsArg,
+  type Texts,
+} from '../shared/localized';
 
 /** The syntax features of newer-syntax; the names keep Python's keywords and the PEP numbers. */
 const NEWER_SYNTAX_FEATURES: Readonly<Record<NewerSyntaxFeature, () => string>> = {
@@ -89,14 +96,6 @@ const RULES_FILE_INVALID_REASONS: Readonly<Record<RulesFileInvalidReason, () => 
   unknownRule: () => vscode.l10n.t('Its disable list names an id that no built-in rule has.'),
 };
 
-/** A value that the schema requires for the args' reason; without it the English text is shown. */
-function present<Value>(value: Value | undefined, name: string): Value {
-  if (value === undefined) {
-    throw new TypeError(`${name} is missing`);
-  }
-  return value;
-}
-
 /**
  * Why a repository gives no diff base: the whole text of base-unavailable, which the Changes tree
  * and the banners show too (src/changes/changeText.ts). The args' values are already shortened.
@@ -108,17 +107,17 @@ const BASE_UNAVAILABLE_REASONS: Readonly<
   invalidMainBranch: ({ value }) =>
     vscode.l10n.t(
       'Changes are not shown: "{value}" is not a valid branch name (hearback.diff.mainBranch).',
-      { value: present(value, 'value') },
+      { value: stringArg(value, 'value') },
     ),
   mainBranchNotFound: ({ mainBranch }) =>
     vscode.l10n.t(
       'Changes are not shown: the main branch "{mainBranch}" was not found or has no history in common with HEAD (hearback.diff.mainBranch).',
-      { mainBranch: present(mainBranch, 'mainBranch') },
+      { mainBranch: stringArg(mainBranch, 'mainBranch') },
     ),
   noMainBranch: ({ candidates }) =>
     vscode.l10n.t(
       'Changes are not shown: none of {candidates} has a history in common with HEAD. Set hearback.diff.mainBranch.',
-      { candidates: present(candidates, 'candidates').join(', ') },
+      { candidates: stringsArg(candidates, 'candidates').join(', ') },
     ),
 };
 
@@ -126,91 +125,108 @@ const IMPORT_CYCLES: Readonly<
   Record<CycleKind, (args: DiagnosticArgsByCode['import-cycle']) => string>
 > = {
   hard: ({ count, modules }) =>
-    vscode.l10n.t('Import cycle of {count} modules: {modules}', { count, modules }),
+    vscode.l10n.t('Import cycle of {count} modules: {modules}', {
+      count: numberArg(count, 'count'),
+      modules: stringArg(modules, 'modules'),
+    }),
   soft: ({ count, modules }) =>
     vscode.l10n.t(
       'Import cycle of {count} modules through deferred or type-only imports: {modules}',
-      {
-        count,
-        modules,
-      },
+      { count: numberArg(count, 'count'), modules: stringArg(modules, 'modules') },
     ),
 };
 
 const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
-  'syntax-error': ({ detail }) => vscode.l10n.t('Syntax error: {detail}', { detail }),
+  'syntax-error': ({ detail }) =>
+    vscode.l10n.t('Syntax error: {detail}', { detail: stringArg(detail, 'detail') }),
   'newer-syntax': ({ feature, requiredVersion, runningVersion }) =>
     vscode.l10n.t(
       'This file uses {feature}, which needs Python {requiredVersion}; the engine runs Python {runningVersion}.',
-      { feature: NEWER_SYNTAX_FEATURES[feature](), requiredVersion, runningVersion },
+      {
+        feature: entryOf(NEWER_SYNTAX_FEATURES, feature, 'feature')(),
+        requiredVersion: stringArg(requiredVersion, 'requiredVersion'),
+        runningVersion: stringArg(runningVersion, 'runningVersion'),
+      },
     ),
   'base-syntax-error': ({ detail }) =>
     vscode.l10n.t('The base version has a syntax error, so its changes cannot be shown: {detail}', {
-      detail,
+      detail: stringArg(detail, 'detail'),
     }),
-  'self-unused': ({ method }) => vscode.l10n.t('{method} does not use self.', { method }),
+  'self-unused': ({ method }) =>
+    vscode.l10n.t('{method} does not use self.', { method: stringArg(method, 'method') }),
   'attribute-outside-init': ({ attribute, method }) =>
     vscode.l10n.t(
       'The instance attribute {attribute} is first assigned in {method}, outside the initializer.',
-      { attribute, method },
+      { attribute: stringArg(attribute, 'attribute'), method: stringArg(method, 'method') },
     ),
   'mro-conflict': ({ className }) =>
     vscode.l10n.t('The bases of {className} allow no consistent method resolution order.', {
-      className,
+      className: stringArg(className, 'className'),
     }),
   'duplicate-definition': ({ name }) =>
-    vscode.l10n.t('{name} is defined more than once in the same scope.', { name }),
-  'import-cycle': (args) => IMPORT_CYCLES[args.kind](args),
+    vscode.l10n.t('{name} is defined more than once in the same scope.', {
+      name: stringArg(name, 'name'),
+    }),
+  'import-cycle': (args) => entryOf(IMPORT_CYCLES, args.kind, 'kind')(args),
   'rules-file-invalid': ({ path, detail: english, reason, rule }) => {
     // The engine's reasons are localized here; the host's own problems come with a localized
     // detail and no reason.
-    const detail = reason === undefined ? english : RULES_FILE_INVALID_REASONS[reason]();
+    const detail =
+      reason === undefined
+        ? stringArg(english, 'detail')
+        : entryOf(RULES_FILE_INVALID_REASONS, reason, 'reason')();
     return rule === undefined
       ? vscode.l10n.t(
           'The side-effect rules file {path} cannot be used: {detail} The built-in rules still apply.',
-          { path, detail },
+          { path: stringArg(path, 'path'), detail },
         )
       : vscode.l10n.t(
           'Rule {rule} of the side-effect rules file {path} is invalid: {detail} The built-in rules still apply.',
-          { rule, path, detail },
+          { rule: numberArg(rule, 'rule'), path: stringArg(path, 'path'), detail },
         );
   },
   'graph-truncated': ({ limit }) =>
-    vscode.l10n.t('The graph was cut off at {limit} nodes.', { limit }),
+    vscode.l10n.t('The graph was cut off at {limit} nodes.', { limit: numberArg(limit, 'limit') }),
   'file-too-large': ({ size, limit }) =>
     vscode.l10n.t(
       'The file has {size} bytes, more than the limit of {limit} bytes, and was skipped.',
-      {
-        size,
-        limit,
-      },
+      { size: numberArg(size, 'size'), limit: numberArg(limit, 'limit') },
     ),
   'file-unreadable': ({ reason }) =>
     vscode.l10n.t('The file could not be read: {reason}.', {
-      reason: UNREADABLE_REASONS[reason](),
+      reason: entryOf(UNREADABLE_REASONS, reason, 'reason')(),
     }),
   'symbol-not-found': ({ symbol }) =>
     symbol === undefined
       ? vscode.l10n.t('There is no suitable class or function at this position.')
-      : vscode.l10n.t('The symbol {symbol} was not found.', { symbol }),
+      : vscode.l10n.t('The symbol {symbol} was not found.', {
+          symbol: stringArg(symbol, 'symbol'),
+        }),
   'jedi-unavailable': ({ detail }) =>
-    vscode.l10n.t('Jedi failed, so the call graph is built without it: {detail}', { detail }),
+    vscode.l10n.t('Jedi failed, so the call graph is built without it: {detail}', {
+      detail: stringArg(detail, 'detail'),
+    }),
   'jedi-budget-exceeded': ({ budgetMs, skipped }) =>
     vscode.l10n.t(
       "Jedi's time budget of {budgetMs} ms ran out; {skipped} call sites stay unresolved.",
-      { budgetMs, skipped },
+      { budgetMs: numberArg(budgetMs, 'budgetMs'), skipped: numberArg(skipped, 'skipped') },
     ),
   'changes-partial': ({ files }) =>
     // The files are changed files whose base was left out, or files of a nested repository
     // without a base, whose status is unknown.
-    vscode.l10n.t('Change information is missing for {files} files.', { files }),
+    vscode.l10n.t('Change information is missing for {files} files.', {
+      files: numberArg(files, 'files'),
+    }),
   'git-unavailable': ({ reason }) =>
     vscode.l10n.t('Change detection is unavailable: {reason}.', {
-      reason: GIT_UNAVAILABLE_REASONS[reason](),
+      reason: entryOf(GIT_UNAVAILABLE_REASONS, reason, 'reason')(),
     }),
-  'base-unavailable': (args) => BASE_UNAVAILABLE_REASONS[args.reason](args),
-  'files-capped': ({ root, limit, total, searchLimited }) => {
-    if (searchLimited !== true) {
+  'base-unavailable': (args) => entryOf(BASE_UNAVAILABLE_REASONS, args.reason, 'reason')(args),
+  'files-capped': (args) => {
+    const root = stringArg(args.root, 'root');
+    const limit = numberArg(args.limit, 'limit');
+    const total = numberArg(args.total, 'total');
+    if (args.searchLimited !== true) {
       return vscode.l10n.t(
         'Only the first {limit} of the {total} Python files in {root} are analyzed.',
         { limit, total, root },
@@ -232,67 +248,66 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
 
 const UNRESOLVED_REASONS: Texts<UnresolvedArgsByCode> = {
   'dynamic-call': ({ function: lookup }) =>
-    vscode.l10n.t('The target is looked up at run time with {function}.', { function: lookup }),
+    vscode.l10n.t('The target is looked up at run time with {function}.', {
+      function: stringArg(lookup, 'function'),
+    }),
   'subscript-call': () => vscode.l10n.t('The target is the result of a subscript.'),
   'local-value': ({ name }) =>
     vscode.l10n.t('The target is the local value {name}, which is only known at run time.', {
-      name,
+      name: stringArg(name, 'name'),
     }),
   'unknown-receiver-type': ({ receiver, method }) =>
     vscode.l10n.t('The type of {receiver} is unknown, so {method}() cannot be resolved.', {
-      receiver,
-      method,
+      receiver: stringArg(receiver, 'receiver'),
+      method: stringArg(method, 'method'),
     }),
   'type-resolution-off': ({ receiver, method }) =>
     vscode.l10n.t(
       '{receiver}.{method}() needs type-aware resolution, which is turned off (hearback.engine.useJedi).',
-      { receiver, method },
+      { receiver: stringArg(receiver, 'receiver'), method: stringArg(method, 'method') },
     ),
   'type-resolution-skipped': ({ receiver, method }) =>
     vscode.l10n.t('Type-aware resolution did not examine {receiver}.{method}().', {
-      receiver,
-      method,
+      receiver: stringArg(receiver, 'receiver'),
+      method: stringArg(method, 'method'),
     }),
   'external-base': ({ base, name }) =>
     vscode.l10n.t('The lookup of {name} reached the base class {base} outside the workspace.', {
-      base,
-      name,
+      base: stringArg(base, 'base'),
+      name: stringArg(name, 'name'),
     }),
   'never-assigned': ({ attribute }) =>
     vscode.l10n.t('The attribute {attribute} is never assigned in the class hierarchy.', {
-      attribute,
+      attribute: stringArg(attribute, 'attribute'),
     }),
   'undefined-name': ({ name, module }) =>
     module === undefined
-      ? vscode.l10n.t('No scope, import or builtin defines {name}.', { name })
-      : vscode.l10n.t('The module {module} does not define {name}.', { module, name }),
+      ? vscode.l10n.t('No scope, import or builtin defines {name}.', {
+          name: stringArg(name, 'name'),
+        })
+      : vscode.l10n.t('The module {module} does not define {name}.', {
+          module: stringArg(module, 'module'),
+          name: stringArg(name, 'name'),
+        }),
   'computed-import': () => vscode.l10n.t('The module name is computed at run time.'),
   'module-not-found': ({ module }) =>
-    vscode.l10n.t('No workspace file provides the module {module}.', { module }),
+    vscode.l10n.t('No workspace file provides the module {module}.', {
+      module: stringArg(module, 'module'),
+    }),
   'module-unavailable': ({ module, name }) =>
     vscode.l10n.t(
       'The module {module} could not be read or parsed, so {name} cannot be resolved.',
-      { module, name },
+      { module: stringArg(module, 'module'), name: stringArg(name, 'name') },
     ),
   'computed-class': () => vscode.l10n.t('The class depends on a value computed at run time.'),
 };
 
-function localized<ArgsByCode>(
-  table: Texts<ArgsByCode>,
-  code: keyof ArgsByCode,
-  args: unknown,
-  fallback: string,
+/** The text of a key of a nested table, in the display language; the key for a key it lacks. */
+function entryText<Key extends string>(
+  table: Readonly<Record<Key, () => string>>,
+  key: Key,
 ): string {
-  const text = table[code] as ((args: unknown) => string) | undefined;
-  if (text === undefined) {
-    return fallback;
-  }
-  try {
-    return text(args ?? {});
-  } catch {
-    // Args that do not match the schema; the engine's English text still says what happened.
-    return fallback;
-  }
+  return Object.hasOwn(table, key) ? table[key]() : key;
 }
 
 /** The diagnostic in the display language; the English message when its args are unusable. */
@@ -308,29 +323,33 @@ export function unresolvedReasonText(
   return localized(UNRESOLVED_REASONS, props.reasonCode, props.args, fallback);
 }
 
+/** The name of a syntax feature of newer-syntax, in the display language; else the feature. */
 export function newerSyntaxFeatureText(feature: NewerSyntaxFeature): string {
-  return NEWER_SYNTAX_FEATURES[feature]();
+  return entryText(NEWER_SYNTAX_FEATURES, feature);
 }
 
+/** Why a file could not be read, in the display language; else the reason. */
 export function unreadableReasonText(reason: UnreadableReason): string {
-  return UNREADABLE_REASONS[reason]();
+  return entryText(UNREADABLE_REASONS, reason);
 }
 
+/** Why Git gives no diff base, in the display language; else the reason. */
 export function gitUnavailableReasonText(reason: GitUnavailableReason): string {
-  return GIT_UNAVAILABLE_REASONS[reason]();
+  return entryText(GIT_UNAVAILABLE_REASONS, reason);
 }
 
 /**
  * Why a repository gives no diff base, in the display language: the text of base-unavailable.
- * Throws for args without the value of their reason, where diagnosticText() shows the message.
+ * Throws for an unknown reason and for args without the value of their reason, where
+ * diagnosticText() shows the message.
  */
 export function baseUnavailableText(args: BaseUnavailableArgs): string {
-  return BASE_UNAVAILABLE_REASONS[args.reason](args);
+  return entryOf(BASE_UNAVAILABLE_REASONS, args.reason, 'reason')(args);
 }
 
-/** Why the engine rejected the rules file's contents, in the display language. */
+/** Why the engine rejected the rules file's contents, in the display language; else the reason. */
 export function rulesFileInvalidReasonText(reason: RulesFileInvalidReason): string {
-  return RULES_FILE_INVALID_REASONS[reason]();
+  return entryText(RULES_FILE_INVALID_REASONS, reason);
 }
 
 /** The detail of a rules-file problem the host found, in the display language. */

@@ -1,9 +1,11 @@
-// Shared helpers of the webview's code tables (diagnostics.ts, unresolvedReasons.ts): each table
-// maps every code of a schema enum to a function of the code's args that returns the text in the
+// Helpers of the code tables of host and webview (src/views/diagnosticText.ts with vscode.l10n,
+// webview/src/l10n/diagnostics.ts and unresolvedReasons.ts with @vscode/l10n): each table maps
+// every code of a schema enum to a function of the code's args that returns the text in the
 // display language, and falls back to the engine's English text when the args do not fit. The
-// args arrive unchecked (the host passes engine output on), so every text function checks each
-// value it shows with the helpers below; a value that does not match the schema throws, and the
-// English text is shown instead of a text with a gap, a placeholder or "[object Object]".
+// args arrive unchecked (engine output, which the host also passes on to the webview), so every
+// text function checks each value it shows with the helpers below; a value that does not match
+// the schema throws, and the English text is shown instead of a text with a gap, a placeholder or
+// "[object Object]". The module imports neither vscode nor @vscode/l10n.
 
 /** One text function per code, typed by a mapping such as DiagnosticArgsByCode. */
 export type Texts<ArgsByCode> = {
