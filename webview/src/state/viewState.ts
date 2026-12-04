@@ -16,7 +16,7 @@ import type { HostApi } from '../hostApi';
 /** setState is called at most this often. */
 export const SAVE_INTERVAL_MS = 500;
 
-/** A pending save waits at most this long for the page to become idle. */
+/** A pending save of a new layout waits at most this long for the page to become idle. */
 export const SAVE_IDLE_TIMEOUT_MS = 1000;
 
 /** Upper bound of the serialized layout cache, in UTF-16 code units (512 KB of ASCII JSON). */
@@ -171,10 +171,14 @@ export const browserSaveScheduler: SaveScheduler = {
 };
 
 /**
- * Holds the view state and the layout cache of one page and saves them through the host API:
- * at most every SAVE_INTERVAL_MS and when the page is idle. The page serializes the cache only
- * when a layout is added and passes the unchanged string with every other save; VS Code's
- * setState still stringifies the whole state, that string included (ADR 018).
+ * Holds the view state and the layout cache of one page and saves them through the host API, at
+ * most every SAVE_INTERVAL_MS: a change of the view state (what the user chose) as soon as the
+ * interval allows, a new layout when the page is idle as well. The save that the page attempts
+ * when it is hidden does not reach VS Code 1.149, so a choice must not wait for idle time, which
+ * a webview may grant only at the idle timeout. The page serializes the cache only when a layout
+ * is added and passes the unchanged string with every other save; VS Code's setState still
+ * stringifies the whole state, that string included, 1.1 to 3.2 ms for 173,000 to 520,000
+ * characters in VS Code 1.149 (ADR 018).
  */
 export class ViewStateStore {
   private current: ViewState;
@@ -183,6 +187,8 @@ export class ViewStateStore {
   private dirty = false;
   private lastSaveAt = Number.NEGATIVE_INFINITY;
   private cancelPending: (() => void) | undefined;
+  /** Whether the pending save waits for the interval only, not for idle time. */
+  private pendingPrompt = false;
 
   constructor(
     private readonly host: Pick<HostApi, 'getState' | 'setState'>,
@@ -215,10 +221,10 @@ export class ViewStateStore {
     });
   }
 
-  /** Changes part of the view state and schedules a save. */
+  /** Changes part of the view state and schedules a save as soon as the interval allows. */
   update(change: Partial<ViewState>): ViewState {
     this.current = sanitizeViewState({ ...this.current, ...change });
-    this.markDirty();
+    this.markDirty(true);
     return this.current;
   }
 
@@ -248,7 +254,7 @@ export class ViewStateStore {
     }
     this.entries = serialized.entries;
     this.serializedLayouts = serialized.text;
-    this.markDirty();
+    this.markDirty(false);
   }
 
   /** Saves now if anything changed, for example when the page is about to be hidden. */
@@ -266,12 +272,23 @@ export class ViewStateStore {
     this.cancelPending = undefined;
   }
 
-  private markDirty(): void {
+  /** Schedules a save; a prompt one waits for the interval only, the others for idle time too. */
+  private markDirty(prompt: boolean): void {
     this.dirty = true;
-    if (this.cancelPending !== undefined) {
+    if (this.cancelPending !== undefined && (this.pendingPrompt || !prompt)) {
       return;
     }
+    // A choice of the user does not wait for the idle time a pending layout save waits for.
+    this.cancelPending?.();
+    this.pendingPrompt = prompt;
     const wait = Math.max(0, this.lastSaveAt + SAVE_INTERVAL_MS - this.scheduler.now());
+    if (prompt) {
+      this.cancelPending = this.scheduler.delay(() => {
+        this.cancelPending = undefined;
+        this.save();
+      }, wait);
+      return;
+    }
     let cancelIdle: (() => void) | undefined;
     const cancelDelay = this.scheduler.delay(() => {
       cancelIdle = this.scheduler.whenIdle(() => {

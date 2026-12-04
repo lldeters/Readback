@@ -104,11 +104,11 @@ suite('View state', function () {
       (state) => sameViewport(state.viewport, viewport),
       'the page to report the viewport',
     );
-    // The page saves at most every 500 ms (SAVE_INTERVAL_MS), when idle or at the latest 1 s later
-    // (SAVE_IDLE_TIMEOUT_MS), so up to 1.5 s after a change; a webview may run idle callbacks only
-    // at their timeout. The test does not rely on the save when the page is hidden and waits twice
-    // that long (waiting 1.5 s failed once in about ten runs).
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+    // The page saves a change of the view state at most every 500 ms (SAVE_INTERVAL_MS), without
+    // waiting for idle time, so at most 500 ms after the change. The save the page attempts when
+    // it is hidden does not reach VS Code 1.149, so the test waits twice the interval and then
+    // hides the panel: a save that waited for idle time (up to 1.5 s) would fail it.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
 
     // An editor in front of the panel hides it; VS Code destroys its page.
     const group = vscode.window.tabGroups.all.find((candidate) => candidate.tabs.some(isGraphTab));
