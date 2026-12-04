@@ -460,6 +460,71 @@ reported to the owner for confirmation:
   them, and a cap of about 2,500 nodes would keep them within the limit; the cap stays at the
   owner's 3,000 until the owner decides otherwise.
 
+**Refinements of the call graph and control flow views (WP22, first half)**, to be reported to the
+owner for confirmation:
+
+- `App.tsx` shows the call graph (`CallGraphView`) and the control flow (`ControlFlowView`) on pages
+  of their own, beside the class anatomy; the module graph follows with the second half of WP22,
+  the SQL views with Phase 2, and keep the empty canvas until then. The pages share
+  `views/graphView.ts`: the props, the last layout that stays on screen while the next one is
+  computed, and the expand action of summary boxes. The plan's file list of WP22 leaves out
+  `App.tsx`, `theme.css`, `graph/aria.ts`, `graph/toReactFlow.ts`, the two builders, the icons and
+  the l10n bundles, which change as well; `graph/edgeLabels.ts` and `views/graphView.ts` are new.
+- ElkEdge keeps ELK's own end points. The plan has them "snapped to the handles", but the boxes sit
+  exactly where ELK placed them, so its start and end points already lie on their borders, spread
+  along a side where several edges meet it, while snapping them to a box's one handle (at the
+  middle of a side) would bend the route; only the rows of class cards have a handle per port, and
+  there the two coincide by construction.
+- The change status of an edge keeps its color and wider stroke and gains a line style: a band of
+  6 px beside the line, in the change color at 35 % opacity (60 % in high contrast), solid for
+  added, dotted for modified and dashed for deleted, the line styles of the box frames. The line
+  itself keeps the dash pattern of its confidence, so neither hides the other. Each change status
+  has an arrowhead marker of its own in its color; the markers do not use `context-stroke`, which
+  the webview's oldest Chromium (138, VS Code 1.105) was not checked for.
+- Exception edges of the control flow (`elk-edge--exceptional`) are dashed in the pattern of
+  inferred edges; the engine marks every one of them inferred anyway.
+- Branch labels: `toReactFlow()` places every label of a layout (`placeLabels()` in
+  `graph/edgeLabels.ts`) on its route, 20 px after the start (halfway along a shorter route), and
+  moves a label in steps of 8 px along its route while it would overlap one placed before it, as
+  long as it stays clear of the arrowhead; where no place is clear it keeps the first one (three
+  parallel edges of 48 px, the layer spacing, can still overlap). Widths are estimated from the UI
+  font, which errs on the wide side. The labels are HTML in React Flow's `EdgeLabelRenderer`,
+  positioned through the CSSOM (no change to the Content Security Policy), at most 160 px wide with
+  an ellipsis and the full text as their tooltip, and hidden from screen readers, since the edge's
+  aria label already names the branch.
+- Plain, summary and control-flow boxes get their two handles as `node.handles` (`boxHandles()`),
+  like the cards: React Flow draws an edge only between handles it knows, which otherwise come from
+  measuring the DOM after the first render. Plain and summary boxes take edges on the left and give
+  them on the right, control-flow boxes take them at the top and give them at the bottom.
+- Control-flow shapes (`FlowNode`): a decision (condition, match, case) is a hexagon with pointed
+  ends of half its height, drawn in SVG behind its text; a loop a box with rounded corners and a
+  loop icon; entry, exits, returns, raises, breaks and continues are terminals with round ends;
+  handlers and finally blocks boxes with a shield icon; everything else, `with` included (owner
+  decision of 2026-12-04), a plain box. The room the builder gives each shape beside its text
+  (`FLOW_SHAPE_SIZES`) is the padding and icon of `theme.css`, which `theme.test.ts` checks.
+- The exits show their localized name ("Exit", "Exceptional exit") in the UI font instead of the
+  engine's English label, in the box and as its whole aria label; the builder measures that text.
+- A compared control flow: the box of a changed node grows by the change symbol's slot, a
+  decision shows its status on the hexagon (2 px, dotted for modified, dashed for deleted), and
+  `FlowNodeProps.removedLines` shows as a note ("2 lines removed") in the box and its aria label.
+  An unreachable node is drawn in the muted text color.
+- Call graph: an unresolved target shows its localized reason below its label (P1-073), wrapped at
+  spaces by the builder into at most three 18 px lines of the UI font (`callGraphBox()`), the last
+  one ending in an ellipsis; its box grows by those lines and stays at most 360 px wide. The plan
+  asks this of the call graph, so the class anatomy's unresolved placeholders keep their reason in
+  the tooltip and the aria label. External packages get a package icon and list the names behind
+  them in their tooltip; exception classes outside the workspace get the class icon. Expanding
+  external packages stays with the module graph (second half of WP22).
+- The hop control ("Call levels", 1 to 10) is one control for the view's k: the user's choice is
+  `ViewState.hops`, which is also the k of the focus mode and of the changed-nodes filter, and the
+  page asks the host for the call graph of the panel target (else of `GraphDocument.focus`) with
+  that k (`requestView{view: 'callGraph', nodeId, hops}`). `Meta` carries no hops, so the control
+  shows `hopsOf(state, settings)`, which `DerivedGraph.hops` now carries; the panel controller
+  (WP16) has to request the call graph with the same rule. Until then the host logs `requestView`
+  and does not act on it.
+- "Compare with language server" is a button that sends `compareWithLanguageServer`; the host
+  answers it with WP24.
+
 ## Consequences
 
 - elkjs ships as published, its license and the code it embeds are listed, and a new elkjs version
