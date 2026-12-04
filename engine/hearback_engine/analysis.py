@@ -34,6 +34,7 @@ if TYPE_CHECKING:
         SourceFile,
         WithheldFile,
     )
+    from .python_analysis.changes import ComparisonCache
     from .python_analysis.jedi_support import JediState
     from .python_analysis.workspace_index import WorkspaceIndex
     from .rpc import MethodTable, RequestContext, RequestHandler
@@ -75,6 +76,7 @@ class Session:
         self._sources = sources
         self._index: WorkspaceIndex | None = None
         self._jedi: JediState | None = None
+        self._comparisons: ComparisonCache | None = None
 
     @property
     def sources(self) -> SourceCache:
@@ -107,6 +109,18 @@ class Session:
 
             self._jedi = JediState()
         return self._jedi
+
+    @property
+    def comparisons(self) -> ComparisonCache:
+        """The comparisons with a base kept between requests (ADR 016); the first request that
+        compares creates them."""
+        if self._comparisons is None:
+            from .python_analysis.changes import (  # noqa: PLC0415 - loaded on first use
+                ComparisonCache,
+            )
+
+            self._comparisons = ComparisonCache()
+        return self._comparisons
 
 
 class Job:

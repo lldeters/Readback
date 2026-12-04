@@ -125,6 +125,16 @@ view builds its document of both versions the same way and merges them
   compare as they are, and their nodes have no status. The result carries `changes-partial` for
   omitted bases.
 - `meta.baseRevision` is set whenever the request compared, also when nothing changed.
+- What a comparison of a changed file yields is kept between requests (`ComparisonCache`, at most
+  5,000 files per engine session), keyed by the folder, both paths, the SHA-256 of both texts and
+  both module names, without syntax trees: the file's comparison (its statuses, details, renames
+  and the ids and details of its ghosts), its status as a whole, the base version's summary and
+  the problems of its base text. Two equal texts are unchanged without being parsed. A request of
+  the module graph or the call graph compares files anew only during its first
+  `COMPARE_BUDGET_MS` (15 s, half the host's default timeout); a changed file whose comparison or
+  base summary is not kept yet stays uncompared after that, like a file in `omittedBases` (no
+  status, its working version standing in for the base, counted in `changes-partial`), and a
+  later request compares it. A file whose comparison the request already used gets the rest.
 - `params.symbol` is looked up in the working text, then in the base (ADR 012): a ghost symbol
   gets the same views, focused on its ghost.
 
@@ -247,6 +257,14 @@ To be reported to the owner for confirmation:
   occur once on each side anchor the comparison first, and a gap that is still too large is one
   hunk; 20,000 lines with every other one changed take 0.08 s instead of 19 s. Below the limit
   the hunks are difflib's, as before.
+- **Comparisons kept between requests and a budget for new ones.** The plan keeps no state for
+  the comparison. Without it, a module graph of 500 changed files of 7 KB took 33 s on every
+  request (the source cache holds 64 parsed files), and 2,000 files passed the host's timeout on
+  every refresh, so the host killed the engine each time. With the session's records, the same
+  module graph answers in 0.03 to 0.4 s once compared; the first requests compare anew for at
+  most 15 s each and report the rest as `changes-partial` (the plan's code for bases the host
+  left out), so 500 such files need three requests. A call graph still loads the base version of
+  every candidate caller's module per request, about twice the plain view's cost.
 - **The end of a deleted edge** that still exists has its ranges in the working text, not the
   base revision's (`Range.revision` stays on ghosts and base-only evidence, as the schema says);
   its props remain the base document's view of it, with their ranges in the base revision.
@@ -267,9 +285,10 @@ To be reported to the owner for confirmation:
   P1-157 (edit `_send`, delete `_log_retry`, reformat `get`) and never an attribution (P1-047).
 - Black-style reformatting that removes `u` prefixes or re-indents a docstring is modified
   (`docstringOnly` for the docstring), because the trees differ.
-- A compared view builds both versions, so it costs about twice as much as the plain view; the
-  workspace index keeps the working version's summaries, and the base version's summaries of
-  changed files are built per request.
+- A compared view builds both versions, so it costs about twice as much as the plain view on its
+  first comparison; the workspace index keeps the working version's summaries, and the session
+  keeps the base version's summaries and the comparisons of changed files. A large change set
+  shows `changes-partial` on the first requests until the engine has compared every file.
 - A call that moves to another line of the same function keeps its edge, which compares as
   unchanged; the move shows in the hunks and in the function's own status.
 - The Git extension's `show()` runs the repository's configured textconv drivers

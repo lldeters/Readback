@@ -14,6 +14,7 @@ from typing import Any, cast
 import pytest
 import support
 
+from hearback_engine.analysis import Session
 from hearback_engine.graph import GraphDocument, Node
 from hearback_engine.python_analysis import (
     call_graph,
@@ -1169,6 +1170,208 @@ def test_a_deleted_file_whose_base_does_not_parse_reports_it() -> None:
     assert problem["code"] == "base-syntax-error"
     assert problem["range"]["file"] == "/w/gone.py"
     assert problem["range"]["revision"] == REVISION
+
+
+def _changed_package(count: int) -> tuple[dict[str, str], dict[str, str | None]]:
+    """``count`` modules that import each other in a ring, each with one edit against its base."""
+    files: dict[str, str] = {}
+    bases: dict[str, str | None] = {}
+    for index in range(count):
+        following = (index + 1) % count
+        text = f"import m{following}\n\n\ndef f{index}():\n    return m{following}.f{following}\n"
+        files[f"m{index}.py"] = text
+        bases[f"m{index}.py"] = text.replace("return", "return 1 +")
+    return files, bases
+
+
+def _session_graph(
+    session: Session, files: dict[str, str], bases: dict[str, str | None]
+) -> GraphDocument:
+    request: Any = {
+        "workspace": {
+            "root": "/w",
+            "files": sorted(f"/w/{name}" for name in files),
+            "overlays": [{"file": f"/w/{name}", "text": text} for name, text in files.items()],
+            "baseRevision": REVISION,
+            "bases": [
+                {"file": f"/w/{name}", "base": {"revision": REVISION, "text": text}}
+                for name, text in bases.items()
+            ],
+        },
+    }
+    job = support.analysis_job("python/moduleGraph", session=session)
+    document = module_graph.analyze(request, job)
+    _valid(document)
+    document["meta"]["durationMs"] = 0
+    return document
+
+
+def test_a_second_request_compares_from_the_session_cache() -> None:
+    """The session keeps each changed file's comparison, base summary and base problems without
+    syntax trees, keyed by both texts: comparing the same versions again parses nothing."""
+    session = Session(support.AnalysisSettings())
+    files, bases = _changed_package(5)
+    first = _session_graph(session, files, bases)
+    assert set(_statuses(first).values()) == {"modified"}
+    parses = session.sources.stats.parses
+    second = _session_graph(session, files, bases)
+    assert second == first
+    assert session.sources.stats.parses == parses, "nothing parsed again"
+    records = [record for record, _ in session.comparisons.records._entries.values()]
+    assert len(records) == 5
+    assert all(r.changes is not None and r.summary is not None for r in records)
+    assert all(not r.changes.ghosts for r in records if r.changes is not None), "no trees kept"
+    # A new edit of one file compares that file anew.
+    files["m0.py"] += "\n\nX = 1\n"
+    third = _session_graph(session, files, bases)
+    assert _statuses(third)["py:m0"] == "modified"
+    assert len(session.comparisons.records) == 6
+
+
+def test_files_left_uncompared_when_the_budget_is_spent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Comparing a file anew costs parsing both versions; once the request's budget is spent,
+    the files the session has not compared yet stay uncompared (no status, changes-partial),
+    with their working version standing in for the base, and a later request compares them."""
+    session = Session(support.AnalysisSettings())
+    files, bases = _changed_package(3)
+    monkeypatch.setattr(module_graph, "COMPARE_BUDGET_MS", -1)
+    spent = _session_graph(session, files, bases)
+    assert set(_statuses(spent).values()) == {None}
+    assert set(_edges(spent).values()) == {None}
+    [partial] = spent["diagnostics"][1:]
+    assert (partial["code"], partial["args"]) == ("changes-partial", {"files": 3})
+    monkeypatch.setattr(module_graph, "COMPARE_BUDGET_MS", 60_000)
+    compared = _session_graph(session, files, bases)
+    assert set(_statuses(compared).values()) == {"modified"}
+    assert [d["code"] for d in compared["diagnostics"]] == ["import-cycle"]
+    monkeypatch.setattr(module_graph, "COMPARE_BUDGET_MS", -1)
+    assert _session_graph(session, files, bases) == compared, "kept: no budget needed"
+
+
+def test_two_equal_texts_compare_without_parsing() -> None:
+    """A file whose base text equals its working text (a rename without an edit) is unchanged
+    without being parsed; its module prefix still maps."""
+    session = Session(support.AnalysisSettings())
+    request: Any = {
+        "workspace": {
+            "root": "/w",
+            "files": ["/w/new.py"],
+            "overlays": [{"file": "/w/new.py", "text": "def f(:\n"}],
+            "baseRevision": REVISION,
+            "bases": [
+                {
+                    "file": "/w/new.py",
+                    "base": {"revision": REVISION, "file": "/w/old.py", "text": "def f(:\n"},
+                }
+            ],
+        },
+    }
+    job = support.analysis_job("python/moduleGraph", session=session)
+    working = job.workspace(
+        root="/w", files=["/w/new.py"], overlays=request["workspace"]["overlays"]
+    )
+    versions = changes.Versions.of(job, working, workspace=request["workspace"])
+    assert versions is not None
+    found = versions.changes_of("/w/new.py")
+    assert found is not None
+    assert found.identical
+    assert found.remap("py:old.f") == "py:new.f"
+    assert versions.file_change("/w/new.py") == ("unchanged", {})
+
+
+def _versions(session: Session, budget_ms: int | None) -> changes.Versions:
+    """a.py and b.py with an edit each, and the withheld w.py."""
+    workspace: Any = {
+        "root": "/w",
+        "files": ["/w/a.py", "/w/b.py", "/w/w.py"],
+        "overlays": [
+            {"file": "/w/a.py", "text": "def a():\n    return 2\n"},
+            {"file": "/w/b.py", "text": "def b():\n    return 2\n"},
+        ],
+        "withheld": [{"file": "/w/w.py", "size": 2_000_000}],
+        "baseRevision": REVISION,
+        "bases": [
+            {
+                "file": f"/w/{name}.py",
+                "base": {"revision": REVISION, "text": f"def {name}():\n    return 1\n"},
+            }
+            for name in ("a", "b", "w")
+        ],
+    }
+    job = support.analysis_job("python/callGraph", session=session)
+    working = job.workspace(
+        root="/w",
+        files=workspace["files"],
+        overlays=workspace["overlays"],
+        withheld=workspace["withheld"],
+    )
+    found = changes.Versions.of(job, working, workspace=workspace, budget_ms=budget_ms)
+    assert found is not None
+    return found
+
+
+def test_a_file_left_uncompared_stays_so_for_the_request() -> None:
+    session = Session(support.AnalysisSettings())
+    spent = _versions(session, -1)
+    assert spent.changes_of("/w/a.py") is None
+    assert spent.left_uncompared("/w/a.py")
+    assert spent.record("/w/a.py") is None
+    stand_in = spent.load_base("/w/a.py")
+    assert stand_in is not None
+    assert stand_in.text == "def a():\n    return 2\n", "the working version stands in"
+    assert spent.file_change("/w/a.py") is None
+    assert spent.symbol_change("/w/a.py", "py:a.a") is None
+    assert [d["args"] for d in spent.partial()] == [{"files": 1}]
+    # Withheld: its text is unknown, so its key says so.
+    assert spent._digests_of("/w/w.py")[0] == "withheld"
+    # A request within its budget compares b.py; a later one uses that also past its budget.
+    generous = _versions(session, None)
+    assert generous.symbol_change("/w/b.py", "py:b.b") == ("modified", {})
+    later = _versions(session, -1)
+    assert not later.left_uncompared("/w/b.py")
+    assert later.symbol_change("/w/b.py", "py:b.b") == ("modified", {})
+    assert later.partial() == []
+
+
+def test_the_working_place_of_a_node_that_still_exists() -> None:
+    working = "class C:\n    def f(self):\n        self.x = 1\n"
+    session = Session(support.AnalysisSettings())
+    job = support.analysis_job("python/classAnatomy", session=session)
+    files = job.workspace(source={"file": "/w/m.py", "text": working}, root="/w")
+    versions = changes.Versions.of(
+        job,
+        files,
+        source={"file": "/w/m.py", "text": working},
+        base={"revision": REVISION, "text": "class C:\n    pass\n"},
+    )
+    assert versions is not None
+
+    def place(path: str = "/w/m.py", **fields: Any) -> object:
+        node = {"id": "py:m.C.x", "kind": "attribute", "label": "x", "parent": "py:m.C", **fields}
+        return versions.working_place(cast("Node", {k: v for k, v in node.items() if v}), path)
+
+    found = place()
+    assert isinstance(found, tuple)
+    assert (found[0]["start"], found[1]) == ({"line": 2, "character": 8}, None)
+    assert place(label="y") is None
+    assert place(parent="py:m.D") is None
+    assert place(parent=None) is None
+    assert place(kind="external") is None
+    method = place(id="py:m.C.f", kind="method", label="f", parent=None)
+    assert isinstance(method, tuple)
+    assert method[0]["start"] == {"line": 1, "character": 4}
+    assert place(id="py:m.C.g", kind="method", label="g", parent=None) is None
+    assert place("/w/gone.py", id="py:m.C.f", kind="method", label="f") is None
+
+
+def test_a_comparison_kept_between_requests_has_no_syntax_trees() -> None:
+    found, _ = compare("def a():\n    pass\n\ndef b():\n    pass\n", "def a():\n    pass\n")
+    assert [ghost.id for ghost in found.ghosts] == ["py:m.b"]
+    light = found.light()
+    assert light.ghosts == []
+    assert light.ghost_ids == {"py:m.b"}
+    assert light.change_of("py:m.a") == found.change_of("py:m.a")
+    assert light.light() is light
 
 
 def test_a_reformatted_module_is_unchanged_in_the_module_graph() -> None:

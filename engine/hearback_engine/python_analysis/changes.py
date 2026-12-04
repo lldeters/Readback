@@ -67,21 +67,30 @@ same in both versions. A view builds its document of both versions and merges th
 The views add their own parts: the state matrix's cells (class anatomy), the hops of both
 versions (call graph), the statement alignment (control flow) and the file statuses (module
 graph). Jedi is never asked about base code: it reads the working tree from disk.
+
+**Between requests** the session keeps, per changed file and without syntax trees, what its
+comparison yielded (ComparisonCache, FileRecord): a request that compares the same two texts
+again parses neither. The module graph and the call graph compare files anew only during the
+first COMPARE_BUDGET_MS of a request; the changed files they reach later without a kept
+comparison stay uncompared for that request, like omitted ones (Versions.left_uncompared()), and
+the next request compares them.
 """
 
 from __future__ import annotations
 
 import ast
 import bisect
+import copy
 import difflib
 import hashlib
 import re
 from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
 
 from hearback_engine import graph
+from hearback_engine.cache import LruCache
 from hearback_engine.python_analysis.facts import class_assignments
 from hearback_engine.python_analysis.modules import (
     Module,
@@ -91,13 +100,15 @@ from hearback_engine.python_analysis.modules import (
     relative_path,
     strip_suffix,
 )
+from hearback_engine.python_analysis.positions import strip_bom
+from hearback_engine.python_analysis.source import text_digest
 from hearback_engine.python_analysis.symbols import (
     DEFINITION_TYPES,
     Symbol,
     assigned_names,
     edge_id,
 )
-from hearback_engine.python_analysis.workspace_index import Lookup, summarize
+from hearback_engine.python_analysis.workspace_index import FileSummary, Lookup, summarize
 
 if TYPE_CHECKING:
     from hearback_engine.analysis import Job
@@ -547,6 +558,16 @@ class FileChanges:
         count = self.descendants.get(ghost_id)
         return {"changedDescendants": count} if count else {}
 
+    def light(self) -> FileChanges:
+        """This comparison without the ghosts' symbols, and so without syntax trees, for keeping
+        between requests (ComparisonCache): the ghosts' ids and details stay."""
+        if not self.ghosts:
+            return self
+        ids = self.ghost_ids
+        found = replace(self, ghosts=[])
+        found.__dict__["ghost_ids"] = ids  # the cached_property, computed from the ghosts
+        return found
+
 
 def prefix_remap(base_module: str, working_module: str) -> Callable[[str], str]:
     """Maps the ids of module ``base_module`` (``py:<module>`` and below) to ``working_module``,
@@ -853,8 +874,10 @@ class Index(Protocol):
 
 class BaseIndex:
     """The summaries of the base version: those of a file with a base are built from the base
-    version (Versions.load_base()) for this request only, so the workspace index keeps the
-    working version's; every other file is the same in both versions."""
+    version (Versions.load_base()) and kept in the session's FileRecord of the file, so the
+    workspace index keeps the working version's; every other file is the same in both versions.
+    A file that the request left uncompared (Versions.record()) takes the working version's
+    summary, as an omitted file does."""
 
     def __init__(self, index: Index, versions: Versions) -> None:
         self.index = index
@@ -863,10 +886,57 @@ class BaseIndex:
 
     def lookup(self, root: str | None, path: str, workspace: Workspace, name: ModuleName) -> Lookup:
         if path in self.changed:
-            source = self.versions.load_base(path)
-            if source is not None:
-                return Lookup(summarize(Module(name, source, root=root)), parsed=True)
+            versions = self.versions
+            working_path = versions.working_path(path)
+            record = versions.record(working_path)
+            if record is not None and record.summary is not None:
+                return Lookup(record.summary, reused=True)
+            if record is not None and versions.left_uncompared(working_path):
+                record = None
+            if record is None:
+                working_name = versions.working_resolver.modules.name_of(working_path)
+                return self.index.lookup(root, working_path, versions.working, working_name)
+            module = versions.base_resolver.module_at(path)
+            if module is not None:
+                record.summary = summarize(module)
+                return Lookup(record.summary, parsed=True)
         return self.index.lookup(root, path, workspace, name)
+
+
+# The changed files whose comparison an engine session keeps (ComparisonCache).
+COMPARISON_CAPACITY: Final = 5_000
+# How long a request of the module graph or the call graph may compare files that the session
+# has not compared before, in milliseconds since the request started: the files after that are
+# left uncompared for this request (changes-partial), and the next request compares them. The
+# host gives up on a request after engine.timeoutMs, 30 s by default.
+COMPARE_BUDGET_MS: Final = 15_000
+
+# (folder, working path, SHA-256 of the working text, base path, SHA-256 of the base text,
+# working module, base module); None for a missing text.
+RecordKey = tuple[str | None, str, str | None, str, str | None, str, str]
+
+
+@dataclass
+class FileRecord:
+    """What an engine session keeps about one changed file between requests, without syntax
+    trees, each part filled when a request first needs it: its comparison (FileChanges.light()),
+    its status as a whole (Versions.file_change()), the base version's summary (BaseIndex) and
+    the problems of its base text, without the revision."""
+
+    changes: FileChanges | None = None
+    file_change: tuple[ChangeStatus, ChangeDetail] | None = None
+    file_change_known: bool = False
+    summary: FileSummary | None = None
+    problems: list[Diagnostic] | None = None
+
+
+class ComparisonCache:
+    """The FileRecords of an engine session (analysis.Session.comparisons), keyed by the content
+    and module names of both versions of a file: a request that compares the same versions again
+    parses neither, which a source cache of 64 entries cannot promise for thousands of files."""
+
+    def __init__(self, capacity: int = COMPARISON_CAPACITY) -> None:
+        self.records: LruCache[RecordKey, FileRecord] = LruCache(capacity)
 
 
 # The node kinds that are symbols: their status is the D06 verdict of their definition.
@@ -907,7 +977,10 @@ class Versions:
         omitted: Iterable[str] = (),
         withheld: Iterable[WithheldFile] = (),
         resolver: Resolver | None = None,
+        budget_ms: int | None = None,
     ) -> None:
+        """``budget_ms``: how long the request may compare files that the session has not
+        compared before (record()); None for no limit."""
         self.job = job
         self.revision = revision
         self.working = working
@@ -947,7 +1020,17 @@ class Versions:
         )
         self.working_resolver = resolver if resolver is not None else Resolver.of(working)
         self.base_resolver = Resolver(ModuleMap.of(self.base), self.load_base)
-        self._changes: dict[str, FileChanges | None] = {}
+        self._changes: dict[str, FileChanges] = {}
+        self._cache = job.session.comparisons
+        self._budget_ms = budget_ms
+        # The session's records of the changed files this request used, and the digests of both
+        # versions.
+        self._records: dict[str, FileRecord] = {}
+        self._digests: dict[str, tuple[str | None, str | None]] = {}
+        # The changed files this request left uncompared because its budget was spent.
+        self.deferred: set[str] = set()
+        # The base paths for which load_base() gave the working version.
+        self._stand_ins: set[str] = set()
 
     @classmethod
     def of(  # noqa: PLR0913 - the parts of the request's params
@@ -959,6 +1042,7 @@ class Versions:
         base: BaseVersion | None = None,
         workspace: WorkspaceFiles | None = None,
         resolver: Resolver | None = None,
+        budget_ms: int | None = None,
     ) -> Versions | None:
         """The comparison of a request, None when it does not compare. ``base`` compares the
         source file and takes precedence over its entry in the workspace's bases."""
@@ -988,6 +1072,7 @@ class Versions:
             omitted=omitted,
             withheld=() if workspace is None else workspace.get("withheld", ()),
             resolver=resolver,
+            budget_ms=budget_ms,
         )
 
     # -- files --------------------------------------------------------------------------------
@@ -1006,35 +1091,140 @@ class Versions:
 
     def load_base(self, base_path: str) -> ParsedSource | None:
         """A file as the analyses of the base version see it: its base text. When one version
-        of a changed file has no syntax tree, its working version instead, so that the file is
-        the same in both versions, as one in omittedBases is: its symbols get no status
-        (FileChanges.comparable), and the other files' calls and imports into it compare as
-        they are rather than as resolved against one version only."""
-        parsed = self.base.load(base_path)
+        of a changed file has no syntax tree, or the request left it uncompared, its working
+        version instead, so that the file is the same in both versions, as one in omittedBases
+        is: its symbols get no status (FileChanges.comparable), and the other files' calls and
+        imports into it compare as they are rather than as resolved against one version only."""
         working_path = self.working_path(base_path)
-        if parsed is None or working_path not in self.bases or working_path in self.deleted:
+        changed = working_path in self.bases and working_path not in self.deleted
+        if changed and working_path in self.deferred:  # left uncompared: as an omitted file
+            working = self.working_resolver.module_at(working_path)
+            self._stand_ins.add(base_path)
+            return None if working is None else working.source
+        parsed = self.base.load(base_path)
+        if parsed is None or not changed:
             return parsed
         working = self.working_resolver.module_at(working_path)
         if working is None or (parsed.tree is not None and working.source.tree is not None):
             return parsed
+        self._stand_ins.add(base_path)
         return working.source
 
     def changes_of(self, working_path: str) -> FileChanges | None:
-        """The comparison of one file; None when its changes are unknown (omittedBases)."""
+        """The comparison of one file; None when its changes are unknown (omittedBases, or left
+        uncompared by this request)."""
         if working_path in self.omitted:
             return None
         if working_path not in self.bases:
             return IDENTICAL
-        if working_path not in self._changes:
-            self.job.checkpoint()
-            base = self.bases[working_path]
-            working = (
-                None
-                if working_path in self.deleted
-                else self.working_resolver.module_at(working_path)
+        found = self._changes.get(working_path)
+        if found is None:
+            record = self.record(working_path)
+            if record is None:
+                return None
+            if record.changes is None:
+                if self.left_uncompared(working_path):
+                    return None
+                self.job.checkpoint()
+                record.changes = self._compare_file(working_path)
+            found = self._changes[working_path] = record.changes
+        return found
+
+    def compared(self, working_path: str) -> bool:
+        """changes_of() gave this request the comparison of the file."""
+        return working_path in self._changes
+
+    def left_uncompared(self, working_path: str) -> bool:
+        """Whether this request leaves a changed file uncompared (``deferred``): it already
+        does, or the session keeps no comparison of the file yet, the request has not used one,
+        and the budget is spent; then it does from now on. Comparing a file anew costs parsing
+        both versions and building their symbols; a file whose comparison is kept costs only its
+        share of the views' own work."""
+        if working_path in self.deferred:
+            return True
+        if self.compared(working_path) or not self.over_budget():
+            return False
+        record = self.record(working_path)
+        if record is not None and record.changes is not None:
+            return False
+        self.deferred.add(working_path)
+        return True
+
+    def over_budget(self) -> bool:
+        """The request's budget for comparing files anew is spent."""
+        return self._budget_ms is not None and self.job.elapsed_ms() > self._budget_ms
+
+    def record(self, working_path: str) -> FileRecord | None:
+        """The session's record of a changed file (one in ``bases``); None for a file that this
+        request left uncompared (``deferred``): its changes are unknown for the whole request,
+        and its working version stands in for the base, as for an omitted file. A file is left
+        uncompared when its comparison or its base summary is not kept yet and the budget is
+        spent (changes_of(), BaseIndex); once a request has its comparison, it gets the rest."""
+        if working_path in self.deferred:
+            return None
+        found = self._records.get(working_path)
+        if found is not None:
+            return found
+        base = self.bases[working_path]
+        working_digest, base_digest = self._digests_of(working_path)
+        key: RecordKey = (
+            self.root,
+            working_path,
+            working_digest,
+            base.path,
+            base_digest,
+            self.working_resolver.modules.name_of(working_path).name,
+            self.base_resolver.modules.name_of(base.path).name,
+        )
+        found = self._cache.records.get(key)
+        if found is None:
+            found = FileRecord()
+            self._cache.records.put(key, found)
+        self._records[working_path] = found
+        return found
+
+    def _digests_of(self, working_path: str) -> tuple[str | None, str | None]:
+        """The SHA-256 of the working and the base text of a changed file, None for a missing
+        text; the working one from the host's text or the source cache's signature of the file
+        on disk, which reads it only when the cache does not know it."""
+        found = self._digests.get(working_path)
+        if found is not None:
+            return found
+        base = self.bases[working_path]
+        base_digest = None if base.text is None else text_digest(strip_bom(base.text))
+        working_digest: str | None
+        text = self.working.text(working_path)
+        if working_path in self.deleted:
+            working_digest = None
+        elif text is not None:
+            working_digest = text_digest(strip_bom(text))
+        elif self.working.withheld(working_path):
+            working_digest = "withheld"
+        else:
+            working_digest = self.job.sources.unchanged_digest(working_path)
+            if working_digest is None:
+                module = self.working_resolver.module_at(working_path)
+                working_digest = None if module is None else module.source.digest
+        found = self._digests[working_path] = (working_digest, base_digest)
+        return found
+
+    def _compare_file(self, working_path: str) -> FileChanges:
+        """The comparison of a changed file, without syntax trees; two equal texts are not
+        parsed."""
+        base = self.bases[working_path]
+        working_digest, base_digest = self._digests_of(working_path)
+        if working_digest is not None and working_digest == base_digest:
+            working_name = self.working_resolver.modules.name_of(working_path).name
+            base_name = self.base_resolver.modules.name_of(base.path).name
+            return FileChanges(
+                identical=True,
+                remap=prefix_remap(base_name, working_name),
+                unmap=prefix_remap(working_name, base_name),
             )
-            self._changes[working_path] = compare_modules(working, self._base_module(base))
-        return self._changes[working_path]
+        working = (
+            None if working_path in self.deleted else self.working_resolver.module_at(working_path)
+        )
+        return compare_modules(working, self._base_module(base)).light()
 
     def _base_module(self, base: FileBase) -> Module | None:
         """The module of a file's base text (not load_base()'s stand-in), None when the base
@@ -1042,10 +1232,10 @@ class Versions:
         if base.text is None:
             return None
         module = self.base_resolver.module_at(base.path)
-        parsed = self.base.load(base.path)
-        if module is None or parsed is None or module.source is parsed:
+        if module is None or base.path not in self._stand_ins:
             return module
-        return Module(module.name, parsed, root=self.root)
+        parsed = self.base.load(base.path)
+        return None if parsed is None else Module(module.name, parsed, root=self.root)
 
     def symbol_change(
         self, working_path: str, symbol_id: str
@@ -1065,14 +1255,23 @@ class Versions:
             base = self.bases.get(path)
             if base is None or base.text is None:
                 continue
-            parsed = self.base.load(base.path)
-            if parsed is not None and parsed.tree is None:
-                found.extend(parsed.diagnostics(revision=base.revision))
+            record = self.record(path)
+            if record is None:
+                continue
+            if record.problems is None:
+                parsed = self.base.load(base.path)
+                failed = parsed is not None and parsed.tree is None
+                record.problems = (
+                    parsed.diagnostics(revision=base.revision)
+                    if failed and parsed is not None
+                    else []
+                )
+            found.extend(_in_base(problem, base.revision) for problem in record.problems)
         return found
 
     def partial(self) -> list[Diagnostic]:
-        """changes-partial when the host left bases out."""
-        count = len(self.omitted)
+        """changes-partial when the host left bases out or the request left files uncompared."""
+        count = len(self.omitted) + len(self.deferred)
         if not count:
             return []
         return [
@@ -1096,17 +1295,33 @@ class Versions:
             return None if working_path in self.omitted else ("unchanged", {})
         if working_path in self.deleted or base.text is None:
             return ("deleted" if working_path in self.deleted else "added"), {}
-        changes = self.changes_of(working_path)
-        module = self.working_resolver.module_at(working_path)
-        found = None if changes is None or module is None else changes.change_of(module.id)
-        if changes is None or not changes.comparable or module is None or found is None:
+        record = self.record(working_path)
+        if record is None:
+            return None
+        if not record.file_change_known:
+            changes = self.changes_of(working_path)
+            if changes is None:  # left uncompared: nothing to keep
+                return None
+            record.file_change = self._file_change(working_path, base, changes)
+            record.file_change_known = True
+        found = record.file_change
+        return None if found is None else (found[0], found[1].copy())
+
+    def _file_change(
+        self, working_path: str, base: FileBase, changes: FileChanges
+    ) -> tuple[ChangeStatus, ChangeDetail] | None:
+        if not changes.comparable:
+            return None
+        found = changes.change_of(self.working_resolver.modules.name_of(working_path).id)
+        if found is None:
             return None
         status, detail = found
         if status == "unchanged" and detail.get("changedDescendants"):
             status = "modified"
-        if status == "unchanged":
-            old = self._base_module(base)
-            if old is not None and split_lines(old.source.text) != split_lines(module.source.text):
+        if status == "unchanged" and not changes.identical:
+            module = self.working_resolver.module_at(working_path)
+            old = strip_bom(base.text or "")
+            if module is not None and split_lines(old) != split_lines(module.source.text):
                 detail["formattingOnly"] = True
         return status, detail
 
@@ -1200,6 +1415,15 @@ class Versions:
     def plain_id(self, node_id: str, file: str) -> str:
         """``node_id`` without the ``~<path>`` suffix of a file that imports cannot reach."""
         return strip_suffix(node_id, file, self.root)
+
+
+def _in_base(problem: Diagnostic, revision: str) -> Diagnostic:
+    """A copy of a problem of a base text, its range in the base revision."""
+    found = copy.deepcopy(problem)
+    where = found.get("range")
+    if where is not None:
+        found["range"] = in_revision(where, revision)
+    return found
 
 
 def _map_embedded(node_id: str, plain_map: dict[str, str]) -> str:
