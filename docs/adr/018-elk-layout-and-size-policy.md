@@ -302,8 +302,10 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
 - Control flow: back edges (`FlowEdgeProps.back`) reach ELK reversed, as the schema asks, and
   `toReactFlow()` turns their route around again. A `with` node is drawn as a box before its body,
   not as an enclosing box: nested layouts need `INCLUDE_CHILDREN`, which the measurements above
-  rule out for large graphs. Branch labels stay out of ELK (no label dummies, as in the gate's
-  corpus); the view places them.
+  rule out for large graphs. The owner accepted this for 0.1.0 on 2026-12-04, and the plan's
+  acceptance criterion P1-077 now reads "a with statement is drawn as a box before its body"
+  (the engine still makes the `with` node the parent of its body). Branch labels stay out of ELK
+  (no label dummies, as in the gate's corpus); the view places them.
 - The module graph's nested boxes are a builder option without a control until the toolbar
   (WP23). An external package lists at most 20 of its names once the user expands it.
 - The flat builder draws a class or module of the call graph as a box of its own, like any other
