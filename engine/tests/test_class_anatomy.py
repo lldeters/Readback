@@ -798,6 +798,50 @@ def test_a_large_class_is_cut_at_the_cap(graph_schema: dict[str, Any]) -> None:
     support.assert_valid(graph_schema, None, document)
 
 
+def test_a_focus_card_above_the_cap_keeps_its_methods(graph_schema: dict[str, Any]) -> None:
+    """The card lists its attributes first; cut in that order, a class with 600 attributes kept
+    none of its methods, edges or matrix rows."""
+    body = "".join(f"        self.a{i} = {i}\n" for i in range(600))
+    methods = "".join(f"    def m{i}(self):\n        return self.a{i * 7}\n" for i in range(20))
+    text = f"class M:\n    def __init__(self):\n{body}{methods}"
+    document = anatomy({"file": "/w/m.py", "text": text}, symbol="py:m.M", options={"maxNodes": 50})
+    assert len(document["nodes"]) == 500
+    ids = {item["id"] for item in document["nodes"]}
+    assert {f"py:m.M.m{i}" for i in range(20)} | {"py:m.M.__init__"} <= ids
+    # The attributes the methods read come before the others.
+    assert {f"py:m.M.a{i * 7}" for i in range(20)} <= ids
+    assert edge(document, "reads", "py:m.M.m3", "py:m.M.a21")
+    assert "py:m.M.m3" in props(document, "py:m.M")["matrix"]["rows"]
+    support.assert_valid(graph_schema, None, document)
+
+
+def test_a_cut_document_keeps_the_classes_of_the_focus_mro(tmp_path: Path) -> None:
+    (tmp_path / "base.py").write_text("class Base:\n    def g(self):\n        return 1\n")
+    small = "".join(f"class C{i}:\n    def f(self):\n        pass\n" for i in range(260))
+    (tmp_path / "main.py").write_text(
+        f"from base import Base\n\n{small}class Sub(Base):\n    def h(self):\n"
+        "        return self.g()\n"
+    )
+    files = [str(tmp_path / "base.py"), str(tmp_path / "main.py")]
+    document = class_anatomy.analyze(
+        {
+            "source": {"file": files[1]},
+            "workspace": {"root": str(tmp_path), "files": files},
+            "symbol": "py:main.Sub",
+            "options": {"maxNodes": 50},
+        },
+        support.analysis_job("python/classAnatomy"),
+    )
+    assert document["meta"]["truncated"] is True
+    ids = {item["id"] for item in document["nodes"]}
+    assert props(document, "py:main.Sub")["mro"] == [
+        "py:main.Sub",
+        "py:base.Base",
+        "py:builtins.object",
+    ]
+    assert "py:base.Base" in ids
+
+
 def test_a_cancelled_request_stops() -> None:
     token = CancelToken()
     token.cancel()

@@ -524,6 +524,11 @@ Integration of milestone 3, to be reported to the owner for confirmation:
   anatomy and the call graph also accept the plain id of the source file's symbol.
 - A deleted source file (`source.text` null without a base) gives an empty control flow without a
   diagnostic, as the class anatomy and the call graph do, instead of `symbol-not-found`.
+- When the class anatomy is cut at the cap, it keeps first the focus, its class, the class's
+  methods and properties with their nested functions in source order, the classes of its MRO, and
+  then its attributes, the most used first; before, it kept the card in its own order, attributes
+  first, so a class with 600 attributes kept none of its methods, edges or matrix rows, and a base
+  that the cut left out looked like a class outside the workspace in the MRO.
 
 ## Consequences
 

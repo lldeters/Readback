@@ -252,13 +252,30 @@ class _Anatomy:
         return document
 
     def group_of(self, node_id: str | None) -> list[str]:
-        """The focus and the card around it, which a truncated document keeps first."""
+        """What a truncated document keeps first: the focus, its class, the class's methods and
+        properties with their nested functions in source order, the classes of its MRO (so that
+        the MRO names no class the document lacks, which the webview would take for one outside
+        the workspace), then its attributes, the most used first. A card larger than the cap
+        thus keeps its behavior rather than only the attributes, which come first on the card."""
         if node_id is None:
             return []
-        for info in self.classes.values():
-            if node_id in info.group:
-                return [node_id, *info.group]
-        return [node_id]
+        info = next((info for info in self.classes.values() if node_id in info.group), None)
+        if info is None:
+            return [node_id]
+        attributes = set(info.attributes.values())
+        members = [member for member in info.group[1:] if member not in attributes]
+        group = set(info.group)
+        uses = dict.fromkeys(info.attributes.values(), 0)
+        for draft in self.edges.values():
+            if draft.target in uses and draft.source in group:
+                uses[draft.target] += 1
+        used = sorted(uses, key=lambda attribute: -uses[attribute])
+        bases = [
+            self._id(ref.module, ref.id)
+            for ref in info.order.classes[1:]
+            if ref.symbol is not None and self._id(ref.module, ref.id) in self.classes
+        ]
+        return [node_id, info.group[0], *members, *bases, *used]
 
     def _ordered_nodes(self) -> Iterator[Node]:
         for info in sorted(self.classes.values(), key=lambda info: info.context):
