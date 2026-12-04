@@ -11,6 +11,22 @@ export interface FocusRequest {
   /** Bumped for every request, so that asking for the same node again moves there again. */
   readonly sequence: number;
   readonly moveFocus: boolean;
+  /**
+   * The element that had the keyboard focus when the request was made. The canvas hands the focus
+   * on only while it is still there, or nowhere (the element left the page): a user who moved on
+   * while the canvas brought the box into view keeps the focus where they put it.
+   */
+  readonly from: Element | null;
+}
+
+/** The request after `last`, from the element that has the keyboard focus now. */
+export function nextFocusRequest(
+  last: FocusRequest | undefined,
+  nodeId: string,
+  moveFocus: boolean,
+  from: Element | null,
+): FocusRequest {
+  return { nodeId, sequence: (last?.sequence ?? 0) + 1, moveFocus, from };
 }
 
 /** Moves the canvas to a viewport (the test hook setViewport). */
@@ -42,6 +58,11 @@ export interface GraphInteraction {
    * hide it (arrow keys, search, the details pane).
    */
   readonly moveTo: (nodeId: string) => void;
+  /**
+   * Moves the viewport and the keyboard focus to a drawn box without selecting it, as Tab onto a
+   * rendered box does (the canvas's stand-in tab stop).
+   */
+  readonly focusBox: (boxId: string) => void;
   /** Reveals the node in the editor (openNode); a double-click or Shift+Enter focuses the editor. */
   readonly open: (nodeId: string, focusEditor: boolean) => void;
   /** Escape on the canvas: leaves the focus mode. */

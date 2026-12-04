@@ -40,6 +40,7 @@ import type { FlowColorMode } from '../hooks/useThemeKind';
 import { placedBoxes, useKeyboardModel } from '../hooks/useKeyboardModel';
 import type { Viewport } from '../state/viewState';
 import {
+  nextFocusRequest,
   useGraphInteraction,
   type FocusRequest,
   type GraphInteraction,
@@ -270,9 +271,17 @@ function ViewportKeeper({
     if (!request.moveFocus || domNode === null) {
       return;
     }
-    // Off-screen boxes are rendered only once they are in view (onlyRenderVisibleElements).
+    // Off-screen boxes are rendered only once they are in view (onlyRenderVisibleElements). The
+    // focus moves only while it is where the request came from, or nowhere: the element it came
+    // from may have left the page (the stand-in tab stop does once the box is rendered).
+    const { from } = request;
+    const ownerDocument = domNode.ownerDocument;
     let frames = 0;
     const tryFocus = (): void => {
+      const active = ownerDocument.activeElement;
+      if (active !== from && active !== null && active !== ownerDocument.body) {
+        return;
+      }
       const element = [...domNode.querySelectorAll<HTMLElement>('.react-flow__node')].find(
         (candidate) => candidate.dataset.id === boxId,
       );
@@ -364,11 +373,12 @@ function useOwnInteraction(): GraphInteraction {
       select: setSelected,
       moveTo: (nodeId) => {
         setSelected(nodeId);
-        setFocusRequest((last) => ({
-          nodeId,
-          sequence: (last?.sequence ?? 0) + 1,
-          moveFocus: true,
-        }));
+        const from = document.activeElement;
+        setFocusRequest((last) => nextFocusRequest(last, nodeId, true, from));
+      },
+      focusBox: (boxId) => {
+        const from = document.activeElement;
+        setFocusRequest((last) => nextFocusRequest(last, boxId, true, from));
       },
       open: () => undefined,
       escape: () => undefined,
@@ -462,11 +472,13 @@ export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>({
     [selected, boxOf],
   );
   const onKeyDown = useKeyboardModel({ boxes, selectedIn, moveTo, select, open, escape });
+  // Like Tab onto a rendered box: the focus only, without selecting.
+  const { focusBox } = interaction;
   const enterGraph = useCallback(() => {
     if (current !== undefined) {
-      moveTo(selectedIn(current) ?? current);
+      focusBox(current);
     }
-  }, [current, selectedIn, moveTo]);
+  }, [current, focusBox]);
   const onlyVisible = source.length > RENDER_VISIBLE_ONLY_ABOVE;
 
   const handleNodeClick = useCallback<NodeMouseHandler<N>>(

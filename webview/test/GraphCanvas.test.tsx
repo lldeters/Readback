@@ -87,5 +87,46 @@ describe('GraphCanvas', () => {
       expect((document.activeElement as HTMLElement | null)?.dataset.id).toBe('n0');
     });
     expect(container.querySelector('.graph-canvas__tab-stop')).toBeNull();
+    // Like Tab onto a rendered box, entering through the stand-in selects nothing.
+    expect(container.querySelector('.react-flow__node.selected')).toBeNull();
+  });
+
+  it('leaves the focus where the user moved it before the stand-in could hand it on (P1-115)', async () => {
+    const count = RENDER_VISIBLE_ONLY_ABOVE + 1;
+    const nodes: Node[] = Array.from({ length: count }, (_, index) => ({
+      id: `n${String(index)}`,
+      position: { x: index * 400, y: 0 },
+      width: 80,
+      height: 30,
+      measured: { width: 80, height: 30 },
+      data: { label: `n${String(index)}` },
+    }));
+    const { container } = render(
+      <>
+        <GraphCanvas colorMode="dark" onFlowError={() => undefined} nodes={nodes} edges={[]} />
+        <button type="button">Next</button>
+      </>,
+    );
+    const rendered = () =>
+      [...container.querySelectorAll<HTMLElement>('.react-flow__node')].map(
+        (node) => node.dataset.id,
+      );
+    await waitFor(() => {
+      expect(container.querySelector('.graph-canvas__tab-stop')).not.toBeNull();
+    });
+    const stop = container.querySelector<HTMLElement>('.graph-canvas__tab-stop');
+    const next = container.querySelector<HTMLElement>(
+      'button[type="button"]:not(.react-flow__controls-button)',
+    );
+    expect(next?.textContent).toBe('Next');
+    // Tab, then Tab again before the canvas has brought the first box into view.
+    stop?.focus();
+    next?.focus();
+    await waitFor(() => {
+      expect(rendered()).toContain('n0');
+    });
+    // Give the canvas the frames it would wait for the box.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(document.activeElement).toBe(next);
   });
 });

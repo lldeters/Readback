@@ -204,6 +204,41 @@ describe('App', () => {
     });
   });
 
+  it('enters a large graph through the stand-in without selecting or taking the focus back', async () => {
+    // Above 300 boxes React Flow renders only those in view; the fake layout puts them in a row,
+    // so the first box, the one in the tab order, starts out of view (P1-115).
+    const nodes = Array.from({ length: 400 }, (_, index) => ({
+      id: `py:m.f${String(index)}`,
+      kind: 'function' as const,
+      label: `f${String(index)}`,
+    }));
+    const { container, host } = renderApp();
+    act(() => {
+      postFromHost(graphMessage({ ...DOCUMENT, nodes, edges: [], focus: 'py:m.f0' }));
+    });
+    await waitFor(() => {
+      expect(host.ofType('layoutDone')).toHaveLength(1);
+    });
+    const stop = await waitFor(() => {
+      const found = container.querySelector<HTMLElement>('.graph-canvas__tab-stop');
+      expect(found).not.toBeNull();
+      return found;
+    });
+    const zoomIn = screen.getByRole('button', { name: 'Zoom in' });
+    // Tab onto the stand-in and on to the next control before the canvas brought the box in.
+    act(() => {
+      stop?.focus();
+      zoomIn.focus();
+    });
+    await waitFor(() => {
+      expect(container.querySelector('.react-flow__node[data-id="py:m.f0"]')).not.toBeNull();
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(document.activeElement).toBe(zoomIn);
+    // Entering selects nothing, as Tab onto a rendered box does not.
+    expect(container.querySelector('.react-flow__node.selected')).toBeNull();
+  });
+
   it('shows the empty state over an accessible canvas', () => {
     renderApp();
     expect(screen.getByRole('main')).toBeTruthy();

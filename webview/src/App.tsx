@@ -50,6 +50,7 @@ import { ControlFlowView } from './views/ControlFlowView';
 import { ModuleGraphView } from './views/ModuleGraphView';
 import {
   GraphInteractionContext,
+  nextFocusRequest,
   prefersReducedMotion,
   type FocusRequest,
   type GraphInteraction,
@@ -152,10 +153,16 @@ export function App({ host, boot, layout }: AppProps) {
         layout.updateViewState({ collapsed: open });
       }
       setSelected(nodeId);
-      setFocusRequest((last) => ({ nodeId, sequence: (last?.sequence ?? 0) + 1, moveFocus }));
+      // Read now: an updater runs when React renders, after the focus may have moved on.
+      const from = document.activeElement;
+      setFocusRequest((last) => nextFocusRequest(last, nodeId, moveFocus, from));
     },
     [layout, announce],
   );
+  const focusBox = useCallback((boxId: string) => {
+    const from = document.activeElement;
+    setFocusRequest((last) => nextFocusRequest(last, boxId, true, from));
+  }, []);
 
   useHostConnection(host, (message: HostToWebviewMessage, receivedAt: number) => {
     switch (message.type) {
@@ -339,6 +346,7 @@ export function App({ host, boot, layout }: AppProps) {
       moveTo: (nodeId) => {
         reveal(nodeId, true);
       },
+      focusBox,
       open,
       escape: leaveFocusMode,
       viewportChanged,
@@ -354,6 +362,7 @@ export function App({ host, boot, layout }: AppProps) {
       viewState.viewport,
       reduceMotion,
       reveal,
+      focusBox,
       open,
       leaveFocusMode,
       viewportChanged,
