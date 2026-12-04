@@ -95,7 +95,9 @@ and a node is unchanged when all its pieces align with equal ones, added when no
 counterpart, and modified otherwise. Base statements that were deleted leave no node; the node
 after them gets FlowNodeProps.removedLines, the number of base lines they had (the exit when
 they ended the function). An edge is added unless the base has the same flow between the
-counterparts of its ends. A function that only the base has (a ghost, named by params.symbol) is
+counterparts of its ends; a flow of the base that no edge stands for comes back deleted between
+the nodes that correspond to its ends, when both still exist (a removed break leaves its flow to
+the return deleted). A function that only the base has (a ghost, named by params.symbol) is
 drawn from the base version with every node and edge deleted and ranges in the base revision;
 one that only the working version has is added throughout.
 """
@@ -240,7 +242,15 @@ def analyze(params: ControlFlowParams, job: Job) -> GraphDocument:
         document["focus"] = flow.entry
         if base is not None:
             comparison = changes.compare_modules(module, old_module)
-            _compare(document, comparison, found, old_module=old_module, job=job, cap=cap)
+            _compare(
+                document,
+                comparison,
+                found,
+                old_module=old_module,
+                job=job,
+                cap=cap,
+                revision=base["revision"],
+            )
         _cap(document, flow, cap)
     elif base is not None and symbol_id is not None and old_module is not None:
         comparison = changes.compare_modules(module, old_module)
@@ -384,6 +394,7 @@ def _compare(  # noqa: PLR0913 - the parts of one comparison
     old_module: Module | None,
     job: Job,
     cap: int,
+    revision: str,
 ) -> None:
     """Statuses for the flowchart of a function of the working version (see the module text)."""
     symbol, function = found
@@ -409,7 +420,7 @@ def _compare(  # noqa: PLR0913 - the parts of one comparison
     statuses = _mark_nodes(
         document, symbol.id, alignment, same_header=_header(function) == _header(old[1])
     )
-    _mark_edges(document, (symbol.id, old[0].id), alignment, statuses, old_flow)
+    _mark_edges(document, (symbol.id, old[0].id), alignment, statuses, old_flow, revision=revision)
 
 
 class _Alignment:
@@ -422,6 +433,8 @@ class _Alignment:
     ) -> None:
         self.tags: dict[str, set[str]] = {}
         self.counterpart: dict[str, str] = {}
+        # The working nodes that correspond to each base node, in source order.
+        self.working_of: dict[str, list[str]] = {}
         self.removed: dict[str, set[int]] = {}
         old_digests = [unit.digest for unit in old]
         found = changes.opcodes(old_digests, [unit.digest for unit in new], checkpoint)
@@ -430,6 +443,9 @@ class _Alignment:
                 self.tags.setdefault(unit.path, set()).add(tag)
                 if tag in ("equal", "replace") and i1 + offset < i2:
                     self.counterpart.setdefault(unit.path, old[i1 + offset].path)
+                    nodes = self.working_of.setdefault(old[i1 + offset].path, [])
+                    if unit.path not in nodes:
+                        nodes.append(unit.path)
             if tag == "delete":
                 at = new[j1].path if j1 < len(new) else EXIT
                 lines = self.removed.setdefault(at, set())
@@ -463,17 +479,21 @@ def _mark_nodes(
     return statuses
 
 
-def _mark_edges(
+def _mark_edges(  # noqa: PLR0913 - the parts of one comparison
     document: GraphDocument,
     ids: tuple[str, str],
     alignment: _Alignment,
     statuses: dict[str, ChangeStatus],
     old_flow: Flow,
+    *,
+    revision: str | None,
 ) -> None:
     """An edge is added unless the base has a flow between the counterparts of its ends;
-    modified when that flow differs."""
+    modified when that flow differs. A flow of the base between two nodes that both still exist
+    (_deleted_edges()) comes back deleted."""
     new_id, old_id = ids
     old_edges = {(edge["source"], edge["target"]): edge for edge in old_flow.edges}
+    matched: set[tuple[str, str]] = set()
     for edge in document["edges"]:
         source, target = edge["source"], edge["target"]
         ends = [
@@ -481,13 +501,59 @@ def _mark_edges(
         ]
         old = None
         if "added" not in (statuses.get(source), statuses.get(target)) and None not in ends:
-            old = old_edges.get((flow_id(old_id, ends[0] or ""), flow_id(old_id, ends[1] or "")))
+            key = (flow_id(old_id, ends[0] or ""), flow_id(old_id, ends[1] or ""))
+            old = old_edges.get(key)
+            if old is not None:
+                matched.add(key)
         if old is None:
             edge["change"] = "added"
         else:
             edge["change"] = (
                 "unchanged" if _flow_content(edge) == _flow_content(old) else "modified"
             )
+    unmatched = [edge for key, edge in old_edges.items() if key not in matched]
+    document["edges"].extend(_deleted_edges(document, ids, alignment, unmatched, revision))
+
+
+def _deleted_edges(
+    document: GraphDocument,
+    ids: tuple[str, str],
+    alignment: _Alignment,
+    unmatched: list[Edge],
+    revision: str | None,
+) -> list[Edge]:
+    """The flows of the base that no working edge stands for and whose two ends still exist
+    (a statement or jump between them was removed): each between the working nodes that
+    correspond to its ends, the last one for its source and the first for its target, unless the
+    working version has a flow there, deleted, with its evidence in the base revision. A flow
+    from or to a node whose code was deleted leaves with that code."""
+    new_id, old_id = ids
+    present = {(edge["source"], edge["target"]) for edge in document["edges"]}
+    nodes = {node["id"] for node in document["nodes"]}
+    found: list[Edge] = []
+    for old in unmatched:
+        ends = [old["source"].removeprefix(f"{old_id}@"), old["target"].removeprefix(f"{old_id}@")]
+        sources = alignment.working_of.get(ends[0], [ends[0]] if ends[0] in _FIXED else [])
+        targets = alignment.working_of.get(ends[1], [ends[1]] if ends[1] in _FIXED else [])
+        if not sources or not targets:
+            continue
+        source, target = flow_id(new_id, sources[-1]), flow_id(new_id, targets[0])
+        if (source, target) in present or source not in nodes or target not in nodes:
+            continue
+        if source == target and old["source"] != old["target"]:
+            continue
+        edge = cast("Edge", {**old, "source": source, "target": target})
+        edge["id"] = edge_id("flow", source, target)
+        if "evidence" in old and revision is not None:
+            edge["evidence"] = [changes.in_revision(where, revision) for where in old["evidence"]]
+        edge["change"] = "deleted"
+        present.add((source, target))
+        found.append(edge)
+    return found
+
+
+# The nodes that every flowchart has, which correspond to themselves.
+_FIXED: Final = frozenset({ENTRY, EXIT, EXCEPTION_EXIT})
 
 
 def _flow_content(edge: Edge) -> object:

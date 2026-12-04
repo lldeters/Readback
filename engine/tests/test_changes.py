@@ -901,6 +901,38 @@ def test_the_control_flow_aligns_statements_and_marks_removed_lines() -> None:
     assert document["meta"]["baseRevision"] == REVISION
 
 
+def _flows(document: GraphDocument) -> dict[tuple[str, str], tuple[str | None, object]]:
+    return {
+        (edge["source"].partition("@")[2], edge["target"].partition("@")[2]): (
+            edge.get("change"),
+            edge.get("props"),
+        )
+        for edge in document["edges"]
+    }
+
+
+def test_a_flow_that_the_working_version_lost_comes_back_deleted() -> None:
+    """The break is gone: the base flowed from it to the return after the loop, and both ends
+    still exist (the new statement takes the break's place), so that flow comes back deleted, as
+    the edges of the other views compare by id."""
+    base = (
+        "def f(x):\n    while x:\n        if x > 1:\n            break\n        x -= 1\n"
+        "    return x\n"
+    )
+    document = _flow(base.replace("break", "x -= 2"), base, "py:m.f")
+    flows = _flows(document)
+    assert flows.pop(("body/0/body/0/body/0", "body/1")) == ("deleted", None)
+    assert flows.pop(("body/0/body/0/body/0", "body/0/body/1")) == ("added", None)
+    assert {change for change, _ in flows.values()} == {"unchanged"}
+    deleted = next(edge for edge in document["edges"] if edge.get("change") == "deleted")
+    assert deleted["id"] == "e:flow:py:m.f@body/0/body/0/body/0->py:m.f@body/1"
+    # A removed return: its flow to the exit leaves from the statement in its place.
+    base = "def g(x):\n    if x:\n        return 1\n    y = 2\n    return y\n"
+    flows = _flows(_flow(base.replace("return 1", "x = 1"), base, "py:m.g"))
+    assert flows[("body/0/body/0", "exit")] == ("deleted", None)
+    assert flows[("body/0/body/0", "body/1")] == ("added", None)
+
+
 def test_the_control_flow_of_ghost_and_added_functions() -> None:
     base = "def f():\n    return 1\n\ndef gone():\n    print(1)\n"
     working = "def f():\n    return 1\n\ndef new():\n    print(2)\n"

@@ -148,8 +148,13 @@ Per view:
   function's header. Deleted statements leave no node: the node after them gets `removedLines`,
   the number of base lines they had (the exit when they ended the function). An edge is added
   unless the base has a flow between the counterparts of its ends, and modified when that flow says
-  something else (its branch, its confidence), the quoted text aside. A ghost function's flowchart
-  is drawn from the base, deleted throughout; an added function's is added throughout.
+  something else (its branch, its confidence), the quoted text aside. A flow of the base that no
+  working edge stands for comes back deleted when both its ends still exist: between the last
+  working node that corresponds to its source and the first that corresponds to its target, unless
+  the working version has a flow there (a removed `break` leaves its flow to the `return` after
+  the loop deleted). A flow from or to a node whose code was deleted leaves with that code. A ghost
+  function's flowchart is drawn from the base, deleted throughout; an added function's is added
+  throughout.
 - **Module graph:** the module graph of both versions. A module node takes the status of its
   whole file: added, deleted as a ghost, modified when a symbol of it changed, unchanged otherwise
   (with `formattingOnly` when its text changed). Import edges compare by id, their flags and
@@ -249,6 +254,10 @@ To be reported to the owner for confirmation:
   cycle's index plays no part when edges compare; its kind does.
 - **Base syntax errors in the module graph** come from the files either version read, so that a
   deleted file whose base does not parse is reported.
+- **Deleted flows in the control flow.** The plan compares edges by id; a flowchart's ids are
+  paths that follow the code, so a flow of the base comes back deleted between the working nodes
+  that correspond to its ends (the last for its source, the first for its target), when both
+  still exist and no working edge stands for it. Before, only a ghost function had deleted edges.
 
 ## Consequences
 
