@@ -5,7 +5,8 @@
 // readers come from aria.ts, so call this after l10n.config().
 import { Position, type Edge, type Node, type NodeHandle, type XYPosition } from '@xyflow/react';
 import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
-import { edgeAriaLabel, flowEdgeLabel, nodeAriaLabel } from './aria';
+import { edgeAriaLabel, flowEdgeLabel, nodeAriaLabel, nodeText } from './aria';
+import { placeLabels } from './edgeLabels';
 import { ROW_HEIGHT } from './elk/buildClassAnatomy';
 import type {
   BoxModel,
@@ -36,6 +37,8 @@ export type GraphEdge = Edge<
     readonly points: readonly XYPosition[];
     /** Control flow: the localized branch label, if any. */
     readonly label?: string;
+    /** Where the label's center sits, on the route near its start (placeLabels()). */
+    readonly labelAt?: XYPosition;
   },
   'elk'
 >;
@@ -142,11 +145,49 @@ export function cardHandles(model: ClassCardModel): NodeHandle[] {
   return handles;
 }
 
+/**
+ * The two handles of a box other than a card, where its component draws them (.node-handle--*): a
+ * target and a source without an id, 1 × 1 px at the middle of a side, left and right for plain
+ * and summary boxes, top and bottom for the control flow's boxes, which runs down. React Flow
+ * draws an edge only between handles it knows; given here, it needs no measurement of the DOM
+ * first.
+ */
+export function boxHandles(width: number, height: number, down: boolean): NodeHandle[] {
+  if (down) {
+    const center = Math.floor(width / 2);
+    return [
+      { id: null, type: 'target', x: center, y: -1, width: 1, height: 1, position: Position.Top },
+      {
+        id: null,
+        type: 'source',
+        x: center,
+        y: height,
+        width: 1,
+        height: 1,
+        position: Position.Bottom,
+      },
+    ];
+  }
+  const middle = Math.floor(height / 2);
+  return [
+    { id: null, type: 'target', x: -1, y: middle, width: 1, height: 1, position: Position.Left },
+    {
+      id: null,
+      type: 'source',
+      x: width,
+      y: middle,
+      width: 1,
+      height: 1,
+      position: Position.Right,
+    },
+  ];
+}
+
 /** The name an edge end has in an aria label: a row's member, else the box's node. */
 function endNames(input: LayoutInput): Map<string, string> {
   const names = new Map<string, string>();
   for (const box of input.boxes) {
-    names.set(box.id, box.node.label);
+    names.set(box.id, nodeText(box.node));
     if (box.type === 'classCard') {
       for (const section of box.sections) {
         for (const row of section.rows) {
@@ -161,11 +202,13 @@ function endNames(input: LayoutInput): Map<string, string> {
 }
 
 function nodeOf(box: BoxModel, position: XYPosition, size: Placed | undefined): GraphNode {
+  const width = size?.width ?? box.width;
+  const height = size?.height ?? box.height;
   const common = {
     id: box.id,
     position,
-    width: size?.width ?? box.width,
-    height: size?.height ?? box.height,
+    width,
+    height,
     ...(box.parent === undefined ? {} : { parentId: box.parent }),
     draggable: false,
     connectable: false,
@@ -187,6 +230,7 @@ function nodeOf(box: BoxModel, position: XYPosition, size: Placed | undefined): 
         ...common,
         type: 'function',
         data: { model: box },
+        handles: boxHandles(width, height, false),
         ariaLabel: nodeAriaLabel(box.node),
       };
     case 'summary':
@@ -194,10 +238,17 @@ function nodeOf(box: BoxModel, position: XYPosition, size: Placed | undefined): 
         ...common,
         type: 'summary',
         data: { model: box },
+        handles: boxHandles(width, height, false),
         ariaLabel: nodeAriaLabel(box.node, { hidden: box.hidden }),
       };
     case 'flow':
-      return { ...common, type: 'flow', data: { model: box }, ariaLabel: nodeAriaLabel(box.node) };
+      return {
+        ...common,
+        type: 'flow',
+        data: { model: box },
+        handles: boxHandles(width, height, true),
+        ariaLabel: nodeAriaLabel(box.node),
+      };
     case 'module':
       return {
         ...common,
@@ -223,14 +274,23 @@ export function toReactFlow(input: LayoutInput, laidOut: ElkNode): FlowGraph {
     return nodeOf(box, position, at);
   });
   const names = endNames(input);
-  const edges = input.edges.map((model): GraphEdge => {
+  const shown = input.edges.map((model) => {
     const route = model.rowLoop ? [] : (routed.get(model.id) ?? []);
     const points = model.reversed === true ? [...route].reverse() : route;
     const label =
       model.branch === undefined && model.text === undefined
         ? undefined
         : flowEdgeLabel(model.branch, model.text);
+    return { model, points, label };
+  });
+  const labelPlaces = placeLabels(
+    shown.flatMap(({ model, points, label }) =>
+      label === undefined ? [] : [{ id: model.id, points, label }],
+    ),
+  );
+  const edges = shown.map(({ model, points, label }): GraphEdge => {
     const { edge } = model;
+    const labelAt = labelPlaces.get(model.id);
     return {
       id: model.id,
       source: model.source,
@@ -238,7 +298,12 @@ export function toReactFlow(input: LayoutInput, laidOut: ElkNode): FlowGraph {
       sourceHandle: model.sourceHandle ?? null,
       targetHandle: model.targetHandle ?? null,
       type: 'elk',
-      data: { model, points, ...(label === undefined ? {} : { label }) },
+      data: {
+        model,
+        points,
+        ...(label === undefined ? {} : { label }),
+        ...(labelAt === undefined ? {} : { labelAt }),
+      },
       ariaLabel: edgeAriaLabel(
         names.get(edge.source) ?? edge.source,
         names.get(edge.target) ?? edge.target,

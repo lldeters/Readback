@@ -10,9 +10,23 @@
 // FlowEdgeProps.back asks. The `with` node that contains its body is drawn as a box before it;
 // nothing is nested.
 import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
-import type { Confidence, FlowBranch, NodeKind } from '../../../../src/shared/generated/graph';
+import type {
+  Confidence,
+  FlowBranch,
+  Node,
+  NodeKind,
+} from '../../../../src/shared/generated/graph';
+import { nodeText, removedLinesText } from '../aria';
+import { CHANGE_MARK_WIDTH, NOTE_GAP } from '../cardContent';
 import type { DerivedEdge, DerivedGraph } from '../derive';
-import { CONFIDENCE_RANK, edgeHasKind, edgePropsOf, isOneOf } from '../documentIndex';
+import {
+  CONFIDENCE_RANK,
+  edgeHasKind,
+  edgePropsOf,
+  hasKind,
+  isChanged,
+  isOneOf,
+} from '../documentIndex';
 import type { MeasureText } from '../measure';
 import { plainBox, rootId } from './boxes';
 import {
@@ -27,7 +41,11 @@ import {
 } from './layoutModel';
 import { withLayoutOptions } from './options';
 
-/** The size of each shape: height, minimum width and the room beside the label. */
+/**
+ * The size of each shape: height, minimum width and the room beside the label, which theme.css
+ * gives the shape (.flow-box--<shape>): the padding on both sides (a decision's are its pointed
+ * ends), plus the icon and its gap for loops and handlers.
+ */
 export const FLOW_SHAPE_SIZES: Readonly<
   Record<FlowShape, { readonly height: number; readonly minWidth: number; readonly chrome: number }>
 > = {
@@ -62,6 +80,32 @@ export function flowShapeOf(kind: NodeKind): FlowShape {
     default:
       return 'block';
   }
+}
+
+/**
+ * A control-flow node as a box in the shape of its kind, as wide as what it shows: the label in
+ * the code font (an exit's localized name in the UI font), the change symbol of a compared node
+ * and the note on the base lines deleted at its place.
+ */
+export function flowBox(node: Node, measure: MeasureText): FlowBoxModel {
+  const shape = flowShapeOf(node.kind);
+  const size = FLOW_SHAPE_SIZES[shape];
+  const text = nodeText(node);
+  const removed = removedLinesText(node);
+  const content =
+    measure(text, hasKind(node, 'exit') ? 'ui' : 'code') +
+    (isChanged(node) ? CHANGE_MARK_WIDTH : 0) +
+    (removed === undefined ? 0 : NOTE_GAP + measure(removed, 'ui'));
+  return {
+    type: 'flow',
+    id: node.id,
+    node,
+    shape,
+    text,
+    ...(removed === undefined ? {} : { removed }),
+    width: clampWidth(content + size.chrome, size.minWidth, FLOW_MAX_WIDTH),
+    height: size.height,
+  };
 }
 
 /** The suffix of a handler's or a finally block's path, after its try statement's path. */
@@ -215,17 +259,7 @@ export function buildControlFlow(derived: DerivedGraph, measure: MeasureText): L
       boxes.push(plainBox(node, collapsed, measure));
       continue;
     }
-    const shape = flowShapeOf(node.kind);
-    const size = FLOW_SHAPE_SIZES[shape];
-    const box: FlowBoxModel = {
-      type: 'flow',
-      id: node.id,
-      node,
-      shape,
-      width: clampWidth(measure(node.label, 'code') + size.chrome, size.minWidth, FLOW_MAX_WIDTH),
-      height: size.height,
-    };
-    boxes.push(box);
+    boxes.push(flowBox(node, measure));
   }
   // Every edge into an exit that several edges reach ends at a terminal of its own.
   const into = new Map<string, number>();

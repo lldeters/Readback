@@ -19,7 +19,10 @@ import {
   ROW_PADDING,
   SECTION_TITLE_HEIGHT,
 } from '../src/graph/cardContent';
-import { BOX_CHROME_WIDTH } from '../src/graph/elk/boxes';
+import { LABEL_HEIGHT, LABEL_MAX_WIDTH } from '../src/graph/edgeLabels';
+import { BOX_CHROME_WIDTH, BOX_PADDING, REASON_LINE_HEIGHT } from '../src/graph/elk/boxes';
+import { FLOW_SHAPE_SIZES } from '../src/graph/elk/buildControlFlow';
+import type { FlowShape } from '../src/graph/elk/layoutModel';
 import { MAX_INDENT_DEPTH } from '../src/components/nodes/ClassCard';
 
 /**
@@ -247,6 +250,25 @@ describe('theme.css', () => {
     'mro-panel__entry',
     'mro-panel__note',
     'mro-panel__conflict',
+    // WP22: the call graph and the control flow.
+    'graph-box__line',
+    'graph-box--reason',
+    'graph-box__reason',
+    'flow-box',
+    'flow-box--decision',
+    'flow-box--loop',
+    'flow-box--terminal',
+    'flow-box--handler',
+    'flow-box--block',
+    'flow-box--exit',
+    'flow-box__frame',
+    'flow-box__label',
+    'flow-box__removed',
+    'is-unreachable',
+    'elk-edge--exceptional',
+    'elk-edge__change',
+    'elk-edge__label',
+    'hop-control',
   ])('styles .%s', (name) => {
     expect(rules(css).some((rule) => selectorsOf(rule).some((s) => namesClass(s, name)))).toBe(
       true,
@@ -289,6 +311,75 @@ describe('theme.css', () => {
       expect(declaration(selector, 'border')).toBeUndefined();
       expect(declaration(selector, 'outline-offset')).toBe('-1px');
     }
+  });
+
+  it('draws control-flow boxes and reasons with the room the layout gives them (WP22)', () => {
+    const px = (value: number) => `${String(value)}px`;
+    const padding = (shape: FlowShape) =>
+      Number.parseInt(declaration(`.flow-box--${shape}`, 'padding')?.split(' ')[1] ?? '', 10);
+    const icon = ICON_WIDTH + ICON_GAP;
+    const shapes: readonly [FlowShape, number][] = [
+      ['block', 0],
+      ['terminal', 0],
+      ['decision', 0],
+      ['loop', icon],
+      ['handler', icon],
+    ];
+    for (const [shape, extra] of shapes) {
+      expect(2 * padding(shape) + extra).toBe(FLOW_SHAPE_SIZES[shape].chrome);
+    }
+    // Terminals have round ends; a decision's pointed ends are as wide as its padding.
+    expect(declaration('.flow-box--terminal', 'border-radius')).toBe(
+      px(FLOW_SHAPE_SIZES.terminal.height / 2),
+    );
+    expect(padding('decision')).toBe(FLOW_SHAPE_SIZES.decision.height / 2);
+    expect(declaration('.flow-box__removed', 'margin-left')).toBe(px(NOTE_GAP));
+    // The reason lines of an unresolved target and the padding they are wrapped in.
+    expect(declaration('.graph-box__reason', 'height')).toBe(px(REASON_LINE_HEIGHT));
+    expect(declaration('.graph-box__reason', 'line-height')).toBe(px(REASON_LINE_HEIGHT));
+    expect(declaration('.graph-box', 'padding')).toBe(`0 ${px(BOX_PADDING)}`);
+    // Branch labels: the size placeLabels() keeps apart.
+    expect(declaration('.elk-edge__label', 'line-height')).toBe(px(LABEL_HEIGHT));
+    expect(declaration('.elk-edge__label', 'max-width')).toBe(px(LABEL_MAX_WIDTH));
+    // Frames are outlines, as for the cards.
+    expect(declaration('.flow-box', 'border')).toBeUndefined();
+    expect(declaration('.flow-box', 'outline-offset')).toBe('-1px');
+  });
+
+  // P1-043 for edges and control-flow boxes (WP22): the status is a line style, not only a color.
+  it('draws the change status of edges and flow boxes as a line style', () => {
+    expect(declaration('.elk-edge__change', 'stroke')).toBe('var(--hearback-change-color)');
+    expect(declaration('.elk-edge__change.change--added', 'stroke-dasharray')).toBe('none');
+    expect(declaration('.elk-edge__change.change--modified', 'stroke-dasharray')).toBe('0 9');
+    expect(declaration('.elk-edge__change.change--modified', 'stroke-linecap')).toBe('round');
+    expect(declaration('.elk-edge__change.change--deleted', 'stroke-dasharray')).toBe('10 6');
+    for (const status of ['added', 'modified', 'deleted']) {
+      expect(declaration(`.flow-box.change--${status}`, 'outline')).toBe(
+        '2px var(--hearback-change-border-style) var(--hearback-change-color)',
+      );
+      expect(declaration(`.edge-marker__head.change--${status}`, 'fill')).toBe(
+        'var(--hearback-change-color)',
+      );
+      expect(
+        declaration(`.flow-box--decision.change--${status} .flow-box__frame polygon`, 'stroke'),
+      ).toBe('var(--hearback-change-color)');
+    }
+    expect(
+      declaration(
+        '.flow-box--decision.change--modified .flow-box__frame polygon',
+        'stroke-dasharray',
+      ),
+    ).toBe('2 3');
+    expect(
+      declaration(
+        '.flow-box--decision.change--deleted .flow-box__frame polygon',
+        'stroke-dasharray',
+      ),
+    ).toBe('6 4');
+    // Exception edges of the control flow are dashed.
+    expect(declaration('.react-flow__edge-path.elk-edge--exceptional', 'stroke-dasharray')).toBe(
+      'var(--hearback-edge-dasharray-inferred)',
+    );
   });
 
   it('puts the row handles where ELK puts the ports', () => {

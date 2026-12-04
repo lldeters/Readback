@@ -1,4 +1,5 @@
-// Icons of the node kinds a class card and its boxes show (WP21).
+// Icons of the node kinds a class card and its boxes show (WP21), and of the call graph's external
+// packages and the control flow's loops and handlers (WP22).
 import type { Node } from '../../../../src/shared/generated/graph';
 import { hasKind, propsOf } from '../../graph/documentIndex';
 import { Icon, type IconProps } from './Icon';
@@ -60,6 +61,35 @@ export function UnresolvedIcon(props: IconProps) {
   );
 }
 
+/** An external package: an archive box with its lid. */
+export function PackageIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M2 2.8h12v3H2z" />
+      <path d="M3 5.8v7.4h10V5.8M6.5 8.6h3" />
+    </Icon>
+  );
+}
+
+/** A loop: an arrow that comes back to where it started. */
+export function LoopIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M12.6 6.2A5 5 0 1 0 13 9.6" />
+      <path d="M13 2.8v3.6H9.4" />
+    </Icon>
+  );
+}
+
+/** An exception handler or finally block: a shield. */
+export function HandlerIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M8 1.8 13 3.8v4c0 3-2.2 5.2-5 6.4-2.8-1.2-5-3.4-5-6.4v-4z" />
+    </Icon>
+  );
+}
+
 /** The icon of a node's kind, for card rows and plain boxes. */
 export function KindIcon({ node, ...props }: IconProps & { readonly node: Node }) {
   if (hasKind(node, 'class')) {
@@ -79,6 +109,14 @@ export function KindIcon({ node, ...props }: IconProps & { readonly node: Node }
   }
   if (hasKind(node, 'unresolved')) {
     return <UnresolvedIcon {...props} />;
+  }
+  if (hasKind(node, 'external')) {
+    // An exception class outside the workspace has a symbol; a package lists its names.
+    return propsOf(node)?.symbol === undefined ? (
+      <PackageIcon {...props} />
+    ) : (
+      <ClassIcon {...props} />
+    );
   }
   return <FunctionIcon {...props} />;
 }

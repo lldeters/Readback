@@ -70,6 +70,11 @@ export interface DerivedGraph {
   readonly index: DocumentIndex;
   /** The filters the graph was derived with (the toggles show them). */
   readonly filters: ViewFilters;
+  /**
+   * k of the focus mode and of the changed-nodes filter (hopsOf()); the call graph's hop control
+   * shows it and asks the host for a call graph with as many levels (WP22).
+   */
+  readonly hops: number;
   /** The nodes to draw, in document order: everything visible outside collapsed groups. */
   readonly nodes: readonly Node[];
   readonly edges: readonly DerivedEdge[];
@@ -160,6 +165,7 @@ export function deriveGraph(input: DeriveInput): DerivedGraph {
     view: index.view,
     index,
     filters: input.filters,
+    hops: input.hops,
     nodes,
     edges: mergeEdges(edges, shownAs, new Set(index.nodes.map((node) => node.id))),
     shownAs,

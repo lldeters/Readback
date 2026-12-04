@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GraphDocument } from '../../src/shared/generated/graph';
@@ -20,6 +20,7 @@ import {
   graphMessage,
   postFromHost,
 } from './fakes';
+import { controlFlowSnapshot } from './graph/fixtures';
 
 const EMPTY_TITLE = 'No graph to show yet.';
 const EMPTY_DETAIL = 'Hearback visualizations will appear here.';
@@ -280,6 +281,48 @@ describe('App', () => {
     });
     expect(host.types()).toEqual(['ready']);
     expect(screen.getByRole('status')).toBeTruthy();
+  });
+
+  it('shows the call graph and the control flow on pages of their own (WP22)', async () => {
+    const { host, container } = renderApp();
+    act(() => {
+      postFromHost(graphMessage());
+    });
+    await waitFor(() => {
+      expect(host.ofType('layoutDone')).toHaveLength(1);
+    });
+    // The call graph's hop control and comparison reach the host as valid requests.
+    fireEvent.change(screen.getByRole('combobox', { name: 'Call levels' }), {
+      target: { value: '4' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Compare with language server' }));
+    expect(host.ofType('requestView')).toEqual([
+      { type: 'requestView', view: 'callGraph', nodeId: 'py:m.f', hops: 4 },
+    ]);
+    expect(host.ofType('compareWithLanguageServer')).toEqual([
+      { type: 'compareWithLanguageServer' },
+    ]);
+    for (const message of [
+      ...host.ofType('requestView'),
+      ...host.ofType('compareWithLanguageServer'),
+    ]) {
+      expect(isWebviewToHostMessage(message)).toBe(true);
+    }
+    // The choice is the view's k from now on.
+    await waitFor(() => {
+      expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Call levels' }).value).toBe(
+        '4',
+      );
+    });
+
+    const flow = controlFlowSnapshot('classify');
+    act(() => {
+      postFromHost(graphMessage(flow));
+    });
+    await waitFor(() => {
+      expect(container.querySelectorAll('.flow-box')).toHaveLength(flow.nodes.length - 1);
+    });
+    expect(screen.queryByRole('combobox', { name: 'Call levels' })).toBeNull();
   });
 
   it('clicks a node for the tests only in test mode, and only a node it shows', async () => {

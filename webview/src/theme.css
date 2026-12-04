@@ -629,6 +629,39 @@ button.badge:focus-visible {
   padding: 0 8px;
 }
 
+.graph-box__line {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  height: 20px;
+}
+
+/*
+ * An unresolved target of the call graph: its reason in 18 px lines below the label, in the UI
+ * font the builder measured them with (callGraphBox()).
+ */
+.graph-box--reason {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+}
+
+.graph-box--reason .graph-box__line {
+  flex: none;
+}
+
+.graph-box__reason {
+  height: 18px;
+  overflow: hidden;
+  font-family: var(--hearback-ui-font-family);
+  font-size: var(--hearback-ui-font-size);
+  font-style: normal;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  unicode-bidi: isolate;
+}
+
 .graph-box.is-unresolved {
   color: var(--hearback-muted-color);
   outline-style: dotted;
@@ -653,6 +686,141 @@ button.badge:focus-visible {
 span.graph-box__count {
   color: var(--hearback-muted-color);
   cursor: default;
+}
+
+/*
+ * Control-flow boxes (WP22) in the shape of their kind. The padding on both sides, plus the icon
+ * and its gap where there is one, is the room the builder gives each shape beside its text
+ * (FLOW_SHAPE_SIZES[shape].chrome in buildControlFlow.ts): block 2 × 12, terminal 2 × 16, handler
+ * 2 × 11 plus the icon, loop 2 × 15 plus the icon, decision 2 × 28, its pointed ends. A decision
+ * draws its hexagon in SVG behind its text; the other shapes are outlines, like the class cards.
+ */
+.flow-box {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  color: var(--xy-node-color);
+  background-color: var(--xy-node-background-color);
+  border-radius: var(--xy-node-border-radius);
+  outline: 1px solid var(--hearback-card-border-color);
+  outline-offset: -1px;
+  font-family: var(--hearback-code-font-family);
+  font-size: var(--hearback-code-font-size);
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.flow-box--block {
+  padding: 0 12px;
+}
+
+.flow-box--terminal {
+  justify-content: center;
+  padding: 0 16px;
+  border-radius: 16px;
+}
+
+.flow-box--handler {
+  padding: 0 11px;
+}
+
+.flow-box--loop {
+  padding: 0 15px;
+  border-radius: 10px;
+}
+
+.flow-box--decision {
+  justify-content: center;
+  padding: 0 28px;
+  background-color: transparent;
+  outline: none;
+}
+
+.flow-box__frame {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.flow-box__frame polygon {
+  fill: var(--xy-node-background-color);
+  stroke: var(--hearback-card-border-color);
+  stroke-width: 1;
+}
+
+.flow-box__label {
+  flex: 0 1 auto;
+  unicode-bidi: isolate;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* An exit shows its localized name, which is no code. */
+.flow-box--exit .flow-box__label {
+  font-family: var(--hearback-ui-font-family);
+  font-size: var(--hearback-ui-font-size);
+}
+
+/* The base lines deleted at this place, in a compared document. */
+.flow-box__removed {
+  flex: none;
+  margin-left: 6px;
+  color: var(--hearback-muted-color);
+  font-family: var(--hearback-ui-font-family);
+  font-size: var(--hearback-ui-font-size);
+}
+
+/* Code that no path from the entry reaches. */
+.flow-box.is-unreachable {
+  color: var(--hearback-muted-color);
+}
+
+.flow-box.change--added,
+.flow-box.change--modified,
+.flow-box.change--deleted {
+  outline: 2px var(--hearback-change-border-style) var(--hearback-change-color);
+  outline-offset: -2px;
+}
+
+.flow-box.change--deleted {
+  background-color: color-mix(in srgb, var(--xy-node-background-color) 55%, transparent);
+}
+
+.flow-box--decision.change--added,
+.flow-box--decision.change--modified,
+.flow-box--decision.change--deleted {
+  background-color: transparent;
+  outline: none;
+}
+
+.flow-box--decision.change--added .flow-box__frame polygon,
+.flow-box--decision.change--modified .flow-box__frame polygon,
+.flow-box--decision.change--deleted .flow-box__frame polygon {
+  stroke: var(--hearback-change-color);
+  stroke-width: 2;
+}
+
+.flow-box--decision.change--modified .flow-box__frame polygon {
+  stroke-dasharray: 2 3;
+}
+
+.flow-box--decision.change--deleted .flow-box__frame polygon {
+  fill: color-mix(in srgb, var(--xy-node-background-color) 55%, transparent);
+  stroke-dasharray: 6 4;
+}
+
+.react-flow__node.selected > .flow-box {
+  box-shadow: var(--xy-node-boxshadow-selected);
 }
 
 /* Edges along ELK's routes: the dash pattern follows the confidence, the color the change. */
@@ -700,6 +868,61 @@ span.graph-box__count {
   fill: var(--xy-edge-stroke, currentColor);
 }
 
+.edge-marker__head.change--added,
+.edge-marker__head.change--modified,
+.edge-marker__head.change--deleted {
+  fill: var(--hearback-change-color);
+}
+
+/* Exception edges of the control flow are dashed (the engine also marks them inferred). */
+.react-flow__edge-path.elk-edge--exceptional {
+  stroke-dasharray: var(--hearback-edge-dasharray-inferred);
+}
+
+/*
+ * The change status of an edge as a line style (P1-043, WP22): the dash pattern of the line belongs
+ * to its confidence, so a band beside it takes the status's line style, solid for added, dotted for
+ * modified and dashed for deleted, as the frames of the boxes do.
+ */
+.elk-edge__change {
+  fill: none;
+  stroke: var(--hearback-change-color);
+  stroke-width: 6;
+  stroke-opacity: 0.35;
+  pointer-events: none;
+}
+
+.elk-edge__change.change--added {
+  stroke-dasharray: none;
+}
+
+.elk-edge__change.change--modified {
+  stroke-dasharray: 0 9;
+  stroke-linecap: round;
+}
+
+.elk-edge__change.change--deleted {
+  stroke-dasharray: 10 6;
+}
+
+/* Branch labels of the control flow, placed by the view near the start of the route. */
+.elk-edge__label {
+  position: absolute;
+  max-width: 160px;
+  overflow: hidden;
+  padding: 0 4px;
+  color: var(--xy-edge-label-color);
+  background-color: var(--xy-edge-label-background-color);
+  border-radius: 3px;
+  font-family: var(--hearback-ui-font-family);
+  font-size: 0.85em;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  unicode-bidi: isolate;
+  pointer-events: all;
+}
+
 /* The class anatomy page: the canvas and the details pane beside it, below it when narrow. */
 .class-anatomy {
   display: flex;
@@ -716,6 +939,21 @@ span.graph-box__count {
 
 .graph-panel {
   max-width: calc(100% - 30px);
+}
+
+/* The call graph's hop control: how many call levels the graph follows. */
+.hop-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hop-control select {
+  padding: 2px 4px;
+  color: var(--vscode-dropdown-foreground, var(--vscode-foreground, CanvasText));
+  background-color: var(--vscode-dropdown-background, var(--vscode-editor-background, Canvas));
+  border: 1px solid var(--vscode-dropdown-border, var(--hearback-card-border-color));
+  font: inherit;
 }
 
 .edge-toggles {
@@ -1007,9 +1245,22 @@ body.vscode-high-contrast-light .class-card__row.change--deleted::before {
 
 body.vscode-high-contrast .react-flow__node.selected > .class-card,
 body.vscode-high-contrast .react-flow__node.selected > .graph-box,
+body.vscode-high-contrast .react-flow__node.selected > .flow-box,
 body.vscode-high-contrast-light .react-flow__node.selected > .class-card,
-body.vscode-high-contrast-light .react-flow__node.selected > .graph-box {
+body.vscode-high-contrast-light .react-flow__node.selected > .graph-box,
+body.vscode-high-contrast-light .react-flow__node.selected > .flow-box {
   box-shadow: 0 0 0 2px var(--vscode-contrastActiveBorder, var(--vscode-focusBorder, Highlight));
+}
+
+body.vscode-high-contrast .elk-edge__change,
+body.vscode-high-contrast-light .elk-edge__change {
+  stroke-opacity: 0.6;
+}
+
+body.vscode-high-contrast .elk-edge__label,
+body.vscode-high-contrast-light .elk-edge__label {
+  outline: 1px solid var(--vscode-contrastBorder, CanvasText);
+  outline-offset: -1px;
 }
 
 body.vscode-high-contrast .edge-toggle:hover,

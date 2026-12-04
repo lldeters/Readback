@@ -82,6 +82,11 @@ export interface ClassCardModel extends BoxBase {
 /** A function, method or any other single node drawn as one box. */
 export interface FunctionBoxModel extends BoxBase {
   readonly type: 'function';
+  /**
+   * The call graph's unresolved targets: their localized reason, wrapped into lines below the
+   * label (at most MAX_REASON_LINES; the last one ends in an ellipsis when the text goes on).
+   */
+  readonly reason?: readonly string[];
 }
 
 /** A collapsed group drawn as one box with the number of nodes it hides. */
@@ -97,6 +102,10 @@ export type FlowShape = 'decision' | 'loop' | 'terminal' | 'handler' | 'block';
 export interface FlowBoxModel extends BoxBase {
   readonly type: 'flow';
   readonly shape: FlowShape;
+  /** What the box shows: the label, or for an exit its localized name (nodeText()). */
+  readonly text: string;
+  /** In a compared document: the localized note on the base lines deleted at this place. */
+  readonly removed?: string;
 }
 
 /** A module, package or external package of the module graph. */

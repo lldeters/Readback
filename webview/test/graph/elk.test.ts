@@ -10,7 +10,16 @@ import { deriveGraph, type DeriveInput } from '../../src/graph/derive';
 import { ROW_HEIGHT } from '../../src/graph/elk/buildClassAnatomy';
 import { buildLayoutInput, type LayoutInputOptions } from '../../src/graph/elk/buildLayoutInput';
 import { MAX_EXTERNAL_NAMES } from '../../src/graph/elk/buildModuleGraph';
-import { BOX_HEIGHT, ROOT_ID } from '../../src/graph/elk/boxes';
+import { CHANGE_MARK_WIDTH, NOTE_GAP } from '../../src/graph/cardContent';
+import {
+  BOX_HEIGHT,
+  BOX_MAX_WIDTH,
+  BOX_PADDING,
+  REASON_LINE_HEIGHT,
+  ROOT_ID,
+  wrapText,
+} from '../../src/graph/elk/boxes';
+import { FLOW_SHAPE_SIZES, flowBox } from '../../src/graph/elk/buildControlFlow';
 import type {
   BoxModel,
   CardSection,
@@ -393,6 +402,59 @@ describe('call graph', () => {
   it('lays out a call graph (ELK snapshot)', async () => {
     expect(await layOut(build(callDocument()))).toMatchSnapshot();
   });
+
+  // P1-073: an unresolved target shows its localized reason, in lines the box makes room for.
+  it('gives an unresolved target its reason in lines below its label', () => {
+    const target = 'unresolved:py:m.main/client.post';
+    const document = documentOf(
+      [
+        node('py:m.main', 'function'),
+        node(target, 'unresolved', {
+          label: 'client.post',
+          props: {
+            expression: 'client.post',
+            reasonCode: 'type-resolution-off',
+            args: { receiver: 'client', method: 'post' },
+          },
+        }),
+      ],
+      [edge('calls', 'py:m.main', target, { confidence: 'unresolved' })],
+    );
+    const input = build(document);
+    const box = input.boxes.find((candidate) => candidate.id === target);
+    expect(box?.type).toBe('function');
+    const reason = box?.type === 'function' ? (box.reason ?? []) : [];
+    expect(reason.join(' ')).toBe(
+      'client.post() needs type-aware resolution, which is turned off (hearback.engine.useJedi).',
+    );
+    expect(reason.length).toBe(2);
+    expect(box?.height).toBe(BOX_HEIGHT + reason.length * REASON_LINE_HEIGHT);
+    expect(box?.width).toBeLessThanOrEqual(BOX_MAX_WIDTH);
+    for (const line of reason) {
+      expect(estimateTextWidth(line, 'ui')).toBeLessThanOrEqual(BOX_MAX_WIDTH - 2 * BOX_PADDING);
+    }
+    // ELK lays out the box at that size; the other boxes keep one line.
+    expect(input.graph.children?.find((child) => child.id === target)).toMatchObject({
+      width: box?.width,
+      height: box?.height,
+    });
+    expect(input.boxes.find((candidate) => candidate.id === 'py:m.main')).not.toHaveProperty(
+      'reason',
+    );
+  });
+
+  it('wraps a text at spaces into at most the given number of lines', () => {
+    const measure = (text: string) => text.length * 10;
+    expect(wrapText('aa bb cc dd', 50, 3, measure, 'ui')).toEqual(['aa bb', 'cc dd']);
+    expect(wrapText('aa bb cc dd ee ff gg', 50, 2, measure, 'ui')).toEqual([
+      'aa bb',
+      'cc dd ee ff gg',
+    ]);
+    // A word wider than a line gets a line of its own.
+    expect(wrapText('a verylongword b', 50, 3, measure, 'ui')).toEqual(['a', 'verylongword', 'b']);
+    expect(wrapText('  spaced   out  ', 200, 3, measure, 'ui')).toEqual(['spaced out']);
+    expect(wrapText('', 50, 3, measure, 'ui')).toEqual([]);
+  });
 });
 
 describe('control flow', () => {
@@ -517,6 +579,37 @@ describe('control flow', () => {
     expect(onBorder(shown?.data?.points[0], box(at('body/0/body/0/handler0/0')))).toBe(true);
     expect(onBorder(shown?.data?.points.at(-1), box(at('body/0')))).toBe(true);
     expect(shown?.data?.label).toBe('back to the loop');
+  });
+
+  it('sizes a box by what it shows: label, change symbol and removed lines', () => {
+    const measure = estimateTextWidth;
+    const block = node(at('body/9'), 'block', { label: 'total += item' });
+    const plain = flowBox(block, measure);
+    const { chrome, minWidth } = FLOW_SHAPE_SIZES.block;
+    expect(plain).toMatchObject({ shape: 'block', text: 'total += item' });
+    expect(plain.width).toBe(Math.max(minWidth, measure('total += item', 'code') + chrome));
+    // A compared node makes room for its change symbol and the note on deleted base lines.
+    const changed = flowBox({ ...block, change: 'modified', props: { removedLines: 3 } }, measure);
+    expect(changed.removed).toBe('3 lines removed');
+    expect(changed.width).toBe(
+      plain.width + CHANGE_MARK_WIDTH + NOTE_GAP + measure('3 lines removed', 'ui'),
+    );
+    expect(flowBox({ ...block, props: { removedLines: 1 } }, measure).removed).toBe(
+      '1 line removed',
+    );
+    // An exit shows its localized name, measured in the UI font.
+    const exit = flowBox(
+      node(at('exception'), 'exit', { label: 'exceptional exit', props: { exceptional: true } }),
+      measure,
+    );
+    expect(exit).toMatchObject({ shape: 'terminal', text: 'Exceptional exit' });
+    expect(exit.width).toBe(
+      Math.max(
+        FLOW_SHAPE_SIZES.terminal.minWidth,
+        measure('Exceptional exit', 'ui') + FLOW_SHAPE_SIZES.terminal.chrome,
+      ),
+    );
+    expect(flowBox(node(at('exit'), 'exit', { label: 'exit' }), measure).text).toBe('Exit');
   });
 
   it('lays out the control flow (ELK snapshot)', async () => {

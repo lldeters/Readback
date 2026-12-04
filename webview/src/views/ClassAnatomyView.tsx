@@ -18,11 +18,9 @@ import { classNames } from '../components/ChangeMark';
 import { edgeKindText } from '../graph/aria';
 import { classOf, detailClasses } from '../graph/classDetails';
 import type { DocumentIndex } from '../graph/documentIndex';
-import { toReactFlow, type FlowGraph, type GraphEdge, type GraphNode } from '../graph/toReactFlow';
-import type { FlowColorMode } from '../hooks/useThemeKind';
-import type { GraphLayoutSnapshot } from '../layout/graphLayoutController';
-import type { ViewState } from '../state/viewState';
-import { GraphActionsContext, type GraphActions } from './graphActions';
+import type { GraphEdge, GraphNode } from '../graph/toReactFlow';
+import { GraphActionsContext } from './graphActions';
+import { useGraphActionsFor, useLaidOutFlow, type GraphViewProps } from './graphView';
 
 // Module constants: React Flow reports new objects on every render as an error.
 const NODE_TYPES: NodeTypes = {
@@ -44,15 +42,9 @@ export const CLASS_ANATOMY_EDGE_KINDS: readonly EdgeKind[] = [
   'inherits',
 ];
 
-export type ShownSnapshot = Extract<GraphLayoutSnapshot, { status: 'pending' | 'done' }>;
+export type { ShownSnapshot } from './graphView';
 
-export interface ClassAnatomyViewProps {
-  readonly snapshot: ShownSnapshot;
-  readonly colorMode: FlowColorMode;
-  readonly onFlowError: (message: string) => void;
-  /** Changes the view state and lays the graph out again (updateViewState of the controller). */
-  readonly onViewStateChange: (change: Partial<ViewState>) => void;
-}
+export type ClassAnatomyViewProps = GraphViewProps;
 
 /** The class anatomy's edge kinds, then any other kind the document has. */
 function edgeKindsOf(index: DocumentIndex): EdgeKind[] {
@@ -101,14 +93,7 @@ export function ClassAnatomyView({
   const { derived } = snapshot;
   const { index, filters } = derived;
   // While a new layout is computed (status pending), the last laid-out graph stays visible.
-  const flow = useMemo(
-    () => (snapshot.status === 'done' ? toReactFlow(snapshot.input, snapshot.graph) : undefined),
-    [snapshot],
-  );
-  const [shown, setShown] = useState<FlowGraph | undefined>(flow);
-  if (flow !== undefined && flow !== shown) {
-    setShown(flow);
-  }
+  const shown = useLaidOutFlow(snapshot);
 
   const toggleEdgeKind = useCallback(
     (kind: EdgeKind) => {
@@ -124,14 +109,7 @@ export function ClassAnatomyView({
     },
     [filters, onViewStateChange],
   );
-  const actions = useMemo<GraphActions>(
-    () => ({
-      expand: (nodeId) => {
-        onViewStateChange({ collapsed: { ...derived.choices, [nodeId]: false } });
-      },
-    }),
-    [derived.choices, onViewStateChange],
-  );
+  const actions = useGraphActionsFor(derived, onViewStateChange);
 
   // The details pane: the class the user chose, else the one the view was opened for.
   const classes = useMemo(() => detailClasses(index), [index]);

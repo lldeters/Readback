@@ -1,6 +1,6 @@
 import '@xyflow/react/dist/style.css';
 import './theme.css';
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore, type ReactNode } from 'react';
 import type { HostToWebviewMessage, WebviewBootData } from '../../src/shared/webviewProtocol';
 import { EmptyState } from './components/EmptyState';
 import { GraphCanvas } from './components/GraphCanvas';
@@ -12,7 +12,9 @@ import type { GraphLayoutController } from './layout/graphLayoutController';
 import { runTestAction } from './testHooks';
 import { truncate } from './text';
 import type { ViewState } from './state/viewState';
+import { CallGraphView, type ViewRequest } from './views/CallGraphView';
 import { ClassAnatomyView } from './views/ClassAnatomyView';
+import { ControlFlowView } from './views/ControlFlowView';
 
 export interface AppProps {
   readonly host: HostApi;
@@ -21,7 +23,10 @@ export interface AppProps {
   readonly layout: GraphLayoutController;
 }
 
-/** The graph view: a canvas plus, while there is nothing to draw, the empty state. */
+/**
+ * The graph view: the page of the shown document's view (class anatomy and state matrix, call
+ * graph, control flow), else an empty canvas, plus the empty state while there is nothing to draw.
+ */
 export function App({ host, boot, layout }: AppProps) {
   const { colorMode } = useThemeKind();
   const shown = useSyncExternalStore(layout.subscribe, layout.getSnapshot);
@@ -63,22 +68,51 @@ export function App({ host, boot, layout }: AppProps) {
     },
     [layout],
   );
-  const view =
-    shown.status === 'pending' || shown.status === 'done' ? shown.document.view : undefined;
+  const requestView = useCallback(
+    (request: ViewRequest) => {
+      host.postMessage({ type: 'requestView', ...request });
+    },
+    [host],
+  );
+  const compareWithLanguageServer = useCallback(() => {
+    host.postMessage({ type: 'compareWithLanguageServer' });
+  }, [host]);
+  let content: ReactNode;
+  if (shown.status === 'pending' || shown.status === 'done') {
+    const common = {
+      snapshot: shown,
+      colorMode,
+      onFlowError: reportFlowError,
+      onViewStateChange: changeViewState,
+    };
+    switch (shown.document.view) {
+      case 'classAnatomy':
+      case 'stateMatrix':
+        content = <ClassAnatomyView {...common} />;
+        break;
+      case 'callGraph':
+        content = (
+          <CallGraphView
+            {...common}
+            onRequestView={requestView}
+            onCompareWithLanguageServer={compareWithLanguageServer}
+          />
+        );
+        break;
+      case 'controlFlow':
+        content = <ControlFlowView {...common} />;
+        break;
+      default:
+        // The module graph follows with WP22's second half, the SQL views with Phase 2; until
+        // then their canvas stays empty.
+        content = <GraphCanvas colorMode={colorMode} onFlowError={reportFlowError} />;
+    }
+  } else {
+    content = <GraphCanvas colorMode={colorMode} onFlowError={reportFlowError} />;
+  }
   return (
     <main className="graph-view">
-      {(shown.status === 'pending' || shown.status === 'done') &&
-      (view === 'classAnatomy' || view === 'stateMatrix') ? (
-        <ClassAnatomyView
-          snapshot={shown}
-          colorMode={colorMode}
-          onFlowError={reportFlowError}
-          onViewStateChange={changeViewState}
-        />
-      ) : (
-        // The other views follow with WP22; until then their canvas stays empty.
-        <GraphCanvas colorMode={colorMode} onFlowError={reportFlowError} />
-      )}
+      {content}
       {shown.status === 'empty' ? <EmptyState /> : null}
       {shown.status === 'failed' ? <ViewError reason={shown.reason} /> : null}
     </main>

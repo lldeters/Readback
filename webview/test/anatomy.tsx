@@ -1,6 +1,6 @@
-// Helpers for the class anatomy tests (WP21): a document laid out the way the layout controller
-// does it (deriveGraph, the view's builder, ELK, as the worker returns it), and the page rendered
-// from it.
+// Helpers for the class anatomy tests (WP21), also used by the other views' tests (WP22): a document
+// laid out the way the layout controller does it (deriveGraph, the view's builder, ELK, as the
+// worker returns it), and the page rendered from it.
 import { render, type RenderResult } from '@testing-library/react';
 import ELK from 'elkjs/lib/elk.bundled.js';
 import type { GraphDocument, Node } from '../../src/shared/generated/graph';
@@ -9,7 +9,8 @@ import { DocumentIndex, hasKind, propsOf, type NodeOfKind } from '../src/graph/d
 import { buildLayoutInput } from '../src/graph/elk/buildLayoutInput';
 import { estimateTextWidth } from '../src/graph/measure';
 import { DEFAULT_FILTERS, type ViewFilters, type ViewState } from '../src/state/viewState';
-import { ClassAnatomyView, type ShownSnapshot } from '../src/views/ClassAnatomyView';
+import { ClassAnatomyView } from '../src/views/ClassAnatomyView';
+import type { ShownSnapshot } from '../src/views/graphView';
 import { stripLayout } from '../worker/layout.worker';
 
 const elk = new ELK();
@@ -19,6 +20,11 @@ export type DoneSnapshot = Extract<ShownSnapshot, { status: 'done' }>;
 export interface AnatomyState {
   readonly filters?: Partial<ViewFilters>;
   readonly collapsed?: Readonly<Record<string, boolean>>;
+  /** k of the view (hopsOf()); 1 unless given. */
+  readonly hops?: number;
+  /** The panel target's node. */
+  readonly anchor?: string;
+  readonly maxNodes?: number;
 }
 
 /** The snapshot the layout controller reports for a document once ELK has laid it out. */
@@ -29,9 +35,10 @@ export async function laidOut(
   const derived = deriveGraph({
     document,
     filters: { ...DEFAULT_FILTERS, ...state.filters },
-    hops: 1,
+    hops: state.hops ?? 1,
     collapsed: state.collapsed ?? {},
-    maxNodes: 300,
+    maxNodes: state.maxNodes ?? 300,
+    anchor: state.anchor,
   });
   const input = buildLayoutInput(derived, estimateTextWidth);
   const graph = stripLayout(await elk.layout(structuredClone(input.graph)));

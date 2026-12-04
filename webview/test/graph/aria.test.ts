@@ -19,6 +19,8 @@ import {
   flowEdgeLabel,
   nodeAriaLabel,
   nodeKindText,
+  nodeText,
+  removedLinesText,
 } from '../../src/graph/aria';
 import { deriveGraph, type DeriveInput } from '../../src/graph/derive';
 import { buildLayoutInput } from '../../src/graph/elk/buildLayoutInput';
@@ -230,6 +232,40 @@ describe('aria labels', () => {
     l10n.config({ contents: german });
     expect(texts()).toEqual(expected);
     expect(NODE_KINDS.map(nodeKindText)).not.toEqual(english);
+  });
+
+  it('names the exits of a control flow and the base lines deleted at a place (WP22)', () => {
+    const exit = node('py:m.f@exit', 'exit', { label: 'exit' });
+    const exceptional = node('py:m.f@exception', 'exit', {
+      label: 'exceptional exit',
+      props: { exceptional: true },
+    });
+    expect([nodeText(exit), nodeText(exceptional)]).toEqual(['Exit', 'Exceptional exit']);
+    // The localized name is the whole label, not "Exit exit".
+    expect(nodeAriaLabel(exceptional)).toBe('Exceptional exit');
+    const block = node('py:m.f@body/0', 'block', {
+      label: 'x = 1',
+      change: 'modified',
+      props: { removedLines: 4 },
+    });
+    expect(removedLinesText(block)).toBe('4 lines removed');
+    expect(nodeAriaLabel(block)).toBe('Block x = 1, modified, 4 lines removed');
+    expect(removedLinesText({ ...block, props: { removedLines: 1 } })).toBe('1 line removed');
+    for (const removedLines of [0, -1, 1.5, '3']) {
+      expect(removedLinesText({ ...block, props: { removedLines } })).toBeUndefined();
+    }
+    expect(removedLinesText(node('py:m.f', 'function', { props: {} }))).toBeUndefined();
+    expect(nodeText(node('py:m.f', 'function'))).toBe('f');
+
+    l10n.config({ contents: german });
+    expect([nodeText(exit), nodeText(exceptional)]).toEqual([
+      german.Exit,
+      german['Exceptional exit'],
+    ]);
+    expect(removedLinesText(block)).toBe(german['{count} lines removed'].replace('{count}', '4'));
+    expect(removedLinesText({ ...block, props: { removedLines: 1 } })).toBe(
+      german['1 line removed'],
+    );
   });
 
   it('falls back to the code for kinds this page does not know', () => {

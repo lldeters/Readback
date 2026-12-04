@@ -160,6 +160,53 @@ export function flowEdgeLabel(branch: string | undefined, text: string | undefin
     : l10n.t('{branch}: {text}', { branch: flowBranchText(branch), text });
 }
 
+/** The kinds of control-flow nodes, whose props are FlowNodeProps. */
+export const FLOW_NODE_KINDS = [
+  'entry',
+  'exit',
+  'block',
+  'condition',
+  'loop',
+  'try',
+  'handler',
+  'finally',
+  'with',
+  'match',
+  'case',
+  'return',
+  'raise',
+  'break',
+  'continue',
+] as const satisfies readonly NodeKind[];
+
+/**
+ * The text a node shows: its label, except for the exits of a control flow, whose labels the engine
+ * writes in English ('exit', 'exceptional exit'); they show their localized name.
+ */
+export function nodeText(node: Node): string {
+  if (hasKind(node, 'exit')) {
+    return propsOf(node)?.exceptional === true ? l10n.t('Exceptional exit') : l10n.t('Exit');
+  }
+  return node.label;
+}
+
+/**
+ * A control-flow node of a compared document: the note on the base lines deleted at its place
+ * (FlowNodeProps.removedLines), or undefined.
+ */
+export function removedLinesText(node: Node): string | undefined {
+  if (!hasKind(node, ...FLOW_NODE_KINDS)) {
+    return undefined;
+  }
+  const removed = propsOf(node)?.removedLines;
+  if (typeof removed !== 'number' || !Number.isSafeInteger(removed) || removed < 1) {
+    return undefined;
+  }
+  return removed === 1
+    ? l10n.t('1 line removed')
+    : l10n.t('{count} lines removed', { count: String(removed) });
+}
+
 function hiddenText(count: number): string {
   return count === 1
     ? l10n.t('1 hidden node')
@@ -186,7 +233,12 @@ export interface NodeLabelExtras {
  * hides, e.g. "Class RetryingClient, modified, 10 hidden nodes".
  */
 export function nodeAriaLabel(node: Node, extras: NodeLabelExtras = {}): string {
-  const parts = [l10n.t('{kind} {name}', { kind: nodeKindText(node.kind), name: node.label })];
+  // An exit's localized name says what it is; "Exit exit" would only repeat it.
+  const parts = [
+    hasKind(node, 'exit')
+      ? nodeText(node)
+      : l10n.t('{kind} {name}', { kind: nodeKindText(node.kind), name: node.label }),
+  ];
   const change = changeOf(node);
   if (change !== undefined && change !== 'unchanged') {
     parts.push(changeText(change));
@@ -200,32 +252,17 @@ export function nodeAriaLabel(node: Node, extras: NodeLabelExtras = {}): string 
   if (hasKind(node, 'unresolved')) {
     parts.push(unresolvedReasonText(node));
   }
-  if (
-    hasKind(
-      node,
-      'entry',
-      'exit',
-      'block',
-      'condition',
-      'loop',
-      'try',
-      'handler',
-      'finally',
-      'with',
-      'match',
-      'case',
-      'return',
-      'raise',
-      'break',
-      'continue',
-    )
-  ) {
+  if (hasKind(node, ...FLOW_NODE_KINDS)) {
     const props = propsOf(node);
     if (props?.unreachable === true) {
       parts.push(l10n.t('unreachable'));
     }
     if (props?.earlyExit === true) {
       parts.push(l10n.t('early exit'));
+    }
+    const removed = removedLinesText(node);
+    if (removed !== undefined) {
+      parts.push(removed);
     }
   }
   if (extras.hidden !== undefined) {
