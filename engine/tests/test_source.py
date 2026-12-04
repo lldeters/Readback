@@ -6,6 +6,7 @@ import ast
 import builtins
 import hashlib
 import random
+import subprocess
 import sys
 from typing import Any, cast
 
@@ -148,6 +149,43 @@ def test_a_file_too_deep_for_the_parser() -> None:
     assert diagnostic["code"] == "syntax-error"
     assert diagnostic["args"]["detail"]
     assert diagnostic["range"]["start"] == {"line": 0, "character": 0}
+
+
+@pytest.mark.parametrize(
+    "chain",
+    ["+".join(["a"] * 150_000), "a" + ".b" * 200_000, "a" + "()" * 200_000, "a" + "[0]" * 200_000],
+    ids=["operators", "attributes", "calls", "subscripts"],
+)
+def test_a_long_chain_never_kills_the_process(chain: str) -> None:
+    """3.10 and 3.11 overflowed the C stack here; they now parse on a thread with a deep stack,
+    and 3.12 and later report the depth as a syntax error. Run in a subprocess, which a crash
+    would kill instead of pytest."""
+    code = (
+        "import sys; sys.path[0:0] = [sys.argv[1]];"
+        "from hearback_engine.python_analysis import source;"
+        "parsed = source.parse('/w/big.py', 'x = ' + sys.stdin.read() + chr(10));"
+        "print('tree' if parsed.tree is not None else parsed.diagnostics()[0]['code'])"
+    )
+    result = subprocess.run(
+        [*support.isolated_python(code), str(support.ENGINE_DIR)],
+        input=chain,
+        capture_output=True,
+        check=False,
+        text=True,
+        env=support.sanitized_env(),
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    expected = {"tree"} if sys.version_info < (3, 12) else {"tree", "syntax-error"}
+    assert result.stdout.strip() in expected
+
+
+def test_the_parse_thread_hands_back_errors() -> None:
+    if not source._PARSE_IN_THREAD:
+        pytest.skip("Python 3.12 and later parse on the calling thread")
+    with pytest.raises(SyntaxError):
+        source._ast_parse("x = (\n")
+    assert isinstance(source._ast_parse("x = 1\n"), ast.Module)
 
 
 @pytest.mark.parametrize(

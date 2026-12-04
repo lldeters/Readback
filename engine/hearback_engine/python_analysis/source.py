@@ -5,6 +5,13 @@ needs a newer Python (syntax.py), a NUL character, a lone surrogate or a file ne
 the parser becomes a problem that ParsedSource.diagnostics() reports with a range, so a broken file
 never fails a request with an internal error. Nothing here compiles code: ast.parse() builds only
 the tree (compile() with PyCF_ONLY_AST), and the engine never imports or runs what it parses.
+
+Python 3.10 and 3.11 convert the parser's tree to ast objects recursively in C without a depth
+check, so a long chain of operators, attributes, calls or subscripts (150,000 ``+`` in 300 KB)
+overflows the main thread's stack and kills the process; 3.12 and later raise RecursionError
+instead. Every file of the workspace may be parsed for a request about another one (imports, the
+callers of a function, the index), so on those versions parse() runs ast.parse() in a thread whose
+stack holds the deepest chain a file within the engine's 1 MiB limit can have.
 """
 
 from __future__ import annotations
@@ -13,6 +20,7 @@ import ast
 import hashlib
 import platform
 import sys
+import threading
 import warnings
 from dataclasses import dataclass
 from typing import Final
@@ -27,6 +35,12 @@ _TOO_DEEP: Final = "the source is nested too deeply to parse"
 # Python 3.10 and 3.11 parse the expression of a replacement field on its own and count the
 # columns of an error in it from the field (fstrings.field_column()).
 _FIELD_COLUMNS: Final = sys.version_info < (3, 12)
+# Python 3.10 and 3.11 build the tree without a depth check (see the module docstring). A level of
+# nesting takes about 64 bytes of C stack there, and a 1 MiB file holds at most about 520,000;
+# measured on 3.10, 32 MiB parse that, so 256 MiB leave room for compilers with larger frames. The
+# stack is reserved address space; only the part a parse touches is ever committed.
+_PARSE_IN_THREAD: Final = sys.version_info < (3, 12)
+_PARSE_STACK_BYTES: Final = 256 * 1024 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,7 +151,7 @@ def _parse(text: str, lines: LineIndex) -> ast.Module | SyntaxProblem:
             # SyntaxWarning from 3.12 on); the engine reports facts, and the warnings must reach
             # neither stderr nor the protocol.
             warnings.simplefilter("ignore")
-            return ast.parse(text)
+            return _ast_parse(text) if _PARSE_IN_THREAD else ast.parse(text)
     except SyntaxError as error:  # IndentationError and TabError included
         return _syntax_problem(text, lines, error)
     except ValueError as error:
@@ -152,6 +166,38 @@ def _parse(text: str, lines: LineIndex) -> ast.Module | SyntaxProblem:
         # For example SystemError "Negative size passed to PyUnicode_New" from 3.11.17 on an
         # unusual nesting of f-strings.
         return _problem_at(lines, f"{type(error).__name__}: {error}", 0)
+
+
+def _ast_parse(text: str) -> ast.Module:
+    """ast.parse() on a thread with a stack deep enough for any file within the size limit."""
+    outcome: list[ast.Module | BaseException] = []
+
+    def run() -> None:
+        try:
+            outcome.append(ast.parse(text))
+        except BaseException as error:  # noqa: BLE001 - raised again on the calling thread
+            outcome.append(error)
+
+    worker = threading.Thread(target=run, name="hearback-parse", daemon=True)
+    try:
+        previous = threading.stack_size(_PARSE_STACK_BYTES)
+    except (ValueError, RuntimeError):  # the platform cannot set a thread's stack size
+        return ast.parse(text)
+    try:
+        worker.start()
+    except RuntimeError:  # no thread with such a stack: parse on this one
+        started = False
+    else:
+        started = True
+    finally:
+        threading.stack_size(previous)
+    if not started:
+        return ast.parse(text)
+    worker.join()
+    [result] = outcome
+    if isinstance(result, BaseException):
+        raise result
+    return result
 
 
 def _syntax_problem(text: str, lines: LineIndex, error: SyntaxError) -> SyntaxProblem:

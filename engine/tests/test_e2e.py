@@ -215,3 +215,46 @@ def test_startup_does_not_import_the_analysis_libraries(vendored: Path) -> None:
         env=support.sanitized_env(),
     )
     assert result.stdout.strip() == "[]"
+
+
+def test_a_deeply_nested_neighbour_file_does_not_kill_the_engine(tmp_path: Path) -> None:
+    """Python 3.10 and 3.11 overflowed the C stack on such a file (source.parse()); every request
+    that reads it, also one about another file, used to kill the process."""
+    (tmp_path / "big_expr.py").write_text(
+        "def f(a):\n    return " + "+".join(["a"] * 150_000) + "\n", encoding="utf-8"
+    )
+    (tmp_path / "a.py").write_text(
+        "from big_expr import f\n\nclass A:\n    def g(self):\n        return f(1)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "c.py").write_text("def unrelated():\n    return 1\n", encoding="utf-8")
+    root = str(tmp_path)
+    files = [str(tmp_path / name) for name in ("a.py", "big_expr.py", "c.py")]
+    workspace = {"root": root, "files": files}
+    code, stdout, stderr = run_session(
+        request("engine/initialize", support.initialize_params(), id=1),
+        request(
+            "python/classAnatomy",
+            {"source": {"file": files[0]}, "symbol": "py:a.A", "workspace": workspace},
+            id=2,
+        ),
+        request(
+            "python/callGraph",
+            {
+                "source": {"file": files[2]},
+                "symbol": "py:c.unrelated",
+                "hops": 2,
+                "direction": "incoming",
+                "workspace": workspace,
+            },
+            id=3,
+        ),
+        request("python/indexFiles", {"workspace": {"root": root, "files": files}}, id=4),
+        request("engine/shutdown", id=5),
+        notification("engine/exit"),
+    )
+    assert code == 0, stderr
+    responses = {response["id"]: response for response in support.split_frames(stdout)}
+    assert sorted(responses) == [1, 2, 3, 4, 5]
+    errors = {key: response["error"] for key, response in responses.items() if "error" in response}
+    assert not errors, errors

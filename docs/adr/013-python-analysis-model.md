@@ -489,6 +489,17 @@ Call graph and workspace index (milestone 3), to be reported to the owner for co
 - `base` and the ghost symbols of a deleted function come with the change detection (WP10); until
   then the call graph leaves `base`, `workspace.baseRevision`, `bases` and `omittedBases` aside.
 
+Integration of milestone 3, to be reported to the owner for confirmation:
+
+- Python 3.10 and 3.11 build the tree recursively in C without a depth check, so a long chain of
+  operators, attributes, calls or subscripts (150,000 `+` in 300 KB) overflowed the stack and
+  killed the engine, also for a request about another file that only reads it. On those versions
+  `source.parse()` runs `ast.parse()` on a thread with a 256 MiB stack (reserved address space,
+  committed only as far as a parse reaches), which holds the deepest chain a file within the
+  1 MiB limit can have. Such a file then has a tree on 3.10 and 3.11, while 3.12 and later report
+  the depth as `syntax-error`; where the platform cannot start such a thread, the engine parses on
+  the calling thread as before.
+
 ## Consequences
 
 - Ids survive reformatting, reordering and inserted lines, so the change detection can match nodes
