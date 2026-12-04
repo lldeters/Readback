@@ -383,6 +383,7 @@
   "Focus mode": "Fokusmodus",
   "Hops": "Schritte",
   "Draw packages as boxes around their modules (up to 100 boxes)": "Pakete als Rahmen um ihre Module zeichnen (bis zu 100 Kästen)",
+  "Package boxes are drawn only up to {limit} boxes; this graph has {count}.": "Paketrahmen werden nur bis zu {limit} Kästen gezeichnet; dieser Graph hat {count}.",
   "Package boxes": "Paketrahmen",
   "Details": "Details",
   "Analyzing…": "Wird analysiert…",

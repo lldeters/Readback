@@ -382,6 +382,7 @@
   "Show only the selected node and its neighbors": "Show only the selected node and its neighbors",
   "Focus mode": "Focus mode",
   "Hops": "Hops",
+  "Package boxes are drawn only up to {limit} boxes; this graph has {count}.": "Package boxes are drawn only up to {limit} boxes; this graph has {count}.",
   "Draw packages as boxes around their modules (up to 100 boxes)": "Draw packages as boxes around their modules (up to 100 boxes)",
   "Package boxes": "Package boxes",
   "Details": "Details",

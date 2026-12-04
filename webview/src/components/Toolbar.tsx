@@ -11,6 +11,7 @@ import {
   isPanelView,
   type PanelView,
 } from '../../../src/shared/webviewProtocol';
+import { MAX_NESTED_BOXES } from '../graph/elk/options';
 import type { ViewFilters } from '../state/viewState';
 import { FilterMenu } from './FilterMenu';
 import { Icon } from './icons/Icon';
@@ -65,6 +66,11 @@ export interface ToolbarProps {
   readonly canFocus: boolean;
   /** The module graph's package boxes; undefined in the other views. */
   readonly nested: boolean | undefined;
+  /**
+   * The number of boxes of the shown module graph: package boxes apply only up to
+   * MAX_NESTED_BOXES, so above it the toggle is off and disabled.
+   */
+  readonly nestedBoxes: number;
   readonly detailsOpen: boolean;
   readonly detailsId: string;
   /** An analysis is running. */
@@ -89,6 +95,7 @@ export function Toolbar({
   focusActive,
   canFocus,
   nested,
+  nestedBoxes,
   detailsOpen,
   detailsId,
   busy,
@@ -199,8 +206,16 @@ export function Toolbar({
           <button
             type="button"
             className="toolbar__button"
-            aria-pressed={nested}
-            title={l10n.t('Draw packages as boxes around their modules (up to 100 boxes)')}
+            aria-pressed={nested && nestedBoxes <= MAX_NESTED_BOXES}
+            disabled={nestedBoxes > MAX_NESTED_BOXES}
+            title={
+              nestedBoxes > MAX_NESTED_BOXES
+                ? l10n.t(
+                    'Package boxes are drawn only up to {limit} boxes; this graph has {count}.',
+                    { limit: String(MAX_NESTED_BOXES), count: String(nestedBoxes) },
+                  )
+                : l10n.t('Draw packages as boxes around their modules (up to 100 boxes)')
+            }
             onClick={onToggleNested}
           >
             {l10n.t('Package boxes')}

@@ -475,6 +475,7 @@ export function App({ host, boot, layout }: AppProps) {
       focusActive={focusActive}
       canFocus={validSelected !== undefined}
       nested={view === 'moduleGraph' ? viewState.nested : undefined}
+      nestedBoxes={derived?.nodes.length ?? 0}
       detailsOpen={viewState.showDetails}
       detailsId={detailsId}
       busy={busy}

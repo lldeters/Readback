@@ -93,6 +93,30 @@ describe('the toolbar', () => {
     expect(page.container.querySelectorAll('.module-box--container').length).toBeGreaterThan(0);
   });
 
+  it('turns package boxes off above 100 boxes, where the module graph stays flat', async () => {
+    const modules = Array.from({ length: 101 }, (_, index) => ({
+      id: `py:big.m${String(index)}`,
+      kind: 'module' as const,
+      label: `big.m${String(index)}`,
+    }));
+    const document = moduleGraphSnapshot('retryingClient');
+    const page = await renderLaidOut({
+      ...document,
+      nodes: [...document.nodes, ...modules],
+    });
+    const count = document.nodes.length + modules.length;
+    await nextLayout(page.host, () => {
+      page.layout.updateViewState({ nested: true });
+    });
+    const boxes = within(toolbar()).getByRole('button', { name: 'Package boxes' });
+    expect(boxes.hasAttribute('disabled')).toBe(true);
+    expect(boxes.getAttribute('aria-pressed')).toBe('false');
+    expect(boxes.getAttribute('title')).toBe(
+      `Package boxes are drawn only up to 100 boxes; this graph has ${String(count)}.`,
+    );
+    expect(page.container.querySelector('.module-box--container')).toBeNull();
+  });
+
   it('offers package boxes only in the module graph', async () => {
     await renderLaidOut(callGraphSnapshot('retryingGet'));
     expect(within(toolbar()).queryByRole('button', { name: 'Package boxes' })).toBeNull();
