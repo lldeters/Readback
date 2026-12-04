@@ -3,15 +3,21 @@
 // whole document (a syntax error with a button to its position, P1-025; newer syntax with Select
 // Interpreter…; Git unavailable with its reason; a cut-off graph; files left out) and the
 // large-graph warning (P1-110). The last graph stays visible below them. Banners are status
-// messages; only the failure of an analysis the user waits for is an alert.
+// messages; only the failure of an analysis the user waits for is an alert. A diagnostic about
+// another file than the shown one names that file, relative to the workspace folder.
 import * as l10n from '@vscode/l10n';
 import { useState } from 'react';
 import type { Diagnostic, DiagnosticCode, Severity } from '../../../src/shared/generated/graph';
 import type { FailureBanner } from '../../../src/shared/webviewProtocol';
 import type { GraphSize } from '../graph/derive';
 import { diagnosticText } from '../l10n/diagnostics';
+import { escapeBidi, relativePath } from '../text';
 
-/** Diagnostics that belong to a node show in the details pane; these concern the whole view. */
+/**
+ * Diagnostics of these codes belong to a node and show in its details pane when they name a node
+ * of the document; without one (an import cycle, or a node a result left out) they are banners
+ * too. The others concern the whole view.
+ */
 const DOCUMENT_CODES: Readonly<Record<DiagnosticCode, boolean>> = {
   'syntax-error': true,
   'newer-syntax': true,
@@ -121,10 +127,45 @@ export function progressBanner(progress: { readonly done: number; readonly total
   } satisfies BannerModel;
 }
 
-/** The diagnostics of a document that concern the whole view, with their actions. */
+/** Where the diagnostics of a document are shown. */
+export interface DiagnosticPlace {
+  /** Whether the shown document has the node: its diagnostics show in the details pane. */
+  readonly hasNode: (nodeId: string) => boolean;
+  /** The workspace folder of the panel target (ViewTarget.root); empty outside every folder. */
+  readonly root: string;
+  /** The file of the node the view was opened for, whose diagnostics need no file name. */
+  readonly shownFile: string | undefined;
+}
+
+/** Whether a diagnostic belongs to a banner rather than to a node's details. */
+function isDocumentLevel(diagnostic: Diagnostic, place: DiagnosticPlace): boolean {
+  if (typeof diagnostic.code !== 'string' || !Object.hasOwn(DOCUMENT_CODES, diagnostic.code)) {
+    return false;
+  }
+  return (
+    DOCUMENT_CODES[diagnostic.code] ||
+    typeof diagnostic.nodeId !== 'string' ||
+    !place.hasNode(diagnostic.nodeId)
+  );
+}
+
+/** The file a diagnostic concerns: the whole file's, else its range's. */
+function fileOf(diagnostic: Diagnostic): string | undefined {
+  if (typeof diagnostic.file === 'string' && diagnostic.file !== '') {
+    return diagnostic.file;
+  }
+  const file: unknown = (diagnostic.range as { readonly file?: unknown } | undefined)?.file;
+  return typeof file === 'string' && file !== '' ? file : undefined;
+}
+
+/**
+ * The diagnostics of a document that concern the whole view, or a node it does not have, with
+ * their actions.
+ */
 export function diagnosticBanners(
   diagnostics: readonly unknown[],
   handlers: BannerHandlers,
+  place: DiagnosticPlace,
 ): BannerModel[] {
   const banners: BannerModel[] = [];
   diagnostics.forEach((value, position) => {
@@ -132,11 +173,7 @@ export function diagnosticBanners(
       return;
     }
     const diagnostic = value as Diagnostic;
-    if (
-      typeof diagnostic.code !== 'string' ||
-      !Object.hasOwn(DOCUMENT_CODES, diagnostic.code) ||
-      !DOCUMENT_CODES[diagnostic.code]
-    ) {
+    if (!isDocumentLevel(diagnostic, place)) {
       return;
     }
     const actions: BannerAction[] = [];
@@ -151,10 +188,18 @@ export function diagnosticBanners(
     if (diagnostic.code === 'newer-syntax') {
       actions.push({ label: l10n.t('Select Interpreter…'), run: handlers.selectInterpreter });
     }
+    const file = fileOf(diagnostic);
+    const text = diagnosticText(diagnostic);
     banners.push({
       key: `diagnostic:${String(position)}`,
       tone: Object.hasOwn(TONES, diagnostic.severity) ? TONES[diagnostic.severity] : 'info',
-      text: diagnosticText(diagnostic),
+      text:
+        file === undefined || file === place.shownFile
+          ? text
+          : l10n.t('{file}: {message}', {
+              file: escapeBidi(relativePath(file, place.root)),
+              message: text,
+            }),
       actions,
     });
   });
@@ -224,10 +269,17 @@ export interface BannerListProps {
   readonly banners: readonly BannerModel[];
   /** The document's diagnostic banners: the first MAX_DIAGNOSTIC_BANNERS, then a button. */
   readonly diagnostics: readonly BannerModel[];
+  /**
+   * The document the diagnostics come from: 'Show N more messages' applies to it only, and the
+   * next document starts with the first MAX_DIAGNOSTIC_BANNERS again.
+   */
+  readonly source: object | undefined;
 }
 
-export function BannerList({ banners, diagnostics }: BannerListProps) {
-  const [all, setAll] = useState(false);
+export function BannerList({ banners, diagnostics, source }: BannerListProps) {
+  // The document whose diagnostics the user asked to see in full.
+  const [allOf, setAllOf] = useState<object | undefined>();
+  const all = allOf !== undefined && allOf === source;
   const shown = all ? diagnostics : diagnostics.slice(0, MAX_DIAGNOSTIC_BANNERS);
   const more = diagnostics.length - shown.length;
   if (banners.length === 0 && diagnostics.length === 0) {
@@ -243,7 +295,7 @@ export function BannerList({ banners, diagnostics }: BannerListProps) {
           type="button"
           className="banner__more"
           onClick={() => {
-            setAll(true);
+            setAllOf(source);
           }}
         >
           {more === 1

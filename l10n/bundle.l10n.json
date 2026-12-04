@@ -444,6 +444,7 @@
   "The Hearback analysis failed. See the Hearback log for details.": "The Hearback analysis failed. See the Hearback log for details.",
   "Indexing the workspace: {done} of {total} files": "Indexing the workspace: {done} of {total} files",
   "Go to the Error": "Go to the Error",
+  "{file}: {message}": "{file}: {message}",
   "The graph shows {shown} nodes, more than hearback.graph.maxNodes ({maxNodes}), because it has too few groups to collapse.": "The graph shows {shown} nodes, more than hearback.graph.maxNodes ({maxNodes}), because it has too few groups to collapse.",
   "Showing {shown} of {total} classes and members: large classes are collapsed (hearback.graph.maxNodes: {maxNodes}). Expand a class to see its members.": "Showing {shown} of {total} classes and members: large classes are collapsed (hearback.graph.maxNodes: {maxNodes}). Expand a class to see its members.",
   "Showing {shown} of {total} nodes: large groups are collapsed (hearback.graph.maxNodes: {maxNodes}). Expand a group to see what it contains.": "Showing {shown} of {total} nodes: large groups are collapsed (hearback.graph.maxNodes: {maxNodes}). Expand a group to see what it contains.",

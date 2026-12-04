@@ -444,6 +444,7 @@
   "The Hearback analysis failed. See the Hearback log for details.": "Die Hearback-Analyse ist fehlgeschlagen. Details finden Sie im Hearback-Protokoll.",
   "Indexing the workspace: {done} of {total} files": "Arbeitsbereich wird indiziert: {done} von {total} Dateien",
   "Go to the Error": "Zum Fehler",
+  "{file}: {message}": "{file}: {message}",
   "The graph shows {shown} nodes, more than hearback.graph.maxNodes ({maxNodes}), because it has too few groups to collapse.": "Der Graph zeigt {shown} Knoten, mehr als hearback.graph.maxNodes ({maxNodes}), weil er zu wenige Gruppen zum Einklappen hat.",
   "Showing {shown} of {total} classes and members: large classes are collapsed (hearback.graph.maxNodes: {maxNodes}). Expand a class to see its members.": "{shown} von {total} Klassen und Membern werden angezeigt: Große Klassen sind eingeklappt (hearback.graph.maxNodes: {maxNodes}). Klappen Sie eine Klasse auf, um ihre Member zu sehen.",
   "Showing {shown} of {total} nodes: large groups are collapsed (hearback.graph.maxNodes: {maxNodes}). Expand a group to see what it contains.": "{shown} von {total} Knoten werden angezeigt: Große Gruppen sind eingeklappt (hearback.graph.maxNodes: {maxNodes}). Klappen Sie eine Gruppe auf, um ihren Inhalt zu sehen.",

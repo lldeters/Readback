@@ -97,6 +97,18 @@ export function App({ host, boot, layout }: AppProps) {
 
   const graph = shown.status === 'pending' || shown.status === 'done' ? shown : undefined;
   const derived = graph?.derived;
+  // The nodes of a document whose layout failed: their diagnostics stay off the banners.
+  const failedNodes = useMemo(
+    () =>
+      shown.status === 'failed'
+        ? new Set(
+            (shown.document.nodes as readonly unknown[]).map(
+              (node) => (node as { readonly id?: unknown } | null)?.id,
+            ),
+          )
+        : undefined,
+    [shown],
+  );
 
   const announce = useCallback((text: string) => {
     setAnnouncement((last) => ({ text, sequence: (last?.sequence ?? 0) + 1 }));
@@ -347,8 +359,19 @@ export function App({ host, boot, layout }: AppProps) {
   }
   // A document the engine could not parse shows its error over the last graph (P1-025).
   const diagnosticsOf = graph?.broken ?? (shown.status === 'empty' ? undefined : shown.document);
+  const anchorNode = derived?.anchor === undefined ? undefined : derived.index.node(derived.anchor);
   const diagnostics =
-    diagnosticsOf === undefined ? [] : diagnosticBanners(diagnosticsOf.diagnostics, bannerHandlers);
+    diagnosticsOf === undefined
+      ? []
+      : diagnosticBanners(diagnosticsOf.diagnostics, bannerHandlers, {
+          // A node's diagnostic shows in its details; one of a broken document has no node.
+          hasNode: (nodeId) =>
+            graph === undefined
+              ? (failedNodes?.has(nodeId) ?? false)
+              : graph.broken === undefined && graph.derived.index.has(nodeId),
+          root: layout.getTarget()?.root ?? '',
+          shownFile: anchorNode?.range?.file,
+        });
 
   let content: ReactNode;
   if (graph !== undefined) {
@@ -469,7 +492,7 @@ export function App({ host, boot, layout }: AppProps) {
     <GraphInteractionContext.Provider value={interaction}>
       <main className="graph-view">
         {toolbar}
-        <BannerList banners={banners} diagnostics={diagnostics} />
+        <BannerList banners={banners} diagnostics={diagnostics} source={diagnosticsOf} />
         <div className="graph-view__body">
           <div className="graph-view__canvas">
             {content}

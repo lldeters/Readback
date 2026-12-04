@@ -216,6 +216,9 @@ export class GraphLayoutController {
   /** The current view state; the same object until it changes. */
   readonly getViewState = (): ViewState => this.options.store.state;
 
+  /** The panel target of the shown document; it changes only together with the snapshot. */
+  readonly getTarget = (): SetGraphMessage['target'] | undefined => this.message?.target;
+
   /**
    * Shows the document of a setGraph message. `receivedAt` is the time its message event began to
    * be handled; the first view and the long tasks of the report are measured from it.

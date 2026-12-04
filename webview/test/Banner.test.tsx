@@ -10,6 +10,7 @@ import type { Diagnostic, GraphDocument } from '../../src/shared/generated/graph
 import { isWebviewToHostMessage } from '../../src/shared/webviewProtocol';
 import { renderApp } from './app';
 import { DOCUMENT, graphMessage, postFromHost } from './fakes';
+import { moduleGraphSnapshot } from './graph/fixtures';
 
 afterEach(() => {
   l10n.config({ contents: {} });
@@ -52,6 +53,19 @@ function broken(diagnostic: Partial<Diagnostic> = {}): GraphDocument {
     ],
   };
 }
+
+/** DOCUMENT with the ranges of a file /work/m.py, which the view then shows. */
+const IN_FILE: GraphDocument = {
+  ...DOCUMENT,
+  nodes: DOCUMENT.nodes.map((node, line) => ({
+    ...node,
+    range: {
+      file: '/work/m.py',
+      start: { line, character: 0 },
+      end: { line, character: 10 },
+    },
+  })),
+};
 
 async function shown(page: ReturnType<typeof renderApp>, document: GraphDocument = DOCUMENT) {
   const before = page.host.ofType('layoutDone').length;
@@ -139,7 +153,7 @@ describe('the banners', () => {
 
   it('keeps the earlier nodes under a syntax error and goes to it on request (P1-025)', async () => {
     const page = renderApp();
-    await shown(page);
+    await shown(page, IN_FILE);
     const layouts = page.host.ofType('layoutDone').length;
     act(() => {
       postFromHost(graphMessage(broken()));
@@ -153,8 +167,8 @@ describe('the banners', () => {
     expect(isWebviewToHostMessage(page.host.ofType('openDiagnostic')[0])).toBe(true);
     // The fixed file replaces the graph and the banner goes.
     await shown(page, {
-      ...DOCUMENT,
-      nodes: [...DOCUMENT.nodes, { id: 'py:m.h', kind: 'function', label: 'h' }],
+      ...IN_FILE,
+      nodes: [...IN_FILE.nodes, { id: 'py:m.h', kind: 'function', label: 'h' }],
     });
     expect(banners(page.container)).toEqual([]);
     expect(drawnNodes(page.container)).toEqual(['py:m.f', 'py:m.g', 'py:m.h']);
@@ -172,7 +186,7 @@ describe('the banners', () => {
 
   it("offers Select Interpreter… for syntax newer than the engine's Python", async () => {
     const page = renderApp();
-    await shown(page);
+    await shown(page, IN_FILE);
     act(() => {
       postFromHost(
         graphMessage(
@@ -213,14 +227,14 @@ describe('the banners', () => {
         severity: 'warning',
         code: 'file-too-large',
         message: 'big',
-        file: '/w/a.py',
+        file: '/work/pkg/a.py',
         args: { size: 2_000_000, limit: 1_048_576 },
       },
       {
         severity: 'warning',
         code: 'file-too-large',
         message: 'big',
-        file: '/w/b.py',
+        file: '/elsewhere/b.py',
         args: { size: 3_000_000, limit: 1_048_576 },
       },
       // A node's diagnostic belongs to the details pane, not to a banner.
@@ -233,13 +247,65 @@ describe('the banners', () => {
       },
     ];
     await shown(page, { ...DOCUMENT, diagnostics, meta: { ...DOCUMENT.meta, truncated: true } });
+    // Files other than the shown one are named, relative to the workspace folder (/work).
     expect(banners(page.container)).toEqual([
       'Change detection is unavailable: no Git executable was found.',
       'The graph was cut off at 12000 edges, before it reached 3000 nodes.',
-      'The file has 2000000 bytes, more than the limit of 1048576 bytes, and was skipped.',
+      'pkg/a.py: The file has 2,000,000 bytes, more than the limit of 1,048,576 bytes, and was skipped.',
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'Show 1 more message' }));
     expect(banners(page.container)).toHaveLength(4);
+    expect(banners(page.container)[3]).toBe(
+      '/elsewhere/b.py: The file has 3,000,000 bytes, more than the limit of 1,048,576 bytes, and was skipped.',
+    );
+    // The next document starts with the first three messages again.
+    await shown(page, { ...IN_FILE, diagnostics: [...diagnostics] });
+    expect(banners(page.container)).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Show 1 more message' })).toBeDefined();
+  });
+
+  it('shows the import cycles of a module graph, which belong to no node', async () => {
+    const page = renderApp();
+    await shown(page, moduleGraphSnapshot('workspace'));
+    expect(banners(page.container)).toEqual([
+      'Import cycle of 3 modules: ring.a → ring.b → ring.c → ring.a',
+      'Import cycle of 2 modules through deferred or type-only imports: shop.audit → shop.orders → shop.audit',
+    ]);
+  });
+
+  it("shows a node's diagnostic as a banner when the document lacks the node", async () => {
+    const page = renderApp();
+    const duplicate = (nodeId: string): Diagnostic => ({
+      severity: 'warning',
+      code: 'duplicate-definition',
+      message: 'g is defined twice.',
+      nodeId,
+      args: { name: 'g', count: 2 },
+    });
+    await shown(page, {
+      ...IN_FILE,
+      diagnostics: [duplicate('py:m.g'), duplicate('py:m.gone')],
+    });
+    expect(banners(page.container)).toEqual(['g is defined more than once in the same scope.']);
+  });
+
+  it("names a syntax error in another module's file", async () => {
+    const page = renderApp();
+    const [error] = broken().diagnostics;
+    if (error === undefined) {
+      throw new Error('broken() has no diagnostic');
+    }
+    const range = {
+      file: '/work/pkg/other.py',
+      start: { line: 0, character: 4 },
+      end: { line: 0, character: 5 },
+    };
+    // The view shows /work/m.py: its own syntax error needs no file name.
+    await shown(page, { ...IN_FILE, diagnostics: [{ ...error, range }, error] });
+    expect(banners(page.container)).toEqual([
+      "pkg/other.py: Syntax error: expected ':'",
+      "Syntax error: expected ':'",
+    ]);
   });
 
   it('shows the indexing progress while the host is busy', () => {
