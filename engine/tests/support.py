@@ -13,14 +13,14 @@ import queue
 import re
 import sys
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any, Final, cast
 
 from jsonschema import Draft202012Validator
 
 from hearback_engine import PROTOCOL_VERSION
-from hearback_engine.analysis import Job, Session
+from hearback_engine.analysis import ANALYSES, Analysis, Job, Session
 from hearback_engine.rpc import CancelToken, RequestContext
 from hearback_engine.server import Engine
 
@@ -375,26 +375,43 @@ def assert_log_lines(stderr: str) -> list[str]:
 class EngineHarness:
     """An in-process Engine on OS pipes, served from a background thread like main() would.
 
-    Tests can register their own handlers on ``harness.engine.methods`` before start().
+    ``analyses`` are the analysis requests the engine serves (default: the built-in ANALYSES); a
+    test passes its own stand-ins, or none. Tests can register their own handlers on
+    ``harness.engine.methods`` before start(). close() is safe whether or not start() ran.
     """
 
-    def __init__(self, *, vendor_dir: Path = VENDOR_DIR) -> None:
+    def __init__(
+        self,
+        *,
+        vendor_dir: Path = VENDOR_DIR,
+        analyses: Sequence[Analysis[Any, Any]] = ANALYSES,
+    ) -> None:
         in_read, in_write = os.pipe()
         out_read, out_write = os.pipe()
         self._engine_in = os.fdopen(in_read, "rb")
         self._engine_out = os.fdopen(out_write, "wb", buffering=0)
         self._to_engine = os.fdopen(in_write, "wb", buffering=0)
         self._from_engine = os.fdopen(out_read, "rb")
-        self.engine = Engine(
-            self._engine_in, self._engine_out, sandboxed=False, vendor_dir=vendor_dir
-        )
+        try:
+            self.engine = Engine(
+                self._engine_in,
+                self._engine_out,
+                sandboxed=False,
+                vendor_dir=vendor_dir,
+                analyses=analyses,
+            )
+        except BaseException:
+            self._close_pipes()
+            raise
         self._received: queue.Queue[JsonObject | None] = queue.Queue()
         self._collector = threading.Thread(target=self._collect, name="test-collector", daemon=True)
         self._server = threading.Thread(target=self._serve, name="test-engine", daemon=True)
         self._exit_code: int | None = None
         self._input_closed = False
+        self._started = False
 
     def start(self) -> EngineHarness:
+        self._started = True
         self._collector.start()
         self._server.start()
         return self
@@ -456,10 +473,16 @@ class EngineHarness:
             return True
 
     def close(self) -> None:
+        """Stop the engine if it runs and close every pipe; safe to call more than once."""
         self.close_input()
-        self._server.join(10)
+        if self._started:
+            self._server.join(10)
         # The engine never closes its own output; closing it here ends the collector.
         self._engine_out.close()
-        self._collector.join(10)
-        self._engine_in.close()
-        self._from_engine.close()
+        if self._started:
+            self._collector.join(10)
+        self._close_pipes()
+
+    def _close_pipes(self) -> None:
+        for stream in (self._to_engine, self._engine_out, self._engine_in, self._from_engine):
+            stream.close()

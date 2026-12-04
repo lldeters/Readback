@@ -13,7 +13,7 @@ import logging
 import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, NoReturn
+from typing import TYPE_CHECKING, Any, Final, NoReturn
 
 from . import (
     ENGINE_VERSION,
@@ -42,6 +42,8 @@ if sys.platform == "win32":
     import msvcrt
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from .rpc import ByteReader, ByteWriter, RequestContext
 
 log = logging.getLogger("hearback.engine")
@@ -60,14 +62,16 @@ class Engine:
         *,
         sandboxed: bool,
         vendor_dir: Path = runtime_info.VENDOR_DIR,
+        analyses: Sequence[analysis.Analysis[Any, Any]] = analysis.ANALYSES,
     ) -> None:
+        """``analyses`` are the analysis requests to serve; tests pass their own stand-ins."""
         self.methods = rpc.MethodTable()
         self.methods.add_request(Method.INITIALIZE, self._initialize)
         self.methods.add_request(Method.PING, self._ping)
         self.methods.add_request(Method.SHUTDOWN, self._shutdown)
         # The analysis requests follow the engine/* requests (ADR 012); their code loads lazily.
         self.session = analysis.Session(self)
-        analysis.register(self.methods, self.session)
+        analysis.register(self.methods, self.session, analyses)
         self.methods.add_notification(Method.EXIT, self._exit)
         self.methods.add_notification(Method.SET_LOG_LEVEL, self._set_log_level)
         self._connection = rpc.Connection(

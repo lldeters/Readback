@@ -331,3 +331,11 @@ def test_engine_reads_vendored_packages_from_its_folder(tmp_path: Path) -> None:
         assert harness.initialize()["vendored"] == [{"name": "demo", "version": "1.2"}]
     finally:
         harness.close()
+
+
+def test_a_harness_that_never_started_closes_its_pipes() -> None:
+    harness = EngineHarness()
+    harness.close()
+    harness.close()
+    streams = (harness._to_engine, harness._engine_out, harness._engine_in, harness._from_engine)
+    assert all(stream.closed for stream in streams)

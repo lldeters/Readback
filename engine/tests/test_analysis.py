@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +31,11 @@ ADR_012_ORDER = [
     "python/indexFiles",
     "diff/compare",
 ]
+# The stand-ins' method. Their engines serve no built-in analysis, so it may be one that ANALYSES
+# implements too.
 TEST_METHOD = "python/controlFlow"
+# Starts an engine that serves the given analyses only (the ``start`` fixture).
+Start = Callable[..., EngineHarness]
 
 
 class Settings:
@@ -47,7 +51,7 @@ def context(token: CancelToken | None = None) -> RequestContext:
 def control_flow(
     run: Callable[[ControlFlowParams, Job], GraphDocument],
 ) -> Analysis[ControlFlowParams, GraphDocument]:
-    """A stand-in analysis on python/controlFlow, which no package implements yet."""
+    """A stand-in analysis on TEST_METHOD with the params of python/controlFlow."""
     return Analysis(TEST_METHOD, check.control_flow_params, lambda: run)
 
 
@@ -55,9 +59,19 @@ def empty(params: ControlFlowParams, job: Job) -> GraphDocument:
     return graph.empty_document("controlFlow")
 
 
-def register(harness: EngineHarness, *analyses: Analysis[Any, Any]) -> EngineHarness:
-    analysis.register(harness.engine.methods, harness.engine.session, analyses)
-    return harness.start()
+@pytest.fixture
+def start() -> Iterator[Start]:
+    """Starts engines that serve only the given stand-ins, without the built-in analyses."""
+    harnesses: list[EngineHarness] = []
+
+    def start(*analyses: Analysis[Any, Any]) -> EngineHarness:
+        harness = EngineHarness(analyses=analyses)
+        harnesses.append(harness)
+        return harness.start()
+
+    yield start
+    for harness in harnesses:
+        harness.close()
 
 
 def test_the_order_of_adr_012() -> None:
@@ -76,6 +90,16 @@ def test_the_engine_lists_the_analyses_between_its_requests_and_notifications() 
     assert names == [*requests, *(entry.method for entry in ANALYSES), *notifications]
 
 
+def test_an_engine_serves_the_analyses_it_is_given(start: Start) -> None:
+    """A stand-in replaces the built-in analyses, so it can take a method that they implement."""
+    assert TEST_METHOD in [entry.method for entry in ANALYSES]
+    names = start(control_flow(empty)).engine.methods.names()
+    requests = [Method.INITIALIZE, Method.PING, Method.SHUTDOWN]
+    assert names == [*requests, TEST_METHOD, Method.EXIT, Method.SET_LOG_LEVEL]
+    with pytest.raises(ValueError, match="ORDER"):
+        EngineHarness(analyses=[control_flow(empty), control_flow(empty)])
+
+
 @pytest.mark.parametrize(
     "methods",
     [["python/unknown"], ["diff/compare", "python/classAnatomy"], [TEST_METHOD, TEST_METHOD]],
@@ -87,7 +111,7 @@ def test_register_rejects_entries_out_of_order(methods: list[str]) -> None:
 
 
 def test_analyses_load_on_the_first_request(
-    harness: EngineHarness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    start: Start, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "hb_lazy_analysis.py").write_text(
         "from hearback_engine import graph\n"
@@ -106,7 +130,7 @@ def test_analyses_load_on_the_first_request(
 
         return hb_lazy_analysis.run  # type: ignore[no-any-return]
 
-    register(harness, Analysis(TEST_METHOD, check.control_flow_params, load))
+    harness = start(Analysis(TEST_METHOD, check.control_flow_params, load))
     assert "hb_lazy_analysis" not in sys.modules
     harness.initialize()
     params = {"source": {"file": "/w/a.py", "text": ""}, "symbol": "py:a.f"}
@@ -118,25 +142,25 @@ def test_analyses_load_on_the_first_request(
     del sys.modules["hb_lazy_analysis"]
 
 
-def test_invalid_params_are_rejected_before_loading(harness: EngineHarness) -> None:
+def test_invalid_params_are_rejected_before_loading(start: Start) -> None:
     def load() -> Callable[[ControlFlowParams, Job], GraphDocument]:
         raise AssertionError("must not load")
 
-    register(harness, Analysis(TEST_METHOD, check.control_flow_params, load))
+    harness = start(Analysis(TEST_METHOD, check.control_flow_params, load))
     harness.initialize()
     response = harness.call(TEST_METHOD, {"source": {"file": "/w/a.py"}})
     assert response["error"]["code"] == ErrorCode.INVALID_PARAMS
     assert "position or params.symbol" in response["error"]["data"]["detail"]
 
 
-def test_the_handler_sets_the_duration(harness: EngineHarness) -> None:
+def test_the_handler_sets_the_duration(start: Start) -> None:
     def run(params: ControlFlowParams, job: Job) -> GraphDocument:
         document = graph.empty_document("controlFlow", duration_ms=12345.0)
         document["meta"] = job.meta(base_revision="3f2c1d9e")
         document["meta"]["durationMs"] = -1.0  # overwritten by the handler
         return document
 
-    register(harness, control_flow(run))
+    harness = start(control_flow(run))
     harness.initialize()
     response = harness.call(TEST_METHOD, {"source": {"file": "/w/a.py"}, "symbol": "py:a.f"})
     meta = response["result"]["meta"]
@@ -144,9 +168,7 @@ def test_the_handler_sets_the_duration(harness: EngineHarness) -> None:
     assert meta["baseRevision"] == "3f2c1d9e"
 
 
-def test_a_broken_file_is_a_result_not_an_error(
-    harness: EngineHarness, graph_schema: dict[str, Any]
-) -> None:
+def test_a_broken_file_is_a_result_not_an_error(start: Start, graph_schema: dict[str, Any]) -> None:
     """P1-025: a syntax error comes back as a diagnostic with a range, never as -32603."""
 
     def run(params: ControlFlowParams, job: Job) -> GraphDocument:
@@ -157,7 +179,7 @@ def test_a_broken_file_is_a_result_not_an_error(
         document["meta"] = job.meta()
         return document
 
-    register(harness, control_flow(run))
+    harness = start(control_flow(run))
     harness.initialize()
     params = {"source": {"file": "/w/a.py", "text": "def f(:\n    pass\n"}, "symbol": "py:a.f"}
     response = harness.call(TEST_METHOD, params)
@@ -168,14 +190,14 @@ def test_a_broken_file_is_a_result_not_an_error(
     assert diagnostic["range"]["start"] == {"line": 0, "character": 6}
 
 
-def test_a_cancelled_analysis_answers_request_cancelled(harness: EngineHarness) -> None:
+def test_a_cancelled_analysis_answers_request_cancelled(start: Start) -> None:
     def run(params: ControlFlowParams, job: Job) -> GraphDocument:
         assert job.context.wait_cancelled(10), "the cancel never arrived"
         for _ in job.each(range(3)):
             pass
         raise AssertionError("job.each() must stop a cancelled request")
 
-    register(harness, control_flow(run))
+    harness = start(control_flow(run))
     harness.initialize()
     harness.send(
         support.request(TEST_METHOD, {"source": {"file": "/w/a.py"}, "symbol": "py:a"}, id=7),
