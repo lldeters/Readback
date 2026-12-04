@@ -122,9 +122,9 @@ nodes) stays below it, but larger values exceed it until the view builders colla
 maxNodes itself goes up to 5,000. The worker therefore answers a RangeError with the reason
 `tooLarge`; the page shows a localized "too large to lay out" state that suggests a lower
 `hearback.graph.maxNodes`, reports the error to the log, and keeps the worker. Collapsing keeps the
-drawn boxes of documents with groups (classes, modules, packages) at maxNodes, but a control flow
-and a flat call graph have few groups to collapse, so a chain beyond the limit still ends in that
-state. The VS Code gate lays out a document of the largest size, since only a real worker shows the
+drawn boxes and rows of documents with groups (classes, modules, packages) at maxNodes, the
+inherited rows of class cards included, but a control flow and a flat call graph have few groups
+to collapse, so a chain beyond the limit still ends in that state. The VS Code gate lays out a document of the largest size, since only a real worker shows the
 limit.
 
 **Graph model (`webview/src/graph/`, WP20).** Pure functions from the document and the UI state
@@ -264,9 +264,9 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   otherwise it is ignored.
 - The focus mode starts from the focused node and its descendants, so a focused class keeps its
   members.
-- Collapsing: a group is a visible node with visible children. Groups collapse by depth (deepest
-  first), then by the number of visible nodes below them (largest first), then in document order,
-  until at most maxNodes nodes are drawn. The user's choices win: a group the user collapsed stays
+- Collapsing: a group is a visible node with visible children or inherited rows. Groups collapse
+  by depth (deepest first), then by the number of visible nodes and inherited rows below them
+  (largest first), then in document order, until at most maxNodes nodes and rows are drawn. The user's choices win: a group the user collapsed stays
   collapsed below the limit, one the user expanded never collapses automatically. The warning shows
   whenever more than maxNodes nodes are visible, also when collapsing cannot get below the limit.
 - An edge into a collapsed group ends at the group, an edge inside one disappears (a genuine
@@ -281,7 +281,12 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   private, dunder, static, class, abstract). Inherited members are the visible members of the
   document's classes along the MRO that the class does not define itself (the first class along
   the MRO wins), plus attributes whose `owner` is another class; an inherited row only refers to
-  the base's member, whose edges dock at the base's own card. A function nested in a method follows
+  the base's member, whose edges dock at the base's own card. Inherited rows are member rows
+  without a node of their own, so the size policy counts them for their card (`inherited.ts`,
+  computed in `derive.ts` for the two views with cards): they add to the total and to the number
+  of hidden members of a collapsed card, and collapsing the card hides them. Collapsing the base
+  does not: the subclass still lists what it inherits, so its card does not change with another
+  card's state, and the count stays a plain sum per card. A function nested in a method follows
   it, indented; a nested class gets a card of its own. A collapsed card shows its header and one
   summary row and has no ports. Heights: title 28, bases and decorators 20 each, section title 20,
   row 20 (WP21), bottom padding 8; widths 160 to 360.

@@ -80,7 +80,8 @@ describe('filters', () => {
     expect(graph.edges.map((shown) => shown.id)).toEqual(
       new DocumentIndex(anatomyDocument()).edges.map((shown) => shown.id),
     );
-    expect(graph.size).toEqual({ total: 15, shown: 15, maxNodes: 300, warning: false });
+    // 15 nodes and RetryingClient's inherited row of session.
+    expect(graph.size).toEqual({ total: 16, shown: 16, maxNodes: 300, warning: false });
   });
 
   it('hides and restores _-prefixed members and their edges (P1-105)', () => {
@@ -237,7 +238,7 @@ describe('derived edges', () => {
       'RetryingClient',
       'getattr(self, name)()',
     ]);
-    expect(graph.collapsed.get(id('RetryingClient'))).toBe(10);
+    expect(graph.collapsed.get(id('RetryingClient'))).toBe(11);
     expect(graph.shownAs.get(id('RetryingClient._send'))).toBe(id('RetryingClient'));
     expect(
       graph.edges.map((shown) => [

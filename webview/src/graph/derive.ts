@@ -17,6 +17,7 @@ import { collapseGroups } from './collapse';
 import { CONFIDENCE_RANK, DocumentIndex, changeOf } from './documentIndex';
 import { changedNeighborhood, filterEdges, filterNodes } from './filters';
 import { focusNeighborhood, withAncestors } from './focus';
+import { inheritedMembers, type InheritedMember } from './inherited';
 
 export interface DeriveInput {
   readonly document: GraphDocument;
@@ -52,9 +53,12 @@ export interface DerivedEdge {
 
 /** How many nodes the view has and shows (the large-graph warning, P1-110). */
 export interface GraphSize {
-  /** Visible GraphDocument nodes before collapsing, member rows included. */
+  /**
+   * Visible GraphDocument nodes before collapsing, member rows included, plus the inherited rows of
+   * the class cards.
+   */
   readonly total: number;
-  /** Nodes shown after collapsing; a collapsed group counts once. */
+  /** Nodes and inherited rows shown after collapsing; a collapsed group counts once. */
   readonly shown: number;
   readonly maxNodes: number;
   /** More than maxNodes nodes are visible: groups were collapsed, or could not be collapsed enough. */
@@ -71,8 +75,16 @@ export interface DerivedGraph {
   readonly edges: readonly DerivedEdge[];
   /** For every visible node: itself when it is drawn, else the collapsed group that shows it. */
   readonly shownAs: ReadonlyMap<string, string>;
-  /** The drawn groups that are collapsed, with the number of visible nodes each one hides. */
+  /**
+   * The drawn groups that are collapsed, with the number of visible nodes (and inherited rows) each
+   * one hides.
+   */
   readonly collapsed: ReadonlyMap<string, number>;
+  /**
+   * The inherited rows of every visible class in the views with class cards (inherited.ts); a
+   * drawn card that is not collapsed lists them.
+   */
+  readonly inherited: ReadonlyMap<string, readonly InheritedMember[]>;
   /** The groups the size policy collapsed. */
   readonly autoCollapsed: ReadonlySet<string>;
   /** The user's collapse choices, which also decide whether an external package is expanded. */
@@ -119,10 +131,12 @@ export function deriveGraph(input: DeriveInput): DerivedGraph {
     edges = filterEdges(edges, input.filters, visible);
   }
 
+  const inherited = inheritedMembers(index, visible);
   const collapse = collapseGroups(index, visible, {
     maxNodes: input.maxNodes,
     choices: input.collapsed,
     keepOpen: pinned,
+    extraRows: new Map([...inherited].map(([id, rows]) => [id, rows.length])),
   });
   const shownAs = new Map<string, string>();
   for (const node of index.nodes) {
@@ -149,6 +163,7 @@ export function deriveGraph(input: DeriveInput): DerivedGraph {
     edges: mergeEdges(edges, shownAs, new Set(index.nodes.map((node) => node.id))),
     shownAs,
     collapsed: collapse.collapsed,
+    inherited,
     autoCollapsed: collapse.automatic,
     choices: input.collapsed,
     focus: focusApplies ? focus : undefined,

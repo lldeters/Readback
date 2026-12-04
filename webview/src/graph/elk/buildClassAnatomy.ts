@@ -27,6 +27,7 @@ import {
   titleWidth,
 } from '../cardContent';
 import { hiddenMembersText } from '../aria';
+import { MEMBER_KINDS, mroOf } from '../inherited';
 import {
   IdAllocator,
   clampWidth,
@@ -107,11 +108,9 @@ function headerOf(node: NodeOfKind<'class'>): {
     bases: strings(props?.bases),
     decorators: strings(props?.decorators),
     context: props?.context === true,
-    mro: strings(props?.mro),
+    mro: mroOf(node),
   };
 }
-
-const MEMBER_KINDS = ['attribute', 'property', 'method', 'function'] as const;
 
 interface PendingRow {
   readonly key: string;
@@ -323,8 +322,14 @@ function buildCard(
       nest(member.id, 1);
     }
   }
-  for (const row of inheritedRows(node, header.mro, derived)) {
-    add('inherited', row);
+  // The members inherited along the MRO (inherited.ts); their own rows are in the bases' cards.
+  for (const member of derived.inherited.get(node.id) ?? []) {
+    add('inherited', {
+      key: JSON.stringify([node.id, member.node.id]),
+      node: member.node,
+      depth: 0,
+      inheritedFrom: member.from,
+    });
   }
 
   const sections: CardSection[] = [];
@@ -405,40 +410,4 @@ function portAt(id: string, side: 'WEST' | 'EAST', y: number, index: number): El
     height: 1,
     layoutOptions: { 'elk.port.side': side, 'elk.port.index': String(index) },
   };
-}
-
-/**
- * Members the class inherits from the classes of its MRO in the document: the first class along
- * the MRO that defines a name wins, and a name the class defines itself (also a hidden member)
- * shadows the bases. Only visible members are listed.
- */
-function inheritedRows(
-  node: NodeOfKind<'class'>,
-  mro: readonly string[],
-  derived: DerivedGraph,
-): PendingRow[] {
-  const { index } = derived;
-  const names = new Set(index.children(node.id).map((member) => member.label));
-  const rows: PendingRow[] = [];
-  for (const baseId of mro.slice(1)) {
-    const base = index.node(baseId);
-    if (base === undefined || !hasKind(base, 'class') || baseId === node.id) {
-      continue;
-    }
-    for (const member of index.children(baseId)) {
-      if (!hasKind(member, ...MEMBER_KINDS) || names.has(member.label)) {
-        continue;
-      }
-      names.add(member.label);
-      if (derived.shownAs.has(member.id)) {
-        rows.push({
-          key: JSON.stringify([node.id, member.id]),
-          node: member,
-          depth: 0,
-          inheritedFrom: baseId,
-        });
-      }
-    }
-  }
-  return rows;
 }

@@ -282,7 +282,8 @@ describe('ClassCard', () => {
     const card = flowNode(page.container, RETRYING_CLIENT);
     expect(card.querySelectorAll('.class-card__section')).toHaveLength(0);
     const expand = within(card).getByRole('button', { hidden: true });
-    expect(expand.textContent).toBe('10 hidden members');
+    // Its 10 members and the inherited session.
+    expect(expand.textContent).toBe('11 hidden members');
     expect(expand.getAttribute('title')).toBe('Show the members of RetryingClient');
     fireEvent.click(expand);
     expect(page.changes).toEqual([{ collapsed: { [RETRYING_CLIENT]: false } }]);

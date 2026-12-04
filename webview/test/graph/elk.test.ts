@@ -224,7 +224,8 @@ describe('class anatomy', () => {
       anchor: id('BaseClient'),
     });
     const retrying = card(input, id('RetryingClient'));
-    expect(retrying.collapsed).toBe(10);
+    // Its 10 members and the inherited session.
+    expect(retrying.collapsed).toBe(11);
     expect(retrying.sections).toEqual([]);
     expect(retrying.height).toBe(28 + 20 + ROW_HEIGHT + 8);
     const elkCard = input.graph.children?.find((child) => child.id === id('RetryingClient'));

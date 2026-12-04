@@ -1,8 +1,9 @@
 // The graph size policy of the webview (D12, P1-110, ADR 018): hearback.graph.maxNodes counts the
-// visible GraphDocument nodes, member rows included. Above it, groups (nodes with visible
-// children, such as classes, methods with nested functions, packages and with blocks) collapse,
-// the deepest and then the largest first, until at most maxNodes remain or nothing is left to
-// collapse. The focused symbol's group stays open, and the user's own choices win.
+// visible GraphDocument nodes, member rows included, and the inherited rows of class cards, which
+// are member rows without a node of their own. Above it, groups (nodes with visible children or
+// inherited rows, such as classes, methods with nested functions, packages and with blocks)
+// collapse, the deepest and then the largest first, until at most maxNodes remain or nothing is
+// left to collapse. The focused symbol's group stays open, and the user's own choices win.
 import type { DocumentIndex } from './documentIndex';
 
 export interface CollapseOptions {
@@ -11,16 +12,21 @@ export interface CollapseOptions {
   readonly choices: Readonly<Record<string, boolean>>;
   /** Groups the policy never collapses: the focused symbol and its containers. */
   readonly keepOpen: ReadonlySet<string>;
+  /**
+   * Rows a node shows besides its children, by node id: the inherited rows of a class card. They
+   * count like children, and collapsing the node hides them.
+   */
+  readonly extraRows?: ReadonlyMap<string, number>;
 }
 
 export interface CollapseResult {
-  /** The collapsed groups that are shown, each with the number of visible nodes it hides. */
+  /** The collapsed groups that are shown, each with the number of visible nodes and rows it hides. */
   readonly collapsed: ReadonlyMap<string, number>;
   /** The groups the policy collapsed (the user collapsed the others). */
   readonly automatic: ReadonlySet<string>;
-  /** Visible nodes before collapsing, member rows included. */
+  /** Visible nodes before collapsing, member rows and inherited rows included. */
   readonly total: number;
-  /** Visible nodes after collapsing; a collapsed group counts once. */
+  /** Visible nodes and rows after collapsing; a collapsed group counts once. */
   readonly shown: number;
 }
 
@@ -38,32 +44,38 @@ export function collapseGroups(
   options: CollapseOptions,
 ): CollapseResult {
   const childrenOf = (id: string) => index.children(id).filter((child) => visible.has(child.id));
+  const extraOf = (id: string): number => options.extraRows?.get(id) ?? 0;
   const groups = index.nodes.filter(
-    (node) => visible.has(node.id) && childrenOf(node.id).length > 0,
+    (node) => visible.has(node.id) && (childrenOf(node.id).length > 0 || extraOf(node.id) > 0),
   );
   const collapsed = new Set(
     groups.filter((group) => choiceOf(options.choices, group.id) === true).map((group) => group.id),
   );
   const isHidden = (id: string): boolean =>
     index.ancestors(id).some((ancestor) => collapsed.has(ancestor));
-  /** Visible descendants of a group; with `shownOnly`, none below a collapsed group. */
+  /**
+   * Visible descendants of a group and the extra rows of the group and of them; with `shownOnly`,
+   * none below or of a collapsed group.
+   */
   const countBelow = (id: string, shownOnly: boolean): number => {
-    let count = 0;
+    let count = extraOf(id);
     const pending = [...childrenOf(id)];
     for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
       count += 1;
       if (!shownOnly || !collapsed.has(node.id)) {
+        count += extraOf(node.id);
         pending.push(...childrenOf(node.id));
       }
     }
     return count;
   };
 
-  const total = visible.size;
+  let total = 0;
   let shown = 0;
   for (const id of visible) {
+    total += 1 + extraOf(id);
     if (!isHidden(id)) {
-      shown += 1;
+      shown += 1 + (collapsed.has(id) ? 0 : extraOf(id));
     }
   }
 

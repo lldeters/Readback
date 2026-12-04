@@ -5,6 +5,8 @@ import type { Node } from '../../../src/shared/generated/graph';
 import { collapseGroups } from '../../src/graph/collapse';
 import { deriveGraph } from '../../src/graph/derive';
 import { DocumentIndex } from '../../src/graph/documentIndex';
+import { buildLayoutInput } from '../../src/graph/elk/buildLayoutInput';
+import { estimateTextWidth } from '../../src/graph/measure';
 import { DEFAULT_FILTERS } from '../../src/state/viewState';
 import { documentOf, edge, node } from './fixtures';
 
@@ -43,6 +45,44 @@ function derive(collapsed: Record<string, boolean> = {}, anchor?: string, maxNod
     maxNodes,
     anchor,
   });
+}
+
+/**
+ * A base class with `members` methods and `subclasses` subclasses of `own` methods each: every
+ * subclass card lists the base's methods as inherited rows.
+ */
+function hierarchy(
+  members: number,
+  subclasses: number,
+  own: number,
+): ReturnType<typeof documentOf> {
+  const base = 'py:m.Base';
+  const nodes: Node[] = [node(base, 'class', { props: { mro: [base, 'py:builtins.object'] } })];
+  const edges = [];
+  for (let member = 0; member < members; member++) {
+    nodes.push(node(`${base}.m${String(member)}`, 'method', { parent: base }));
+  }
+  for (let subclass = 0; subclass < subclasses; subclass++) {
+    const classId = `py:m.Sub${String(subclass)}`;
+    nodes.push(node(classId, 'class', { props: { mro: [classId, base, 'py:builtins.object'] } }));
+    for (let member = 0; member < own; member++) {
+      nodes.push(node(`${classId}.own${String(member)}`, 'method', { parent: classId }));
+    }
+    edges.push(edge('inherits', classId, base));
+  }
+  return documentOf(nodes, edges, 'classAnatomy');
+}
+
+/** What the class anatomy builder draws: every box and every row of a card counts once. */
+function drawnRows(graph: ReturnType<typeof deriveGraph>): number {
+  let count = 0;
+  for (const box of buildLayoutInput(graph, estimateTextWidth).boxes) {
+    count += 1;
+    if (box.type === 'classCard') {
+      count += box.sections.reduce((sum, section) => sum + section.rows.length, 0);
+    }
+  }
+  return count;
 }
 
 describe('collapsing large graphs', () => {
@@ -95,6 +135,68 @@ describe('collapsing large graphs', () => {
     expect(graph.collapsed.get('py:m1')).toBe(250);
     expect(graph.autoCollapsed.size).toBe(0);
     expect(graph.nodes.some((shown) => shown.id.startsWith('py:m1.'))).toBe(false);
+  });
+
+  it('counts the inherited rows of class cards (P1-110)', () => {
+    const graph = deriveGraph({
+      document: hierarchy(30, 20, 5),
+      filters: DEFAULT_FILTERS,
+      hops: 1,
+      collapsed: {},
+      maxNodes: 300,
+    });
+    // 1 + 30 for the base, 1 + 5 + 30 inherited rows for each subclass.
+    expect(graph.size.total).toBe(31 + 20 * 36);
+    expect(graph.size.warning).toBe(true);
+    expect(graph.size.shown).toBeLessThanOrEqual(300);
+    expect(drawnRows(graph)).toBe(graph.size.shown);
+    // The subclasses are the largest groups; a collapsed one hides its inherited rows too.
+    expect(graph.collapsed.get('py:m.Sub0')).toBe(35);
+    expect(graph.inherited.get('py:m.Sub19')).toHaveLength(30);
+    expect(graph.collapsed.has('py:m.Base')).toBe(false);
+  });
+
+  it('keeps many subclasses of a large base at maxNodes drawn rows', () => {
+    const graph = deriveGraph({
+      document: hierarchy(250, 50, 1),
+      filters: DEFAULT_FILTERS,
+      hops: 1,
+      collapsed: {},
+      maxNodes: 300,
+    });
+    expect(graph.size.total).toBe(251 + 50 * 252);
+    expect(graph.size.shown).toBeLessThanOrEqual(300);
+    expect(drawnRows(graph)).toBe(graph.size.shown);
+  });
+
+  it('lists inherited rows only for visible members', () => {
+    const filtered = hierarchy(3, 1, 1);
+    filtered.nodes.push(node('py:m.Base._hidden', 'method', { parent: 'py:m.Base' }));
+    const graph = deriveGraph({
+      document: filtered,
+      filters: { ...DEFAULT_FILTERS, showPrivate: false },
+      hops: 1,
+      collapsed: {},
+      maxNodes: 300,
+    });
+    expect(graph.inherited.get('py:m.Sub0')?.map((row) => row.node.label)).toEqual([
+      'm0',
+      'm1',
+      'm2',
+    ]);
+    // The base with its 3 public methods, the subclass with its own and 3 inherited rows.
+    expect(graph.size.total).toBe(4 + 2 + 3);
+    // A member the subclass defines itself shadows the base's.
+    const document = hierarchy(3, 1, 0);
+    document.nodes.push(node('py:m.Sub0.m1', 'method', { parent: 'py:m.Sub0' }));
+    const shadowed = deriveGraph({
+      document,
+      filters: DEFAULT_FILTERS,
+      hops: 1,
+      collapsed: {},
+      maxNodes: 300,
+    });
+    expect(shadowed.inherited.get('py:m.Sub0')?.map((row) => row.node.label)).toEqual(['m0', 'm2']);
   });
 
   it('stops when nothing is left to collapse', () => {
