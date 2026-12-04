@@ -174,6 +174,13 @@ const TABLES: readonly Table[] = [
   { file: WEBVIEW_FACTS, variable: 'STATE_ACCESSES', codes: enumOf('StateAccess'), args: noArgs },
   // The names of the edge kinds on the toggles (WP21).
   { file: WEBVIEW_ARIA, variable: 'EDGE_KINDS', codes: enumOf('EdgeKind'), args: noArgs },
+  // The built-in side-effect rules and detectors (WP05's snapshot of their ids).
+  {
+    file: 'webview/src/l10n/sideEffectRules.ts',
+    variable: 'SIDE_EFFECT_RULES',
+    codes: [...(readJson('engine/tests/snapshots/rules/builtin-rule-ids.json') as string[])].sort(),
+    args: noArgs,
+  },
 ];
 
 interface Message {

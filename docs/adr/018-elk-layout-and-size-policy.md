@@ -313,7 +313,10 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   page handles the `settings` message by laying out again, so that maxNodes and defaultHops apply
   at once (P1-123).
 - The webview's table of the built-in side-effect rule ids (`webview/src/l10n/sideEffectRules.ts`)
-  follows once WP05 writes `builtin-rule-ids.json`.
+  followed once WP05 wrote `builtin-rule-ids.json`: the integration of milestone 3 added it with
+  English and German texts, `test/repo/l10nCodes.test.ts` compares it with that file, and a
+  side-effect badge without a detail shows the rule's text. The host has no such table yet,
+  because nothing on the host shows side effects.
 
 **Refinements of the class anatomy view (WP21)**, to be reported to the owner for confirmation:
 

@@ -8,6 +8,7 @@ import * as l10n from '@vscode/l10n';
 import { badgeText, type RowBadge } from '../graph/cardContent';
 import { hiddenMembersText } from '../graph/aria';
 import { accessorText, factConfidenceText, sideEffectCategoryText } from '../l10n/facts';
+import { sideEffectRuleText } from '../l10n/sideEffectRules';
 import { ComplexityIcon, EffectIcon, OutsideInitIcon } from './icons/BadgeIcons';
 
 /** What a badge means, in the display language. */
@@ -32,7 +33,14 @@ export function badgeDescription(badge: RowBadge): string {
         : l10n.t('First assigned outside the initializer, in {method}', { method: badge.method });
     case 'effect': {
       const details = badge.effects
-        .map((effect) => (typeof effect.detail === 'string' ? effect.detail : effect.description))
+        .map((effect) =>
+          typeof effect.detail === 'string'
+            ? effect.detail
+            : sideEffectRuleText(
+                effect.rule,
+                typeof effect.description === 'string' ? effect.description : undefined,
+              ),
+        )
         .filter((detail): detail is string => typeof detail === 'string' && detail !== '');
       const summary = l10n.t('Side effect: {category}, {confidence}', {
         category: sideEffectCategoryText(badge.category),
