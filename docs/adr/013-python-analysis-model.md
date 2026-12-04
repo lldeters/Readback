@@ -431,8 +431,9 @@ Class anatomy (milestone 3), to be reported to the owner for confirmation:
   outside init in a subclass that assigns it again in another method, as pylint's
   attribute-defined-outside-init counts the parents.
 - A bare class-body annotation is an instance attribute (PEP 526, dataclass fields), although the
-  schema's `AttributeScope` describes `class` as declared in the class body; an annotation with a
-  value is a class attribute with a default, as `max_retries` in the fixture.
+  schema's `AttributeScope` described `class` as declared in the class body; an annotation with a
+  value is a class attribute with a default, as `max_retries` in the fixture. The integration of
+  milestone 3 corrected the schema's description to this rule.
 - An annotation without a value through the receiver (`self.conn: Connection` in a method)
   declares the attribute and assigns nothing, as at run time: no `writes` edge, no entry in
   `AttributeProps.assignments`, no matrix cell, and no assignment in an initializer for

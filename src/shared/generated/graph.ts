@@ -145,7 +145,7 @@ export type SideEffectCategory =
  */
 export type FactConfidence = 'certain' | 'inferred';
 /**
- * class: declared in the class body; instance: assigned through the receiver, e.g. self.x = ....
+ * class: assigned a value in the class body (max_retries: int = 3), assigned through the receiver of a class method (cls.x = ...), or annotated ClassVar; instance: assigned through the receiver of an instance method (self.x = ...), or annotated without a value in the class body (a dataclass field, PEP 526).
  *
  * This interface was referenced by `GraphDocument`'s JSON-Schema
  * via the `definition` "AttributeScope".
