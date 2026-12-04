@@ -1,9 +1,11 @@
 // The changed Python files of a repository, from the Git extension's Change objects (spec 5.4,
 // P1-049). Base HEAD reads the state groups (index, working tree, untracked, merge conflicts),
-// because diffWithHEAD compares with the index; base mergeBase reads diffWith(revision) plus the
-// untracked files, which git diff does not list. Untracked files count as added, deleted files
-// keep their last path (their nodes become ghosts) and renames carry the path in the base. Paths
-// are compared repository-relative, case-insensitively on win32 and darwin. vscode-free.
+// because diffWithHEAD compares with the index. Base mergeBase composes the commits' changes,
+// diffBetween(mergeBase, HEAD), a tree-to-tree diff that never touches .git/index (D07, ADR 016),
+// with the same state groups, path by path and following renames. Untracked files count as added,
+// deleted files keep their last path (their nodes become ghosts) and renames carry the path in the
+// base. Paths are compared repository-relative, case-insensitively on win32 and darwin.
+// vscode-free.
 import path from 'node:path';
 import { isAnalyzedFile, pathKey } from '../engine/analysis/fileSet';
 import type { Change, Status as GitStatus } from './git';
@@ -145,22 +147,6 @@ function classifyMergeBaseConflict(status: GitStatus): FileChangeKind {
   }
 }
 
-function classifyDiff(status: GitStatus): FileChangeKind | undefined {
-  switch (status) {
-    case Status.INDEX_ADDED:
-      return 'added';
-    case Status.MODIFIED:
-      return 'modified';
-    case Status.DELETED:
-      return 'deleted';
-    case Status.INDEX_RENAMED:
-      return 'renamed';
-    default:
-      // diffWith lists only A, M, D and R (git diff --diff-filter=ADMR).
-      return undefined;
-  }
-}
-
 class PathStates {
   readonly states = new Map<string, PathState>();
 
@@ -174,10 +160,6 @@ class PathStates {
       this.states.set(key, state);
     }
     return state;
-  }
-
-  has(file: string): boolean {
-    return this.states.has(pathKey(file, this.platform));
   }
 }
 
@@ -245,6 +227,14 @@ export function changesSinceHead(
   groups: StatusGroups,
   platform: NodeJS.Platform = process.platform,
 ): FileChange[] {
+  return pythonChanges(root, headChanges(groups, platform), platform);
+}
+
+/** The changes against HEAD of every path, before the filter for Python files. */
+function headChanges(
+  groups: StatusGroups,
+  platform: NodeJS.Platform,
+): { file: string; result: Classified }[] {
   const paths = new PathStates(platform);
   for (const change of groups.indexChanges) {
     const state = paths.at(change.uri.fsPath);
@@ -279,42 +269,114 @@ export function changesSinceHead(
       classified.push({ file: state.file, result });
     }
   }
-  return pythonChanges(root, classified, platform);
+  return classified;
+}
+
+/** What the commits between the merge base and HEAD did to one path of HEAD. */
+interface CommitChange {
+  readonly kind: 'added' | 'modified' | 'renamed';
+  /** The path in the merge base of a renamed file. */
+  readonly baseFile?: string;
 }
 
 /**
- * The changes against a commit, e.g. the merge base: diffWith(revision) for the tracked files,
- * plus the untracked files and the unresolved conflicts, which git diff leaves out.
+ * The changes against a commit, e.g. the merge base (D07): commitDiff is diffBetween(revision,
+ * HEAD), the commits' changes, which groups (the state groups, the changes against HEAD) continue
+ * path by path, following renames:
+ *
+ * - a file that the commits added is added, whatever the working tree did to it, and gone when
+ *   the working tree deleted it;
+ * - a file that the commits renamed keeps the commits' base path through a later edit, rename or
+ *   deletion, and a file that they modified or did not touch keeps its own;
+ * - a file that the commits deleted or renamed away and that the working tree creates again is
+ *   modified, because the merge base has it;
+ * - everything the working tree leaves alone keeps the commits' change.
+ *
+ * Conflicts keep their guess from the conflict state (classifyMergeBaseConflict()): the merge or
+ * rebase in progress may have another base, so the base text decides (ChangeTracker).
  */
 export function changesSinceCommit(
   root: string,
-  diff: readonly ChangeEntry[],
-  groups: Omit<StatusGroups, 'indexChanges'>,
+  commitDiff: readonly ChangeEntry[],
+  groups: StatusGroups,
   platform: NodeJS.Platform = process.platform,
 ): FileChange[] {
-  const seen = new PathStates(platform);
+  const key = (file: string) => pathKey(file, platform);
+  const commits = new Map<string, CommitChange & { readonly file: string }>();
+  // Paths of the merge base that HEAD no longer has: deleted, or the old path of a rename.
+  const deleted = new Map<string, string>();
+  const renamedAway = new Set<string>();
+  for (const change of commitDiff) {
+    const file = change.uri.fsPath;
+    switch (change.status) {
+      case Status.INDEX_ADDED:
+        commits.set(key(file), { file, kind: 'added' });
+        break;
+      case Status.MODIFIED:
+        commits.set(key(file), { file, kind: 'modified' });
+        break;
+      case Status.DELETED:
+        deleted.set(key(file), file);
+        break;
+      case Status.INDEX_RENAMED:
+        commits.set(key(file), { file, kind: 'renamed', baseFile: change.originalUri.fsPath });
+        renamedAway.add(key(change.originalUri.fsPath));
+        break;
+      default:
+        // diffBetween lists only A, M, D and R (git diff --diff-filter=ADMR).
+        break;
+    }
+  }
   const classified: { file: string; result: Classified }[] = [];
+  const listed = new Set<string>();
   const add = (file: string, result: Classified) => {
-    if (!seen.has(file)) {
-      seen.at(file);
+    if (!listed.has(key(file))) {
+      listed.add(key(file));
       classified.push({ file, result });
     }
   };
-  for (const change of diff) {
-    const kind = classifyDiff(change.status);
-    if (kind === 'renamed') {
-      add(change.uri.fsPath, { kind, baseFile: change.originalUri.fsPath });
-    } else if (kind !== undefined) {
-      add(change.uri.fsPath, { kind });
-    }
-  }
-  for (const change of [...groups.workingTreeChanges, ...groups.untrackedChanges]) {
-    if (isUntracked(change)) {
-      add(change.uri.fsPath, { kind: 'added' });
-    }
-  }
   for (const change of groups.mergeChanges) {
     add(change.uri.fsPath, { kind: classifyMergeBaseConflict(change.status), conflict: true });
+  }
+  const handled = new Set<string>();
+  for (const { file, result } of headChanges(groups, platform)) {
+    if (result.conflict) {
+      continue;
+    }
+    if (result.kind === 'added') {
+      const recreated = deleted.has(key(file)) || renamedAway.has(key(file));
+      add(file, { kind: recreated ? 'modified' : 'added' });
+      continue;
+    }
+    const headFile = result.baseFile ?? file;
+    handled.add(key(headFile));
+    const commit = commits.get(key(headFile));
+    if (commit?.kind === 'added') {
+      if (result.kind !== 'deleted') {
+        add(file, { kind: 'added' });
+      }
+      continue;
+    }
+    const baseFile = commit?.kind === 'renamed' ? (commit.baseFile ?? headFile) : headFile;
+    const moved = key(baseFile) !== key(file);
+    if (result.kind === 'deleted') {
+      add(file, moved ? { kind: 'deleted', baseFile } : { kind: 'deleted' });
+    } else {
+      add(file, moved ? { kind: 'renamed', baseFile } : { kind: 'modified' });
+    }
+  }
+  for (const [headKey, commit] of commits) {
+    if (!handled.has(headKey)) {
+      add(
+        commit.file,
+        commit.baseFile === undefined
+          ? { kind: commit.kind }
+          : { kind: 'renamed', baseFile: commit.baseFile },
+      );
+    }
+  }
+  for (const file of deleted.values()) {
+    add(file, { kind: 'deleted' });
   }
   return pythonChanges(root, classified, platform);
 }

@@ -5,16 +5,17 @@
 //
 // The rest of src/changes sees a read-only subset of the API. GitApi and GitRepository are built
 // from the types of git.d.ts, so a call outside the subset does not compile: show, getMergeBase,
-// getConfig (read only), diffWith(ref), the state groups, getRepository and toGitUri. Never used:
-// getBranchBase (it writes .git/config), setConfig, fetch, hashObject, status() and state.refs
-// (always empty). Hearback starts no git process of its own.
+// getConfig (read only), diffBetween(ref1, ref2), the state groups, getRepository and toGitUri.
+// Never used: getBranchBase (it writes .git/config), setConfig, fetch, hashObject, status() and
+// state.refs (always empty). Hearback starts no git process of its own.
 //
-// Read-only means no content, ref or configuration changes, not that .git stays untouched:
-// diffWith(ref) runs `git diff --name-status <commit>` against the working tree, and when files
-// were touched without changing their content, git refreshes their stat information in .git/index
-// and rewrites it under index.lock (measured with git 2.43, also with GIT_OPTIONAL_LOCKS=0; a
-// tree-to-tree diff such as diffBetween does not). It happens once per touch, as with git status
-// in a terminal; ChangeTracker calls diffWith only for mergeBase, once per snapshot.
+// None of these calls writes to .git (D07, ADR 016). diffWith(ref), which the approved plan named
+// for the merge base, runs `git diff --name-status <commit>` against the working tree: after files
+// were touched without a change of content, git refreshes their stat information and rewrites
+// .git/index under index.lock (measured with git 2.43, also with GIT_OPTIONAL_LOCKS=0). The
+// tree-to-tree diffBetween(mergeBase, HEAD) never reads the working tree, and the state groups come
+// from the Git extension's own git status, which runs with GIT_OPTIONAL_LOCKS=0. ChangeTracker
+// composes the two (changeSet.ts) and calls diffBetween once per merge base and HEAD commit.
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
@@ -50,10 +51,11 @@ export interface GitRepository {
   /** A local configuration value, '' when it is not set. Read only. */
   getConfig(key: string): Promise<string>;
   /**
-   * The tracked files that differ between ref and the working tree (untracked files excluded).
-   * May refresh the stat information in .git/index (see the header).
+   * The files that differ between the commits ref1 and ref2 (git diff ref1...ref2, added,
+   * modified, deleted and renamed): a diff between two trees that reads no working tree and
+   * writes nothing. Rejects when git fails, for example on a missing object in a shallow clone.
    */
-  diffWith(ref: string): Promise<Change[]>;
+  diffBetween(ref1: string, ref2: string): Promise<Change[]>;
 }
 
 /** The part of the Git API that Hearback uses. */

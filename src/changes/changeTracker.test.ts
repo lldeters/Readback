@@ -86,8 +86,8 @@ class FakeRepository implements GitRepository {
     return Promise.resolve(this.config.get(key) ?? '');
   }
 
-  diffWith(ref: string): Promise<Change[]> {
-    this.calls.push(`diffWith ${ref.slice(0, 7)}`);
+  diffBetween(ref1: string, ref2: string): Promise<Change[]> {
+    this.calls.push(`diffBetween ${ref1.slice(0, 7)} ${ref2.slice(0, 7)}`);
     return Promise.resolve(this.diff);
   }
 }
@@ -316,28 +316,24 @@ describe('snapshots', () => {
 
   it('debounces change events by 500 ms per repository', async () => {
     const repo = repository();
-    repo.mergeBases.set('origin/HEAD', MERGE_BASE);
-    const { tracker, settings, events } = setup({ repositories: [repo] });
-    settings.set('/repo', { base: 'mergeBase', mainBranch: '' });
+    const { tracker, events } = setup({ repositories: [repo] });
     await settle(tracker);
-    const diffs = () => repo.calls.filter((call) => call.startsWith('diffWith')).length;
-    expect(diffs()).toBe(1);
     const before = events();
-    repo.diff = [change(Status.MODIFIED, '/repo/b.py')];
+    repo.state.workingTreeChanges = [change(Status.MODIFIED, '/repo/b.py')];
     for (let index = 0; index < 5; index++) {
       repo.changed();
       await vi.advanceTimersByTimeAsync(SNAPSHOT_DEBOUNCE_MS - 100);
     }
-    expect(diffs()).toBe(1);
+    expect(events()).toBe(before);
+    expect(tracker.state().repositories[0]?.changes).toEqual([]);
     await vi.advanceTimersByTimeAsync(100);
-    expect(diffs()).toBe(2);
     expect(events()).toBe(before + 1);
     expect(tracker.state().repositories[0]?.changes).toEqual([
       { file: '/repo/b.py', path: 'b.py', kind: 'modified' },
     ]);
   });
 
-  it('compares with the merge base: diffWith plus the untracked files', async () => {
+  it('compares with the merge base: the commits’ changes plus the working tree', async () => {
     const repo = repository();
     repo.mergeBases.set('main', MERGE_BASE);
     repo.diff = [change(Status.MODIFIED, '/repo/branch_only.py')];
@@ -355,7 +351,47 @@ describe('snapshots', () => {
         { path: 'new.py', kind: 'added' },
       ],
     });
-    expect(repo.calls).toContain(`diffWith ${MERGE_BASE.slice(0, 7)}`);
+    // A diff between two commits, never one with the working tree (D07).
+    expect(repo.calls).toContain(`diffBetween ${MERGE_BASE.slice(0, 7)} ${SHA.slice(0, 7)}`);
+    expect(repo.calls.some((call) => call.startsWith('diffWith'))).toBe(false);
+  });
+
+  it('reads the commits’ changes once per merge base and HEAD commit', async () => {
+    const repo = repository();
+    repo.mergeBases.set('main', MERGE_BASE);
+    repo.diff = [change(Status.MODIFIED, '/repo/branch_only.py')];
+    const { tracker, settings } = setup({ repositories: [repo] });
+    settings.set('/repo', { base: 'mergeBase', mainBranch: 'main' });
+    await settle(tracker);
+    const diffs = () => repo.calls.filter((call) => call.startsWith('diffBetween'));
+    expect(diffs()).toHaveLength(1);
+    // A git status after an edit: the working tree's changes join the cached commits' changes.
+    repo.state.workingTreeChanges = [change(Status.MODIFIED, '/repo/edited.py')];
+    repo.changed();
+    await settle(tracker);
+    expect(diffs()).toHaveLength(1);
+    expect(tracker.state().repositories[0]?.changes.map(({ path }) => path)).toEqual([
+      'branch_only.py',
+      'edited.py',
+    ]);
+    // A commit: HEAD moves, so the commits' changes are read again for the new HEAD.
+    const next = '3'.repeat(40);
+    repo.head(next);
+    repo.state.workingTreeChanges = [];
+    repo.diff = [
+      change(Status.MODIFIED, '/repo/branch_only.py'),
+      change(Status.MODIFIED, '/repo/edited.py'),
+    ];
+    repo.changed();
+    await settle(tracker);
+    expect(diffs()).toEqual([
+      `diffBetween ${MERGE_BASE.slice(0, 7)} ${SHA.slice(0, 7)}`,
+      `diffBetween ${MERGE_BASE.slice(0, 7)} ${next.slice(0, 7)}`,
+    ]);
+    expect(tracker.state().repositories[0]?.changes.map(({ path }) => path)).toEqual([
+      'branch_only.py',
+      'edited.py',
+    ]);
   });
 
   it('resolves the merge base once per HEAD and settings, again on refresh', async () => {
@@ -365,14 +401,15 @@ describe('snapshots', () => {
     settings.set('/repo', { base: 'mergeBase', mainBranch: '' });
     await settle(tracker);
     const count = (prefix: string) => repo.calls.filter((call) => call.startsWith(prefix)).length;
-    expect([count('config'), count('merge-base'), count('diffWith')]).toEqual([1, 1, 1]);
-    // Every git status recomputes the changes, but not the base.
+    expect([count('config'), count('merge-base'), count('diffBetween')]).toEqual([1, 1, 1]);
+    // Every git status recomputes the changes, but neither the base nor the commits' changes.
     for (let index = 0; index < 3; index++) {
-      repo.diff = [change(Status.MODIFIED, `/repo/m${String(index)}.py`)];
+      repo.state.workingTreeChanges = [change(Status.MODIFIED, `/repo/m${String(index)}.py`)];
       repo.changed();
       await settle(tracker);
     }
-    expect([count('config'), count('merge-base'), count('diffWith')]).toEqual([1, 1, 4]);
+    expect([count('config'), count('merge-base'), count('diffBetween')]).toEqual([1, 1, 1]);
+    expect(tracker.state().repositories[0]?.changes.map(({ path }) => path)).toEqual(['m2.py']);
     // A commit moves HEAD: the base is resolved again.
     repo.head('3'.repeat(40));
     repo.changed();
@@ -473,11 +510,19 @@ describe('snapshots', () => {
     const { tracker, settings } = setup({ repositories: [repo] });
     settings.set('/repo', { base: 'mergeBase', mainBranch: 'main' });
     await settle(tracker);
-    const failing = vi.spyOn(repo, 'diffWith').mockRejectedValueOnce(new Error('git failed'));
+    // diffBetween rejects, for example on a missing object in a shallow clone.
+    const failing = vi.spyOn(repo, 'diffBetween').mockRejectedValueOnce(new Error('git failed'));
+    repo.head('3'.repeat(40));
     repo.changed();
     await settle(tracker);
     expect(failing).toHaveBeenCalledTimes(1);
     expect(tracker.state().repositories[0]?.changes.map(({ path }) => path)).toEqual(['a.py']);
+    // The next change tries again.
+    repo.diff = [change(Status.MODIFIED, '/repo/b.py')];
+    repo.changed();
+    await settle(tracker);
+    expect(failing).toHaveBeenCalledTimes(2);
+    expect(tracker.state().repositories[0]?.changes.map(({ path }) => path)).toEqual(['b.py']);
   });
 
   it('recomputes at once on refresh, and asks for Git again when it was unavailable', async () => {
