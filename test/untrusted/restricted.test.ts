@@ -2,7 +2,11 @@
 // contains a fake interpreter that writes a marker file when executed; it must never run.
 import * as assert from 'node:assert';
 import { existsSync } from 'node:fs';
+import path from 'node:path';
 import * as vscode from 'vscode';
+import { vscodeSettings } from '../../src/engine/analysis/editorAdapters';
+import { RulesFileReader } from '../../src/engine/analysis/rulesFile';
+import { readAnalysisSettings } from '../../src/engine/settings';
 import { command, extension, type Resolution, type Status } from '../integration/helpers';
 
 function required(name: string): string {
@@ -14,6 +18,13 @@ function required(name: string): string {
 const marker = required('HEARBACK_UNTRUSTED_MARKER');
 const workspaceFolder = required('HEARBACK_UNTRUSTED_WORKSPACE');
 const fakeInterpreter = required('HEARBACK_FAKE_INTERPRETER');
+const workspaceRulesFile = required('HEARBACK_WORKSPACE_RULES_FILE');
+const userRulesFile = required('HEARBACK_USER_RULES_FILE');
+
+/** The analysis settings as the analysis client reads them for a request in the workspace. */
+function analysisSettings() {
+  return readAnalysisSettings((key) => vscodeSettings.get(key, workspaceFolder));
+}
 
 suite('Restricted Mode', function () {
   this.timeout(60_000);
@@ -31,6 +42,39 @@ suite('Restricted Mode', function () {
     const config = vscode.workspace.getConfiguration('hearback');
     assert.strictEqual(config.get('engine.pythonPath'), '');
     assert.strictEqual(config.inspect('engine.pythonPath')?.workspaceValue, undefined);
+  });
+
+  // D-M3-3 (ADR 014): a repository's rules file could turn off built-in rules and hide side
+  // effects of its code; only the user's own setting applies in Restricted Mode.
+  test('ignores hearback.sideEffects.rulesFile from the workspace settings', async () => {
+    const config = vscode.workspace.getConfiguration('hearback', vscode.Uri.file(workspaceFolder));
+    assert.strictEqual(config.get('sideEffects.rulesFile'), '');
+    const inspected = config.inspect('sideEffects.rulesFile');
+    assert.strictEqual(inspected?.workspaceValue, undefined);
+    assert.strictEqual(inspected?.workspaceFolderValue, undefined);
+    // The file that the workspace settings name exists, but requests get the built-in rules only.
+    assert.ok(existsSync(path.join(workspaceFolder, workspaceRulesFile)));
+    const settings = analysisSettings();
+    assert.strictEqual(settings.rulesFile, '');
+    assert.deepStrictEqual(await new RulesFileReader().read(settings.rulesFile, workspaceFolder), {
+      kind: 'none',
+    });
+  });
+
+  test("still uses the user's own hearback.sideEffects.rulesFile", async () => {
+    const config = vscode.workspace.getConfiguration('hearback');
+    await config.update('sideEffects.rulesFile', userRulesFile, vscode.ConfigurationTarget.Global);
+    try {
+      const settings = analysisSettings();
+      assert.strictEqual(settings.rulesFile, userRulesFile);
+      const rules = await new RulesFileReader().read(settings.rulesFile, workspaceFolder);
+      if (rules.kind !== 'ok') {
+        assert.fail(JSON.stringify(rules));
+      }
+      assert.strictEqual(rules.source.path, userRulesFile);
+    } finally {
+      await config.update('sideEffects.rulesFile', undefined, vscode.ConfigurationTarget.Global);
+    }
   });
 
   test('skips the Python extension and uses an interpreter outside the workspace', async () => {

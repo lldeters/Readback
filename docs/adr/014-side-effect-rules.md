@@ -66,6 +66,9 @@ manifest maps `hearback-rules.json` and `*.hearback-rules.json` to it through `j
   the rule at fault.
 - The rules in force for a text are kept per path and text (the last four), so a burst of requests
   reads a file once.
+- In Restricted Mode only the user's own setting names a rules file: the manifest lists
+  `hearback.sideEffects.rulesFile` in `capabilities.untrustedWorkspaces.restrictedConfigurations`
+  (owner decision of 2026-12-04, "The rules file in Restricted Mode" below).
 
 ### Matching
 
@@ -162,6 +165,39 @@ To be reported to the owner for confirmation:
 - `test/repo/manifest.test.ts` compiles the schema with Ajv's `strictRequired` off, because Ajv's
   strict mode rejects `required` inside `anyOf`, which the schema uses for "calls, methods or
   both".
+
+### The rules file in Restricted Mode
+
+Decided by the owner on 2026-12-04. The plan (D15) left `hearback.sideEffects.rulesFile`
+unrestricted, because the host reads the file only as data and never echoes it. The setting has
+resource scope, though, so in Restricted Mode a repository's `.vscode/settings.json` could still
+name a file of the repository, and that file can disable built-in rules and so hide side effects
+of the untrusted code. The setting therefore joins
+`capabilities.untrustedWorkspaces.restrictedConfigurations`, next to `hearback.engine.pythonPath`
+and `hearback.engine.useJedi`:
+
+- In an untrusted workspace VS Code leaves the workspace and folder values of a restricted setting
+  out of `workspace.getConfiguration(...).get()` and `inspect()`, so only the user's own setting
+  applies; in a trusted workspace nothing changes. The analysis client reads the setting through
+  `get()` for the request's folder (`vscodeSettings` in `src/engine/analysis/editorAdapters.ts`),
+  as it reads `hearback.engine.useJedi`, and needs no code of its own.
+- The setting's description says that workspace settings of untrusted workspaces are ignored, as
+  the descriptions of the other two restricted settings do, and the manifest's description of the
+  limited support in untrusted workspaces names all three.
+- `test/repo/manifest.test.ts` pins the list. `test/untrusted/restricted.test.ts` shows in
+  Restricted Mode that the rules file which the workspace settings name is not read (the host
+  reads an empty setting and sends the built-in rules only), and that a rules file from the
+  user's own settings still is.
+
+To be reported to the owner for confirmation (the decisions step of milestone 4):
+
+- A relative path in the user's own setting is still resolved against the workspace folder, so in
+  an untrusted workspace it names a file that the repository controls. The decision says which
+  setting applies, not where its path may point. `hearback.engine.pythonPath` rejects candidates
+  inside the workspace even from the user's settings, because they would run; the rules file is
+  only read, so the host keeps resolving it. Refusing relative paths, or files inside the folder,
+  in Restricted Mode would close this, at the cost of a rules file per repository that the user
+  set up on purpose.
 
 ## Consequences
 

@@ -48,7 +48,8 @@
       "description": "%capabilities.untrustedWorkspaces.description%",
       "restrictedConfigurations": [
         "hearback.engine.pythonPath",
-        "hearback.engine.useJedi"
+        "hearback.engine.useJedi",
+        "hearback.sideEffects.rulesFile"
       ]
     },
     "virtualWorkspaces": {

@@ -1655,7 +1655,7 @@ Before WP01, the owner approves this plan with its defaults, in particular D06, 
 - hearback.codeLens.enabled: boolean, default true, scope window. Read live.
 - hearback.graph.maxNodes: integer, default 300, range 50–5,000, scope window. Counts visible graph nodes, member rows included; the engine cap is 10 × this value, at most 10,000, and at most 3,000 for control flows and call graphs (owner decision of 2026-12-04).
 - hearback.graph.defaultHops: integer, default 2, range 1–10, scope window.
-- hearback.sideEffects.rulesFile: string, default '' (built-in rules only), scope resource. Relative to the folder or absolute; read with the bounded regular-file reader; not restricted.
+- hearback.sideEffects.rulesFile: string, default '' (built-in rules only), scope resource. Relative to the folder or absolute; read with the bounded regular-file reader; restricted in untrusted workspaces, where only the user's own setting applies (owner decision of 2026-12-04, ADR 014).
 - Unchanged: hearback.engine.pythonPath and hearback.engine.timeoutMs (still the single per-request timeout).
 
 ## Commands and contributions
@@ -1906,11 +1906,11 @@ A JSON file with a schema, validated through jsonValidation. User rules add rule
 
 The host reads the file with a bounded regular-file reader (regular file only, at most 1 MiB, O_NONBLOCK, at most 1 MiB + 1 bytes read), so a FIFO, /dev/zero or a symlink to them cannot hang the extension host. The engine reads source files the same way.
 
-The setting stays unrestricted: the file is read only as data and is never echoed.
+The file is read only as data and is never echoed. The plan kept the setting unrestricted; the owner decided on 2026-12-04 to add it to restrictedConfigurations, so in Restricted Mode only the user's own setting applies (ADR 014).
 
 Alternatives:
 
-- Add hearback.sideEffects.rulesFile to restrictedConfigurations (needs the owner's OK under P1-126)
+- Keep hearback.sideEffects.rulesFile unrestricted (the plan's first choice; a repository could turn off built-in rules in Restricted Mode)
 - TOML (no tomllib on Python 3.10)
 - YAML (a new dependency)
 

@@ -36,6 +36,10 @@ const userData = path.join(sandbox, 'user-data');
 const extensions = path.join(sandbox, 'extensions');
 const marker = path.join(sandbox, 'workspace-interpreter-was-executed');
 const fakeInterpreter = path.join(workspace, '.venv', 'bin', 'python');
+// A rules file that the workspace settings name, which Restricted Mode must not read, and one of
+// the user's own outside the workspace, which still applies (ADR 014).
+const workspaceRulesFile = 'hearback-rules.json';
+const userRulesFile = path.join(sandbox, 'user-rules.json');
 
 await mkdir(path.dirname(fakeInterpreter), { recursive: true });
 await writeFile(
@@ -47,8 +51,20 @@ await chmod(fakeInterpreter, 0o755);
 await mkdir(path.join(workspace, '.vscode'), { recursive: true });
 await writeFile(
   path.join(workspace, '.vscode', 'settings.json'),
-  JSON.stringify({ 'hearback.engine.pythonPath': fakeInterpreter }, undefined, 2),
+  JSON.stringify(
+    {
+      'hearback.engine.pythonPath': fakeInterpreter,
+      'hearback.sideEffects.rulesFile': workspaceRulesFile,
+    },
+    undefined,
+    2,
+  ),
 );
+await writeFile(
+  path.join(workspace, workspaceRulesFile),
+  JSON.stringify({ version: 1, rules: [], disable: ['subprocess.module-functions'] }, undefined, 2),
+);
+await writeFile(userRulesFile, JSON.stringify({ version: 1, rules: [] }, undefined, 2));
 await writeFile(path.join(workspace, 'sample.py'), 'print("untrusted")\n');
 await mkdir(path.join(userData, 'User'), { recursive: true });
 await writeFile(
@@ -91,6 +107,8 @@ const exitCode = await new Promise((resolve) => {
       HEARBACK_UNTRUSTED_MARKER: marker,
       HEARBACK_UNTRUSTED_WORKSPACE: workspace,
       HEARBACK_FAKE_INTERPRETER: fakeInterpreter,
+      HEARBACK_WORKSPACE_RULES_FILE: workspaceRulesFile,
+      HEARBACK_USER_RULES_FILE: userRulesFile,
     },
   });
   child.on('error', (error) => {

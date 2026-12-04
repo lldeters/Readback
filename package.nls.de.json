@@ -6,7 +6,7 @@
   "command.restartEngine.title": "Engine neu starten",
   "command.showLog.title": "Protokoll anzeigen",
   "command.openGraphView.title": "Graphansicht öffnen",
-  "capabilities.untrustedWorkspaces.description": "Im eingeschränkten Modus ignoriert Hearback hearback.engine.pythonPath aus den Arbeitsbereichseinstellungen und startet nie einen Python-Interpreter, der im Arbeitsbereich liegt. Die statische Analyse funktioniert weiter.",
+  "capabilities.untrustedWorkspaces.description": "Im eingeschränkten Modus ignoriert Hearback hearback.engine.pythonPath, hearback.engine.useJedi und hearback.sideEffects.rulesFile aus den Arbeitsbereichseinstellungen und startet nie einen Python-Interpreter, der im Arbeitsbereich liegt. Die statische Analyse funktioniert weiter.",
   "capabilities.virtualWorkspaces.description": "Hearback benötigt Dateien auf dem Datenträger und einen lokalen Python-Interpreter.",
   "config.engine.pythonPath.markdownDescription": "Python-Interpreter (3.10 oder neuer) für die Analyse-Engine von Hearback. Leer lassen, um die aktive Umgebung der Python-Extension und danach `python3` (unter Windows `py -3`) aus dem `PATH` zu verwenden. Wird in den Arbeitsbereichseinstellungen nicht vertrauenswürdiger Arbeitsbereiche ignoriert. Ein Pfad aus Arbeitsbereichseinstellungen und eine Umgebung im Arbeitsbereich, die die Python-Extension ausgewählt hat, müssen einmalig bestätigt werden.",
   "config.engine.timeoutMs.markdownDescription": "Zeitlimit in Millisekunden für eine einzelne Anfrage an die Analyse-Engine.",
@@ -18,5 +18,5 @@
   "config.diff.mainBranch.patternErrorMessage": "Geben Sie einen Branchnamen wie main oder origin/main ein: Buchstaben, Ziffern, „.“, „_“, „/“ und „-“, ohne „-“ oder „/“ am Anfang.",
   "config.graph.maxNodes.markdownDescription": "Die höchste Zahl von Knoten, die ein Graph einschließlich der Mitgliedszeilen zeigt, bevor er Gruppen einklappt (50 bis 5.000). Die Engine schneidet einen Graphen beim Zehnfachen dieses Werts ab, spätestens bei 10.000 Knoten, einen Kontrollfluss oder einen Aufrufgraphen spätestens bei 3.000 Knoten.",
   "config.graph.defaultHops.markdownDescription": "Wie viele Aufrufebenen der Aufrufgraph standardmäßig verfolgt (1 bis 10).",
-  "config.sideEffects.rulesFile.markdownDescription": "Eine JSON-Datei mit eigenen Regeln für Seiteneffekte, relativ zum Arbeitsbereichsordner oder absolut. Leer lassen, um nur die eingebauten Regeln zu verwenden. Sie muss eine reguläre Datei von höchstens 1 MiB sein."
+  "config.sideEffects.rulesFile.markdownDescription": "Eine JSON-Datei mit eigenen Regeln für Seiteneffekte, relativ zum Arbeitsbereichsordner oder absolut. Leer lassen, um nur die eingebauten Regeln zu verwenden. Sie muss eine reguläre Datei von höchstens 1 MiB sein. Wird in den Arbeitsbereichseinstellungen nicht vertrauenswürdiger Arbeitsbereiche ignoriert, damit ein Repository dort keine eingebauten Regeln abschalten kann."
 }

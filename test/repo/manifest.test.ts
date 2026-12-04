@@ -40,14 +40,16 @@ describe('package.json', () => {
     expect(manifest.extensionKind).toEqual(['workspace']);
   });
 
-  it('restricts the interpreter path and Jedi in untrusted workspaces, nothing else', () => {
+  it('restricts the interpreter path, Jedi and the rules file in untrusted workspaces, nothing else', () => {
     const trust = asRecord(asRecord(manifest.capabilities).untrustedWorkspaces);
     expect(trust.supported).toBe('limited');
-    // D08: a workspace cannot turn Jedi on for a user who turned it off. D15: the rules file is
-    // read as data only and stays unrestricted.
+    // D08: a workspace cannot turn Jedi on for a user who turned it off. D-M3-3 (owner decision of
+    // 2026-12-04, ADR 014): a repository's rules file could turn off built-in rules and hide side
+    // effects of its code, so only the user's own setting applies there.
     expect(trust.restrictedConfigurations).toEqual([
       'hearback.engine.pythonPath',
       'hearback.engine.useJedi',
+      'hearback.sideEffects.rulesFile',
     ]);
   });
 

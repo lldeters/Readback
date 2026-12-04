@@ -27,7 +27,10 @@ export const MAX_NODES_SETTING = `${SETTING_SECTION}.${MAX_NODES_KEY}`;
 /** Call levels the call graph follows by default. */
 export const DEFAULT_HOPS_KEY = 'graph.defaultHops';
 export const DEFAULT_HOPS_SETTING = `${SETTING_SECTION}.${DEFAULT_HOPS_KEY}`;
-/** The side-effect rules file, resolved relative to the workspace folder; not restricted. */
+/**
+ * The side-effect rules file, resolved relative to the workspace folder. Restricted in untrusted
+ * workspaces: only the user's own setting applies there (D-M3-3, ADR 014).
+ */
 export const RULES_FILE_KEY = 'sideEffects.rulesFile';
 export const RULES_FILE_SETTING = `${SETTING_SECTION}.${RULES_FILE_KEY}`;
 
