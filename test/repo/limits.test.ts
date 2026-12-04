@@ -58,7 +58,7 @@ describe('limits shared by host and engine', () => {
 
   it('sends at most the files per folder that the engine and the schema accept', () => {
     expect(MAX_FILES_PER_ROOT).toBe(engineInteger('validation.py', 'MAX_WORKSPACE_FILES'));
-    for (const key of ['files', 'overlays', 'bases', 'omittedBases']) {
+    for (const key of ['files', 'overlays', 'withheld', 'bases', 'omittedBases']) {
       expect(maxItems('WorkspaceFiles', key), key).toBe(MAX_FILES_PER_ROOT);
     }
     expect(maxItems('ModuleGraphParams', 'scopes')).toBe(MAX_FILES_PER_ROOT);

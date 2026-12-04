@@ -466,6 +466,15 @@ describe('engine protocol schema', () => {
     expect(files({ ...folder, bases })).toBe(false);
     expect(files({ ...folder, omittedBases: ['/w/b.py'] })).toBe(false);
     expect(files({ ...folder, baseRevision: '' })).toBe(false);
+    // A dirty document above the engine's limit is withheld with its size, its base omitted.
+    const withheld = [{ file: '/w/a.py', size: 2_000_000 }];
+    expect(files({ ...folder, withheld }), JSON.stringify(files.errors)).toBe(true);
+    expect(files({ ...folder, withheld, baseRevision: revision, omittedBases: ['/w/a.py'] })).toBe(
+      true,
+    );
+    expect(files({ ...folder, withheld: [{ file: '/w/a.py', size: 0 }] })).toBe(false);
+    expect(files({ ...folder, withheld: [{ file: '/w/a.py' }] })).toBe(false);
+    expect(files({ ...folder, withheld: [{ file: '/w/a.py', size: 2, text: '' }] })).toBe(false);
     const anatomy = definition('protocol', 'ClassAnatomyParams');
     const source = { file: '/w/a.py' };
     expect(anatomy({ source, workspace: { ...folder, overlays: [] } })).toBe(true);
