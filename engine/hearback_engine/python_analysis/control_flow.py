@@ -88,21 +88,31 @@ the edges between them, and is reported as truncated at that many nodes. Every n
 the stop has all the edges that lead into it, so its flags hold. The webview collapses graphs
 above ``maxNodes`` itself.
 
-Comparing with a base version (``params.base``, ghost functions) is the change detection's part
-(WP10); this module builds the flowchart of the working text.
+**Comparison** with ``params.base`` (WP10, ADR 016). The flowchart of the base version is built
+the same way, and the statements of both align with difflib: each piece of code a node draws (a
+block's statements, a compound statement's header, a handler, a case) is a position-free digest,
+and a node is unchanged when all its pieces align with equal ones, added when none has a
+counterpart, and modified otherwise. Base statements that were deleted leave no node; the node
+after them gets FlowNodeProps.removedLines, the number of base lines they had (the exit when
+they ended the function). An edge is added unless the base has the same flow between the
+counterparts of its ends. A function that only the base has (a ghost, named by params.symbol) is
+drawn from the base version with every node and edge deleted and ranges in the base revision;
+one that only the working version has is added throughout.
 """
 
 from __future__ import annotations
 
 import ast
 import builtins
+import difflib
 import re
 import sys
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 from hearback_engine import graph
 from hearback_engine.graph import (
+    ChangeStatus,
     Diagnostic,
     Edge,
     FlowBranch,
@@ -114,6 +124,7 @@ from hearback_engine.graph import (
     Range,
     text_range,
 )
+from hearback_engine.python_analysis import changes
 from hearback_engine.python_analysis.modules import Module, SourceRoots, strip_suffix
 from hearback_engine.python_analysis.symbols import (
     DEFINITION_TYPES,
@@ -209,24 +220,328 @@ def analyze(params: ControlFlowParams, job: Job) -> GraphDocument:
         symbol_id = strip_suffix(symbol_id, path, root)
     document = graph.empty_document("controlFlow")
     parsed = job.workspace(source=source, root=root).load(path)
-    if parsed is None:  # deleted in the working tree: no function, as in the other views
-        pass
-    elif parsed.tree is None:
+    roots = SourceRoots(root)
+    options = params.get("options", {})
+    cap = graph.node_cap(options.get("maxNodes"), "controlFlow")
+    base = params.get("base")
+    old_module = None
+    if base is not None and base["text"] is not None:
+        base_path = base.get("file", path)
+        old_source = job.sources.load(base_path, base["text"])
+        old_module = Module(roots.module_name(base_path), old_source, root=root)
+    module = None if parsed is None else Module(roots.module_name(path), parsed, root=root)
+    found = None if module is None else find_function(module.symbols, symbol_id, position)
+    if parsed is not None and parsed.tree is None:
         document["diagnostics"] = parsed.diagnostics()
-    else:
-        module = Module(SourceRoots(root).module_name(path), parsed, root=root)
-        found = find_function(module.symbols, symbol_id, position)
-        if found is None:
+    elif module is not None and found is not None:
+        flow = _Builder(module, *found, job, edge_budget=EDGE_FACTOR * cap).build()
+        document["nodes"], document["edges"] = flow.nodes, flow.edges
+        document["focus"] = flow.entry
+        if base is not None:
+            comparison = changes.compare_modules(module, old_module)
+            _compare(document, comparison, found, old_module=old_module, job=job, cap=cap)
+        _cap(document, flow, cap)
+    elif base is not None and symbol_id is not None and old_module is not None:
+        comparison = changes.compare_modules(module, old_module)
+        found_ghost = _ghost(
+            document,
+            comparison,
+            symbol_id,
+            old_module=old_module,
+            job=job,
+            revision=base["revision"],
+            cap=cap,
+        )
+        if not found_ghost:
             document["diagnostics"].append(_not_found(path, params.get("symbol"), position))
-        else:
-            options = params.get("options", {})
-            cap = graph.node_cap(options.get("maxNodes"), "controlFlow")
-            flow = _Builder(module, *found, job, edge_budget=EDGE_FACTOR * cap).build()
-            document["nodes"], document["edges"] = flow.nodes, flow.edges
-            document["focus"] = flow.entry
-            _cap(document, flow, cap)
+    elif parsed is not None:
+        document["diagnostics"].append(_not_found(path, params.get("symbol"), position))
+    if base is not None:
+        if old_module is not None and old_module.source.tree is None:
+            document["diagnostics"].extend(old_module.source.diagnostics(revision=base["revision"]))
+        document["meta"] = graph.meta(base_revision=base["revision"])
     document["meta"]["durationMs"] = job.elapsed_ms()
     return document
+
+
+# --- The comparison with a base (WP10) ------------------------------------------------------------
+
+# The fields of compound statements that hold blocks of statements: a header leaves them out.
+_BLOCKS: Final = frozenset({"body", "orelse", "handlers", "finalbody", "cases"})
+
+
+@dataclass(frozen=True, slots=True)
+class _Unit:
+    """One piece of code a node draws: the node's path, a position-free digest and the lines it
+    spans (first, last, 1-based)."""
+
+    path: str
+    digest: str
+    lines: tuple[int, int]
+
+
+def units(function: FunctionNode) -> list[_Unit]:
+    """The pieces of code of a function's flowchart in source order, each with the path of the
+    node that draws it, following the builder's paths: every statement of a block, the header of
+    each compound statement, each handler, case and finally keyword, and each jump."""
+    body = function.body
+    first = 1 if body and _docstring(body[0]) else 0
+    found: list[_Unit] = []
+    # (statements, path of the block, first index) or a finished unit, in source order.
+    stack: list[tuple[list[ast.stmt], str, int] | _Unit] = [(body, "body", first)]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, _Unit):
+            found.append(item)
+            continue
+        statements, path, index = item
+        pending: list[tuple[list[ast.stmt], str, int] | _Unit] = []
+        while index < len(statements):
+            statement = statements[index]
+            if not isinstance(statement, _COMPOUND):
+                start = index
+                while index < len(statements) and not isinstance(statements[index], _COMPOUND):
+                    pending.append(_unit(f"{path}/{start}", statements[index]))
+                    index += 1
+                continue
+            pending.extend(_compound_units(statement, f"{path}/{index}"))
+            index += 1
+        stack.extend(reversed(pending))
+    return found
+
+
+def _unit(path: str, node: ast.stmt, *, skip: frozenset[str] = frozenset()) -> _Unit:
+    """A statement, or with ``skip`` the header of a compound statement (its first line)."""
+    last = node.end_lineno if not skip and node.end_lineno is not None else node.lineno
+    return _Unit(path, changes.node_digest(node, skip=skip), (node.lineno, last))
+
+
+def _compound_units(
+    statement: ast.stmt, path: str
+) -> list[tuple[list[ast.stmt], str, int] | _Unit]:
+    """The header of a compound statement at ``path``, then its blocks, in source order."""
+    found: list[tuple[list[ast.stmt], str, int] | _Unit] = []
+    if isinstance(statement, ast.If):
+        current: ast.If = statement
+        node_path, link = path, 0
+        while True:
+            found.append(_unit(node_path, current, skip=_BLOCKS))
+            found.append((current.body, f"{node_path}/body", 0))
+            orelse = current.orelse
+            if len(orelse) == 1 and isinstance(orelse[0], ast.If):
+                link += 1
+                current, node_path = orelse[0], f"{path}/elif{link}"
+                continue
+            if orelse:
+                found.append((orelse, f"{node_path}/orelse", 0))
+            return found
+    if isinstance(statement, (ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith)):
+        found.append(_unit(path, statement, skip=_BLOCKS))
+        found.append((statement.body, f"{path}/body", 0))
+        orelse = getattr(statement, "orelse", [])
+        if orelse:
+            found.append((orelse, f"{path}/orelse", 0))
+        return found
+    if isinstance(statement, TRY_TYPES):
+        found.append(_unit(path, statement, skip=_BLOCKS))
+        found.append((statement.body, f"{path}/body", 0))
+        for index, handler in enumerate(statement.handlers):
+            handler_path = f"{path}/handler{index}"
+            digest = changes.node_digest(handler, skip=frozenset({"body"}))
+            found.append(_Unit(handler_path, digest, (handler.lineno, handler.lineno)))
+            found.append((handler.body, handler_path, 0))
+        if statement.orelse:
+            found.append((statement.orelse, f"{path}/orelse", 0))
+        if statement.finalbody:
+            line = statement.finalbody[0].lineno
+            found.append(_Unit(f"{path}/finalbody", "finally", (line, line)))
+            found.append((statement.finalbody, f"{path}/finalbody", 0))
+        return found
+    if isinstance(statement, ast.Match):
+        found.append(_unit(path, statement, skip=_BLOCKS))
+        for index, case in enumerate(statement.cases):
+            case_path = f"{path}/case{index}"
+            digest = changes.node_digest(case, skip=frozenset({"body"}))
+            line = case.pattern.lineno
+            found.append(_Unit(case_path, digest, (line, line)))
+            found.append((case.body, case_path, 0))
+        return found
+    found.append(_unit(path, statement))  # return, raise, break, continue
+    return found
+
+
+def _header(function: FunctionNode) -> str:
+    """The digest of a function's header: its decorators, name, parameters and annotations."""
+    return changes.node_digest(function, skip=frozenset({"body"}))
+
+
+def _compare(  # noqa: PLR0913 - the parts of one comparison
+    document: GraphDocument,
+    comparison: changes.FileChanges,
+    found: tuple[Symbol, FunctionNode],
+    *,
+    old_module: Module | None,
+    job: Job,
+    cap: int,
+) -> None:
+    """Statuses for the flowchart of a function of the working version (see the module text)."""
+    symbol, function = found
+    change = comparison.change_of(symbol.id) if comparison.comparable else None
+    if change is None:
+        return
+    status, detail = change
+    old = None
+    if old_module is not None and (status != "added" or "renamedFrom" in detail):
+        old = find_function(old_module.symbols, comparison.base_id(symbol.id), None)
+    if old_module is None or old is None:
+        for node in document["nodes"]:
+            node["change"] = "added"
+        for edge in document["edges"]:
+            edge["change"] = "added"
+        return
+    job.checkpoint()
+    old_flow = _Builder(old_module, *old, job, edge_budget=EDGE_FACTOR * cap).build()
+    alignment = _Alignment(units(function), units(old[1]))
+    alignment.counterpart[ENTRY] = ENTRY
+    alignment.counterpart[EXIT] = EXIT
+    alignment.counterpart[EXCEPTION_EXIT] = EXCEPTION_EXIT
+    statuses = _mark_nodes(
+        document, symbol.id, alignment, same_header=_header(function) == _header(old[1])
+    )
+    _mark_edges(document, (symbol.id, old[0].id), alignment, statuses, old_flow)
+
+
+class _Alignment:
+    """How the pieces of code of two versions of a function align (difflib): the opcodes each
+    node's pieces took part in, the base node that each node corresponds to, and the base lines
+    deleted before each node."""
+
+    def __init__(self, new: list[_Unit], old: list[_Unit]) -> None:
+        self.tags: dict[str, set[str]] = {}
+        self.counterpart: dict[str, str] = {}
+        self.removed: dict[str, set[int]] = {}
+        matcher = difflib.SequenceMatcher(
+            None, [unit.digest for unit in old], [unit.digest for unit in new]
+        )
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            for offset, unit in enumerate(new[j1:j2]):
+                self.tags.setdefault(unit.path, set()).add(tag)
+                if tag in ("equal", "replace") and i1 + offset < i2:
+                    self.counterpart.setdefault(unit.path, old[i1 + offset].path)
+            if tag == "delete":
+                at = new[j1].path if j1 < len(new) else EXIT
+                lines = self.removed.setdefault(at, set())
+                for unit in old[i1:i2]:
+                    lines.update(range(unit.lines[0], unit.lines[1] + 1))
+
+    def status(self, path: str) -> ChangeStatus:
+        found = self.tags.get(path, {"insert"})
+        if found == {"equal"}:
+            return "unchanged"
+        return "added" if found == {"insert"} else "modified"
+
+
+def _mark_nodes(
+    document: GraphDocument, function_id: str, alignment: _Alignment, *, same_header: bool
+) -> dict[str, ChangeStatus]:
+    statuses: dict[str, ChangeStatus] = {}
+    for node in document["nodes"]:
+        path = node["id"].removeprefix(f"{function_id}@")
+        status: ChangeStatus
+        if path == ENTRY:
+            status = "unchanged" if same_header else "modified"
+        elif path in (EXIT, EXCEPTION_EXIT):
+            status = "unchanged"
+        else:
+            status = alignment.status(path)
+        node["change"] = statuses[node["id"]] = status
+        if path in alignment.removed:
+            props = cast("FlowNodeProps", node.setdefault("props", {}))
+            props["removedLines"] = len(alignment.removed[path])
+    return statuses
+
+
+def _mark_edges(
+    document: GraphDocument,
+    ids: tuple[str, str],
+    alignment: _Alignment,
+    statuses: dict[str, ChangeStatus],
+    old_flow: Flow,
+) -> None:
+    """An edge is added unless the base has a flow between the counterparts of its ends;
+    modified when that flow differs."""
+    new_id, old_id = ids
+    old_edges = {(edge["source"], edge["target"]): edge for edge in old_flow.edges}
+    for edge in document["edges"]:
+        source, target = edge["source"], edge["target"]
+        ends = [
+            alignment.counterpart.get(end.removeprefix(f"{new_id}@")) for end in (source, target)
+        ]
+        old = None
+        if "added" not in (statuses.get(source), statuses.get(target)) and None not in ends:
+            old = old_edges.get((flow_id(old_id, ends[0] or ""), flow_id(old_id, ends[1] or "")))
+        if old is None:
+            edge["change"] = "added"
+        else:
+            edge["change"] = (
+                "unchanged" if _flow_content(edge) == _flow_content(old) else "modified"
+            )
+
+
+def _flow_content(edge: Edge) -> object:
+    """What a flow edge says, without the source text it quotes (an exception type, a pattern),
+    which formatting changes."""
+    props = cast("dict[str, object]", edge.get("props", {}))
+    kept = {key: value for key, value in props.items() if key != "text"}
+    return edge["confidence"], kept
+
+
+def _ghost(  # noqa: PLR0913 - the parts of one comparison
+    document: GraphDocument,
+    comparison: changes.FileChanges,
+    symbol_id: str,
+    *,
+    old_module: Module,
+    job: Job,
+    revision: str,
+    cap: int,
+) -> bool:
+    """The flowchart of a function that only the base version has: every node and edge deleted,
+    with ranges in the base revision. False when the base has no such function either."""
+    plain = comparison.base_id(symbol_id)
+    if comparison.remap(plain) in comparison.renamed:
+        return False  # renamed: the working version has it under its new id
+    old = find_function(old_module.symbols, plain, None)
+    if old is None:
+        return False
+    flow = _Builder(old_module, *old, job, edge_budget=EDGE_FACTOR * cap).build()
+    mapped_id = comparison.remap(old[0].id)
+    prefix = f"{old[0].id}@"
+
+    def moved(node_id: str) -> str:
+        return f"{mapped_id}@{node_id.removeprefix(prefix)}"
+
+    for node in flow.nodes:
+        node["id"] = moved(node["id"])
+        if "parent" in node:
+            node["parent"] = moved(node["parent"])
+        where = node.get("range")
+        if where is not None:
+            node["range"] = changes.in_revision(where, revision)
+        selection = node.get("selectionRange")
+        if selection is not None:
+            node["selectionRange"] = changes.in_revision(selection, revision)
+        node["change"] = "deleted"
+    for edge in flow.edges:
+        edge["source"], edge["target"] = moved(edge["source"]), moved(edge["target"])
+        edge["id"] = edge_id("flow", edge["source"], edge["target"])
+        edge["change"] = "deleted"
+    document["nodes"], document["edges"] = flow.nodes, flow.edges
+    document["focus"] = moved(flow.entry)
+    _cap(
+        document, replace(flow, entry=moved(flow.entry), exits=[moved(e) for e in flow.exits]), cap
+    )
+    return True
 
 
 def find_function(

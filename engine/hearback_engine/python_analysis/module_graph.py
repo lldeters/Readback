@@ -46,8 +46,13 @@ a file only when its summary is missing or stale, and never resolves a name.
   placeholders; edges by importing module, in source order. graph.truncate() cuts the document at
   graph.node_cap() and the edge budget, keeping the focus module.
 
-The change detection (workspace.baseRevision, bases, omittedBases) comes with WP10; until then the
-module graph leaves them aside.
+- Comparison (workspace.baseRevision, WP10, ADR 016): the module graph of the base version is
+  built the same way, its files with a base from their base texts, and compared with it. A module
+  node takes the status of its whole file (added, deleted as a ghost, modified when a symbol of
+  it changed, unchanged with formattingOnly when only its text did), the other nodes and the
+  import edges theirs from the comparison by id; an import edge only the base has is deleted when
+  its module's imports were read in the working version. A renamed file's module compares under
+  its new name.
 """
 
 from __future__ import annotations
@@ -58,6 +63,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
 from hearback_engine import graph
+from hearback_engine.python_analysis.changes import BaseIndex, Versions
 from hearback_engine.python_analysis.modules import (
     ModuleMap,
     external_group,
@@ -88,6 +94,7 @@ if TYPE_CHECKING:
         Range,
     )
     from hearback_engine.protocol import ModuleGraphParams
+    from hearback_engine.python_analysis.changes import Index
     from hearback_engine.python_analysis.workspace_index import DynamicSummary, FileSummary
     from hearback_engine.workspace import Workspace
 
@@ -121,14 +128,13 @@ def analyze(params: ModuleGraphParams, job: Job) -> GraphDocument:
         withheld=workspace.get("withheld", ()),
     )
     builder = _ModuleGraph(files, ModuleMap.of(files), job)
-    focus = builder.build(params.get("scopes", ()), params.get("focusFile"))
-    document = graph.empty_document("moduleGraph")
-    document["nodes"] = builder.nodes_in_order()
-    document["edges"] = [draft.edge() for draft in builder.edges.values()]
-    if focus is not None:
-        document["focus"] = focus
-    document["diagnostics"] = builder.diagnostics()
-    document["meta"] = job.meta()
+    scopes = params.get("scopes", ())
+    focus = builder.build(scopes, params.get("focusFile"))
+    document = builder.document(focus)
+    versions = Versions.of(job, files, workspace=workspace)
+    if versions is not None:
+        document = _compare(document, versions, builder, job, params)
+    document["meta"] = job.meta(base_revision=None if versions is None else versions.revision)
     cap = graph.node_cap(params.get("options", {}).get("maxNodes"), "moduleGraph")
     graph.truncate(
         document,
@@ -184,10 +190,14 @@ class _Cycle:
 
 
 class _ModuleGraph:
-    def __init__(self, files: Workspace, modules: ModuleMap, job: Job) -> None:
+    def __init__(
+        self, files: Workspace, modules: ModuleMap, job: Job, *, index: Index | None = None
+    ) -> None:
         self.files = files
         self.modules = modules
         self.job = job
+        # The summaries: the workspace index, or the base version's (changes.BaseIndex).
+        self.index: Index = job.index if index is None else index
         self.root = files.root
         # The workspace nodes (modules and packages), the external nodes and the placeholders.
         self.nodes: dict[str, Node] = {}
@@ -225,6 +235,25 @@ class _ModuleGraph:
             self._read(path)
         self._find_cycles()
         return None if focus is None else self._module_node(focus)
+
+    def document(self, focus: str | None) -> GraphDocument:
+        """The graph built so far, focused on ``focus``."""
+        document = graph.empty_document("moduleGraph")
+        document["nodes"] = self.nodes_in_order()
+        document["edges"] = [draft.edge() for draft in self.edges.values()]
+        if focus is not None:
+            document["focus"] = focus
+        document["diagnostics"] = self.diagnostics()
+        return document
+
+    def read(self) -> list[str]:
+        """The ids of the modules whose imports the graph drew."""
+        return list(self._sources)
+
+    def read_files(self) -> list[str]:
+        """The paths of the modules whose imports the graph drew."""
+        by_id = {node_id: path for path, node_id in self._ids.items()}
+        return [by_id[node_id] for node_id in self._sources if node_id in by_id]
 
     def nodes_in_order(self) -> list[Node]:
         for node_id, names in self._names.items():
@@ -323,7 +352,7 @@ class _ModuleGraph:
         """The summary of ``path``, from the workspace index, which builds a missing one now."""
         if path not in self._summaries:
             self.job.checkpoint()
-            found = self.job.index.lookup(self.root, path, self.files, self.modules.name_of(path))
+            found = self.index.lookup(self.root, path, self.files, self.modules.name_of(path))
             self._summaries[path] = found.summary
         return self._summaries[path]
 
@@ -554,6 +583,47 @@ class _ModuleGraph:
 
 
 # --- Helpers ------------------------------------------------------------------------------------
+
+
+def _compare(
+    document: GraphDocument,
+    versions: Versions,
+    working: _ModuleGraph,
+    job: Job,
+    params: ModuleGraphParams,
+) -> GraphDocument:
+    """``document`` compared with the module graph of the base version (ADR 016)."""
+    scopes = list(params.get("scopes", ()))
+    keys = {path_key(scope) for scope in scopes}
+    # A renamed file in the scopes keeps its place there with its base path.
+    for path, base in versions.bases.items():
+        if scopes and base.path != path and _in_scopes(path, keys):
+            scopes.append(base.path)
+    focus_file = params.get("focusFile")
+    base_focus = None if focus_file is None else versions.base_path(focus_file)
+    builder = _ModuleGraph(
+        versions.base,
+        ModuleMap.of(versions.base),
+        job,
+        index=BaseIndex(job.index, versions),
+    )
+    builder.build(scopes, base_focus)
+    base_document = builder.document(None)
+    mapped = versions.map_base_ids(base_document)
+    read = {
+        False: set(working.read()),
+        True: {mapped.get(node_id, node_id) for node_id in builder.read()},
+    }
+
+    def examined(edge: Edge, in_base: bool) -> bool:
+        return edge["source"] in read[in_base]
+
+    merged = versions.merge(document, base_document, examined=examined, file_status=True)
+    files = sorted(working.read_files())
+    if files:
+        merged["diagnostics"].extend(versions.base_problems(files[0], files[1:]))
+    merged["diagnostics"].extend(versions.partial())
+    return merged
 
 
 def _in_scopes(path: str, keys: set[str]) -> bool:

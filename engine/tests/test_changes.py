@@ -1,16 +1,25 @@
 """Change detection (WP10, D06): P1-041, P1-042, P1-049 and P1-157 on the fixture pairs in
-fixtures/python/changes/, the hunks, and the comparison's edge cases."""
+fixtures/python/changes/, the hunks, the comparison's edge cases, and every view compared with a
+base (P1-045, P1-047)."""
 
 from __future__ import annotations
 
 import time
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 import support
 
-from hearback_engine.graph import Node
-from hearback_engine.python_analysis import changes, source
+from hearback_engine.graph import GraphDocument, Node
+from hearback_engine.python_analysis import (
+    call_graph,
+    changes,
+    class_anatomy,
+    control_flow,
+    module_graph,
+    source,
+)
 from hearback_engine.python_analysis.changes import FileChanges
 from hearback_engine.python_analysis.modules import Module, ModuleName
 
@@ -352,3 +361,628 @@ def test_hunks_of_large_repetitive_files_stay_fast() -> None:
     found = changes.hunks(base, working)
     assert time.perf_counter() - started < 10
     assert found
+
+
+# --- The views compared with a base (P1-045, P1-047, P1-157) ---------------------------------
+
+
+def _anatomy(working: str, base: str | None, **params: Any) -> GraphDocument:
+    request: Any = {
+        "source": {"file": "/w/retrying_client.py", "text": working},
+        "workspace": {"root": "/w", "files": ["/w/retrying_client.py"]},
+        **params,
+    }
+    if base is not None:
+        request["base"] = {"revision": REVISION, "text": base}
+    return class_anatomy.analyze(request, support.analysis_job("python/classAnatomy"))
+
+
+def _statuses(document: GraphDocument) -> dict[str, str | None]:
+    return {node["id"]: node.get("change") for node in document["nodes"]}
+
+
+def _edges(document: GraphDocument) -> dict[str, str | None]:
+    return {edge["id"]: edge.get("change") for edge in document["edges"]}
+
+
+def _valid(document: GraphDocument) -> None:
+    support.assert_valid(support.load_json(support.GRAPH_SCHEMA), None, document)
+    for node in document["nodes"]:
+        assert "attribution" not in node, node["id"]
+
+
+RC = "py:retrying_client.RetryingClient"
+
+
+def test_the_class_anatomy_of_the_scenario() -> None:
+    """P1-157 and P1-045 in the class anatomy: the edited _send is modified, the deleted
+    _log_retry a ghost with its call, and the call that stays leads to a placeholder now."""
+    working = read(PAIRS / "scenario" / "working.py")
+    document = _anatomy(working, read(RETRYING_CLIENT), symbol=f"{RC}._log_retry")
+    _valid(document)
+    found = _statuses(document)
+    assert found[f"{RC}._send"] == "modified"
+    assert found[f"{RC}.get"] == "unchanged"
+    assert found[f"{RC}._log_retry"] == "deleted"
+    assert found[RC] == "modified"
+    assert {found[f"{RC}.{name}"] for name in ("_timeout", "_cache", "max_retries")} == {
+        "unchanged"
+    }
+    nodes = {node["id"]: node for node in document["nodes"]}
+    assert nodes[f"{RC}.get"]["changeDetail"] == {"formattingOnly": True}
+    ghost = nodes[f"{RC}._log_retry"]
+    assert ghost["range"]["revision"] == REVISION
+    assert ghost["parent"] == RC
+    edges = _edges(document)
+    assert edges[f"e:calls:{RC}._request_with_retry->{RC}._log_retry"] == "deleted"
+    placeholder = f"unresolved:{RC}._request_with_retry/self._log_retry"
+    assert edges[f"e:calls:{RC}._request_with_retry->{placeholder}"] == "added"
+    assert edges[f"e:calls:{RC}._request_with_retry->{RC}._send"] == "unchanged"
+    deleted = next(e for e in document["edges"] if e["target"] == f"{RC}._log_retry")
+    assert all(where["revision"] == REVISION for where in deleted.get("evidence", []))
+    # The ghost is focused (ADR 012: the id is looked up in the working text, then the base).
+    assert document["focus"] == f"{RC}._log_retry"
+    assert document["meta"]["baseRevision"] == REVISION
+    assert not [d for d in document["diagnostics"] if d["code"] == "symbol-not-found"]
+
+
+def test_the_class_anatomy_without_a_base_has_no_status() -> None:
+    document = _anatomy(read(RETRYING_CLIENT), None)
+    assert all("change" not in node for node in document["nodes"])
+    assert all("change" not in edge for edge in document["edges"])
+    assert "baseRevision" not in document["meta"]
+
+
+def test_the_state_matrix_shows_what_changed() -> None:
+    base = (
+        "class A:\n"
+        "    def __init__(self):\n        self.x = 0\n        self.y = 0\n\n"
+        "    def read(self):\n        return self.x\n\n"
+        "    def gone(self):\n        return self.y\n"
+    )
+    working = (
+        "class A:\n"
+        "    def __init__(self):\n        self.x = 0\n        self.y = 0\n\n"
+        "    def read(self):\n        self.x = self.x + 1\n        return self.y\n"
+    )
+    request: Any = {
+        "source": {"file": "/w/m.py", "text": working},
+        "base": {"revision": REVISION, "text": base},
+    }
+    document = class_anatomy.analyze(request, support.analysis_job("python/classAnatomy"))
+    _valid(document)
+    cls = next(node for node in document["nodes"] if node["id"] == "py:m.A")
+    matrix = cls["props"]["matrix"]  # type: ignore[typeddict-item]
+    cells = {
+        (cell["row"], cell["column"]): (cell["access"], cell.get("change"))
+        for cell in matrix["cells"]
+    }
+    assert cells[("py:m.A.read", "py:m.A.x")] == ("RW", "modified")
+    assert cells[("py:m.A.read", "py:m.A.y")] == ("R", "added")
+    assert cells[("py:m.A.gone", "py:m.A.y")] == ("R", "deleted")
+    assert cells[("py:m.A.__init__", "py:m.A.x")] == ("W", "unchanged")
+    assert "py:m.A.gone" in matrix["rows"]
+
+
+def _ranges(value: object) -> list[dict[str, Any]]:
+    """Every range in ``value`` (a node, its props, an edge)."""
+    found: list[dict[str, Any]] = []
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            if {"file", "start", "end"} <= item.keys():
+                found.append(item)
+            else:
+                stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return found
+
+
+FOO = (
+    "class Foo:\n"
+    "    def __init__(self):\n        self.x = 1\n\n"
+    "    def run(self):\n        print(self.x)\n        return self.x\n"
+)
+
+
+def test_the_class_anatomy_of_a_deleted_file() -> None:
+    """A source file with null text and a base is deleted: every node and edge is a ghost
+    whose ranges, those in its props included, are positions in the base revision."""
+    request: Any = {
+        "source": {"file": "/w/m.py", "text": None},
+        "symbol": "py:m.Foo.run",
+        "base": {"revision": REVISION, "text": FOO},
+    }
+    document = class_anatomy.analyze(request, support.analysis_job("python/classAnatomy"))
+    _valid(document)
+    assert _statuses(document) == {
+        "py:m.Foo": "deleted",
+        "py:m.Foo.x": "deleted",
+        "py:m.Foo.__init__": "deleted",
+        "py:m.Foo.run": "deleted",
+    }
+    assert set(_edges(document).values()) == {"deleted"}
+    ranges = _ranges(document["nodes"]) + _ranges(document["edges"])
+    # The node ranges, the side effects' evidence and the edges' evidence.
+    assert len(ranges) > 8
+    assert {where.get("revision") for where in ranges} == {REVISION}
+    run = next(node for node in document["nodes"] if node["id"] == "py:m.Foo.run")
+    assert run["props"]["sideEffects"]  # type: ignore[typeddict-item]
+    assert document["focus"] == "py:m.Foo.run"
+    assert document["diagnostics"] == []
+
+
+def test_a_renamed_class_takes_its_attributes_along() -> None:
+    """A class renamed with an equal body: its members follow it (renamedFrom), and so do its
+    attributes, whose props name the class's and the methods' new ids."""
+    working = FOO.replace("Foo", "Bar")
+    request: Any = {
+        "source": {"file": "/w/m.py", "text": working},
+        "base": {"revision": REVISION, "text": FOO},
+    }
+    document = class_anatomy.analyze(request, support.analysis_job("python/classAnatomy"))
+    _valid(document)
+    assert _statuses(document) == {
+        "py:m.Bar": "added",
+        "py:m.Bar.x": "unchanged",
+        "py:m.Bar.__init__": "added",
+        "py:m.Bar.run": "added",
+    }
+    assert set(_edges(document).values()) == {"unchanged"}
+    nodes = {node["id"]: node for node in document["nodes"]}
+    assert nodes["py:m.Bar"]["changeDetail"] == {"renamedFrom": "py:m.Foo", "changedDescendants": 2}
+
+
+def test_context_cards_compare_the_attributes_either_version_uses() -> None:
+    """A context card draws only the attributes the file uses: an attribute the working version
+    starts to use is not added, and one it stops using is not deleted; their reads are."""
+    a = "from b import Base\n\n\nclass A(Base):\n    def run(self):\n        return self.{}\n"
+    b = "class Base:\n    def __init__(self):\n        self.x = 1\n        self.y = 2\n"
+    request: Any = {
+        "source": {"file": "/w/a.py", "text": a.format("x")},
+        "base": {"revision": REVISION, "text": a.format("y")},
+        "workspace": {
+            "root": "/w",
+            "files": ["/w/a.py", "/w/b.py"],
+            "overlays": [{"file": "/w/b.py", "text": b}],
+            "baseRevision": REVISION,
+        },
+    }
+    document = class_anatomy.analyze(request, support.analysis_job("python/classAnatomy"))
+    _valid(document)
+    assert _statuses(document) == {
+        "py:a.A": "unchanged",
+        "py:a.A.run": "modified",
+        "py:b.Base": "unchanged",
+        "py:b.Base.x": "unchanged",
+        "py:b.Base.y": "unchanged",
+    }
+    assert _edges(document) == {
+        "e:inherits:py:a.A->py:b.Base": "unchanged",
+        "e:reads:py:a.A.run->py:b.Base.x": "added",
+        "e:reads:py:a.A.run->py:b.Base.y": "deleted",
+    }
+
+
+def test_a_base_that_does_not_parse_leaves_its_file_without_status() -> None:
+    request: Any = {
+        "source": {"file": "/w/m.py", "text": FOO},
+        "base": {"revision": REVISION, "text": "class Foo(:\n"},
+    }
+    document = class_anatomy.analyze(request, support.analysis_job("python/classAnatomy"))
+    _valid(document)
+    assert set(_statuses(document).values()) == {None}
+    assert set(_edges(document).values()) == {None}
+    problems = [d for d in document["diagnostics"] if d["code"] == "base-syntax-error"]
+    assert [d["range"]["revision"] for d in problems] == [REVISION]
+    assert document["meta"]["baseRevision"] == REVISION
+
+
+def _calls(sources: dict[str, str], bases: dict[str, str | None], **params: Any) -> GraphDocument:
+    request: Any = {
+        "source": {"file": "/w/a.py"},
+        "hops": 2,
+        "direction": "outgoing",
+        "workspace": {
+            "root": "/w",
+            "files": sorted(f"/w/{name}" for name in sources),
+            "overlays": [{"file": f"/w/{name}", "text": text} for name, text in sources.items()],
+            "baseRevision": REVISION,
+            "bases": [
+                {"file": f"/w/{name}", "base": {"revision": REVISION, "text": text}}
+                for name, text in bases.items()
+            ],
+        },
+        "options": {"useJedi": False},
+        **params,
+    }
+    document = call_graph.analyze(request, support.analysis_job("python/callGraph"))
+    _valid(document)
+    return document
+
+
+B_MODULE = "def g():\n    return 1\n\ndef h():\n    return 2\n\ndef k():\n    return h()\n"
+A_BASE = "from b import g, h\n\ndef f():\n    g()\n    return h()\n\ndef old():\n    return g()\n"
+A_WORKING = "from b import g, k\n\ndef f():\n    g()\n    return k()\n"
+
+
+def test_an_added_call_is_an_added_edge_and_a_removed_one_a_deleted_edge() -> None:
+    """P1-045 in the call graph: f calls k instead of h now."""
+    document = _calls({"a.py": A_WORKING, "b.py": B_MODULE}, {"a.py": A_BASE}, symbol="py:a.f")
+    assert _statuses(document) == {
+        "py:a.f": "modified",
+        "py:b.g": "unchanged",
+        "py:b.k": "unchanged",
+        "py:b.h": "unchanged",
+    }
+    assert _edges(document) == {
+        "e:calls:py:a.f->py:b.g": "unchanged",
+        "e:calls:py:a.f->py:b.k": "added",
+        "e:calls:py:b.k->py:b.h": "unchanged",
+        "e:calls:py:a.f->py:b.h": "deleted",
+    }
+    assert document["focus"] == "py:a.f"
+
+
+def test_the_call_graph_of_a_ghost_function() -> None:
+    document = _calls({"a.py": A_WORKING, "b.py": B_MODULE}, {"a.py": A_BASE}, symbol="py:a.old")
+    assert _statuses(document) == {"py:a.old": "deleted", "py:b.g": "unchanged"}
+    assert _edges(document) == {"e:calls:py:a.old->py:b.g": "deleted"}
+    assert document["focus"] == "py:a.old"
+    assert document["diagnostics"] == []
+
+
+def test_the_callers_of_a_function_against_the_base() -> None:
+    document = _calls(
+        {"a.py": A_WORKING, "b.py": B_MODULE},
+        {"a.py": A_BASE.replace("return g()", "return h()")},
+        source={"file": "/w/b.py"},
+        symbol="py:b.h",
+        direction="incoming",
+    )
+    assert _statuses(document) == {
+        "py:b.h": "unchanged",
+        "py:b.k": "unchanged",
+        "py:a.f": "modified",
+        "py:a.old": "deleted",
+    }
+    assert _edges(document) == {
+        "e:calls:py:b.k->py:b.h": "unchanged",
+        "e:calls:py:a.f->py:b.k": "added",
+        "e:calls:py:a.f->py:b.h": "deleted",
+        "e:calls:py:a.old->py:b.h": "deleted",
+    }
+
+
+def test_a_renamed_file_keeps_its_unchanged_calls() -> None:
+    """P1-049: new.py was old.py; its ids compare with the old module's."""
+    request: Any = {
+        "source": {"file": "/w/new.py"},
+        "symbol": "py:new.f",
+        "hops": 1,
+        "direction": "outgoing",
+        "workspace": {
+            "root": "/w",
+            "files": ["/w/b.py", "/w/new.py"],
+            "overlays": [
+                {"file": "/w/b.py", "text": B_MODULE},
+                {"file": "/w/new.py", "text": "from b import g\n\ndef f():\n    return g()\n"},
+            ],
+            "baseRevision": REVISION,
+            "bases": [
+                {
+                    "file": "/w/new.py",
+                    "base": {
+                        "revision": REVISION,
+                        "file": "/w/old.py",
+                        "text": "from b import g\n\ndef f():\n    return g()\n",
+                    },
+                }
+            ],
+        },
+        "options": {"useJedi": False},
+    }
+    document = call_graph.analyze(request, support.analysis_job("python/callGraph"))
+    _valid(document)
+    assert _statuses(document) == {"py:new.f": "unchanged", "py:b.g": "unchanged"}
+    assert _edges(document) == {"e:calls:py:new.f->py:b.g": "unchanged"}
+
+
+def test_omitted_bases_leave_their_files_without_status() -> None:
+    request: Any = {
+        "source": {"file": "/w/a.py"},
+        "symbol": "py:a.f",
+        "hops": 1,
+        "direction": "outgoing",
+        "workspace": {
+            "root": "/w",
+            "files": ["/w/a.py", "/w/b.py"],
+            "overlays": [
+                {"file": "/w/a.py", "text": A_WORKING},
+                {"file": "/w/b.py", "text": B_MODULE},
+            ],
+            "baseRevision": REVISION,
+            "omittedBases": ["/w/a.py"],
+        },
+        "options": {"useJedi": False},
+    }
+    document = call_graph.analyze(request, support.analysis_job("python/callGraph"))
+    _valid(document)
+    found = _statuses(document)
+    assert found["py:a.f"] is None
+    assert found["py:b.k"] == "unchanged"
+    assert all("change" not in edge for edge in document["edges"])
+    partial = [d for d in document["diagnostics"] if d["code"] == "changes-partial"]
+    assert [d["args"] for d in partial] == [{"files": 1}]
+    assert document["meta"]["baseRevision"] == REVISION
+
+
+def test_the_call_graph_of_a_deleted_file() -> None:
+    request: Any = {
+        "source": {"file": "/w/a.py", "text": None},
+        "symbol": "py:a.f",
+        "hops": 1,
+        "direction": "outgoing",
+        "workspace": {
+            "root": "/w",
+            "files": ["/w/b.py"],
+            "overlays": [{"file": "/w/b.py", "text": B_MODULE}],
+            "baseRevision": REVISION,
+            "bases": [{"file": "/w/a.py", "base": {"revision": REVISION, "text": A_BASE}}],
+        },
+        "options": {"useJedi": False},
+    }
+    document = call_graph.analyze(request, support.analysis_job("python/callGraph"))
+    _valid(document)
+    assert _statuses(document) == {
+        "py:a.f": "deleted",
+        "py:b.g": "unchanged",
+        "py:b.h": "unchanged",
+    }
+    assert _edges(document) == {
+        "e:calls:py:a.f->py:b.g": "deleted",
+        "e:calls:py:a.f->py:b.h": "deleted",
+    }
+    assert document["focus"] == "py:a.f"
+    assert document["diagnostics"] == []
+
+
+def test_a_base_that_does_not_parse_in_another_file() -> None:
+    """b.py's base does not parse: its functions and the calls into them get no status, and
+    the problem names b.py in the base revision."""
+    document = _calls({"a.py": A_WORKING, "b.py": B_MODULE}, {"b.py": "def g(:\n"}, symbol="py:a.f")
+    found = _statuses(document)
+    assert found["py:a.f"] == "unchanged"
+    assert {found["py:b.g"], found["py:b.k"]} == {None}
+    # f's calls into b compare as one version resolves them: b is the same in both.
+    assert not [node for node in document["nodes"] if node["kind"] == "unresolved"]
+    assert set(_edges(document).values()) == {None}
+    problems = [d for d in document["diagnostics"] if d["code"] == "base-syntax-error"]
+    assert [(d["range"]["file"], d["range"]["revision"]) for d in problems] == [
+        ("/w/b.py", REVISION)
+    ]
+
+
+def test_a_working_file_that_does_not_parse_is_the_same_in_both_versions() -> None:
+    """b.py does not parse while it is edited: its calls stay unresolved in both versions, so
+    f's edges to them are unchanged rather than added, and b.py's symbols have no status."""
+    document = _calls({"a.py": A_WORKING, "b.py": "def g(:\n"}, {"b.py": B_MODULE}, symbol="py:a.f")
+    assert _statuses(document) == {
+        "py:a.f": "unchanged",
+        "unresolved:py:a.f/g": "unchanged",
+        "unresolved:py:a.f/k": "unchanged",
+    }
+    assert set(_edges(document).values()) == {"unchanged"}
+    assert not [d for d in document["diagnostics"] if d["code"] == "base-syntax-error"]
+
+
+def _flow(working: str | None, base: str | None, symbol: str) -> GraphDocument:
+    request: Any = {
+        "source": {"file": "/w/m.py", "text": working},
+        "symbol": symbol,
+        "base": {"revision": REVISION, "text": base},
+        "workspace": {"root": "/w"},
+    }
+    document = control_flow.analyze(request, support.analysis_job("python/controlFlow"))
+    _valid(document)
+    return document
+
+
+def _paths(document: GraphDocument) -> dict[str, tuple[str | None, object]]:
+    found: dict[str, tuple[str | None, object]] = {}
+    for node in document["nodes"]:
+        props = cast("dict[str, object]", node.get("props", {}))
+        found[node["id"].partition("@")[2]] = (node.get("change"), props.get("removedLines"))
+    return found
+
+
+def test_the_control_flow_aligns_statements_and_marks_removed_lines() -> None:
+    base = "def f(x):\n    if x:\n        return 1\n    y = x + 1\n    z = y * 2\n    return z\n"
+    working = "def f(x):\n    y = x + 1\n    z = y * 3\n    log(z)\n    return z\n"
+    document = _flow(working, base, "py:m.f")
+    assert _paths(document) == {
+        "entry": ("unchanged", None),
+        "body/0": ("modified", 2),
+        "body/3": ("unchanged", None),
+        "exit": ("unchanged", None),
+    }
+    edges = {
+        (e["source"].partition("@")[2], e["target"].partition("@")[2]): e.get("change")
+        for e in document["edges"]
+    }
+    # The entry flowed into the if before.
+    assert edges[("entry", "body/0")] == "added"
+    assert edges[("body/3", "exit")] == "unchanged"
+    assert document["meta"]["baseRevision"] == REVISION
+
+
+def test_the_control_flow_of_ghost_and_added_functions() -> None:
+    base = "def f():\n    return 1\n\ndef gone():\n    print(1)\n"
+    working = "def f():\n    return 1\n\ndef new():\n    print(2)\n"
+    ghost = _flow(working, base, "py:m.gone")
+    assert {change for change, _ in _paths(ghost).values()} == {"deleted"}
+    assert {edge.get("change") for edge in ghost["edges"]} == {"deleted"}
+    entry = next(node for node in ghost["nodes"] if node["id"] == "py:m.gone@entry")
+    assert entry["range"]["revision"] == REVISION
+    assert ghost["focus"] == "py:m.gone@entry"
+    added = _flow(working, base, "py:m.new")
+    assert {change for change, _ in _paths(added).values()} == {"added"}
+    same = _flow(working, base, "py:m.f")
+    assert {change for change, _ in _paths(same).values()} == {"unchanged"}
+    missing = _flow(working, base, "py:m.nowhere")
+    assert [d["code"] for d in missing["diagnostics"]] == ["symbol-not-found"]
+
+
+def test_the_control_flow_of_a_renamed_function_compares_with_its_old_version() -> None:
+    base = "def old(x):\n    if x:\n        return 1\n    return 2\n"
+    document = _flow(base.replace("old", "new"), base, "py:m.new")
+    assert _paths(document) == {
+        "entry": ("modified", None),  # the header names the function
+        "body/0": ("unchanged", None),
+        "body/0/body/0": ("unchanged", None),
+        "body/1": ("unchanged", None),
+        "exit": ("unchanged", None),
+    }
+    assert {edge.get("change") for edge in document["edges"]} == {"unchanged"}
+
+
+@pytest.mark.parametrize("fixture", ["cfg_cases.py", "cfg_except_star.py", "retrying_client.py"])
+def test_every_flowchart_compared_with_itself_is_unchanged(fixture: str) -> None:
+    """The pieces of code the comparison aligns follow the builder's node paths: compared with
+    itself, every node and edge of every function is unchanged."""
+    text = read(FIXTURES / fixture)
+    functions = [s for s in module(text).symbols if s.kind in ("function", "method")]
+    if module(text).source.tree is None:
+        pytest.skip("the fixture needs a newer Python")
+    assert functions
+    for function in functions:
+        document = _flow(text, text, function.id)
+        changed = [n["id"] for n in document["nodes"] if n.get("change") != "unchanged"]
+        changed += [e["id"] for e in document["edges"] if e.get("change") != "unchanged"]
+        assert changed == [], function.id
+        assert not [n for n in document["nodes"] if "removedLines" in n.get("props", {})]
+
+
+def test_handlers_and_cases_compare_by_their_headers() -> None:
+    base = (
+        "def f(x):\n    try:\n        a = x()\n    except ValueError:\n        return 1\n"
+        '    finally:\n        print("done")\n'
+        "    match a:\n        case 1:\n            pass\n        case _:\n            a = 2\n"
+        "    return a\n"
+    )
+    working = base.replace("except ValueError:", "except (ValueError, KeyError):")
+    document = _flow(working.replace("case 1:", "case 3:"), base, "py:m.f")
+    found = {path: change for path, (change, _) in _paths(document).items()}
+    assert {path for path, change in found.items() if change != "unchanged"} == {
+        "body/0/handler0",
+        "body/1/case0",
+    }
+    assert {edge.get("change") for edge in document["edges"]} == {"unchanged"}
+
+
+def test_the_control_flow_against_a_base_that_does_not_parse() -> None:
+    document = _flow("def f():\n    return 1\n", "def f(:\n", "py:m.f")
+    assert [d["code"] for d in document["diagnostics"]] == ["base-syntax-error"]
+    assert all("change" not in node for node in document["nodes"])
+
+
+def test_the_module_graph_shows_file_statuses_and_import_changes() -> None:
+    files = {
+        "a.py": "import b\nimport json\n",
+        "b.py": "import new\n",
+        "new.py": "X = 1\n",
+        "c.py": "import os\n",
+    }
+    request: Any = {
+        "workspace": {
+            "root": "/w",
+            "files": sorted(f"/w/{name}" for name in files),
+            "overlays": [{"file": f"/w/{name}", "text": text} for name, text in files.items()],
+            "baseRevision": REVISION,
+            "bases": [
+                {
+                    "file": "/w/a.py",
+                    "base": {"revision": REVISION, "text": "import b\nimport gone\nimport os\n"},
+                },
+                {"file": "/w/b.py", "base": {"revision": REVISION, "text": "import old\n"}},
+                {
+                    "file": "/w/new.py",
+                    "base": {"revision": REVISION, "file": "/w/old.py", "text": "X = 1\n"},
+                },
+                {"file": "/w/gone.py", "base": {"revision": REVISION, "text": "Y = 2\n"}},
+            ],
+            "omittedBases": ["/w/c.py"],
+        },
+    }
+    document = module_graph.analyze(request, support.analysis_job("python/moduleGraph"))
+    _valid(document)
+    assert _statuses(document) == {
+        "py:a": "modified",
+        "py:b": "modified",
+        "py:c": None,
+        "py:new": "unchanged",
+        "py:json": "added",
+        "py:os": "unchanged",
+        "py:gone": "deleted",
+    }
+    assert _edges(document) == {
+        "e:imports:py:a->py:b": "unchanged",
+        "e:imports:py:a->py:json": "added",
+        # b imported old.py, which is new.py now.
+        "e:imports:py:b->py:new": "unchanged",
+        "e:imports:py:c->py:os": None,
+        "e:imports:py:a->py:gone": "deleted",
+        "e:imports:py:a->py:os": "deleted",
+    }
+    gone = next(node for node in document["nodes"] if node["id"] == "py:gone")
+    assert gone["range"] == {**gone["range"], "file": "/w/gone.py", "revision": REVISION}
+    assert [d["code"] for d in document["diagnostics"]] == ["changes-partial"]
+
+
+def test_a_deleted_import_brings_back_the_module_it_led_to() -> None:
+    """The module graph of a scope: b.py is drawn only because the base version of a.py
+    imported it; it comes back unchanged at the end of the deleted edge."""
+    files = {"a.py": "import json\n", "b.py": "X = 1\n", "c.py": "import b\n"}
+    request: Any = {
+        "workspace": {
+            "root": "/w",
+            "files": sorted(f"/w/{name}" for name in files),
+            "overlays": [{"file": f"/w/{name}", "text": text} for name, text in files.items()],
+            "baseRevision": REVISION,
+            "bases": [
+                {
+                    "file": "/w/a.py",
+                    "base": {"revision": REVISION, "text": "import b\nimport json\n"},
+                }
+            ],
+        },
+        "scopes": ["/w/a.py"],
+    }
+    document = module_graph.analyze(request, support.analysis_job("python/moduleGraph"))
+    _valid(document)
+    assert _statuses(document) == {"py:a": "modified", "py:json": "unchanged", "py:b": "unchanged"}
+    assert _edges(document) == {
+        "e:imports:py:a->py:json": "unchanged",
+        "e:imports:py:a->py:b": "deleted",
+    }
+    b = next(node for node in document["nodes"] if node["id"] == "py:b")
+    assert "revision" not in b["range"]  # the file is the same in both versions
+
+
+def test_a_reformatted_module_is_unchanged_in_the_module_graph() -> None:
+    request: Any = {
+        "workspace": {
+            "root": "/w",
+            "files": ["/w/a.py"],
+            "overlays": [{"file": "/w/a.py", "text": "import os\n\n\nX = 1\n"}],
+            "baseRevision": REVISION,
+            "bases": [
+                {"file": "/w/a.py", "base": {"revision": REVISION, "text": "import os\nX=1\n"}}
+            ],
+        },
+    }
+    document = module_graph.analyze(request, support.analysis_job("python/moduleGraph"))
+    module = next(node for node in document["nodes"] if node["id"] == "py:a")
+    assert (module["change"], module.get("changeDetail")) == ("unchanged", {"formattingOnly": True})

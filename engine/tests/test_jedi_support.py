@@ -331,6 +331,51 @@ def test_jedi_answers_nothing_outside_the_request(session: Session, tmp_path: Pa
     assert placeholders(document)["thing.run"]["reasonCode"] == "unknown-receiver-type"
 
 
+def test_a_compared_call_graph_asks_jedi_about_working_code_only(
+    session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, graph_schema: dict[str, Any]
+) -> None:
+    """WP10: Jedi reads the working tree, so the base version's calls are never put to it. A
+    call the working version still has takes the working call's answer; one that only the base
+    has stays unexamined (type-resolution-skipped) and comes back deleted."""
+    working = (
+        "class Client:\n    def get(self):\n        return 1\n\n"
+        "    def post(self):\n        return 2\n\n\n"
+        "def run():\n    c = Client()\n    c.get()\n    return c.post()\n"
+    )
+    base = working.replace("    return c.post()\n", "    c.delete()\n    return 0\n")
+    asked: list[str] = []
+    resolve = JediRequest.resolve
+
+    def spy(self: JediRequest, module: Any, callee: ast.Attribute) -> Any:
+        asked.append(module.source.text)
+        return resolve(self, module, callee)
+
+    monkeypatch.setattr(JediRequest, "resolve", spy)
+    root = tmp_path / "w"
+    root.mkdir()
+    (root / "m.py").write_text(working, encoding="utf-8")
+    revision = "1" * 40
+    workspace = {
+        "root": str(root),
+        "files": files_of(root),
+        "baseRevision": revision,
+        "bases": [{"file": str(root / "m.py"), "base": {"revision": revision, "text": base}}],
+    }
+    document = valid(graph(session, root, "m.py", "py:m.run", workspace=workspace), graph_schema)
+    edges = calls_from(document, "py:m.run")
+    skipped = "unresolved:py:m.run/c.delete"
+    assert {target: edge.get("change") for target, edge in edges.items()} == {
+        "py:m.Client": "unchanged",
+        "py:m.Client.get": "unchanged",
+        "py:m.Client.post": "added",
+        skipped: "deleted",
+    }
+    assert edges["py:m.Client.get"]["props"] == JEDI
+    assert placeholders(document)["c.delete"]["reasonCode"] == "type-resolution-skipped"
+    assert asked
+    assert set(asked) == {working}
+
+
 # --- The configuration --------------------------------------------------------------------------
 
 

@@ -51,6 +51,13 @@ workspace folder>``; params.symbol may carry it. Calls at module level and in cl
 not modeled, and neither are property accessors. The document is cut at graph.node_cap(), which
 is at most 3,000 nodes for the call graph (meta.truncated, graph-truncated), keeping the focus;
 nodes come in the order the hops find them, the exception classes last.
+
+With a base (params.base, workspace.baseRevision and bases; WP10, ADR 016) the call graph of the
+base version is built beside the working one (_Base): around the same function, or around the
+ghost that params.symbol names. Each graph then takes the hops the other took from a function
+both versions have and gets a node for each of the other's functions, so that every edge's
+status rests on a look at its source's code in both versions; changes.Versions.merge() gives
+the statuses and the ghosts. Jedi is asked about working code only (_ReplayJedi).
 """
 
 from __future__ import annotations
@@ -58,14 +65,16 @@ from __future__ import annotations
 import ast
 from collections import deque
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from hearback_engine import graph
 from hearback_engine.python_analysis import facts, metrics
 from hearback_engine.python_analysis.calls import LITERALS, Function, function_of
+from hearback_engine.python_analysis.changes import BaseIndex, Versions
 from hearback_engine.python_analysis.class_anatomy import function_props
 from hearback_engine.python_analysis.facts import ClassContext
 from hearback_engine.python_analysis.modules import (
+    Module,
     Resolver,
     Target,
     Unresolved,
@@ -74,7 +83,12 @@ from hearback_engine.python_analysis.modules import (
     top_level,
 )
 from hearback_engine.python_analysis.side_effects import Effects, rule_set
-from hearback_engine.python_analysis.symbols import edge_id, expression_text, unresolved_id
+from hearback_engine.python_analysis.symbols import (
+    DEFINITION_TYPES,
+    edge_id,
+    expression_text,
+    unresolved_id,
+)
 from hearback_engine.python_analysis.workspace_index import Callers
 
 if TYPE_CHECKING:
@@ -95,9 +109,9 @@ if TYPE_CHECKING:
     )
     from hearback_engine.protocol import CallDirection, CallGraphParams
     from hearback_engine.python_analysis.calls import CallSite
+    from hearback_engine.python_analysis.changes import Index
     from hearback_engine.python_analysis.exceptions import ExceptionClass, FunctionExceptions
     from hearback_engine.python_analysis.jedi_support import Answer, JediRequest, JediTarget
-    from hearback_engine.python_analysis.modules import Module
     from hearback_engine.python_analysis.side_effects import RuleSet
     from hearback_engine.python_analysis.symbols import Symbol
     from hearback_engine.workspace import Workspace
@@ -125,9 +139,12 @@ def analyze(params: CallGraphParams, job: Job) -> GraphDocument:
         withheld=workspace.get("withheld", ()),
     )
     resolver = Resolver.of(files)
+    versions = Versions.of(
+        job, files, source=source, base=params.get("base"), workspace=workspace, resolver=resolver
+    )
     document = graph.empty_document("callGraph")
     module = resolver.module_at(source["file"])
-    if module is None:  # deleted in the working tree
+    if module is None and versions is None:  # deleted in the working tree
         document["meta"] = job.meta()
         return document
     options = params.get("options", {})
@@ -135,25 +152,36 @@ def analyze(params: CallGraphParams, job: Job) -> GraphDocument:
     cap = graph.node_cap(options.get("maxNodes"), "callGraph")
     jedi = _jedi(job, files, resolver) if options.get("useJedi", True) else None
     builder = _CallGraph(resolver, files, job, rules, jedi=jedi, cap=cap)
-    focus, diagnostics = _focus(module, params, builder.tag(module))
+    focus, diagnostics = (
+        (None, []) if module is None else _focus(module, params, builder.tag(module))
+    )
     focus_id = None
+    base: _Base | None = None
     try:
         if focus is not None:
             focus_id = builder.build(focus, params["hops"], params["direction"])
-            document["focus"] = focus_id
+        if versions is not None:
+            base = _Base(versions, builder, rules, jedi, cap)
+            if base.build(params, focus) is not None:
+                diagnostics = []  # the symbol is a ghost: the base version has it
+        builder.finish()
     finally:
         if jedi is not None:
             jedi.close()
+    if focus_id is not None:
+        document["focus"] = focus_id
     document["nodes"] = builder.nodes_in_order()
     document["edges"] = [draft.edge() for draft in builder.edges.values()]
     document["diagnostics"] = [
-        *builder.source_diagnostics(module),
-        *builder.file_diagnostics(module.file),
+        *([] if module is None else builder.source_diagnostics(module)),
+        *builder.file_diagnostics(source["file"]),
         *rules.diagnostics(),
         *([] if jedi is None else jedi.diagnostics()),
         *diagnostics,
     ]
-    document["meta"] = job.meta()
+    if base is not None:
+        document = base.merge(document)
+    document["meta"] = job.meta(base_revision=None if versions is None else versions.revision)
     graph.truncate(
         document,
         cap,
@@ -177,6 +205,207 @@ def _jedi(job: Job, workspace: Workspace, resolver: Resolver) -> JediRequest:
         search_path=resolver.modules.roots.search_path(),
         storage=job.session.settings.storage_directory,
     )
+
+
+# --- The comparison with a base (WP10) ---------------------------------------------------------------
+
+
+class _Jedi(Protocol):
+    """Resolution step 3 as the builder asks it (jedi_support.JediRequest)."""
+
+    def resolve(self, module: Module, callee: ast.Attribute) -> Answer | None: ...
+
+
+class _ReplayJedi:
+    """Step 3 for the base version without asking Jedi about base code (Jedi reads the working
+    tree): a call in a file without a base is the same call in both versions; one in a changed
+    file gets the answer for the same expression in the same function of the working version,
+    and none (type-resolution-skipped) where the working version has no such call."""
+
+    def __init__(self, jedi: JediRequest, versions: Versions) -> None:
+        self.jedi = jedi
+        self.versions = versions
+
+    def resolve(self, module: Module, callee: ast.Attribute) -> Answer | None:
+        versions = self.versions
+        path = versions.working_path(module.file)
+        if path not in versions.bases:
+            return self.jedi.resolve(module, callee)
+        changes = versions.changes_of(path)
+        working = versions.working_resolver.module_at(path)
+        if changes is None or not changes.comparable or working is None:
+            return None
+        where = module.source.lines.from_utf8(callee.lineno, callee.col_offset)
+        inner = module.symbols.innermost(
+            where["line"], where["character"], kinds=("function", "method")
+        )
+        if inner is None:
+            return None
+        mapped = changes.remap(inner.id)
+        symbol = working.symbols.get(changes.renamed.get(mapped, mapped))
+        if symbol is None:
+            return None
+        text = expression_text(callee, module.source.lines)
+        lines = working.source.lines
+        stack: list[ast.AST] = list(ast.iter_child_nodes(symbol.node))
+        while stack:
+            node = stack.pop()
+            if isinstance(node, DEFINITION_TYPES):
+                continue
+            if isinstance(node, ast.Attribute) and expression_text(node, lines) == text:
+                return self.jedi.resolve(working, node)
+            stack.extend(ast.iter_child_nodes(node))
+        return None
+
+
+class _Base:
+    """The call graph of the base version beside the working one (ADR 016). Both look at the
+    same functions: each graph also takes the hop that the other took from a function both
+    versions have, and has a node for every function of the other, so that every edge's status
+    rests on a look at its source's code in both versions."""
+
+    def __init__(
+        self,
+        versions: Versions,
+        working: _CallGraph,
+        rules: RuleSet,
+        jedi: JediRequest | None,
+        cap: int,
+    ) -> None:
+        self.versions = versions
+        self.working = working
+        job = working.job
+        self.builder = _CallGraph(
+            versions.base_resolver,
+            versions.base,
+            job,
+            rules,
+            jedi=None if jedi is None else _ReplayJedi(jedi, versions),
+            cap=cap,
+            index=BaseIndex(working.index, versions),
+        )
+        self.focus: str | None = None
+        self.source = ""
+
+    def build(self, params: CallGraphParams, focus: Function | None) -> str | None:
+        """The base graph around ``focus``, or around params.symbol when only the base version
+        has it (a ghost); then the hops each graph takes for the other. Returns the base's id of
+        a ghost focus."""
+        self.source = params["source"]["file"]
+        base_focus = None
+        if focus is not None:
+            base_focus = self._base_function(focus)
+        elif "symbol" in params:
+            base_focus = self._ghost(params["source"]["file"], params["symbol"])
+        if base_focus is not None:
+            self.focus = self.builder.build(base_focus, params["hops"], params["direction"])
+        self._exchange()
+        self.builder.finish()
+        return None if focus is not None else self.focus
+
+    def merge(self, document: GraphDocument) -> GraphDocument:
+        """``document`` compared with the base graph."""
+        builder, versions = self.builder, self.versions
+        base = graph.empty_document("callGraph")
+        base["nodes"] = builder.nodes_in_order()
+        base["edges"] = [draft.edge() for draft in builder.edges.values()]
+        mapped = versions.map_base_ids(base)
+        working = self.working
+        sets = {
+            False: (working.expanded_out, working.expanded_in, set(working.functions)),
+            True: tuple(
+                {mapped.get(node_id, node_id) for node_id in ids}
+                for ids in (builder.expanded_out, builder.expanded_in, builder.functions)
+            ),
+        }
+
+        def examined(edge: Edge, in_base: bool) -> bool:
+            out, into, functions = sets[in_base]
+            if edge["kind"] == "calls":
+                return edge["source"] in out or edge["target"] in into
+            return edge["source"] in functions
+
+        merged = versions.merge(document, base, examined=examined)
+        if "focus" not in merged and self.focus is not None:
+            merged["focus"] = mapped.get(self.focus, self.focus)
+        files = {function.module.file for function in working.functions.values()}
+        files.update(
+            versions.working_path(function.module.file) for function in builder.functions.values()
+        )
+        merged["diagnostics"].extend(
+            [*versions.base_problems(self.source, files), *versions.partial()]
+        )
+        return merged
+
+    def _exchange(self) -> None:
+        """Each graph takes the hops the other took and gets a node for each of its functions,
+        where the other version has the function."""
+        working, base = self.working, self.builder
+        for node_id in sorted(base.expanded_out):
+            found = self._working_function(base.functions[node_id])
+            if found is not None:
+                working.expand(found, "outgoing")
+        for node_id in sorted(base.expanded_in):
+            found = self._working_function(base.functions[node_id])
+            if found is not None:
+                working.expand(found, "incoming")
+        for node_id in sorted(working.expanded_out):
+            found = self._base_function(working.functions[node_id])
+            if found is not None:
+                base.expand(found, "outgoing")
+        for node_id in sorted(working.expanded_in):
+            found = self._base_function(working.functions[node_id])
+            if found is not None:
+                base.expand(found, "incoming")
+        for function in list(working.functions.values()):
+            found = self._base_function(function)
+            if found is not None:
+                base.include(found)
+        for function in list(base.functions.values()):
+            found = self._working_function(function)
+            if found is not None:
+                working.include(found)
+
+    def _base_function(self, function: Function) -> Function | None:
+        """The base version of a working function, None when the base lacks it."""
+        versions = self.versions
+        path = function.module.file
+        changes = versions.changes_of(path)
+        old = None if path in versions.bases and versions.bases[path].text is None else path
+        module = None if old is None else versions.base_resolver.module_at(versions.base_path(path))
+        if changes is None or module is None:
+            return None
+        symbol = module.symbols.get(changes.base_id(function.symbol.id))
+        return None if symbol is None else function_of(module, symbol)
+
+    def _working_function(self, function: Function) -> Function | None:
+        """The working version of a base function, None when it was deleted."""
+        versions = self.versions
+        path = versions.working_path(function.module.file)
+        changes = versions.changes_of(path)
+        module = None if path in versions.deleted else versions.working_resolver.module_at(path)
+        if changes is None or module is None or not changes.comparable:
+            return None
+        mapped = changes.remap(function.symbol.id)
+        if mapped in changes.ghost_ids:
+            return None
+        symbol = module.symbols.get(changes.renamed.get(mapped, mapped))
+        return None if symbol is None else function_of(module, symbol)
+
+    def _ghost(self, path: str, symbol_id: str) -> Function | None:
+        """The function of a symbol that only the base version of the source file has."""
+        versions = self.versions
+        changes = versions.changes_of(path)
+        old = versions.bases.get(path)
+        if changes is None or old is None or old.text is None:
+            return None
+        module = versions.base_resolver.module_at(old.path)
+        if module is None:
+            return None
+        plain = versions.plain_id(symbol_id, path)
+        if plain not in changes.ghost_ids:
+            return None
+        return _enclosing_function(module, module.symbols.get(changes.base_id(plain)))
 
 
 # --- The focus ----------------------------------------------------------------------------------
@@ -277,12 +506,15 @@ class _CallGraph:
         job: Job,
         rules: RuleSet,
         *,
-        jedi: JediRequest | None,
+        jedi: JediRequest | _Jedi | None,
         cap: int,
+        index: Index | None = None,
     ) -> None:
         self.resolver = resolver
         self.workspace = workspace
         self.job = job
+        # The summaries the incoming search reads: the workspace index, or the base version's.
+        self.index: Index = job.index if index is None else index
         self.effects = Effects(resolver, rules, job)
         self.calls = self.effects.calls
         # Step 3, None when options.useJedi is false.
@@ -299,18 +531,44 @@ class _CallGraph:
         self._code_lines: dict[str, frozenset[int]] = {}
         # The problems of the files the incoming search could not look into.
         self._unread: list[Diagnostic] = []
+        # The node ids of the functions whose calls (out) and callers (in) the graph looked for.
+        self.expanded_out: set[str] = set()
+        self.expanded_in: set[str] = set()
+        self._callers_index: Callers | None = None
 
     # -- the document -----------------------------------------------------------------------
 
     def build(self, focus: Function, hops: int, direction: CallDirection) -> str:
-        """Collect the nodes and edges around ``focus``; return the focus's node id."""
+        """Collect the nodes and edges around ``focus``; return the focus's node id. finish()
+        adds the props and the exceptions afterwards."""
         focus_id = self._function_node(focus)
         if direction in ("outgoing", "both"):
             self._outgoing(focus, hops)
         if direction in ("incoming", "both"):
             self._incoming(focus, hops)
-        self._finish()
         return focus_id
+
+    def expand(self, function: Function, direction: CallDirection) -> None:
+        """One hop from ``function``, without following further: its calls (outgoing) or its
+        callers (incoming), so that the comparison with the other version knows its edges."""
+        if self._full():
+            return
+        node_id = self._function_node(function)
+        if direction == "outgoing" and node_id not in self.expanded_out:
+            self.job.checkpoint()
+            self.expanded_out.add(node_id)
+            for site in self.calls.of(function):
+                self._call(function, node_id, site)
+        if direction == "incoming" and node_id not in self.expanded_in:
+            self._callers_of(self._callers(), function, set())
+
+    def include(self, function: Function) -> str:
+        """The node of ``function``, with its props and exceptions from finish()."""
+        return self._function_node(function)
+
+    def finish(self) -> None:
+        """The props and the exceptions of every function node."""
+        self._finish()
 
     def nodes_in_order(self) -> list[Node]:
         """The nodes in the order the hops found them; the exception classes, which _finish()
@@ -374,6 +632,7 @@ class _CallGraph:
             function, depth = queue.popleft()
             self.job.checkpoint()
             source = self._function_node(function)
+            self.expanded_out.add(source)
             for site in self.calls.of(function):
                 for callee in self._call(function, source, site):
                     if depth + 1 < hops and _key(callee) not in seen:
@@ -538,34 +797,46 @@ class _CallGraph:
         for _ in range(hops):
             found: list[Function] = []
             for target in frontier:
-                target_id = self._function_node(target)
-                for path, function_id in callers.candidates(self._names_of(callers, target)):
-                    if self._full():
-                        return
-                    self.job.checkpoint()
-                    caller = self._function_at(path, function_id)
-                    if caller is None:  # pragma: no cover - the summary has the module's text
-                        continue
-                    sites = [
-                        site
-                        for site in self.calls.of(caller)
-                        if site.function is not None and _key(site.function) == _key(target)
-                    ]
-                    typed = self._typed_calls(caller, target)
-                    if not sites and not typed:
-                        continue
-                    caller_id = self._function_node(caller)
-                    lines = caller.module.source.lines
-                    for site in sites:
-                        evidence = lines.range(caller.module.file, site.node)
-                        self._edge("calls", caller_id, target_id, self._confidence(site), evidence)
-                    for site in typed:
-                        evidence = lines.range(caller.module.file, site.node)
-                        self._edge("calls", caller_id, target_id, "inferred", evidence, jedi=True)
-                    if _key(caller) not in seen:
-                        seen.add(_key(caller))
-                        found.append(caller)
+                if self._full():
+                    return
+                found.extend(self._callers_of(callers, target, seen))
             frontier = found
+
+    def _callers_of(
+        self, callers: Callers, target: Function, seen: set[tuple[str, str]]
+    ) -> list[Function]:
+        """The edges from the functions that call ``target``; those not in ``seen`` yet, which
+        join it."""
+        target_id = self._function_node(target)
+        self.expanded_in.add(target_id)
+        found: list[Function] = []
+        for path, function_id in callers.candidates(self._names_of(callers, target)):
+            if self._full():
+                break
+            self.job.checkpoint()
+            caller = self._function_at(path, function_id)
+            if caller is None:  # pragma: no cover - the summary has the module's text
+                continue
+            sites = [
+                site
+                for site in self.calls.of(caller)
+                if site.function is not None and _key(site.function) == _key(target)
+            ]
+            typed = self._typed_calls(caller, target)
+            if not sites and not typed:
+                continue
+            caller_id = self._function_node(caller)
+            lines = caller.module.source.lines
+            for site in sites:
+                evidence = lines.range(caller.module.file, site.node)
+                self._edge("calls", caller_id, target_id, self._confidence(site), evidence)
+            for site in typed:
+                evidence = lines.range(caller.module.file, site.node)
+                self._edge("calls", caller_id, target_id, "inferred", evidence, jedi=True)
+            if _key(caller) not in seen:
+                seen.add(_key(caller))
+                found.append(caller)
+        return found
 
     def _typed_calls(self, caller: Function, target: Function) -> list[CallSite]:
         """The ``obj.<name>()`` calls of ``caller`` whose receiver's type steps 1 and 2 do not
@@ -600,7 +871,9 @@ class _CallGraph:
         """The reverse index over the summaries of the request's files; the workspace index
         builds the missing ones, checking for cancellation before each file. The files without
         a text keep their problem for file_diagnostics()."""
-        workspace, modules, index = self.workspace, self.resolver.modules, self.job.index
+        if self._callers_index is not None:
+            return self._callers_index
+        workspace, modules, index = self.workspace, self.resolver.modules, self.index
         summaries = []
         for path in self.job.each(workspace.paths):
             found = index.lookup(workspace.root, path, workspace, modules.name_of(path))
@@ -608,7 +881,8 @@ class _CallGraph:
                 summaries.append(found.summary)
                 if not found.summary.digest:  # no text: too large or unreadable
                     self._unread.extend(found.summary.diagnostics())
-        return Callers(summaries)
+        self._callers_index = Callers(summaries)
+        return self._callers_index
 
     @staticmethod
     def _names_of(callers: Callers, target: Function) -> set[str]:

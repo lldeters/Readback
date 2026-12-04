@@ -111,6 +111,70 @@ def test_props_contract(initialized: EngineHarness, graph_schema: dict[str, Any]
 
 WS_CALLS: Final = PYTHON / "ws_calls"
 WS_CALLS_FILES: Final = sorted(str(path) for path in WS_CALLS.rglob("*.py"))
+REVISION: Final = "3f2c1d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e"
+
+
+def compared_requests() -> list[tuple[str, dict[str, Any]]]:
+    """Every view and diff/compare on the P1-157 scenario, compared with its base."""
+    base = (PYTHON / "retrying_client.py").read_text(encoding="utf-8")
+    working = (PYTHON / "changes" / "scenario" / "working.py").read_text(encoding="utf-8")
+    file = str(PYTHON / "retrying_client.py")
+    source = {"file": file, "text": working}
+    workspace = {
+        "root": str(PYTHON),
+        "files": FILES,
+        "baseRevision": REVISION,
+        "bases": [{"file": file, "base": {"revision": REVISION, "text": base}}],
+    }
+    symbol = "py:retrying_client.RetryingClient._request_with_retry"
+    return [
+        ("python/classAnatomy", {"source": source, "workspace": workspace}),
+        (
+            "python/callGraph",
+            {
+                "source": source,
+                "symbol": symbol,
+                "hops": 2,
+                "direction": "both",
+                "workspace": workspace,
+                "options": {"useJedi": False},
+            },
+        ),
+        (
+            "python/controlFlow",
+            {
+                "source": source,
+                "symbol": symbol,
+                "base": {"revision": REVISION, "text": base},
+                "workspace": {"root": str(PYTHON)},
+            },
+        ),
+        ("python/moduleGraph", {"workspace": workspace}),
+        (
+            "diff/compare",
+            {"language": "python", "source": source, "base": {"revision": REVISION, "text": base}},
+        ),
+    ]
+
+
+def test_no_result_claims_an_author(
+    initialized: EngineHarness, graph_schema: dict[str, Any]
+) -> None:
+    """P1-047 in every view and in diff/compare, compared with a base: no node carries an
+    attribution, and every result is schema-valid and names its base revision."""
+    for request_id, (method, params) in enumerate(compared_requests(), start=1):
+        response = initialized.call(method, params, id=request_id)
+        assert "result" in response, response
+        result = response["result"]
+        support.assert_valid(graph_schema, support.result_definition(result), result)
+        nodes = result["symbols"] if method == "diff/compare" else result["nodes"]
+        assert nodes, method
+        assert all("attribution" not in node for node in nodes), method
+        assert result["meta"]["baseRevision"] == REVISION, method
+        assert any(node.get("change") == "deleted" for node in nodes) or method in (
+            "python/controlFlow",
+            "python/moduleGraph",
+        ), method
 
 
 def call_graph_params(symbol: str, *, use_jedi: bool, hops: int = 1) -> dict[str, Any]:

@@ -39,6 +39,30 @@ without it a 20,000-line file with repeated lines takes most of a minute.
 diff/compare (analyze()) returns the outline of one file: the module, its classes, functions,
 methods and properties in source order, each deleted one after the definitions of its parent,
 with change status and details when the request has a base, and the hunks.
+
+**A base in every view** (Versions). params.base gives the base version of the source file and
+WorkspaceFiles.baseRevision, bases and omittedBases that of the folder; every other file is the
+same in both versions. A view builds its document of both versions and merges them
+(Versions.merge()):
+
+- A symbol node (module, class, function, method, property) takes the D06 status of its symbol;
+  every other node (an attribute, a placeholder, an external package, an exception) is added,
+  unchanged or modified as the base's node of the same id is missing, equal or different, its
+  positions left out and the ids it names mapped.
+- Nodes that only the base document has come back as ghosts when their symbol (or file) was
+  deleted; one that still exists joins only as the end of a deleted edge. Their ranges, and those
+  in their props and in the evidence of deleted edges, are positions in the base revision.
+- An edge is compared by id; one only one document has is added or deleted when the other
+  version's analysis looked at its source's code (each view says what it looked at), so that an
+  edge the other version never searched for gets the status of its source.
+- Nodes in a file whose changes are unknown get no status, and edges with such an end neither: a
+  file in omittedBases, and a file one of whose versions has no syntax tree. Both are the same in
+  the two versions' analyses (Versions.load_base()), so the calls and imports into them compare
+  as they are; the base's syntax error is a base-syntax-error with the revision on its range.
+
+The views add their own parts: the state matrix's cells (class anatomy), the hops of both
+versions (call graph), the statement alignment (control flow) and the file statuses (module
+graph). Jedi is never asked about base code: it reads the working tree from disk.
 """
 
 from __future__ import annotations
@@ -47,13 +71,27 @@ import ast
 import difflib
 import hashlib
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Final
+from functools import cached_property
+from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
 
 from hearback_engine import graph
-from hearback_engine.python_analysis.modules import Module, SourceRoots
-from hearback_engine.python_analysis.symbols import DEFINITION_TYPES, Symbol
+from hearback_engine.python_analysis.modules import (
+    Module,
+    ModuleMap,
+    Resolver,
+    SourceRoots,
+    relative_path,
+    strip_suffix,
+)
+from hearback_engine.python_analysis.symbols import (
+    DEFINITION_TYPES,
+    Symbol,
+    assigned_names,
+    edge_id,
+)
+from hearback_engine.python_analysis.workspace_index import Lookup, summarize
 
 if TYPE_CHECKING:
     from hearback_engine.analysis import Job
@@ -62,13 +100,23 @@ if TYPE_CHECKING:
         ChangeStatus,
         ChangeSummary,
         Diagnostic,
+        Edge,
+        GraphDocument,
         Hunk,
         Node,
         Range,
     )
-    from hearback_engine.protocol import DiffCompareParams
+    from hearback_engine.protocol import (
+        BaseVersion,
+        DiffCompareParams,
+        SourceFile,
+        WithheldFile,
+        WorkspaceFiles,
+    )
+    from hearback_engine.python_analysis.modules import ModuleName
     from hearback_engine.python_analysis.positions import LineIndex
     from hearback_engine.python_analysis.source import ParsedSource
+    from hearback_engine.workspace import Workspace
 
 _LINE_BREAK: Final = re.compile(r"\r\n|\r|\n")
 # The statuses that count for ChangeDetail.changedDescendants.
@@ -189,6 +237,47 @@ def own_digest(
                 continue
             stack.extend(reversed(_expand(item, root, name=name, docstring=docstring)))
     return _Digest(digest.hexdigest(), tuple(sorted(found_imports)), tuple(sorted(found_members)))
+
+
+def node_digest(node: ast.AST, *, skip: frozenset[str] = frozenset()) -> str:
+    """The digest of one syntax tree without its positions, the fields in ``skip`` of ``node``
+    itself left out (a compound statement's blocks, for its header). Iterative, like
+    own_digest()."""
+    digest = hashlib.sha256()
+    stack: list[ast.AST | str] = [node]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            digest.update(item.encode("utf-8", "surrogatepass"))
+            digest.update(b"\x00")
+            continue
+        parts = _expand(item, node, name=True, docstring=True)
+        if item is node and skip:
+            parts = _without_fields(parts, skip)
+        stack.extend(reversed(parts))
+    return digest.hexdigest()
+
+
+def _without_fields(parts: list[ast.AST | str], skip: frozenset[str]) -> list[ast.AST | str]:
+    """The tokens of _expand() without the fields named in ``skip``."""
+    kept: list[ast.AST | str] = []
+    dropping = False
+    depth = 0
+    for part in parts:
+        if isinstance(part, str) and depth == 0:
+            if part == _CLOSE:
+                dropping = False
+            elif part.startswith("\x02") and part.endswith("="):
+                dropping = part[1:-1] in skip
+        if isinstance(part, str) and part == _LIST:
+            depth += 1
+        elif isinstance(part, str) and part == _END_LIST:
+            depth -= 1
+            if dropping and depth == 0:
+                continue
+        if not dropping:
+            kept.append(part)
+    return kept
 
 
 def _expand(node: ast.AST, root: ast.AST, *, name: bool, docstring: bool) -> list[ast.AST | str]:
@@ -313,11 +402,30 @@ class FileChanges:
     renamed: dict[str, str] = field(default_factory=dict)
     # changedDescendants by working or ghost id, only where it is at least 1.
     descendants: dict[str, int] = field(default_factory=dict)
-    # Maps an id of the base version into the working namespace.
+    # Maps an id of the base version into the working namespace, and back (a renamed file).
     remap: Callable[[str], str] = field(default=lambda symbol_id: symbol_id)
+    unmap: Callable[[str], str] = field(default=lambda symbol_id: symbol_id)
+    # Both versions are the same text: every symbol is unchanged.
+    identical: bool = False
+
+    @cached_property
+    def ghost_ids(self) -> frozenset[str]:
+        """The ids of the ghosts, once the comparison is complete."""
+        return frozenset(ghost.id for ghost in self.ghosts)
+
+    @cached_property
+    def _renamed_from(self) -> dict[str, str]:
+        return {new: old for old, new in self.renamed.items()}
+
+    def base_id(self, symbol_id: str) -> str:
+        """The base version's id of a working symbol: a renamed symbol's old id, a renamed
+        file's old module prefix."""
+        return self.unmap(self._renamed_from.get(symbol_id, symbol_id))
 
     def change_of(self, symbol_id: str) -> tuple[ChangeStatus, ChangeDetail] | None:
         """The status and details of a working symbol; None when the file is not comparable."""
+        if self.identical:
+            return "unchanged", {}
         found = self.statuses.get(symbol_id)
         if found is None:
             return None
@@ -354,9 +462,10 @@ def compare_modules(working: Module | None, base: Module | None) -> FileChanges:
     """The changes from ``base`` to ``working``; None stands for a file missing on that side."""
     if working is not None and base is not None:
         remap = prefix_remap(base.name.name, working.name.name)
+        unmap = prefix_remap(working.name.name, base.name.name)
     else:
-        remap = _identity
-    changes = FileChanges(remap=remap)
+        remap = unmap = _identity
+    changes = FileChanges(remap=remap, unmap=unmap)
     if base is None and working is None:
         return changes
     if base is None:
@@ -381,6 +490,10 @@ def compare_modules(working: Module | None, base: Module | None) -> FileChanges:
 
 def _identity(symbol_id: str) -> str:
     return symbol_id
+
+
+# The comparison of a file whose two versions are the same text.
+IDENTICAL: Final = FileChanges(identical=True)
 
 
 def _compare(changes: FileChanges, working: Module, base: Module) -> None:
@@ -617,3 +730,625 @@ def ghost_node(ghost: Ghost, revision: str, detail: ChangeDetail | None = None) 
 def in_revision(where: Range, revision: str) -> Range:
     """``where`` as a range of the base revision's text."""
     return graph.text_range(where["file"], where["start"], where["end"], revision=revision)
+
+
+# --- The base version of a request ------------------------------------------------------------
+
+
+class Index(Protocol):
+    """Where the views find the summaries of the files (workspace_index.WorkspaceIndex)."""
+
+    def lookup(
+        self, root: str | None, path: str, workspace: Workspace, name: ModuleName
+    ) -> Lookup: ...
+
+
+class BaseIndex:
+    """The summaries of the base version: those of a file with a base are built from the base
+    version (Versions.load_base()) for this request only, so the workspace index keeps the
+    working version's; every other file is the same in both versions."""
+
+    def __init__(self, index: Index, versions: Versions) -> None:
+        self.index = index
+        self.versions = versions
+        self.changed = {base.path for base in versions.bases.values()}
+
+    def lookup(self, root: str | None, path: str, workspace: Workspace, name: ModuleName) -> Lookup:
+        if path in self.changed:
+            source = self.versions.load_base(path)
+            if source is not None:
+                return Lookup(summarize(Module(name, source, root=root)), parsed=True)
+        return self.index.lookup(root, path, workspace, name)
+
+
+# The node kinds that are symbols: their status is the D06 verdict of their definition.
+SYMBOL_KINDS: Final = frozenset({"module", "class", "function", "method", "property"})
+# Keys whose values are positions: a comparison of nodes and edges leaves them out.
+_POSITION_KEYS: Final = frozenset({"range", "selectionRange", "evidence"})
+# The characters after which an id that embeds a symbol's id goes on.
+_SEPARATORS: Final = frozenset("/.~")
+
+
+@dataclass(frozen=True, slots=True)
+class FileBase:
+    """The base version of one file: its path there and its text (None: the base lacks it)."""
+
+    path: str
+    text: str | None
+    revision: str
+
+
+# What became of a base node that the working document lacks.
+Fate = Literal["deleted", "exists", "unknown"]
+
+
+class Versions:
+    """The two versions of a request's files (ADR 012, ADR 016): the working version the request
+    describes and the base version that params.base and the workspace's bases give. Every file
+    without a base is the same in both, a file in omittedBases gets no change status, and the
+    comparisons of the files are computed on demand and kept for the request.
+    """
+
+    def __init__(  # noqa: PLR0913 - the parts of one comparison
+        self,
+        job: Job,
+        working: Workspace,
+        *,
+        revision: str,
+        bases: dict[str, FileBase],
+        omitted: Iterable[str] = (),
+        withheld: Iterable[WithheldFile] = (),
+        resolver: Resolver | None = None,
+    ) -> None:
+        self.job = job
+        self.revision = revision
+        self.working = working
+        self.root = working.root
+        # By working path (the last path of a deleted file).
+        self.bases = bases
+        self.omitted = frozenset(omitted)
+        live = set(working.paths)
+        # Files the base has that the working tree lacks, by their last path.
+        self.deleted = {path: base for path, base in bases.items() if path not in live}
+        self._to_working = {base.path: path for path, base in bases.items()}
+        files: list[str] = []
+        texts: dict[str, str | None] = {}
+        for path in working.paths:
+            base = bases.get(path)
+            if base is None:
+                files.append(path)
+                text = working.text(path)  # the host's text of a dirty document
+                if text is not None:
+                    texts[path] = text
+            elif base.text is not None:
+                files.append(base.path)
+                texts[base.path] = base.text
+        for base in self.deleted.values():
+            if base.text is not None:
+                files.append(base.path)
+                texts[base.path] = base.text
+        from hearback_engine.workspace import Workspace  # noqa: PLC0415 - it imports this module
+
+        withheld_sizes = {entry["file"]: entry["size"] for entry in withheld}
+        self.base = Workspace(
+            job.sources,
+            root=working.root,
+            files=files,
+            texts=texts,
+            withheld={path: size for path, size in withheld_sizes.items() if path not in bases},
+        )
+        self.working_resolver = resolver if resolver is not None else Resolver.of(working)
+        self.base_resolver = Resolver(ModuleMap.of(self.base), self.load_base)
+        self._changes: dict[str, FileChanges | None] = {}
+
+    @classmethod
+    def of(  # noqa: PLR0913 - the parts of the request's params
+        cls,
+        job: Job,
+        working: Workspace,
+        *,
+        source: SourceFile | None = None,
+        base: BaseVersion | None = None,
+        workspace: WorkspaceFiles | None = None,
+        resolver: Resolver | None = None,
+    ) -> Versions | None:
+        """The comparison of a request, None when it does not compare. ``base`` compares the
+        source file and takes precedence over its entry in the workspace's bases."""
+        revision = None if workspace is None else workspace.get("baseRevision")
+        if revision is None and base is not None:
+            revision = base["revision"]
+        if revision is None:
+            return None
+        bases: dict[str, FileBase] = {}
+        omitted: set[str] = set()
+        if workspace is not None:
+            for entry in workspace.get("bases", ()):
+                found = entry["base"]
+                bases[entry["file"]] = FileBase(
+                    found.get("file", entry["file"]), found["text"], found["revision"]
+                )
+            omitted.update(workspace.get("omittedBases", ()))
+        if source is not None and base is not None:
+            path = source["file"]
+            bases[path] = FileBase(base.get("file", path), base["text"], base["revision"])
+            omitted.discard(path)
+        return cls(
+            job,
+            working,
+            revision=revision,
+            bases=bases,
+            omitted=omitted,
+            withheld=() if workspace is None else workspace.get("withheld", ()),
+            resolver=resolver,
+        )
+
+    # -- files --------------------------------------------------------------------------------
+
+    def working_path(self, base_path: str) -> str:
+        """The working path of a file of the base version (the last path of a deleted file)."""
+        return self._to_working.get(base_path, base_path)
+
+    def base_path(self, working_path: str) -> str:
+        found = self.bases.get(working_path)
+        return working_path if found is None else found.path
+
+    def changed(self, working_path: str) -> bool:
+        """The file differs between the versions: it has a base, or it is omitted."""
+        return working_path in self.bases or working_path in self.omitted
+
+    def load_base(self, base_path: str) -> ParsedSource | None:
+        """A file as the analyses of the base version see it: its base text. When one version
+        of a changed file has no syntax tree, its working version instead, so that the file is
+        the same in both versions, as one in omittedBases is: its symbols get no status
+        (FileChanges.comparable), and the other files' calls and imports into it compare as
+        they are rather than as resolved against one version only."""
+        parsed = self.base.load(base_path)
+        working_path = self.working_path(base_path)
+        if parsed is None or working_path not in self.bases or working_path in self.deleted:
+            return parsed
+        working = self.working_resolver.module_at(working_path)
+        if working is None or (parsed.tree is not None and working.source.tree is not None):
+            return parsed
+        return working.source
+
+    def changes_of(self, working_path: str) -> FileChanges | None:
+        """The comparison of one file; None when its changes are unknown (omittedBases)."""
+        if working_path in self.omitted:
+            return None
+        if working_path not in self.bases:
+            return IDENTICAL
+        if working_path not in self._changes:
+            self.job.checkpoint()
+            base = self.bases[working_path]
+            working = (
+                None
+                if working_path in self.deleted
+                else self.working_resolver.module_at(working_path)
+            )
+            self._changes[working_path] = compare_modules(working, self._base_module(base))
+        return self._changes[working_path]
+
+    def _base_module(self, base: FileBase) -> Module | None:
+        """The module of a file's base text (not load_base()'s stand-in), None when the base
+        lacks the file."""
+        if base.text is None:
+            return None
+        module = self.base_resolver.module_at(base.path)
+        parsed = self.base.load(base.path)
+        if module is None or parsed is None or module.source is parsed:
+            return module
+        return Module(module.name, parsed, root=self.root)
+
+    def symbol_change(
+        self, working_path: str, symbol_id: str
+    ) -> tuple[ChangeStatus, ChangeDetail] | None:
+        """The status of a symbol of the working version; None when it is unknown."""
+        changes = self.changes_of(working_path)
+        if changes is None or not changes.comparable:
+            return None
+        return changes.change_of(symbol_id)
+
+    def base_problems(self, first: str, others: Iterable[str] = ()) -> list[Diagnostic]:
+        """base-syntax-error (or newer-syntax) for each file whose base does not parse: the
+        request's file ``first``, then ``others`` (working paths) in sorted order. Its symbols
+        have no change status."""
+        found: list[Diagnostic] = []
+        for path in [first, *sorted(set(others) - {first})]:
+            base = self.bases.get(path)
+            if base is None or base.text is None:
+                continue
+            parsed = self.base.load(base.path)
+            if parsed is not None and parsed.tree is None:
+                found.extend(parsed.diagnostics(revision=base.revision))
+        return found
+
+    def partial(self) -> list[Diagnostic]:
+        """changes-partial when the host left bases out."""
+        count = len(self.omitted)
+        if not count:
+            return []
+        return [
+            {
+                "severity": "information",
+                "code": "changes-partial",
+                "message": (
+                    f"Change information is incomplete: the base of {count} changed files was "
+                    "not available."
+                ),
+                "args": {"files": count},
+            }
+        ]
+
+    def file_change(self, working_path: str) -> tuple[ChangeStatus, ChangeDetail] | None:
+        """The status of a whole file, for a module node of the module graph: added, deleted,
+        modified when a symbol of it changed (its module's own part included), otherwise
+        unchanged, with formattingOnly when the text changed."""
+        base = self.bases.get(working_path)
+        if working_path in self.omitted or base is None:
+            return None if working_path in self.omitted else ("unchanged", {})
+        if working_path in self.deleted or base.text is None:
+            return ("deleted" if working_path in self.deleted else "added"), {}
+        changes = self.changes_of(working_path)
+        module = self.working_resolver.module_at(working_path)
+        found = None if changes is None or module is None else changes.change_of(module.id)
+        if changes is None or not changes.comparable or module is None or found is None:
+            return None
+        status, detail = found
+        if status == "unchanged" and detail.get("changedDescendants"):
+            status = "modified"
+        if status == "unchanged":
+            old = self._base_module(base)
+            if old is not None and split_lines(old.source.text) != split_lines(module.source.text):
+                detail["formattingOnly"] = True
+        return status, detail
+
+    # -- documents ----------------------------------------------------------------------------
+
+    def merge(
+        self,
+        working: GraphDocument,
+        base: GraphDocument | None,
+        *,
+        examined: Callable[[Edge, bool], bool] | None = None,
+        file_status: bool = False,
+    ) -> GraphDocument:
+        """``working`` compared with ``base``, the same view of the base version: every node and
+        edge of ``working`` gets its status, and the deleted nodes and edges of ``base`` come
+        back as ghosts with their ranges in the base revision. ``examined(edge, in_base)`` says
+        whether the analysis of that version looked for the edge (its source's code); a deleted
+        edge needs the working version's look, an added one the base's. With ``file_status``,
+        module nodes take the status of their whole file (the module graph)."""
+        return _Merge(self, working, base, examined, file_status=file_status).run()
+
+    def map_base_ids(self, base: GraphDocument) -> dict[str, str]:
+        """The ids of ``base``'s nodes in the working namespace: a renamed file's module prefix
+        and the ``~<path>`` suffix mapped, a renamed symbol mapped to its new id, and the ids
+        that embed a symbol's id (an attribute's, a placeholder's) following that symbol."""
+        mapped: dict[str, str] = {}
+        plain_map: dict[str, str] = {}
+        symbols = [node for node in base["nodes"] if node["kind"] in SYMBOL_KINDS]
+        others = [node for node in base["nodes"] if node["kind"] not in SYMBOL_KINDS]
+        for node in [*symbols, *others]:
+            node_id = node["id"]
+            where = node.get("range")
+            if where is None or not node_id.startswith("py:"):
+                mapped[node_id] = _map_embedded(node_id, plain_map)
+                continue
+            old_plain, tag = self._split(node_id, where["file"])
+            working_path = self.working_path(where["file"])
+            changes = self.changes_of(working_path)
+            if node["kind"] in SYMBOL_KINDS:
+                plain = old_plain if changes is None else changes.remap(old_plain)
+                plain = plain if changes is None else changes.renamed.get(plain, plain)
+                if plain != old_plain:
+                    plain_map[old_plain] = plain
+            else:  # an attribute follows its class
+                plain = _map_embedded(old_plain, plain_map)
+                if plain == old_plain and changes is not None:
+                    plain = changes.remap(old_plain)
+            if tag and self.root is not None:
+                tag = f"~{relative_path(working_path, self.root)}"
+            mapped[node_id] = plain + tag
+        return mapped
+
+    def working_id(self, base_file: str, symbol_id: str) -> str:
+        """The working id of the symbol ``symbol_id`` of the base version's ``base_file``: a
+        renamed file's module prefix and a renamed symbol followed."""
+        changes = self.changes_of(self.working_path(base_file))
+        if changes is None:
+            return symbol_id
+        mapped = changes.remap(symbol_id)
+        return changes.renamed.get(mapped, mapped)
+
+    def base_id(self, working_file: str, symbol_id: str) -> str:
+        """The base version's id of the symbol ``symbol_id`` of the working ``working_file``."""
+        changes = self.changes_of(working_file)
+        return symbol_id if changes is None else changes.base_id(symbol_id)
+
+    def _split(self, node_id: str, file: str) -> tuple[str, str]:
+        plain = strip_suffix(node_id, file, self.root)
+        return plain, node_id[len(plain) :]
+
+    def plain_id(self, node_id: str, file: str) -> str:
+        """``node_id`` without the ``~<path>`` suffix of a file that imports cannot reach."""
+        return strip_suffix(node_id, file, self.root)
+
+
+def _map_embedded(node_id: str, plain_map: dict[str, str]) -> str:
+    """An id that embeds a symbol's id (an attribute's ``<class>.<name>``, a placeholder's
+    ``unresolved:<source>/<expression>``) with that symbol's id mapped by ``plain_map``, the
+    longest mapped prefix that ends at a separator first."""
+    if not plain_map:
+        return node_id
+    for prefix in ("unresolved:", ""):
+        if not node_id.startswith(prefix):
+            continue
+        rest = node_id[len(prefix) :]
+        for end in range(len(rest) - 1, 0, -1):
+            if rest[end] in _SEPARATORS:
+                new = plain_map.get(rest[:end])
+                if new is not None:
+                    return f"{prefix}{new}{rest[end:]}"
+    return node_id
+
+
+def _content(value: object, mapped: dict[str, str] | None = None) -> object:
+    """``value`` without its positions, for comparing nodes, props and edges of two versions;
+    with ``mapped``, the ids it names (an owner, a method) in the working namespace."""
+    if isinstance(value, dict):
+        return {
+            key: _content(item, mapped) for key, item in value.items() if key not in _POSITION_KEYS
+        }
+    if isinstance(value, list):
+        return [_content(item, mapped) for item in value]
+    if mapped and isinstance(value, str):
+        return mapped.get(value, value)
+    return value
+
+
+def _node_content(node: Node, mapped: dict[str, str] | None = None) -> object:
+    return _content({key: node.get(key) for key in ("kind", "label", "reason", "props")}, mapped)
+
+
+def _edge_content(edge: Edge, mapped: dict[str, str] | None = None) -> object:
+    props = _content(edge.get("props", {}), mapped)
+    if isinstance(props, dict) and isinstance(props.get("cycle"), dict):
+        # A cycle's index is its place among the cycles of one document.
+        props["cycle"] = {"kind": props["cycle"].get("kind")}
+    return edge["confidence"], props, len(edge.get("evidence", ()))
+
+
+def _is_range(value: dict[str, object]) -> bool:
+    return "file" in value and "start" in value and "end" in value
+
+
+def _from_base(value: object, mapped: dict[str, str], revision: str | None) -> object:
+    """A copy of a part of the base document in the working namespace: the ids it names mapped
+    and, with ``revision``, each of its ranges (props and evidence included) a range of the base
+    revision's text."""
+    if isinstance(value, dict):
+        if revision is not None and _is_range(value):
+            return in_revision(cast("Range", value), revision)
+        return {key: _from_base(item, mapped, revision) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_from_base(item, mapped, revision) for item in value]
+    if isinstance(value, str):
+        return mapped.get(value, value)
+    return value
+
+
+class _Merge:
+    def __init__(
+        self,
+        versions: Versions,
+        working: GraphDocument,
+        base: GraphDocument | None,
+        examined: Callable[[Edge, bool], bool] | None,
+        *,
+        file_status: bool,
+    ) -> None:
+        self.versions = versions
+        self.working = working
+        self.base = base
+        self.file_status = file_status
+        self.mapped = {} if base is None else versions.map_base_ids(base)
+        self.base_nodes: dict[str, Node] = {}
+        if base is not None:
+            for node in base["nodes"]:
+                self.base_nodes.setdefault(self.mapped[node["id"]], node)
+        self.nodes: dict[str, Node] = {node["id"]: node for node in working["nodes"]}
+        self._examined = examined
+        # The base's nodes that still exist and that a deleted edge leads to.
+        self._used: set[str] = set()
+
+    def examined(self, edge: Edge, *, in_base: bool) -> bool:
+        if self._examined is not None:
+            return self._examined(edge, in_base)
+        nodes = self.base_nodes if in_base else self.nodes
+        return edge["source"] in nodes
+
+    def run(self) -> GraphDocument:
+        document = self.working
+        for node in document["nodes"]:
+            self._mark(node, self._working_status(node))
+        ghosts: dict[str, Node] = {}
+        waiting: dict[str, Node] = {}
+        for mapped, node in self.base_nodes.items():
+            if mapped in self.nodes:
+                continue
+            fate, change = self._fate(node, mapped)
+            if fate == "deleted":
+                ghost = cast("Node", _from_base(node, self.mapped, self.versions.revision))
+                ghost["id"] = mapped
+                ghost.pop("attribution", None)
+                self._mark(ghost, change or ("deleted", {}))
+                ghosts[mapped] = ghost
+            elif fate == "exists":
+                waiting[mapped] = self._endpoint(node, mapped, change)
+        self.nodes.update(ghosts)
+        edges = self._edges(waiting)
+        used = [node for node_id, node in waiting.items() if node_id in self._used]
+        document["nodes"] = [*document["nodes"], *ghosts.values(), *used]
+        present = {node["id"] for node in document["nodes"]}
+        for node in (*ghosts.values(), *used):
+            parent = node.get("parent")  # mapped by _from_base()
+            if parent is not None and parent not in present:
+                del node["parent"]
+        document["edges"] = edges
+        return document
+
+    def _mark(self, node: Node, change: tuple[ChangeStatus, ChangeDetail] | None) -> None:
+        node.pop("change", None)
+        node.pop("changeDetail", None)
+        if change is None:
+            return
+        node["change"], detail = change
+        if detail:
+            node["changeDetail"] = detail
+
+    def _working_status(self, node: Node) -> tuple[ChangeStatus, ChangeDetail] | None:
+        versions = self.versions
+        where = node.get("range")
+        file = None if where is None else where["file"]
+        if file is not None and node["kind"] in SYMBOL_KINDS:
+            if self.file_status and node["kind"] == "module":
+                return versions.file_change(file)
+            return versions.symbol_change(file, versions.plain_id(node["id"], file))
+        if file is not None:
+            changes = versions.changes_of(file)
+            if changes is None or not changes.comparable:
+                return None
+        old = self.base_nodes.get(node["id"])
+        if old is None:
+            return "added", {}
+        same = _node_content(node) == _node_content(old, self.mapped)
+        return ("unchanged" if same else "modified"), {}
+
+    def _fate(
+        self, node: Node, mapped: str
+    ) -> tuple[Fate, tuple[ChangeStatus, ChangeDetail] | None]:
+        """What became of a node of the base version that the working document lacks: unknown
+        in a file without change information."""
+        where = node.get("range")
+        if where is None:
+            return "deleted", ("deleted", {})
+        path = self.versions.working_path(where["file"])
+        if node["kind"] in SYMBOL_KINDS:
+            return self._symbol_fate(node["kind"], path, mapped)
+        changes = self.versions.changes_of(path)
+        if changes is None or not changes.comparable:
+            return "unknown", None
+        if node["kind"] == "attribute":
+            return self._attribute_fate(node)
+        return "deleted", ("deleted", {})
+
+    def _symbol_fate(
+        self, kind: str, path: str, mapped: str
+    ) -> tuple[Fate, tuple[ChangeStatus, ChangeDetail] | None]:
+        """A symbol is deleted when the comparison of its file has its ghost; one that still
+        exists has its status. A module of the module graph takes its file's."""
+        versions = self.versions
+        found: tuple[ChangeStatus, ChangeDetail] | None
+        if self.file_status and kind == "module":
+            found = versions.file_change(path)
+            if found is None:
+                return "unknown", None
+            return ("deleted" if found[0] == "deleted" else "exists"), found
+        changes = versions.changes_of(path)
+        if changes is None or not changes.comparable:
+            return "unknown", None
+        plain = versions.plain_id(mapped, path)
+        if plain in changes.ghost_ids:
+            return "deleted", ("deleted", changes.ghost_detail(plain))
+        found = changes.change_of(plain)
+        return ("unknown", None) if found is None else ("exists", found)
+
+    def _attribute_fate(self, node: Node) -> tuple[Fate, tuple[ChangeStatus, ChangeDetail] | None]:
+        """A file class draws every attribute it has, so one the working document lacks is
+        deleted; a context card draws only the used ones, so its attribute may still exist."""
+        parent = node.get("parent")
+        owner = None if parent is None else self.nodes.get(self.mapped.get(parent, parent))
+        if owner is None:
+            return "deleted", ("deleted", {})
+        props = cast("dict[str, object]", owner.get("props", {}))
+        if not props.get("context"):
+            return "deleted", ("deleted", {})
+        where = owner.get("range")
+        if where is None:
+            return "unknown", None
+        module = self.versions.working_resolver.module_at(where["file"])
+        cls = (
+            None
+            if module is None
+            else module.symbols.get(self.versions.plain_id(owner["id"], where["file"]))
+        )
+        if cls is None or node["label"] not in assigned_names(cls):
+            return "deleted", ("deleted", {})
+        return "exists", ("unchanged", {})
+
+    def _endpoint(
+        self, node: Node, mapped: str, change: tuple[ChangeStatus, ChangeDetail] | None
+    ) -> Node:
+        """A node of the base version that still exists but that the working document lacks,
+        for a deleted edge that leads to it: its ranges in the base revision when its file
+        changed."""
+        where = node.get("range")
+        changed = where is not None and self.versions.changed(
+            self.versions.working_path(where["file"])
+        )
+        revision = self.versions.revision if changed else None
+        endpoint = cast("Node", _from_base(node, self.mapped, revision))
+        endpoint["id"] = mapped
+        self._mark(endpoint, change)
+        return endpoint
+
+    def _edges(self, waiting: dict[str, Node]) -> list[Edge]:
+        """The working document's edges with their status, then the base's deleted edges."""
+        base_edges: dict[str, Edge] = {}
+        for edge in () if self.base is None else self.base["edges"]:
+            # The ids it names mapped, its evidence in the base revision's text.
+            moved = cast("Edge", _from_base(edge, self.mapped, self.versions.revision))
+            moved["id"] = edge_id(edge["kind"], moved["source"], moved["target"])
+            base_edges.setdefault(moved["id"], moved)
+        edges = [
+            self._working_edge(edge, base_edges.get(edge["id"])) for edge in self.working["edges"]
+        ]
+        working_ids = {edge["id"] for edge in edges}
+        for edge_key, edge in base_edges.items():
+            if edge_key not in working_ids and self._deleted(edge, waiting):
+                edge["change"] = "deleted"
+                edges.append(edge)
+        return edges
+
+    def _working_edge(self, edge: Edge, old: Edge | None) -> Edge:
+        """``edge`` with its status, when both its ends have one (their files' changes are
+        known), from the base's view of it."""
+        edge.pop("change", None)
+        source = self.nodes.get(edge["source"])
+        target = self.nodes.get(edge["target"])
+        if source is None or target is None or "change" not in source or "change" not in target:
+            return edge
+        if old is not None:
+            same = _edge_content(edge) == _edge_content(old)
+            edge["change"] = "unchanged" if same else "modified"
+        elif source["change"] == "added" or self.examined(edge, in_base=True):
+            edge["change"] = "added"
+        else:
+            # The base's analysis did not look at its source's code: as its own status says.
+            edge["change"] = "unchanged" if source["change"] == "unchanged" else "added"
+        return edge
+
+    def _deleted(self, edge: Edge, waiting: dict[str, Node]) -> bool:
+        """An edge only the base has is deleted when both ends are in the document (a ghost or a
+        node that still exists) with a status, and the working version's analysis looked for
+        it, or its source is a ghost. Its ends that the working document lacks join it."""
+        ends = (edge["source"], edge["target"])
+        found = [self.nodes.get(end, waiting.get(end)) for end in ends]
+        if any(node is None or "change" not in node for node in found):
+            return False
+        source = found[0]
+        assert source is not None  # noqa: S101 - checked above
+        if source["change"] != "deleted" and not self.examined(edge, in_base=False):
+            return False
+        self._used.update(end for end in ends if end not in self.nodes)
+        return True
