@@ -170,9 +170,10 @@ describe('aria labels', () => {
     expect(ariaOf(flow, at('body/0/body/0/body/0'))).toBe(
       'Return return self._send(url), early exit',
     );
-    expect(
-      ariaOf(flow, `e:flow:${at('body/0/body/0/body/0')}->${at('body/0/body/0/handler0')}`),
-    ).toBe('From return self._send(url) to except TimeoutError, exception: TimeoutError, inferred');
+    // The implicit exceptions of the try body are one edge from the try node.
+    expect(ariaOf(flow, `#exception:${at('body/0/body/0')}->${at('body/0/body/0/handler0')}`)).toBe(
+      'From try to except TimeoutError, exception: TimeoutError, inferred',
+    );
     expect(edgeAriaLabel('a', 'b', { kind: 'calls', confidence: 'certain', count: 3 })).toBe(
       'a calls b, 3 edges',
     );

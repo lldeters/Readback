@@ -410,6 +410,64 @@ describe('control flow', () => {
     expect(input.boxes.map((box) => box.id)).not.toContain(at('exception'));
   });
 
+  it('draws the implicit exceptions of a try body as one edge from the try node', () => {
+    const document = controlFlowDocument();
+    const block = node(at('body/0/body/0/body/0b'), 'block', { label: 'prepare()' });
+    document.nodes.push(block);
+    const implicit = {
+      ...edge('flow', block.id, at('body/0/body/0/handler0'), {
+        props: { branch: 'exception', exceptional: true, text: 'TimeoutError' },
+      }),
+      confidence: 'inferred' as const,
+    };
+    document.edges.push(implicit);
+    const input = build(document);
+    const merged = `#exception:${at('body/0/body/0')}->${at('body/0/body/0/handler0')}`;
+    expect(elkEdge(input, merged)).toMatchObject({
+      sources: [at('body/0/body/0')],
+      targets: [at('body/0/body/0/handler0')],
+    });
+    const intoHandler = (input.graph.edges ?? []).filter((candidate) =>
+      candidate.targets.includes(at('body/0/body/0/handler0')),
+    );
+    expect(intoHandler).toHaveLength(1);
+    // The model keeps every document edge it stands for, for the details and the label.
+    const model = input.edges.find((candidate) => candidate.id === merged);
+    expect(model?.edge.edges.map((original) => original.source)).toEqual([
+      at('body/0/body/0/body/0'),
+      block.id,
+    ]);
+    expect(model).toMatchObject({ branch: 'exception', text: 'TimeoutError', exceptional: true });
+    // A raise statement keeps its own edge.
+    expect(elkEdge(input, `e:flow:${at('body/1')}->${at('exception')}`)).toBeUndefined();
+  });
+
+  it('gives every edge into an exit that several edges reach a terminal of its own', () => {
+    const document = controlFlowDocument();
+    const finallies = ['f0', 'f1', 'f2'].map((name) =>
+      node(at(`body/2/${name}/finalbody`), 'finally', { label: 'finally' }),
+    );
+    document.nodes.push(...finallies);
+    for (const finallyNode of finallies) {
+      document.edges.push(
+        edge('flow', finallyNode.id, at('exception'), {
+          props: { branch: 'finallyThen', text: 'raise', exceptional: true },
+        }),
+      );
+    }
+    const input = build(document);
+    const exits = input.boxes.filter((box) => box.node.id === at('exception'));
+    expect(exits.map((box) => box.id)).toEqual([
+      at('exception'),
+      `${at('exception')}#2`,
+      `${at('exception')}#3`,
+    ]);
+    const targets = (input.graph.edges ?? []).flatMap((candidate) => candidate.targets);
+    for (const box of exits) {
+      expect(targets.filter((target) => target === box.id)).toHaveLength(1);
+    }
+  });
+
   it('labels branches and reverses back edges for ELK and back again for the view', async () => {
     const input = build(controlFlowDocument());
     const handler = input.edges.find(

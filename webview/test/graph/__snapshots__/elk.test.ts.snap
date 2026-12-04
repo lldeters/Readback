@@ -949,21 +949,21 @@ exports[`control flow > lays out the control flow (ELK snapshot) 1`] = `
       "height": 32,
       "id": "py:retrying_client.RetryingClient._request_with_retry@entry",
       "width": 298,
-      "x": 51.25,
+      "x": 64.58333333333333,
       "y": 12,
     },
     {
       "height": 40,
       "id": "py:retrying_client.RetryingClient._request_with_retry@body/0",
       "width": 345,
-      "x": 27.75,
+      "x": 41.08333333333333,
       "y": 92,
     },
     {
       "height": 32,
       "id": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0",
       "width": 80,
-      "x": 74,
+      "x": 87.33333333333333,
       "y": 180,
     },
     {
@@ -977,21 +977,21 @@ exports[`control flow > lays out the control flow (ELK snapshot) 1`] = `
       "height": 32,
       "id": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0",
       "width": 189,
-      "x": 19.5,
-      "y": 340,
+      "x": 240,
+      "y": 260,
     },
     {
       "height": 32,
       "id": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0",
       "width": 212,
-      "x": 43.33333333333334,
-      "y": 420,
+      "x": 263.83333333333337,
+      "y": 340,
     },
     {
       "height": 32,
       "id": "py:retrying_client.RetryingClient._request_with_retry@body/1",
       "width": 337,
-      "x": 237,
+      "x": 450,
       "y": 180,
     },
   ],
@@ -1002,14 +1002,14 @@ exports[`control flow > lays out the control flow (ELK snapshot) 1`] = `
       "sections": [
         {
           "endPoint": {
-            "x": 200.25,
+            "x": 213.58333333333331,
             "y": 92,
           },
           "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@entry->py:retrying_client.RetryingClient._request_with_retry@body/0_s0",
           "incomingShape": "py:retrying_client.RetryingClient._request_with_retry@entry",
           "outgoingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0",
           "startPoint": {
-            "x": 200.25,
+            "x": 213.58333333333331,
             "y": 44,
           },
         },
@@ -1027,14 +1027,14 @@ exports[`control flow > lays out the control flow (ELK snapshot) 1`] = `
       "sections": [
         {
           "endPoint": {
-            "x": 114,
+            "x": 127.33333333333333,
             "y": 180,
           },
           "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0_s0",
           "incomingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0",
           "outgoingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0",
           "startPoint": {
-            "x": 114,
+            "x": 127.33333333333333,
             "y": 132,
           },
         },
@@ -1073,24 +1073,34 @@ exports[`control flow > lays out the control flow (ELK snapshot) 1`] = `
     },
     {
       "container": "#root",
-      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0",
+      "id": "#exception:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0",
       "sections": [
         {
+          "bendPoints": [
+            {
+              "x": 140.66666666666666,
+              "y": 222,
+            },
+            {
+              "x": 334.5,
+              "y": 222,
+            },
+          ],
           "endPoint": {
-            "x": 114,
-            "y": 340,
+            "x": 334.5,
+            "y": 260,
           },
-          "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0_s0",
-          "incomingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0",
+          "id": "#exception:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0_s0",
+          "incomingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0",
           "outgoingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0",
           "startPoint": {
-            "x": 114,
-            "y": 292,
+            "x": 140.66666666666666,
+            "y": 212,
           },
         },
       ],
       "sources": [
-        "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0",
+        "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0",
       ],
       "targets": [
         "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0",
@@ -1102,15 +1112,15 @@ exports[`control flow > lays out the control flow (ELK snapshot) 1`] = `
       "sections": [
         {
           "endPoint": {
-            "x": 114,
-            "y": 420,
+            "x": 334.5,
+            "y": 340,
           },
           "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0_s0",
           "incomingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0",
           "outgoingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0",
           "startPoint": {
-            "x": 114,
-            "y": 372,
+            "x": 334.5,
+            "y": 292,
           },
         },
       ],
@@ -1128,31 +1138,31 @@ exports[`control flow > lays out the control flow (ELK snapshot) 1`] = `
         {
           "bendPoints": [
             {
-              "x": 200.25,
-              "y": 142,
+              "x": 213.58333333333331,
+              "y": 152,
             },
             {
-              "x": 226,
-              "y": 142,
+              "x": 439,
+              "y": 152,
             },
             {
-              "x": 226,
-              "y": 382,
+              "x": 439,
+              "y": 302,
             },
             {
-              "x": 184.66666666666666,
-              "y": 382,
+              "x": 405.16666666666663,
+              "y": 302,
             },
           ],
           "endPoint": {
-            "x": 184.66666666666666,
-            "y": 420,
+            "x": 405.16666666666663,
+            "y": 340,
           },
           "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0->py:retrying_client.RetryingClient._request_with_retry@body/0_s0",
           "incomingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0",
           "outgoingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0",
           "startPoint": {
-            "x": 200.25,
+            "x": 213.58333333333331,
             "y": 132,
           },
         },
@@ -1171,23 +1181,23 @@ exports[`control flow > lays out the control flow (ELK snapshot) 1`] = `
         {
           "bendPoints": [
             {
-              "x": 286.5,
+              "x": 299.8333333333333,
               "y": 142,
             },
             {
-              "x": 405.5,
+              "x": 618.5,
               "y": 142,
             },
           ],
           "endPoint": {
-            "x": 405.5,
+            "x": 618.5,
             "y": 180,
           },
           "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0->py:retrying_client.RetryingClient._request_with_retry@body/1_s0",
           "incomingShape": "py:retrying_client.RetryingClient._request_with_retry@body/0",
           "outgoingShape": "py:retrying_client.RetryingClient._request_with_retry@body/1",
           "startPoint": {
-            "x": 286.5,
+            "x": 299.8333333333333,
             "y": 132,
           },
         },
@@ -1200,9 +1210,9 @@ exports[`control flow > lays out the control flow (ELK snapshot) 1`] = `
       ],
     },
   ],
-  "height": 464,
+  "height": 384,
   "id": "#root",
-  "width": 586,
+  "width": 799,
   "x": 0,
   "y": 0,
 }

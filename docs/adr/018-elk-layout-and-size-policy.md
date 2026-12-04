@@ -375,6 +375,23 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   `collapse.ts`): it counts like a child of the card, and collapsing the card hides it and adds it
   to the card's hidden count. While the card is open it stays a box of its own. tkinter now shows
   at most maxNodes nodes and lays out in about 0.3 s.
+- Control flow (`buildControlFlow.ts`): WP08 draws an implicit exception edge from every node that
+  may raise to every handler and finally block that may catch it. Those long edges across many
+  layers made ELK take 1.5 s for a retry loop with ten branches, gave up after 30 s for 25 in the
+  real webview, and a nest of 98 statements ran for minutes. The builder gives ELK one edge per
+  try node and handler or finally block instead; the edge model keeps every document edge it
+  stands for, so the label and the details still show them, and a raise statement keeps its own
+  edge. The try node is the handler's or finally block's id without `/handler<k>` or `/finalbody`
+  (the path grammar of ADR 013). The retry loop with 25 branches now takes about 0.1 s and 98
+  nested statements about 0.6 s.
+- Control flow: the rule "one terminal per exit" extends from returns and raises to every edge
+  into an exit: an exit that several edges reach (the `finallyThen` edges of many finally blocks
+  into the exceptional exit, the ends of many branches into the plain exit) gets a copy of itself,
+  a box with an id of its own (`<exit id>#2`, …), for each further edge. One shared exceptional
+  exit made a chain of 150 try statements take 110 s; it now takes about 0.35 s.
+- The layout gate (`npm run test:perf`) also lays out two documents in the shape of WP08's output
+  through the real builder, a retry loop with 25 branches and a chain of 60 try statements, since
+  a pinned ELK graph cannot show what the builder makes of the engine's edges.
 
 ## Consequences
 

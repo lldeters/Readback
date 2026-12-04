@@ -2,11 +2,17 @@
 // inside the worker stays at or under 1.3 s with the shipped options. It gates on Linux and reports
 // elsewhere, with warm-ups and up to three rounds; the random port graph is reported only. Run it
 // with `npm run test:perf`; it is not part of test:unit, and CI does not run it yet (the perf job
-// on ubuntu-latest comes with WP27). The corpora come from scripts/gen-perf-graphs.mjs.
+// on ubuntu-latest comes with WP27). The corpora come from scripts/gen-perf-graphs.mjs; two more
+// are built here from documents in the shape of python/controlFlow's output (WP08) through the
+// real view builder, since their cost depends on what the builder makes of the engine's edges.
 import ELK from 'elkjs/lib/elk.bundled.js';
 import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
 import { describe, expect, it } from 'vitest';
-import type { ViewKind } from '../../../src/shared/generated/graph';
+import type { Edge, GraphDocument, Node, ViewKind } from '../../../src/shared/generated/graph';
+import { deriveGraph } from '../../src/graph/derive';
+import { buildLayoutInput } from '../../src/graph/elk/buildLayoutInput';
+import { estimateTextWidth } from '../../src/graph/measure';
+import { DEFAULT_FILTERS } from '../../src/state/viewState';
 import {
   estimateLayoutCost,
   layoutVariantFor,
@@ -32,7 +38,157 @@ interface Corpus {
 const PLATFORM = (globalThis as { process?: { platform?: string } }).process?.platform;
 const GATED = PLATFORM === 'linux';
 
+/** A control flow in the engine's shape, with the flow edges of its props. */
+class FlowDocument {
+  readonly nodes: Node[] = [];
+  readonly edges: Edge[] = [];
+
+  constructor(private readonly function_: string) {}
+
+  at(path: string): string {
+    return `${this.function_}@${path}`;
+  }
+
+  node(path: string, kind: Node['kind'], label: string): string {
+    this.nodes.push({ id: this.at(path), kind, label });
+    return this.at(path);
+  }
+
+  flow(source: string, target: string, props: Record<string, unknown> = {}): void {
+    this.edges.push({
+      id: `e:flow:${source}->${target}`,
+      kind: 'flow',
+      source,
+      target,
+      confidence: props.exceptional === true ? 'inferred' : 'certain',
+      props,
+    });
+  }
+
+  document(): GraphDocument {
+    return {
+      schemaVersion: 2,
+      view: 'controlFlow',
+      nodes: this.nodes,
+      edges: this.edges,
+      diagnostics: [],
+      meta: { engineVersion: '0.0.1', durationMs: 0 },
+    };
+  }
+}
+
+const EXCEPTION = { branch: 'exception', exceptional: true, text: 'Exception' } as const;
+
+/**
+ * A retry loop as WP08 draws it: a for loop around a try with `branches` if/else branches that
+ * call functions, three handlers and a finally block. Every condition and block may raise, so
+ * each has an implicit exception edge to every handler and into the finally block.
+ */
+function retryFlow(branches: number): GraphDocument {
+  const flow = new FlowDocument('py:perf.retry');
+  const entry = flow.node('entry', 'entry', 'def retry(items)');
+  const loop = flow.node('body/0', 'loop', 'for item in items');
+  const tryNode = flow.node('body/0/body/0', 'try', 'try');
+  const handlers = [0, 1, 2].map((k) =>
+    flow.node(`body/0/body/0/handler${String(k)}`, 'handler', `except E${String(k)}`),
+  );
+  const finallyNode = flow.node('body/0/body/0/finalbody', 'finally', 'finally');
+  const cleanup = flow.node('body/0/body/0/finalbody/0', 'block', 'cleanup()');
+  const done = flow.node('body/1', 'return', 'return done()');
+  const exit = flow.node('exit', 'exit', 'exit');
+  flow.flow(entry, loop);
+  flow.flow(loop, tryNode, { branch: 'loopNext' });
+  let ends = [tryNode];
+  for (let i = 0; i < branches; i++) {
+    const path = `body/0/body/0/body/${String(i)}`;
+    const condition = flow.node(path, 'condition', `if check${String(i)}(item)`);
+    const then = flow.node(`${path}/body/0`, 'block', `act${String(i)}(item)`);
+    const orElse = flow.node(`${path}/orelse/0`, 'block', `other${String(i)}(item)`);
+    for (const end of ends) {
+      flow.flow(end, condition);
+    }
+    flow.flow(condition, then, { branch: 'true' });
+    flow.flow(condition, orElse, { branch: 'false' });
+    for (const risky of [condition, then, orElse]) {
+      for (const target of [...handlers, finallyNode]) {
+        flow.flow(risky, target, EXCEPTION);
+      }
+    }
+    ends = [then, orElse];
+  }
+  for (const end of ends) {
+    flow.flow(end, finallyNode);
+  }
+  for (const [k, handler] of handlers.entries()) {
+    const body = flow.node(`body/0/body/0/handler${String(k)}/0`, 'block', `log${String(k)}()`);
+    flow.flow(handler, body);
+    flow.flow(body, finallyNode);
+  }
+  flow.flow(finallyNode, cleanup);
+  flow.flow(cleanup, loop, { branch: 'back', back: true });
+  flow.flow(loop, done, { branch: 'loopDone' });
+  flow.flow(done, exit);
+  return flow.document();
+}
+
+/**
+ * `count` sequential try/except/finally statements: every finally block may re-raise into the
+ * exceptional exit (a finallyThen edge), which is a terminal of its own for each of them.
+ */
+function tryChainFlow(count: number): GraphDocument {
+  const flow = new FlowDocument('py:perf.tries');
+  let previous = flow.node('entry', 'entry', 'def tries(x)');
+  const exception = flow.node('exception', 'exit', 'exceptional exit');
+  for (let i = 0; i < count; i++) {
+    const path = `body/${String(i)}`;
+    const tryNode = flow.node(path, 'try', 'try');
+    const body = flow.node(`${path}/body/0`, 'block', `x = f${String(i)}(x)`);
+    const handler = flow.node(`${path}/handler0`, 'handler', 'except KeyError as error');
+    const log = flow.node(`${path}/handler0/0`, 'block', 'log(error)');
+    const finallyNode = flow.node(`${path}/finalbody`, 'finally', 'finally');
+    const after = flow.node(`${path}/finalbody/0`, 'block', 'x += 1');
+    flow.flow(previous, tryNode);
+    flow.flow(tryNode, body);
+    flow.flow(body, handler, EXCEPTION);
+    flow.flow(body, finallyNode);
+    flow.flow(handler, log);
+    flow.flow(log, finallyNode);
+    flow.flow(log, finallyNode, EXCEPTION);
+    flow.flow(finallyNode, after);
+    flow.flow(after, exception, { branch: 'finallyThen', text: 'raise', exceptional: true });
+    previous = after;
+  }
+  const done = flow.node(`body/${String(count)}`, 'return', 'return x');
+  flow.flow(previous, done);
+  flow.flow(done, flow.node('exit', 'exit', 'exit'));
+  return flow.document();
+}
+
+/** The ELK input the control-flow builder makes of a document. */
+function builtCorpus(name: string, description: string, document: GraphDocument): Corpus {
+  const derived = deriveGraph({
+    document,
+    filters: DEFAULT_FILTERS,
+    hops: 1,
+    collapsed: {},
+    maxNodes: 300,
+  });
+  const { graph } = buildLayoutInput(derived, estimateTextWidth);
+  return { name, view: 'controlFlow', gate: true, description, graph };
+}
+
+const BUILT: Readonly<Record<string, () => Corpus>> = {
+  retryFlow25: () =>
+    builtCorpus('retryFlow25', 'a retry loop with 25 branches (WP08)', retryFlow(25)),
+  tryChain60: () =>
+    builtCorpus('tryChain60', '60 try/except/finally statements (WP08)', tryChainFlow(60)),
+};
+
 async function loadCorpus(name: string): Promise<Corpus> {
+  const built = BUILT[name];
+  if (built !== undefined) {
+    return built();
+  }
   // Not a string literal, so TypeScript does not type the large JSON files.
   const url = new URL(`../fixtures/perf/${name}.json`, import.meta.url).href;
   const module = (await import(/* @vite-ignore */ url)) as { default: Corpus };
@@ -184,6 +340,18 @@ describe('perf corpora', () => {
     }
   });
 
+  it("retryFlow25 and tryChain60: the builder keeps the engine's fan-out out of ELK", async () => {
+    const retry = await loadCorpus('retryFlow25');
+    expect(retryFlow(25).edges.length).toBeGreaterThan(400);
+    // One edge from the try node per handler and the finally block instead of one per raiser.
+    expect(retry.graph.edges?.length).toBeLessThan(150);
+    const chain = await loadCorpus('tryChain60');
+    const exits = (chain.graph.children ?? []).filter((child) =>
+      child.id.startsWith('py:perf.tries@exception'),
+    );
+    expect(exits).toHaveLength(60);
+  });
+
   it('randomPorts300: 30 cards and 400 random row edges, reported only', async () => {
     const corpus = await loadCorpus('randomPorts300');
     expect(corpus.gate).toBe(false);
@@ -192,29 +360,33 @@ describe('perf corpora', () => {
   });
 });
 
-describe.each(['classAnatomy300', 'callDag300', 'controlFlow300', 'randomPorts300'])(
-  'layout of %s',
-  (name) => {
-    it('stays within the gate in the worker', async () => {
-      const corpus = await loadCorpus(name);
-      const cost = estimateLayoutCost(corpus.graph);
-      const medians: number[] = [];
-      for (let round = 0; round < ROUNDS; round++) {
-        const times = await measure(corpus);
-        medians.push(median(times));
-        console.log(
-          `${name} (${layoutVariantFor(cost)} variant; ${cost.boxes} boxes, ${cost.ports} ports, ` +
-            `${cost.edges} edges): median ${median(times).toFixed(0)} ms, ` +
-            `runs ${times.map((time) => time.toFixed(0)).join(', ')} ms` +
-            (corpus.gate ? '' : ' (report only)'),
-        );
-        if (!corpus.gate || median(times) <= GATE_MS) {
-          break;
-        }
+describe.each([
+  'classAnatomy300',
+  'callDag300',
+  'controlFlow300',
+  'retryFlow25',
+  'tryChain60',
+  'randomPorts300',
+])('layout of %s', (name) => {
+  it('stays within the gate in the worker', async () => {
+    const corpus = await loadCorpus(name);
+    const cost = estimateLayoutCost(corpus.graph);
+    const medians: number[] = [];
+    for (let round = 0; round < ROUNDS; round++) {
+      const times = await measure(corpus);
+      medians.push(median(times));
+      console.log(
+        `${name} (${layoutVariantFor(cost)} variant; ${cost.boxes} boxes, ${cost.ports} ports, ` +
+          `${cost.edges} edges): median ${median(times).toFixed(0)} ms, ` +
+          `runs ${times.map((time) => time.toFixed(0)).join(', ')} ms` +
+          (corpus.gate ? '' : ' (report only)'),
+      );
+      if (!corpus.gate || median(times) <= GATE_MS) {
+        break;
       }
-      if (corpus.gate && GATED) {
-        expect(Math.min(...medians)).toBeLessThanOrEqual(GATE_MS);
-      }
-    }, 240_000);
-  },
-);
+    }
+    if (corpus.gate && GATED) {
+      expect(Math.min(...medians)).toBeLessThanOrEqual(GATE_MS);
+    }
+  }, 240_000);
+});
