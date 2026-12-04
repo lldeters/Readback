@@ -389,6 +389,12 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   into the exceptional exit, the ends of many branches into the plain exit) gets a copy of itself,
   a box with an id of its own (`<exit id>#2`, …), for each further edge. One shared exceptional
   exit made a chain of 150 try statements take 110 s; it now takes about 0.35 s.
+- `python/classAnatomy` always answers with `view` `classAnatomy`; the state matrix has no
+  analysis of its own. For the panel view `stateMatrix` the host passes the class anatomy document
+  with `view` set to `stateMatrix` (`ViewKind`: which visualization the document feeds), and the
+  page, which decides everything from `GraphDocument.view`, shows the matrix first. This is the
+  host's only change to the engine's output. The panel controller (WP16) does it; until then only
+  `test/integration/views.test.ts` does.
 - A function nested in a property's accessor follows the property's row, indented, as one nested
   in a method follows the method's; before, it was a box outside the card, with a call edge from
   the property's row to it.

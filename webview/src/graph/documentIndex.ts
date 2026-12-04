@@ -1,7 +1,8 @@
 // The one place in the webview that reads Node.props and Edge.props (an ESLint rule bans `.props`
 // everywhere else): propsOf() types them by the node's or edge's kind through the schema's
 // NodePropsByKind and EdgePropsByKind, so reading a key the contract lacks fails the typecheck.
-// DocumentIndex checks the engine's output, which the host passes on unchanged, and indexes it
+// DocumentIndex checks the engine's output, which the host passes on unchanged except for `view`
+// (the state matrix shows a class anatomy document as view stateMatrix, ADR 018), and indexes it
 // for the graph model (derive.ts): nodes by id, parents and children, edges by node.
 import type {
   ChangeStatus,
