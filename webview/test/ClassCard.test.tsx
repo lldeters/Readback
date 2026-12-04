@@ -5,7 +5,6 @@ import { fireEvent, waitFor, within } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
 import german from '../../l10n/bundle.l10n.de.json';
-import type { SideEffect } from '../../src/shared/generated/graph';
 import { MAX_PLACES } from '../src/graph/cardContent';
 import type { ClassCardModel } from '../src/graph/elk/layoutModel';
 import { cardRow, flowNode, laidOut, renderAnatomy, withNode, withProps } from './anatomy';
@@ -153,18 +152,8 @@ describe('ClassCard', () => {
 
   // P1-058
   it('shows signatures, side effects with their confidence and the async flag', async () => {
-    const effect: SideEffect = {
-      category: 'network',
-      rule: 'network.requests',
-      description: 'Sends a network request',
-      confidence: 'inferred',
-      detail: 'self.session.request',
-      evidence: [],
-    };
-    const document = withProps(anatomyDocument(), id('RetryingClient._send'), (props) => {
-      props.sideEffects = [effect];
-    });
-    const { card } = await renderRetryingClient(document);
+    // The engine's own snapshot: _send's request through an attribute of unknown type is inferred.
+    const { card } = await renderRetryingClient(anatomyDocument());
     const send = cardRow(card, '_send');
     expect(send.querySelector('.class-card__detail')?.textContent).toBe(
       '(self, method: str, url: str) -> bytes',
@@ -179,6 +168,11 @@ describe('ClassCard', () => {
       'Side effect: Network, inferred: self.session.request',
     );
     expect(within(badge).getByText(/Side effect: Network/).className).toBe('visually-hidden');
+    // P1-151: _log_retry prints, which is certain.
+    const print = cardRow(card, '_log_retry').querySelector<HTMLElement>('.badge--effect');
+    expect(print?.classList.contains('badge--effect-output')).toBe(true);
+    expect(print?.classList.contains('badge--inferred')).toBe(false);
+    expect(print?.getAttribute('title')).toBe('Side effect: Console output, certain: print');
 
     const page = renderAnatomy(await laidOut(anatomyCasesDocument()));
     const fetch = cardRow(flowNode(page.container, cases('Fetcher')), 'fetch');
