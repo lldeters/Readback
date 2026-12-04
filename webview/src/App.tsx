@@ -11,6 +11,8 @@ import { useThemeKind } from './hooks/useThemeKind';
 import type { GraphLayoutController } from './layout/graphLayoutController';
 import { runTestAction } from './testHooks';
 import { truncate } from './text';
+import type { ViewState } from './state/viewState';
+import { ClassAnatomyView } from './views/ClassAnatomyView';
 
 export interface AppProps {
   readonly host: HostApi;
@@ -28,6 +30,10 @@ export function App({ host, boot, layout }: AppProps) {
       case 'setGraph':
         layout.show(message, receivedAt);
         return;
+      case 'settings':
+        // maxNodes and defaultHops apply to the shown graph at once (P1-123).
+        layout.updateSettings(message.settings, receivedAt);
+        return;
       case 'setBusy':
         // Start the layout worker while the engine analyses.
         if (message.busy) {
@@ -40,7 +46,7 @@ export function App({ host, boot, layout }: AppProps) {
         }
         return;
       default:
-        // highlight, focusNode, settings, focusSearch, setBanner and exportDone belong to the
+        // highlight, focusNode, focusSearch, setBanner and exportDone belong to the
         // views, the toolbar and the export of the next work packages.
         return;
     }
@@ -51,9 +57,28 @@ export function App({ host, boot, layout }: AppProps) {
     },
     [host],
   );
+  const changeViewState = useCallback(
+    (change: Partial<ViewState>) => {
+      layout.updateViewState(change);
+    },
+    [layout],
+  );
+  const view =
+    shown.status === 'pending' || shown.status === 'done' ? shown.document.view : undefined;
   return (
     <main className="graph-view">
-      <GraphCanvas colorMode={colorMode} onFlowError={reportFlowError} />
+      {(shown.status === 'pending' || shown.status === 'done') &&
+      (view === 'classAnatomy' || view === 'stateMatrix') ? (
+        <ClassAnatomyView
+          snapshot={shown}
+          colorMode={colorMode}
+          onFlowError={reportFlowError}
+          onViewStateChange={changeViewState}
+        />
+      ) : (
+        // The other views follow with WP22; until then their canvas stays empty.
+        <GraphCanvas colorMode={colorMode} onFlowError={reportFlowError} />
+      )}
       {shown.status === 'empty' ? <EmptyState /> : null}
       {shown.status === 'failed' ? <ViewError reason={shown.reason} /> : null}
     </main>

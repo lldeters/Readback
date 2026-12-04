@@ -1,5 +1,26 @@
 // Static checks of theme.css: rules that are easy to break and invisible in jsdom.
 import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  BADGE_GAP,
+  BADGE_ICON_GAP,
+  BADGE_ICON_WIDTH,
+  BADGE_PADDING,
+  CARD_LINE_HEIGHT,
+  CARD_PADDING_BOTTOM,
+  CARD_TITLE_HEIGHT,
+  CHANGE_MARK_WIDTH,
+  CONTEXT_MARK_WIDTH,
+  HEADER_CHROME_WIDTH,
+  ICON_GAP,
+  ICON_WIDTH,
+  NOTE_GAP,
+  ROW_HEIGHT,
+  ROW_INDENT,
+  ROW_PADDING,
+  SECTION_TITLE_HEIGHT,
+} from '../src/graph/cardContent';
+import { BOX_CHROME_WIDTH } from '../src/graph/elk/boxes';
+import { MAX_INDENT_DEPTH } from '../src/components/nodes/ClassCard';
 
 /**
  * Reads the stylesheet from disk. Vitest blanks every .css import (including ?raw) while CSS
@@ -41,6 +62,47 @@ function vscodeVariableUses(source: string): string[] {
   }
   return uses;
 }
+
+interface Rule {
+  readonly selector: string;
+  readonly body: string;
+}
+
+/** The innermost rules (those inside @media included) with their selectors and declarations. */
+function rules(source: string): Rule[] {
+  return [...source.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({
+    selector: (match[1] ?? '').trim().replace(/\s+/g, ' '),
+    body: match[2] ?? '',
+  }));
+}
+
+/** The selectors of a rule, one by one. */
+function selectorsOf(rule: Rule): string[] {
+  return rule.selector.split(',').map((selector) => selector.trim());
+}
+
+/** Whether a selector names a class (as a whole class name, not a prefix of a longer one). */
+function namesClass(selector: string, name: string): boolean {
+  return new RegExp(`\\.${name.replace(/[$()*+.?[\\\]^{|}-]/g, '\\$&')}(?![\\w-])`).test(selector);
+}
+
+/** The value of a declaration in the rules whose selector list contains exactly `selector`. */
+function declaration(selector: string, property: string): string | undefined {
+  let value: string | undefined;
+  for (const rule of rules(css)) {
+    if (!selectorsOf(rule).includes(selector)) {
+      continue;
+    }
+    for (const match of rule.body.matchAll(/([\w-]+)\s*:\s*([^;]+);/g)) {
+      if (match[1] === property) {
+        value = match[2]?.trim().replace(/\s+/g, ' ');
+      }
+    }
+  }
+  return value;
+}
+
+const HIGH_CONTRAST = ['body.vscode-high-contrast', 'body.vscode-high-contrast-light'];
 
 function hasTopLevelComma(expression: string): boolean {
   let depth = 0;
@@ -112,5 +174,211 @@ describe('theme.css', () => {
     expect(css).toContain("--hearback-change-added-symbol: '+'");
     expect(css).toContain("--hearback-change-modified-symbol: '~'");
     expect(css).toContain("--hearback-change-deleted-symbol: '\\2212'");
+  });
+
+  // P1-098: the classes WP21's class cards, badges, edges, details pane and state matrix render.
+  it.each([
+    'visually-hidden',
+    'icon',
+    'icon--kind',
+    'icon--badge',
+    'change-mark',
+    'change--added',
+    'change--modified',
+    'change--deleted',
+    'class-card',
+    'class-card__title',
+    'class-card__name',
+    'class-card__context',
+    'class-card__note',
+    'class-card__line',
+    'class-card__section-title',
+    'class-card__row',
+    'class-card__text',
+    'class-card__detail',
+    'class-card__member',
+    'is-inherited',
+    'class-card__summary',
+    'class-card__expand',
+    'row-handle',
+    'row-handle--west',
+    'row-handle--east',
+    'node-handle',
+    'node-handle--top',
+    'node-handle--bottom',
+    'node-handle--left',
+    'node-handle--right',
+    'badge',
+    'badge--inferred',
+    'badge--changeNote',
+    'graph-box',
+    'is-unresolved',
+    'graph-box__label',
+    'graph-box__count',
+    'elk-edge',
+    'elk-edge--certain',
+    'elk-edge--inferred',
+    'elk-edge--unresolved',
+    'edge-markers',
+    'edge-marker__head',
+    'class-anatomy',
+    'class-anatomy__canvas',
+    'graph-panel',
+    'graph-panel__button',
+    'edge-toggles',
+    'edge-toggle',
+    'class-details',
+    'class-details__title',
+    'class-details__picker',
+    'details__section',
+    'details__heading',
+    'details__empty',
+    'state-matrix__scroll',
+    'state-matrix__table',
+    'state-matrix__corner',
+    'state-matrix__header',
+    'state-matrix__cell',
+    'state-matrix__cell--W',
+    'state-matrix__cell--RW',
+    'state-matrix__owner',
+    'state-matrix__parts',
+    'state-matrix__legend',
+    'mro-panel__list',
+    'mro-panel__entry',
+    'mro-panel__note',
+    'mro-panel__conflict',
+  ])('styles .%s', (name) => {
+    expect(rules(css).some((rule) => selectorsOf(rule).some((s) => namesClass(s, name)))).toBe(
+      true,
+    );
+  });
+
+  it('draws cards with the sizes the layout measures them with', () => {
+    const px = (value: number) => `${String(value)}px`;
+    expect(declaration('.class-card__title', 'height')).toBe(px(CARD_TITLE_HEIGHT));
+    expect(declaration('.class-card__line', 'height')).toBe(px(CARD_LINE_HEIGHT));
+    expect(declaration('.class-card__section-title', 'height')).toBe(px(SECTION_TITLE_HEIGHT));
+    expect(declaration('.class-card__row', 'height')).toBe(px(ROW_HEIGHT));
+    expect(declaration('.class-card', 'padding-bottom')).toBe(px(CARD_PADDING_BOTTOM));
+    expect(declaration('.class-card__row', 'padding')).toBe(`0 ${px(ROW_PADDING)}`);
+    expect(declaration('.class-card__title', 'padding')).toBe(`0 ${px(ROW_PADDING)}`);
+    // The header lines start where the class name starts, after the change slot and the icon.
+    expect(declaration('.class-card__line', 'padding')).toBe(
+      `0 ${px(ROW_PADDING)} 0 ${px(HEADER_CHROME_WIDTH - ROW_PADDING)}`,
+    );
+    for (let depth = 1; depth <= MAX_INDENT_DEPTH; depth++) {
+      expect(declaration(`.class-card__row[data-depth='${String(depth)}']`, 'padding-left')).toBe(
+        px(ROW_PADDING + depth * ROW_INDENT),
+      );
+    }
+    expect(declaration('.change-mark', 'width')).toBe(px(CHANGE_MARK_WIDTH));
+    expect(declaration('.icon', 'width')).toBe(px(ICON_WIDTH));
+    expect(declaration('.icon--kind', 'margin-right')).toBe(px(ICON_GAP));
+    expect(declaration('.class-card__context', 'width')).toBe(px(CONTEXT_MARK_WIDTH));
+    expect(declaration('.class-card__note', 'margin-left')).toBe(px(NOTE_GAP));
+    expect(declaration('.badge', 'margin-left')).toBe(px(BADGE_GAP));
+    expect(declaration('.badge', 'padding')).toBe(`0 ${px(BADGE_PADDING)}`);
+    expect(declaration('.badge', 'gap')).toBe(px(BADGE_ICON_GAP));
+    expect(declaration('.icon--badge', 'width')).toBe(px(BADGE_ICON_WIDTH));
+    // Graph boxes: the padding on both sides, the change slot and the icon with its gap.
+    expect(2 * Number.parseInt(declaration('.graph-box', 'padding')?.split(' ')[1] ?? '', 10)).toBe(
+      BOX_CHROME_WIDTH - CHANGE_MARK_WIDTH - ICON_WIDTH - ICON_GAP,
+    );
+    // Frames are outlines: a border would move the content and the handles off ELK's ports.
+    for (const selector of ['.class-card', '.badge']) {
+      expect(declaration(selector, 'border')).toBeUndefined();
+      expect(declaration(selector, 'outline-offset')).toBe('-1px');
+    }
+  });
+
+  it('puts the row handles where ELK puts the ports', () => {
+    expect(declaration('.react-flow__handle.row-handle--west', 'left')).toBe('-1px');
+    expect(declaration('.react-flow__handle.row-handle--east', 'right')).toBe('-1px');
+    for (const side of ['west', 'east']) {
+      expect(declaration(`.react-flow__handle.row-handle--${side}`, 'top')).toBe(
+        `${String(ROW_HEIGHT / 2)}px`,
+      );
+    }
+    expect(declaration('.react-flow__handle.row-handle', 'transform')).toBe('none');
+  });
+
+  // P1-088: complexity and side effects describe the code; they are never shown as a problem.
+  it('gives badges no warning or error colors', () => {
+    const badgeRules = rules(css).filter((rule) =>
+      selectorsOf(rule).some(
+        (selector) => namesClass(selector, 'badge') || selector.includes('.badge--'),
+      ),
+    );
+    expect(badgeRules.length).toBeGreaterThanOrEqual(3);
+    const badgeVariables = rules(css).flatMap((rule) =>
+      [...rule.body.matchAll(/--hearback-badge-[\w-]+\s*:\s*([^;]+);/g)].map(
+        (match) => match[1] ?? '',
+      ),
+    );
+    expect(badgeVariables.length).toBeGreaterThanOrEqual(6);
+    const forbidden = /warning|error|--hearback-change-|deleted|red\b|#f00|#ff0000/i;
+    for (const text of [...badgeRules.map((rule) => rule.body), ...badgeVariables]) {
+      expect(text).not.toMatch(forbidden);
+    }
+    // No badge kind gets a color of its own: complexity and side effects look alike.
+    for (const rule of rules(css)) {
+      if (/badge--(complexity|effect|async|selfUnused|outsideInit|accessor)/.test(rule.selector)) {
+        expect(rule.body).not.toMatch(/(^|[;\s])(color|background(-color)?)\s*:/);
+      }
+    }
+  });
+
+  // P1-043: ghosts are dashed and keep the '−' symbol; the status is never color alone.
+  it('draws the change status as a line style as well as a color', () => {
+    expect(css).toMatch(/--hearback-change-deleted-border-style:\s*dashed/);
+    expect(css).toMatch(/--hearback-change-modified-border-style:\s*dotted/);
+    expect(css).toMatch(/--hearback-change-added-border-style:\s*solid/);
+    for (const status of ['added', 'modified', 'deleted']) {
+      expect(declaration(`.change--${status}`, '--hearback-change-border-style')).toBe(
+        `var(--hearback-change-${status}-border-style)`,
+      );
+      expect(declaration(`.class-card.change--${status}`, 'outline')).toBe(
+        '2px var(--hearback-change-border-style) var(--hearback-change-color)',
+      );
+      expect(declaration(`.class-card__row.change--${status}::before`, 'border-left')).toBe(
+        '2px var(--hearback-change-border-style) var(--hearback-change-color)',
+      );
+    }
+  });
+
+  it('draws inferred and unresolved edges dashed and dotted', () => {
+    expect(declaration('.react-flow__edge-path.elk-edge--inferred', 'stroke-dasharray')).toBe(
+      'var(--hearback-edge-dasharray-inferred)',
+    );
+    expect(declaration('.react-flow__edge-path.elk-edge--unresolved', 'stroke-dasharray')).toBe(
+      'var(--hearback-edge-dasharray-unresolved)',
+    );
+    expect(declaration('.badge--inferred', 'outline-style')).toBe('dashed');
+  });
+
+  // P1-044: change and confidence styles under both high contrast themes.
+  it.each(HIGH_CONTRAST)('keeps change and confidence styles under %s', (body) => {
+    expect(declaration(body, '--hearback-card-border-color')).toBe(
+      'var(--vscode-contrastBorder, CanvasText)',
+    );
+    expect(declaration(body, '--hearback-badge-border-color')).toBe(
+      'var(--vscode-contrastBorder, CanvasText)',
+    );
+    expect(declaration(body, '--hearback-badge-background')).toBe('transparent');
+    for (const status of ['added', 'modified', 'deleted']) {
+      expect(
+        declaration(`${body} .class-card__row.change--${status}::before`, 'border-left-width'),
+      ).toBe('3px');
+    }
+    expect(declaration(`${body} .react-flow`, '--xy-edge-stroke-width')).toBe('2');
+    // Nothing in a high contrast rule takes the line styles or dash patterns away.
+    for (const rule of rules(css)) {
+      if (
+        selectorsOf(rule).some((selector) => selector.startsWith(`${body} `) || selector === body)
+      ) {
+        expect(rule.body).not.toMatch(/stroke-dasharray|border-style|outline-style/);
+        expect(rule.body).not.toMatch(/--hearback-(change|edge)-/);
+      }
+    }
   });
 });

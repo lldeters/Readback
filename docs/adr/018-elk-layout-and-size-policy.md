@@ -108,22 +108,49 @@ up to 100 boxes. Tests check that every option id is one that `knownLayoutOption
 parents, since the options sit on the root; that every enum value other than ELK's default changes
 a small layout, which a value on the wrong option or a misspelled one would not; and that every
 enum value is a string of the shipped `elk.bundled.js`, which also covers the defaults.
-`buildGeneric.ts` lays any document out flat (one box per node, no ports) until the view builders
-exist, and leaves out entries ELK would reject.
+The view builders of WP20 (`webview/src/graph/elk/build*.ts`) replaced the flat stand-in
+`buildGeneric.ts`; the graph model they build on is described below.
 
 **Size policy (D12).** `hearback.graph.maxNodes` (default 300) counts visible GraphDocument nodes,
 member rows included. Above it the webview collapses groups, deepest and largest first, and keeps
 the focused symbol's group open. The module graph is flat by default; control flow gets one
 terminal per return and raise. The engine caps a result at 10 × maxNodes, at most 10,000 nodes, and
-sets `meta.truncated`. The collapsing itself arrives with the view builders.
+sets `meta.truncated`. The webview's graph model collapses (below).
 
 ELK's stack limit is part of the size policy. At the default maxNodes, the engine's cap (3,000
 nodes) stays below it, but larger values exceed it until the view builders collapse graphs, and
 maxNodes itself goes up to 5,000. The worker therefore answers a RangeError with the reason
 `tooLarge`; the page shows a localized "too large to lay out" state that suggests a lower
-`hearback.graph.maxNodes`, reports the error to the log, and keeps the worker. The view builders
-keep laid-out chains below the limit, and the VS Code gate lays out a document of the largest size,
-since only a real worker shows the limit.
+`hearback.graph.maxNodes`, reports the error to the log, and keeps the worker. Collapsing keeps the
+drawn boxes and rows of documents with groups (classes, modules, packages) at maxNodes, the
+inherited rows of class cards included, but a control flow and a flat call graph have few groups
+to collapse, so a chain beyond the limit still ends in that state. The VS Code gate lays out a document of the largest size, since only a real worker shows the
+limit.
+
+**Graph model (`webview/src/graph/`, WP20).** Pure functions from the document and the UI state
+to the laid-out React Flow graph. `documentIndex.ts` checks and indexes the engine's output and is
+the only place that reads `props` (`propsOf()`, typed by kind; an ESLint rule bans `.props`
+elsewhere in the webview). `derive.ts` applies, in this order, the filters (private, dunder, edge
+kinds, lowest confidence), the changed-nodes filter with k hops, the focus mode with k hops and the
+collapsing of large graphs (`collapse.ts`), then reroutes edges into collapsed groups and merges
+parallel ones. `search.ts` ranks label matches. `elk/buildLayoutInput.ts` picks the view builder:
+
+- Class anatomy (and the state matrix): one card per class with a `FIXED_POS` west and east port
+  per member row, as in the perf corpus; attribute accesses dock west, calls and overrides east,
+  inheritance at the card.
+- Call graph: one box per node, flat; the SQL and dbt views use the same flat builder with their
+  own options until Phase 2.
+- Control flow: one box per node in the shape of its kind; edges from a return or raise to an exit
+  stay out, and an exit that only they reach is not drawn, so every return and raise is its own
+  terminal.
+- Module graph: flat; nested package boxes are a builder option that applies only up to 100 boxes.
+
+Box sizes come from an injected measure function: an `OffscreenCanvas` in the fonts of
+`theme.css` in the page, a deterministic estimate in tests. `toReactFlow.ts` places the laid-out
+boxes as typed React Flow nodes whose handle ids are the port ids (each port is a source and a
+target handle) and carries ELK's routes on the edges; `aria.ts` gives nodes and edges localized
+aria labels. The layout controller derives the graph with the panel target's node as the anchor,
+lays out the result, and lays out again on `refresh()` and on a `settings` message.
 
 **Webview protocol v2 (`src/shared/webviewProtocol.ts`).** Every message is closed: the guards
 reject unknown types, unknown keys and oversized values.
@@ -227,6 +254,110 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   but VS Code's `setState` serializes the whole state with every call, so a viewport save copies
   the cache string as well (measured above); the cache stays in `setState` unless WP23 measures a
   cost in VS Code.
+
+**Refinements of the graph model (WP20)**, to be reported to the owner for confirmation:
+
+- The filters never hide the anchor (the panel target's node, else `GraphDocument.focus`), the
+  node of the focus mode, or their containers, and the size policy keeps their groups open. A
+  lowest confidence above `unresolved` also hides the unresolved placeholder nodes. The
+  changed-nodes filter applies only to a compared document (a base revision or a change status);
+  otherwise it is ignored.
+- The focus mode starts from the focused node and its descendants, so a focused class keeps its
+  members.
+- Collapsing: a group is a visible node with visible children or inherited rows. Groups collapse
+  by depth (deepest first), then by the number of visible nodes and inherited rows below them
+  (largest first), then in document order, until at most maxNodes nodes and rows are drawn. The user's choices win: a group the user collapsed stays
+  collapsed below the limit, one the user expanded never collapses automatically. The warning shows
+  whenever more than maxNodes nodes are visible, also when collapsing cannot get below the limit.
+- An edge into a collapsed group ends at the group, an edge inside one disappears (a genuine
+  self-loop stays), and edges of one kind between the same two drawn nodes merge into one with the
+  surest confidence, the change status they share (else `modified`) and an id that starts with `#`.
+- Search matches labels, and qualified names (the containers' labels joined with dots) when the
+  query contains a dot; matches rank exact, exact ignoring case, prefix, word start (after a
+  non-alphanumeric character or at a camelCase boundary), substring, then shorter text, then
+  document order; at most 50. Case is ignored code point by code point, and a match's offsets
+  refer to the label itself, also where lowercasing changes its length (İ).
+- Class cards list their members in sections: class attributes, instance attributes, inherited
+  members, properties, then the method groups in the schema's `MethodGroup` order (public,
+  private, dunder, static, class, abstract). Inherited members are the visible members of the
+  document's classes along the MRO that the class does not define itself (the first class along
+  the MRO wins), plus attributes whose `owner` is another class; an inherited row only refers to
+  the base's member, whose edges dock at the base's own card. Inherited rows are member rows
+  without a node of their own, so the size policy counts them for their card (`inherited.ts`,
+  computed in `derive.ts` for the two views with cards): they add to the total and to the number
+  of hidden members of a collapsed card, and collapsing the card hides them. Collapsing the base
+  does not: the subclass still lists what it inherits, so its card does not change with another
+  card's state, and the count stays a plain sum per card. A function nested in a method follows
+  it, indented; a nested class gets a card of its own. A collapsed card shows its header and one
+  summary row and has no ports. Heights: title 28, bases and decorators 20 each, section title 20,
+  row 20 (WP21), bottom padding 8; widths 160 to 360.
+- An edge from a row to itself (a recursive method) stays out of ELK, which routes a loop on one
+  fixed port as a point; the view draws it at the handle.
+- Control flow: back edges (`FlowEdgeProps.back`) reach ELK reversed, as the schema asks, and
+  `toReactFlow()` turns their route around again. A `with` node is drawn as a box before its body,
+  not as an enclosing box: nested layouts need `INCLUDE_CHILDREN`, which the measurements above
+  rule out for large graphs. Branch labels stay out of ELK (no label dummies, as in the gate's
+  corpus); the view places them.
+- The module graph's nested boxes are a builder option without a control until the toolbar
+  (WP23). An external package lists at most 20 of its names once the user expands it.
+- The flat builder draws a class or module of the call graph as a box of its own, like any other
+  node; a collapsed group is a summary box with the number of nodes it hides.
+- `buildGeneric.ts`, which the plan of WP14 lists as the flat fallback, is removed rather than kept
+  next to `buildFlat()`, which serves the same views from the derived graph.
+- The page measures with an `OffscreenCanvas`: jsdom has no 2D canvas and reports one as not
+  implemented, and the page needs no canvas element. VS Code changes its font variables in place
+  on the root element when `editor.fontFamily` or `editor.fontSize` change, so the page watches
+  that element's style attribute, reads the fonts again and, when they changed, forgets the
+  measured widths and lays the shown graph out again.
+- The layout snapshots of the controller carry the derived graph and the render models, and the
+  page handles the `settings` message by laying out again, so that maxNodes and defaultHops apply
+  at once (P1-123).
+- The webview's table of the built-in side-effect rule ids (`webview/src/l10n/sideEffectRules.ts`)
+  follows once WP05 writes `builtin-rule-ids.json`.
+
+**Refinements of the class anatomy view (WP21)**, to be reported to the owner for confirmation:
+
+- A row is as wide as what it shows. `webview/src/graph/cardContent.ts` holds the row contents (a
+  method's signature, as P1-058 asks, or an attribute's annotation and default; the assignment
+  places or the class an inherited member comes from; the badges) and the card geometry, and both
+  the builder and `ClassCard` use it. The flat 72 px of room beside a row's text becomes 40 px
+  (padding, change slot, icon) plus the measured note and badges; the header gets 40 px plus the
+  context marker and the change notes. Rows longer than the 360 px maximum end in an ellipsis and
+  show their full text as a tooltip. `theme.test.ts` checks that the CSS sizes equal the constants.
+- Cards have two handles of their own without an id, listed first: a source on the top border and a
+  target on the bottom border, for edges that end at a card (inheritance, edges into a collapsed
+  card). React Flow takes the first handle of the right type when an edge names none and reports
+  error 008 without one. Plain and summary boxes have a target on the left and a source on the
+  right.
+- Frames are outlines drawn inwards, which take no room, so the 1 × 1 px row handles just outside
+  the left border and on the right one sit exactly on ELK's ports.
+- Ghosts are dashed with '−', as the plan asks, so the modified status moves from dashed to dotted;
+  added stays solid. Cards and boxes show the status as a 2 px outline, rows as a stripe on the
+  left, matrix cells and headers as an inner outline, each with the symbol and the status's name
+  for screen readers. Change details show as a short note ("docstring only") beside the symbol.
+- Assignment places show the editor's one-based lines (`__init__:11` for the contract's line 10),
+  at most three, then a count.
+- Every function row shows its complexity as a number with an icon, also at 1. Badges use neutral
+  colors only, the same for complexity and side effects (P1-088); side effects show one badge per
+  category, dashed when all of its effects are inferred.
+- The class anatomy page (`ClassAnatomyView`) has a toggle per edge kind (the six of the class
+  anatomy, then any other kind of the document), which changes `filters.hiddenEdgeKinds` and lays
+  the graph out again through `GraphLayoutController.updateViewState`, and a details pane with
+  the MRO and the state matrix of one class: the one the view was opened for, or the one picked in
+  the pane or clicked on the canvas. The state matrix view is the same page with the matrix first.
+  Below 600 px the pane moves under the canvas. WP23's toolbar may take the toggles over.
+- `App.tsx` and `GraphCanvas.tsx` render the laid-out graph for the two class anatomy views; the
+  other views keep the empty canvas until WP22. The canvas keeps the last layout on screen while
+  the next one is computed, fits a new graph with room for the panels and zooms out to 0.1. First
+  versions of `FunctionNode`, `SummaryNode` and `ElkEdge` draw the unresolved targets, collapsed
+  groups and edges of the class anatomy; WP22 extends them. Expanding a collapsed card or box sets
+  its collapse choice to false; so does the '+N' badge of a method row whose nested functions are
+  collapsed, which is a button for that reason.
+- The MRO marks the class itself, classes of other files, classes outside the workspace and
+  unresolved bases, and explains `mroError` with the localized `mro-conflict` text. The plan's
+  self-unused marker of the state matrix is the `self` badge in the method's row header.
+- `test/integration/views.test.ts` shows the engine's snapshots through `hearback._test.showDocument`;
+  Hearback: Show Class Anatomy comes with WP16.
 
 ## Consequences
 

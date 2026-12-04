@@ -1,18 +1,50 @@
 import type { ElkNode } from 'elkjs/lib/elk-api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EMPTY_GRAPH_MESSAGE } from '../../src/shared/webviewProtocol';
+import type { GraphDocument } from '../../src/shared/generated/graph';
+import {
+  DEFAULT_WEBVIEW_SETTINGS,
+  EMPTY_GRAPH_MESSAGE,
+  type WebviewSettings,
+} from '../../src/shared/webviewProtocol';
 import type { WebviewToHostMessage } from '../../src/shared/webviewProtocol';
-import { buildGeneric } from '../src/graph/elk/buildGeneric';
+import { estimateTextWidth } from '../src/graph/measure';
 import {
   GraphLayoutController,
   afterNextPaint,
+  buildGraph,
+  type BuiltGraph,
   type GraphLayoutSnapshot,
 } from '../src/layout/graphLayoutController';
 import type { LayoutOutcome } from '../src/layout/layoutClient';
-import { ViewStateStore, layoutCacheKey, targetKey } from '../src/state/viewState';
+import {
+  DEFAULT_VIEW_STATE,
+  ViewStateStore,
+  layoutCacheKey,
+  targetKey,
+  type ViewState,
+} from '../src/state/viewState';
 import { DOCUMENT, FakeHost, fakeLayout, graphMessage } from './fakes';
 
-function setup(options: { longTasks?: number[] | undefined; build?: () => ElkNode } = {}) {
+/** The ELK input the controller builds for a document with the default state and settings. */
+function inputOf(
+  document: GraphDocument = DOCUMENT,
+  state: ViewState = DEFAULT_VIEW_STATE,
+  settings: WebviewSettings = DEFAULT_WEBVIEW_SETTINGS,
+): ElkNode {
+  return buildGraph({ document, anchor: document.focus, settings, state }, estimateTextWidth).input
+    .graph;
+}
+
+/** The parts of a snapshot that tests compare, without the derived graph and the models. */
+function brief(snapshot: GraphLayoutSnapshot | undefined): unknown {
+  if (snapshot === undefined || snapshot.status === 'empty' || snapshot.status === 'failed') {
+    return snapshot;
+  }
+  const { derived: _derived, input, ...rest } = snapshot;
+  return { ...rest, input: input.graph };
+}
+
+function setup(options: { longTasks?: number[] | undefined; build?: () => BuiltGraph } = {}) {
   const pending: { graph: ElkNode; resolve: (outcome: LayoutOutcome) => void }[] = [];
   const client = {
     layout: vi.fn(
@@ -77,20 +109,23 @@ describe('GraphLayoutController', () => {
     const { controller, client, reports, snapshots, pending, paint, advance, select } = setup();
     controller.show(graphMessage(), 1000);
     expect(select).toHaveBeenCalledExactlyOnceWith('callGraph', targetKey('/work', 'py:m.f'));
-    expect(client.layout).toHaveBeenCalledExactlyOnceWith(buildGeneric(DOCUMENT));
-    expect(snapshots).toEqual([{ status: 'pending', document: DOCUMENT }]);
+    expect(client.layout).toHaveBeenCalledExactlyOnceWith(inputOf());
+    expect(snapshots.map(brief)).toEqual([
+      { status: 'pending', document: DOCUMENT, input: inputOf() },
+    ]);
 
     advance(380);
     pending[0]?.resolve({
       status: 'done',
-      graph: fakeLayout(buildGeneric(DOCUMENT)),
+      graph: fakeLayout(inputOf()),
       layoutMs: 210.5,
     });
     await settle();
-    expect(snapshots.at(-1)).toEqual({
+    expect(brief(snapshots.at(-1))).toEqual({
       status: 'done',
       document: DOCUMENT,
-      graph: fakeLayout(buildGeneric(DOCUMENT)),
+      input: inputOf(),
+      graph: fakeLayout(inputOf()),
       cached: false,
     });
     expect(reports).toEqual([]);
@@ -119,12 +154,12 @@ describe('GraphLayoutController', () => {
     const { controller, client, store, reports, snapshots, paint } = setup({
       longTasks: undefined,
     });
-    const graph = buildGeneric(DOCUMENT);
+    const graph = inputOf();
     store.putLayout(layoutCacheKey(graph), fakeLayout(graph));
     controller.show(graphMessage(), 1000);
     expect(client.layout).not.toHaveBeenCalled();
-    expect(snapshots).toEqual([
-      { status: 'done', document: DOCUMENT, graph: fakeLayout(graph), cached: true },
+    expect(snapshots.map(brief)).toEqual([
+      { status: 'done', document: DOCUMENT, input: graph, graph: fakeLayout(graph), cached: true },
     ]);
     paint();
     await settle();
@@ -136,7 +171,7 @@ describe('GraphLayoutController', () => {
     controller.show(graphMessage(), 0);
     pending[0]?.resolve({ status: 'done', graph: { id: 'laid-out' }, layoutMs: 1 });
     await settle();
-    expect(store.layout(layoutCacheKey(buildGeneric(DOCUMENT)))).toEqual({ id: 'laid-out' });
+    expect(store.layout(layoutCacheKey(inputOf()))).toEqual({ id: 'laid-out' });
   });
 
   it('drops the result for a document that a newer one replaced', async () => {
@@ -204,7 +239,9 @@ describe('GraphLayoutController', () => {
     controller.show(graphMessage(), 0);
     pending[0]?.resolve({ status: 'superseded' });
     await settle();
-    expect(snapshots).toEqual([{ status: 'pending', document: DOCUMENT }]);
+    expect(snapshots.map(brief)).toEqual([
+      { status: 'pending', document: DOCUMENT, input: inputOf() },
+    ]);
     expect(reports).toEqual([]);
   });
 
@@ -219,6 +256,38 @@ describe('GraphLayoutController', () => {
     expect(reports).toEqual([
       { type: 'error', message: 'Building the layout input failed: RangeError: too deep' },
     ]);
+  });
+
+  it('derives the graph from the view state and the settings', () => {
+    const { controller, store, client } = setup();
+    controller.show(graphMessage(), 0);
+    store.update({ filters: { ...store.state.filters, hiddenEdgeKinds: ['calls'] } });
+    controller.refresh(0);
+    expect(client.layout).toHaveBeenLastCalledWith(inputOf(DOCUMENT, store.state));
+    expect(client.layout.mock.lastCall?.[0].edges).toEqual([]);
+    const snapshot = controller.getSnapshot();
+    expect(snapshot.status === 'pending' && snapshot.derived.edges).toEqual([]);
+
+    const settings = { maxNodes: 1, defaultHops: 2 };
+    controller.updateSettings(settings, 0);
+    const last = controller.getSnapshot();
+    expect(last.status === 'pending' && last.derived.size).toEqual({
+      total: 2,
+      shown: 2,
+      maxNodes: 1,
+      warning: true,
+    });
+    expect(client.layout).toHaveBeenLastCalledWith(inputOf(DOCUMENT, store.state, settings));
+  });
+
+  it('ignores refresh and new settings without a document', () => {
+    const { controller, client } = setup();
+    controller.refresh();
+    controller.updateSettings({ maxNodes: 5, defaultHops: 1 });
+    controller.show(graphMessage(), 0);
+    controller.show(EMPTY_GRAPH_MESSAGE, 0);
+    controller.refresh();
+    expect(client.layout).toHaveBeenCalledOnce();
   });
 
   it('keeps the view state when the target is unknown', () => {

@@ -36,6 +36,10 @@ interface Table {
 }
 
 const HOST = 'src/views/diagnosticText.ts';
+const WEBVIEW_DIAGNOSTICS = 'webview/src/l10n/diagnostics.ts';
+const WEBVIEW_UNRESOLVED = 'webview/src/l10n/unresolvedReasons.ts';
+const WEBVIEW_FACTS = 'webview/src/l10n/facts.ts';
+const WEBVIEW_ARIA = 'webview/src/graph/aria.ts';
 const noArgs = (): readonly string[] => [];
 const HOST_RULES_FILE_PROBLEMS = [
   'accessDenied',
@@ -47,7 +51,6 @@ const HOST_RULES_FILE_PROBLEMS = [
   'tooLarge',
 ];
 
-// WP20 adds the webview's tables (webview/src/l10n/*.ts, with l10n.t from @vscode/l10n) here.
 const TABLES: readonly Table[] = [
   {
     file: HOST,
@@ -103,6 +106,68 @@ const TABLES: readonly Table[] = [
     codes: enumOf('RulesFileInvalidReason'),
     args: noArgs,
   },
+  // The webview's tables (D24): the same codes through l10n.t of @vscode/l10n.
+  {
+    file: WEBVIEW_DIAGNOSTICS,
+    variable: 'DIAGNOSTICS',
+    codes: enumOf('DiagnosticCode'),
+    args: argsByCode('DiagnosticArgsByCode'),
+    delegates: { 'import-cycle': 'IMPORT_CYCLES', 'base-unavailable': 'BASE_UNAVAILABLE_REASONS' },
+  },
+  {
+    file: WEBVIEW_DIAGNOSTICS,
+    variable: 'IMPORT_CYCLES',
+    codes: enumOf('CycleKind'),
+    args: () => propertiesOf('ImportCycleArgs'),
+  },
+  {
+    file: WEBVIEW_DIAGNOSTICS,
+    variable: 'BASE_UNAVAILABLE_REASONS',
+    codes: enumOf('BaseUnavailableReason'),
+    args: () => propertiesOf('BaseUnavailableArgs'),
+  },
+  {
+    file: WEBVIEW_DIAGNOSTICS,
+    variable: 'NEWER_SYNTAX_FEATURES',
+    codes: enumOf('NewerSyntaxFeature'),
+    args: noArgs,
+  },
+  {
+    file: WEBVIEW_DIAGNOSTICS,
+    variable: 'UNREADABLE_REASONS',
+    codes: enumOf('UnreadableReason'),
+    args: noArgs,
+  },
+  {
+    file: WEBVIEW_DIAGNOSTICS,
+    variable: 'GIT_UNAVAILABLE_REASONS',
+    codes: enumOf('GitUnavailableReason'),
+    args: noArgs,
+  },
+  {
+    file: WEBVIEW_UNRESOLVED,
+    variable: 'UNRESOLVED_REASONS',
+    codes: enumOf('UnresolvedReasonCode'),
+    args: argsByCode('UnresolvedArgsByCode'),
+  },
+  // The facts of class cards and the state matrix (WP21).
+  {
+    file: WEBVIEW_FACTS,
+    variable: 'SIDE_EFFECT_CATEGORIES',
+    codes: enumOf('SideEffectCategory'),
+    args: noArgs,
+  },
+  {
+    file: WEBVIEW_FACTS,
+    variable: 'FACT_CONFIDENCES',
+    codes: enumOf('FactConfidence'),
+    args: noArgs,
+  },
+  { file: WEBVIEW_FACTS, variable: 'ACCESSOR_KINDS', codes: enumOf('AccessorKind'), args: noArgs },
+  { file: WEBVIEW_FACTS, variable: 'METHOD_GROUPS', codes: enumOf('MethodGroup'), args: noArgs },
+  { file: WEBVIEW_FACTS, variable: 'STATE_ACCESSES', codes: enumOf('StateAccess'), args: noArgs },
+  // The names of the edge kinds on the toggles (WP21).
+  { file: WEBVIEW_ARIA, variable: 'EDGE_KINDS', codes: enumOf('EdgeKind'), args: noArgs },
 ];
 
 interface Message {

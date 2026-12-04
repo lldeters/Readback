@@ -1,0 +1,550 @@
+// The view builders (WP20, D12) on the engine's real class anatomy and on documents in the shape of
+// the other views: cards with one fixed port per side and row whose ids are the handle ids
+// (P1-059), the docking of each edge kind, control flow with one terminal per return and raise,
+// the flat and nested module graph, and ELK layout snapshots ($H stripped) of each view.
+import ELK from 'elkjs/lib/elk.bundled.js';
+import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
+import { describe, expect, it } from 'vitest';
+import type { GraphDocument, Node } from '../../../src/shared/generated/graph';
+import { deriveGraph, type DeriveInput } from '../../src/graph/derive';
+import { ROW_HEIGHT } from '../../src/graph/elk/buildClassAnatomy';
+import { buildLayoutInput, type LayoutInputOptions } from '../../src/graph/elk/buildLayoutInput';
+import { MAX_EXTERNAL_NAMES } from '../../src/graph/elk/buildModuleGraph';
+import { BOX_HEIGHT, ROOT_ID } from '../../src/graph/elk/boxes';
+import type {
+  BoxModel,
+  CardSection,
+  ClassCardModel,
+  LayoutInput,
+} from '../../src/graph/elk/layoutModel';
+import {
+  FAST_VARIANT_OPTIONS,
+  MAX_NESTED_BOXES,
+  NESTED_LAYOUT_OPTIONS,
+} from '../../src/graph/elk/options';
+import { estimateTextWidth } from '../../src/graph/measure';
+import { toReactFlow, type GraphNode } from '../../src/graph/toReactFlow';
+import { DEFAULT_FILTERS, layoutCacheKey } from '../../src/state/viewState';
+import { stripLayout } from '../../worker/layout.worker';
+import {
+  anatomyCasesDocument,
+  anatomyDocument,
+  controlFlowDocument,
+  documentOf,
+  edge,
+  id,
+  node,
+} from './fixtures';
+
+const elk = new ELK();
+
+function build(
+  document: GraphDocument,
+  overrides: Partial<Omit<DeriveInput, 'document'>> = {},
+  options: LayoutInputOptions = {},
+): LayoutInput {
+  const derived = deriveGraph({
+    document,
+    filters: DEFAULT_FILTERS,
+    hops: 1,
+    collapsed: {},
+    maxNodes: 300,
+    ...overrides,
+  });
+  return buildLayoutInput(derived, estimateTextWidth, options);
+}
+
+/** ELK's layout of the input as the worker returns it: without $H and layout options. */
+async function layOut(input: LayoutInput): Promise<ElkNode> {
+  return stripLayout(await elk.layout(structuredClone(input.graph)));
+}
+
+function card(input: LayoutInput, cardId: string): ClassCardModel {
+  const box = input.boxes.find((candidate) => candidate.id === cardId);
+  if (box?.type !== 'classCard') {
+    throw new Error(`${cardId} is not a card`);
+  }
+  return box;
+}
+
+/** Each section as its kind (and group) with the labels of its rows. */
+function sectionsOf(model: ClassCardModel): [string, string[]][] {
+  return model.sections.map((section: CardSection) => [
+    section.group === undefined ? section.kind : `${section.kind}:${section.group}`,
+    section.rows.map((row) => `${'  '.repeat(row.depth)}${row.node.label}`),
+  ]);
+}
+
+function elkEdge(input: LayoutInput, edgeId: string): ElkExtendedEdge | undefined {
+  return input.graph.edges?.find((candidate) => candidate.id === edgeId);
+}
+
+/** Every id of an ELK graph: nodes, ports and edges at every level. */
+function elkIds(graph: ElkNode): string[] {
+  const ids: string[] = [];
+  const visit = (current: ElkNode): void => {
+    ids.push(current.id);
+    ids.push(...(current.ports ?? []).map((port) => port.id));
+    ids.push(...(current.edges ?? []).map((candidate) => candidate.id));
+    for (const child of current.children ?? []) {
+      visit(child);
+    }
+  };
+  visit(graph);
+  return ids;
+}
+
+const UNRESOLVED =
+  'unresolved:py:retrying_client.RetryingClient.call_by_name/getattr(self, name)()';
+
+describe('class anatomy', () => {
+  it('builds a card per class with its members in sections', () => {
+    const input = build(anatomyDocument());
+    expect(input.boxes.map((box) => [box.type, box.id])).toEqual([
+      ['classCard', id('BaseClient')],
+      ['classCard', id('RetryingClient')],
+      ['function', UNRESOLVED],
+    ]);
+    const retrying = card(input, id('RetryingClient'));
+    expect(retrying.bases).toEqual(['BaseClient']);
+    expect(retrying.decorators).toEqual([]);
+    expect(sectionsOf(retrying)).toEqual([
+      ['classAttributes', ['max_retries']],
+      ['instanceAttributes', ['_timeout', '_cache']],
+      ['inherited', ['session']],
+      ['properties', ['timeout']],
+      ['methods:public', ['get', 'call_by_name']],
+      ['methods:private', ['_request_with_retry', '_send', '_log_retry']],
+      ['methods:dunder', ['__init__']],
+    ]);
+    const inherited = retrying.sections[2]?.rows[0];
+    expect(inherited?.node.id).toBe(id('BaseClient.session'));
+    expect(inherited?.inheritedFrom).toBe(id('BaseClient'));
+    // Title 28 and bases 20, seven section titles, eleven rows and the bottom padding.
+    expect(retrying.height).toBe(28 + 20 + 7 * 20 + 11 * ROW_HEIGHT + 8);
+    expect(sectionsOf(card(input, id('BaseClient')))).toEqual([
+      ['instanceAttributes', ['session']],
+      ['methods:dunder', ['__init__']],
+    ]);
+  });
+
+  it('gives every row one fixed port per side, and the handles the same ids (P1-059)', async () => {
+    const input = build(anatomyDocument());
+    const ids = elkIds(input.graph);
+    expect(new Set(ids).size).toBe(ids.length);
+    const flow = toReactFlow(input, await layOut(input));
+    for (const model of input.boxes.filter((box) => box.type === 'classCard')) {
+      const elkCard = input.graph.children?.find((child) => child.id === model.id);
+      expect(elkCard?.layoutOptions).toEqual({ 'elk.portConstraints': 'FIXED_POS' });
+      const rows = model.sections.flatMap((section) => section.rows);
+      const ports = elkCard?.ports ?? [];
+      expect(ports).toHaveLength(2 * rows.length);
+      for (const row of rows) {
+        const west = ports.find((port) => port.id === row.ports.west);
+        const east = ports.find((port) => port.id === row.ports.east);
+        expect(west).toMatchObject({ x: -1, y: row.y + ROW_HEIGHT / 2, width: 1, height: 1 });
+        expect(west?.layoutOptions?.['elk.port.side']).toBe('WEST');
+        expect(east).toMatchObject({ x: model.width, y: row.y + ROW_HEIGHT / 2 });
+        expect(east?.layoutOptions?.['elk.port.side']).toBe('EAST');
+      }
+      const shown = flow.nodes.find((candidate) => candidate.id === model.id);
+      expect(shown?.type).toBe('classCard');
+      const portIds = ports.map((port) => port.id).sort();
+      for (const type of ['source', 'target'] as const) {
+        const handles = (shown?.handles ?? []).filter((handle) => handle.type === type);
+        // The card's own handle (no id) comes first: edges that name no handle end there.
+        expect(handles[0]?.id).toBeNull();
+        expect(
+          handles
+            .slice(1)
+            .map((handle) => handle.id)
+            .sort(),
+        ).toEqual(portIds);
+      }
+    }
+    // Every edge that docks at a row names that row's port as its handle.
+    for (const shown of flow.edges) {
+      const ports = elkEdge(input, shown.id);
+      if (ports !== undefined) {
+        expect([shown.sourceHandle ?? shown.source, shown.targetHandle ?? shown.target]).toEqual([
+          ports.sources[0],
+          ports.targets[0],
+        ]);
+      }
+    }
+  });
+
+  it('docks attribute accesses west, calls and overrides east and inheritance at the card', () => {
+    const input = build(anatomyDocument());
+    const port = (side: 'w' | 'e', name: string): string => `#${side}:${id(name)}`;
+    const ends = (edgeId: string) => {
+      const found = elkEdge(input, edgeId);
+      return [found?.sources, found?.targets];
+    };
+    const get = id('RetryingClient.get');
+    expect(ends(`e:reads:${get}->${id('RetryingClient._cache')}`)).toEqual([
+      [port('w', 'RetryingClient.get')],
+      [port('w', 'RetryingClient._cache')],
+    ]);
+    expect(ends(`e:mutates:${get}->${id('RetryingClient._cache')}`)).toEqual([
+      [port('w', 'RetryingClient.get')],
+      [port('w', 'RetryingClient._cache')],
+    ]);
+    expect(ends(`e:calls:${get}->${id('RetryingClient._request_with_retry')}`)).toEqual([
+      [port('e', 'RetryingClient.get')],
+      [port('e', 'RetryingClient._request_with_retry')],
+    ]);
+    const init = id('RetryingClient.__init__');
+    expect(ends(`e:overrides:${init}->${id('BaseClient.__init__')}`)).toEqual([
+      [port('e', 'RetryingClient.__init__')],
+      [port('e', 'BaseClient.__init__')],
+    ]);
+    // The base's own row of session takes the access, not the inherited row.
+    expect(ends(`e:reads:${id('RetryingClient._send')}->${id('BaseClient.session')}`)).toEqual([
+      [port('w', 'RetryingClient._send')],
+      [port('w', 'BaseClient.session')],
+    ]);
+    expect(ends(`e:inherits:${id('RetryingClient')}->${id('BaseClient')}`)).toEqual([
+      [id('RetryingClient')],
+      [id('BaseClient')],
+    ]);
+    expect(ends(`e:calls:${id('RetryingClient.call_by_name')}->${UNRESOLVED}`)).toEqual([
+      [port('e', 'RetryingClient.call_by_name')],
+      [UNRESOLVED],
+    ]);
+    const model = input.edges.find(
+      (candidate) => candidate.id.startsWith('e:reads:') && candidate.edge.source === get,
+    );
+    expect(model).toMatchObject({ source: id('RetryingClient'), target: id('RetryingClient') });
+  });
+
+  it('collapses a card into its header and a summary row', () => {
+    const input = build(anatomyDocument(), {
+      collapsed: { [id('RetryingClient')]: true },
+      anchor: id('BaseClient'),
+    });
+    const retrying = card(input, id('RetryingClient'));
+    // Its 10 members and the inherited session.
+    expect(retrying.collapsed).toBe(11);
+    expect(retrying.sections).toEqual([]);
+    expect(retrying.height).toBe(28 + 20 + ROW_HEIGHT + 8);
+    const elkCard = input.graph.children?.find((child) => child.id === id('RetryingClient'));
+    expect(elkCard?.ports).toBeUndefined();
+    // Edges of hidden members end at the card, merged per kind.
+    const overrides = input.graph.edges?.find((candidate) =>
+      candidate.id.startsWith('#overrides:'),
+    );
+    expect([overrides?.sources, overrides?.targets]).toEqual([
+      [id('RetryingClient')],
+      [`#e:${id('BaseClient.__init__')}`],
+    ]);
+    expect(input.edges.some((candidate) => candidate.rowLoop)).toBe(false);
+  });
+
+  it('nests functions under their method and gives nested classes a card', () => {
+    const input = build(anatomyCasesDocument());
+    const cases = (name: string): string => `py:anatomy_cases.${name}`;
+    expect(sectionsOf(card(input, cases('Outer')))).toEqual([
+      ['instanceAttributes', ['count']],
+      ['methods:public', ['run', '  helper']],
+      ['methods:dunder', ['__init__']],
+    ]);
+    expect(sectionsOf(card(input, cases('Outer.Inner')))).toEqual([['methods:public', ['ping']]]);
+    // Inherited along the MRO: the first class that defines a name wins, own names shadow.
+    expect(sectionsOf(card(input, cases('Fetcher')))[0]).toEqual(['inherited', ['name', 'ready']]);
+    expect(card(input, cases('Fetcher')).sections[0]?.rows[0]?.inheritedFrom).toBe(
+      'py:anatomy_bases.Plugin',
+    );
+    expect(card(input, 'py:anatomy_bases.Plugin').context).toBe(true);
+    expect(sectionsOf(card(input, cases('Diamond')))).toEqual([['inherited', ['hello']]]);
+    expect(card(input, cases('Diamond')).sections[0]?.rows[0]?.inheritedFrom).toBe(cases('Left'));
+    expect(sectionsOf(card(input, cases('Square')))[1]).toEqual([
+      'inherited',
+      ['sides', 'unit', 'create', 'build', 'describe'],
+    ]);
+    expect(sectionsOf(card(input, cases('Shape')))).toEqual([
+      ['classAttributes', ['sides']],
+      ['methods:public', ['describe']],
+      ['methods:static', ['unit']],
+      ['methods:class', ['create', 'build']],
+      ['methods:abstract', ['area']],
+    ]);
+    const ids = elkIds(input.graph);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('leaves out hidden members, also from the inherited rows', () => {
+    const input = build(anatomyDocument(), { filters: { ...DEFAULT_FILTERS, showPrivate: false } });
+    expect(sectionsOf(card(input, id('RetryingClient')))).toEqual([
+      ['classAttributes', ['max_retries']],
+      ['inherited', ['session']],
+      ['properties', ['timeout']],
+      ['methods:public', ['get', 'call_by_name']],
+      ['methods:dunder', ['__init__']],
+    ]);
+  });
+
+  it('keeps the loop of a recursive method out of ELK', async () => {
+    const document = anatomyDocument();
+    const get = id('RetryingClient.get');
+    document.edges.push(edge('calls', get, get));
+    const input = build(document);
+    const loop = input.edges.find((candidate) => candidate.id === `e:calls:${get}->${get}`);
+    expect(loop).toMatchObject({
+      rowLoop: true,
+      sourceHandle: `#e:${get}`,
+      targetHandle: `#e:${get}`,
+    });
+    expect(elkEdge(input, loop?.id ?? '')).toBeUndefined();
+    const flow = toReactFlow(input, await layOut(input));
+    expect(flow.edges.find((candidate) => candidate.id === loop?.id)?.data?.points).toEqual([]);
+  });
+
+  it('builds the same input for the same document and state', () => {
+    const first = build(anatomyDocument());
+    const second = build(anatomyDocument());
+    expect(JSON.stringify(second.graph)).toBe(JSON.stringify(first.graph));
+    expect(layoutCacheKey(second.graph)).toBe(layoutCacheKey(first.graph));
+    expect(first.graph.id).toBe(ROOT_ID);
+  });
+
+  it('lays out the fixture (ELK snapshot)', async () => {
+    expect(await layOut(build(anatomyDocument()))).toMatchSnapshot();
+  });
+});
+
+describe('call graph', () => {
+  function callDocument(): GraphDocument {
+    return documentOf(
+      [
+        node('py:m.C', 'class'),
+        node('py:m.C.get', 'method', { parent: 'py:m.C' }),
+        node('py:m.C.send', 'method', { parent: 'py:m.C' }),
+        node('py:m.main', 'function'),
+        node('py:json', 'external', { label: 'json', props: { group: 'stdlib', package: 'json' } }),
+      ],
+      [
+        edge('calls', 'py:m.main', 'py:m.C.get'),
+        edge('calls', 'py:m.C.get', 'py:m.C.send'),
+        edge('calls', 'py:m.C.send', 'py:json'),
+        edge('calls', 'py:m.main', 'py:m.main'),
+      ],
+    );
+  }
+
+  it('draws every node as a box and every edge at node level', () => {
+    const input = build(callDocument());
+    expect(input.boxes.map((box) => [box.type, box.id, box.height])).toEqual([
+      ['function', 'py:m.C', BOX_HEIGHT],
+      ['function', 'py:m.C.get', BOX_HEIGHT],
+      ['function', 'py:m.C.send', BOX_HEIGHT],
+      ['function', 'py:m.main', BOX_HEIGHT],
+      ['function', 'py:json', BOX_HEIGHT],
+    ]);
+    expect(input.graph.layoutOptions?.['elk.direction']).toBe('RIGHT');
+    // A recursive call is a node-level loop, which ELK routes around the box.
+    expect(elkEdge(input, 'e:calls:py:m.main->py:m.main')).toEqual({
+      id: 'e:calls:py:m.main->py:m.main',
+      sources: ['py:m.main'],
+      targets: ['py:m.main'],
+    });
+    expect(input.edges.every((candidate) => !candidate.rowLoop)).toBe(true);
+  });
+
+  it('draws a collapsed group as a summary box', () => {
+    const input = build(callDocument(), { collapsed: { 'py:m.C': true }, anchor: 'py:m.main' });
+    expect(input.boxes[0]).toMatchObject({ type: 'summary', id: 'py:m.C', hidden: 2 });
+    expect(input.graph.edges?.map((candidate) => [candidate.sources, candidate.targets])).toEqual([
+      [['py:m.main'], ['py:m.C']],
+      [['py:m.C'], ['py:json']],
+      [['py:m.main'], ['py:m.main']],
+    ]);
+  });
+
+  it('switches to the fast variant above 100 boxes', () => {
+    const many = Array.from({ length: 101 }, (_, index) =>
+      node(`py:m.f${String(index)}`, 'function'),
+    );
+    expect(build(documentOf(many), { maxNodes: 1000 }).graph.layoutOptions).toMatchObject(
+      FAST_VARIANT_OPTIONS,
+    );
+  });
+
+  it('lays out a call graph (ELK snapshot)', async () => {
+    expect(await layOut(build(callDocument()))).toMatchSnapshot();
+  });
+});
+
+describe('control flow', () => {
+  const at = (path: string): string => `${id('RetryingClient._request_with_retry')}@${path}`;
+
+  it('gives each kind its shape and makes every return and raise a terminal', () => {
+    const input = build(controlFlowDocument());
+    expect(
+      input.boxes.map((box) => (box.type === 'flow' ? [box.node.label, box.shape] : [])),
+    ).toEqual([
+      ['def _request_with_retry(self, url)', 'terminal'],
+      ['for attempt in range(self.max_retries)', 'loop'],
+      ['try', 'block'],
+      ['return self._send(url)', 'terminal'],
+      ['except TimeoutError', 'handler'],
+      ['self._log_retry(attempt)', 'block'],
+      ['raise RuntimeError("retries exhausted")', 'terminal'],
+    ]);
+    // Neither the shared exit nor the exceptional one is drawn: only returns and raises reach them.
+    const targets = (input.graph.edges ?? []).flatMap((candidate) => candidate.targets);
+    expect(targets).not.toContain(at('exit'));
+    expect(targets).not.toContain(at('exception'));
+    expect(input.graph.layoutOptions).toMatchObject({
+      'elk.direction': 'DOWN',
+      'elk.layered.cycleBreaking.strategy': 'DEPTH_FIRST',
+      'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
+    });
+  });
+
+  it('keeps an exit that a block falls through to', () => {
+    const document = controlFlowDocument();
+    document.edges.push(edge('flow', at('body/0/body/0/handler0/0'), at('exit')));
+    const input = build(document);
+    expect(input.boxes.map((box) => box.id)).toContain(at('exit'));
+    expect(input.boxes.map((box) => box.id)).not.toContain(at('exception'));
+  });
+
+  it('labels branches and reverses back edges for ELK and back again for the view', async () => {
+    const input = build(controlFlowDocument());
+    const handler = input.edges.find(
+      (candidate) => candidate.edge.target === at('body/0/body/0/handler0'),
+    );
+    expect(handler).toMatchObject({ branch: 'exception', text: 'TimeoutError', exceptional: true });
+    const back = input.edges.find(
+      (candidate) => candidate.edge.source === at('body/0/body/0/handler0/0'),
+    );
+    expect(back).toMatchObject({ branch: 'back', reversed: true });
+    expect([
+      elkEdge(input, back?.id ?? '')?.sources,
+      elkEdge(input, back?.id ?? '')?.targets,
+    ]).toEqual([[at('body/0')], [at('body/0/body/0/handler0/0')]]);
+    const laidOut = await layOut(input);
+    const flow = toReactFlow(input, laidOut);
+    const shown = flow.edges.find((candidate) => candidate.id === back?.id);
+    const box = (nodeId: string) => flow.nodes.find((candidate) => candidate.id === nodeId);
+    const onBorder = (point: { x: number; y: number } | undefined, shownNode?: GraphNode) =>
+      point !== undefined &&
+      shownNode !== undefined &&
+      point.x >= shownNode.position.x &&
+      point.x <= shownNode.position.x + (shownNode.width ?? 0) &&
+      point.y >= shownNode.position.y - 1 &&
+      point.y <= shownNode.position.y + (shownNode.height ?? 0) + 1;
+    // The route starts at the block that loops back and ends at the loop header.
+    expect(onBorder(shown?.data?.points[0], box(at('body/0/body/0/handler0/0')))).toBe(true);
+    expect(onBorder(shown?.data?.points.at(-1), box(at('body/0')))).toBe(true);
+    expect(shown?.data?.label).toBe('back to the loop');
+  });
+
+  it('lays out the control flow (ELK snapshot)', async () => {
+    expect(await layOut(build(controlFlowDocument()))).toMatchSnapshot();
+  });
+});
+
+describe('module graph', () => {
+  function moduleDocument(extra: Node[] = []): GraphDocument {
+    return documentOf(
+      [
+        node('py:shop', 'package'),
+        node('py:shop.orders', 'module', { parent: 'py:shop' }),
+        node('py:shop.billing', 'module', { parent: 'py:shop' }),
+        node('py:app', 'module'),
+        node('py:json', 'external', {
+          label: 'json',
+          props: { group: 'stdlib', package: 'json', names: ['json', 'json.dumps'] },
+        }),
+        ...extra,
+      ],
+      [
+        edge('imports', 'py:app', 'py:shop.orders'),
+        edge('imports', 'py:shop.orders', 'py:shop.billing'),
+        edge('imports', 'py:shop.billing', 'py:json'),
+      ],
+      'moduleGraph',
+    );
+  }
+
+  it('is flat by default', () => {
+    const input = build(moduleDocument());
+    expect(input.graph.children?.map((child) => child.id)).toEqual([
+      'py:shop',
+      'py:shop.orders',
+      'py:shop.billing',
+      'py:app',
+      'py:json',
+    ]);
+    expect(input.graph.layoutOptions?.['elk.hierarchyHandling']).toBeUndefined();
+    expect(input.boxes.every((box) => box.parent === undefined)).toBe(true);
+  });
+
+  it('lists the names of an external package the user expands', () => {
+    const collapsed = build(moduleDocument()).boxes.find((box) => box.id === 'py:json');
+    expect(collapsed).toMatchObject({ type: 'module', height: BOX_HEIGHT });
+    expect(collapsed).not.toHaveProperty('names');
+    const expanded = build(moduleDocument(), { collapsed: { 'py:json': false } }).boxes.find(
+      (box) => box.id === 'py:json',
+    );
+    expect(expanded).toMatchObject({ names: ['json', 'json.dumps'], height: BOX_HEIGHT + 2 * 20 });
+    const names = Array.from(
+      { length: MAX_EXTERNAL_NAMES + 5 },
+      (_, index) => `os.n${String(index)}`,
+    );
+    const many = build(
+      moduleDocument([
+        node('py:os', 'external', {
+          label: 'os',
+          props: { group: 'stdlib', package: 'os', names },
+        }),
+      ]),
+      { collapsed: { 'py:os': false } },
+    ).boxes.find((box) => box.id === 'py:os');
+    expect(many).toMatchObject({
+      moreNames: 5,
+      height: BOX_HEIGHT + (MAX_EXTERNAL_NAMES + 1) * 20,
+    });
+  });
+
+  it('nests package boxes on request up to MAX_NESTED_BOXES boxes', async () => {
+    const input = build(moduleDocument(), {}, { nested: true });
+    expect(input.graph.layoutOptions).toMatchObject(NESTED_LAYOUT_OPTIONS);
+    const shop = input.graph.children?.find((child) => child.id === 'py:shop');
+    expect(shop?.children?.map((child) => child.id)).toEqual(['py:shop.orders', 'py:shop.billing']);
+    expect(input.boxes.find((box) => box.id === 'py:shop')).toMatchObject({ container: true });
+    expect(input.boxes.find((box) => box.id === 'py:shop.orders')).toMatchObject({
+      parent: 'py:shop',
+    });
+
+    const laidOut = await layOut(input);
+    expect(laidOut).toMatchSnapshot();
+    const flow = toReactFlow(input, laidOut);
+    // Parents come first, and children sit inside them at relative positions.
+    const order = flow.nodes.map((shown) => shown.id);
+    expect(order.indexOf('py:shop')).toBeLessThan(order.indexOf('py:shop.orders'));
+    const orders = flow.nodes.find((shown) => shown.id === 'py:shop.orders');
+    const parent = flow.nodes.find((shown) => shown.id === 'py:shop');
+    expect(orders?.parentId).toBe('py:shop');
+    const absolute = laidOut.children
+      ?.find((child) => child.id === 'py:shop')
+      ?.children?.find((child) => child.id === 'py:shop.orders');
+    expect({
+      x: (orders?.position.x ?? 0) + (parent?.position.x ?? 0),
+      y: (orders?.position.y ?? 0) + (parent?.position.y ?? 0),
+    }).toEqual({ x: absolute?.x, y: absolute?.y });
+    expect(orders?.position.x).toBeGreaterThan(0);
+    expect((orders?.position.x ?? 0) + (orders?.width ?? 0)).toBeLessThan(parent?.width ?? 0);
+  });
+
+  it('stays flat above MAX_NESTED_BOXES boxes', () => {
+    const modules = Array.from({ length: MAX_NESTED_BOXES }, (_, index) =>
+      node(`py:shop.m${String(index)}`, 'module', { parent: 'py:shop' }),
+    );
+    const input = build(moduleDocument(modules), { maxNodes: 1000 }, { nested: true });
+    expect(input.graph.layoutOptions?.['elk.hierarchyHandling']).toBeUndefined();
+    expect(input.boxes.every((box: BoxModel) => box.parent === undefined)).toBe(true);
+  });
+});

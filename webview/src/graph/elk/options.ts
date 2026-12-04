@@ -1,7 +1,7 @@
 // ELK layered options for Hearback's graphs (ADR 018, D12): one base, additions per view, and a
 // fast variant that applies when an estimate of the layout cost is high. The view builders
-// (buildGeneric.ts until the view builders exist) put the result on the root of the ELK graph, so
-// every option here must be one that ELK reads from a parent (options.test.ts checks that).
+// (build*.ts) put the result on the root of the ELK graph, so every option here must be one that
+// ELK reads from a parent (options.test.ts checks that).
 import type { ElkNode, LayoutOptions } from 'elkjs/lib/elk-api';
 import type { ViewKind } from '../../../../src/shared/generated/graph';
 

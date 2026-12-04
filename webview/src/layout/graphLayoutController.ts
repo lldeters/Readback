@@ -1,27 +1,70 @@
-// Turns the documents the host sends into laid-out graphs: builds the ELK graph, takes the layout
-// from the view-state cache or from the worker, and reports every finished layout to the host
-// (layoutDone). React reads the current state through subscribe() and getSnapshot().
+// Turns the documents the host sends into laid-out graphs: derives the shown graph from the
+// document, the settings and the view state (derive.ts), builds the ELK input of its view
+// (elk/buildLayoutInput.ts), takes the layout from the view-state cache or from the worker, and
+// reports every finished layout to the host (layoutDone). React reads the current state through
+// subscribe() and getSnapshot().
 import type { ElkNode } from 'elkjs/lib/elk-api';
 import type { GraphDocument } from '../../../src/shared/generated/graph';
 import type {
   LayoutDoneMessage,
   SetGraphMessage,
+  WebviewSettings,
   WebviewToHostMessage,
 } from '../../../src/shared/webviewProtocol';
-import { buildGeneric } from '../graph/elk/buildGeneric';
-import { layoutCacheKey, targetKey, type ViewStateStore } from '../state/viewState';
+import { deriveGraph, type DerivedGraph } from '../graph/derive';
+import { buildLayoutInput } from '../graph/elk/buildLayoutInput';
+import type { LayoutInput } from '../graph/elk/layoutModel';
+import { estimateTextWidth, type MeasureText } from '../graph/measure';
+import {
+  hopsOf,
+  layoutCacheKey,
+  targetKey,
+  type ViewState,
+  type ViewStateStore,
+} from '../state/viewState';
 import { describeError, truncate } from '../text';
 import type { LayoutClient } from './layoutClient';
 
+/** What the graph of a document depends on besides the document. */
+export interface BuildContext {
+  readonly document: GraphDocument;
+  /** The node the panel target names (ViewTarget.nodeId), else undefined. */
+  readonly anchor: string | undefined;
+  readonly settings: WebviewSettings;
+  readonly state: ViewState;
+}
+
+/** The derived graph and its ELK input. */
+export interface BuiltGraph {
+  readonly derived: DerivedGraph;
+  readonly input: LayoutInput;
+}
+
+/** The default builder: deriveGraph() with the view state, then the view's ELK builder. */
+export function buildGraph(context: BuildContext, measure: MeasureText): BuiltGraph {
+  const { document, anchor, settings, state } = context;
+  const derived = deriveGraph({
+    document,
+    filters: state.filters,
+    hops: hopsOf(state, settings),
+    focus: state.focus,
+    collapsed: state.collapsed,
+    maxNodes: settings.maxNodes,
+    anchor,
+  });
+  return { derived, input: buildLayoutInput(derived, measure) };
+}
+
 export type GraphLayoutSnapshot =
   | { readonly status: 'empty' }
-  | { readonly status: 'pending'; readonly document: GraphDocument }
-  | {
+  | ({ readonly status: 'pending'; readonly document: GraphDocument } & BuiltGraph)
+  | ({
       readonly status: 'done';
       readonly document: GraphDocument;
+      /** The laid-out ELK graph, without $H and layout options (toReactFlow() reads it). */
       readonly graph: ElkNode;
       readonly cached: boolean;
-    }
+    } & BuiltGraph)
   | {
       readonly status: 'failed';
       readonly document: GraphDocument;
@@ -31,7 +74,7 @@ export type GraphLayoutSnapshot =
 
 export interface GraphLayoutControllerOptions {
   readonly client: Pick<LayoutClient, 'layout' | 'prewarm'>;
-  readonly store: Pick<ViewStateStore, 'select' | 'layout' | 'putLayout'>;
+  readonly store: Pick<ViewStateStore, 'select' | 'layout' | 'putLayout' | 'state' | 'update'>;
   /** Posts a message to the host. */
   readonly report: (message: WebviewToHostMessage) => void;
   readonly now: () => number;
@@ -42,8 +85,10 @@ export interface GraphLayoutControllerOptions {
    * or undefined where they cannot be observed.
    */
   readonly longTasksSince: (since: number) => number[] | undefined;
-  /** Builds the ELK graph of a document; the view builders replace buildGeneric. */
-  readonly build?: (document: GraphDocument) => ElkNode;
+  /** Text widths for the box sizes; the page measures with a canvas (createCanvasMeasure). */
+  readonly measure?: MeasureText;
+  /** Builds the shown graph and its ELK input; buildGraph() unless a test replaces it. */
+  readonly build?: (context: BuildContext) => BuiltGraph;
 }
 
 const EMPTY: GraphLayoutSnapshot = Object.freeze({ status: 'empty' });
@@ -71,10 +116,13 @@ export class GraphLayoutController {
   private sequence = 0;
   private shownFirst = false;
   private disposed = false;
-  private readonly build: (document: GraphDocument) => ElkNode;
+  /** The latest setGraph message with a document, which refresh() lays out again. */
+  private message: (SetGraphMessage & { readonly document: GraphDocument }) | undefined;
+  private readonly build: (context: BuildContext) => BuiltGraph;
 
   constructor(private readonly options: GraphLayoutControllerOptions) {
-    this.build = options.build ?? ((document) => buildGeneric(document));
+    const measure = options.measure ?? estimateTextWidth;
+    this.build = options.build ?? ((context) => buildGraph(context, measure));
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -94,38 +142,85 @@ export class GraphLayoutController {
     if (this.disposed) {
       return;
     }
-    const sequence = ++this.sequence;
     const { document, target } = message;
     if (document === null) {
+      ++this.sequence;
+      this.message = undefined;
       this.set(EMPTY);
       return;
     }
+    this.message = { ...message, document };
     if (target !== null) {
       this.options.store.select(document.view, targetKey(target.root, target.nodeId));
     }
-    let graph: ElkNode;
+    this.layOut(receivedAt);
+  }
+
+  /**
+   * Lays the shown document out again with the current view state, after a change of filters,
+   * hops, focus or collapse choices (store.update()).
+   */
+  refresh(receivedAt: number = this.options.now()): void {
+    if (!this.disposed && this.message !== undefined) {
+      this.layOut(receivedAt);
+    }
+  }
+
+  /**
+   * Changes the view state (filters, hops, focus, collapse choices) and lays the shown document out
+   * again with it.
+   */
+  updateViewState(change: Partial<ViewState>, receivedAt: number = this.options.now()): void {
+    if (this.disposed) {
+      return;
+    }
+    this.options.store.update(change);
+    this.refresh(receivedAt);
+  }
+
+  /** Applies new settings (maxNodes, defaultHops) to the shown document. */
+  updateSettings(settings: WebviewSettings, receivedAt: number = this.options.now()): void {
+    if (!this.disposed && this.message !== undefined) {
+      this.message = { ...this.message, settings };
+      this.layOut(receivedAt);
+    }
+  }
+
+  private layOut(receivedAt: number): void {
+    const message = this.message;
+    if (message === undefined) {
+      return;
+    }
+    const sequence = ++this.sequence;
+    const { document } = message;
+    let built: BuiltGraph;
     try {
-      graph = this.build(document);
+      built = this.build({
+        document,
+        anchor: message.target?.nodeId,
+        settings: message.settings,
+        state: this.options.store.state,
+      });
     } catch (error) {
       this.failed(document, `Building the layout input failed: ${describeError(error)}`);
       return;
     }
-    const key = layoutCacheKey(graph);
+    const key = layoutCacheKey(built.input.graph);
     const cached = this.options.store.layout(key);
     if (cached !== undefined) {
-      this.set({ status: 'done', document, graph: cached, cached: true });
+      this.set({ status: 'done', document, ...built, graph: cached, cached: true });
       this.reportDone(sequence, receivedAt, 0, true);
       return;
     }
-    this.set({ status: 'pending', document });
-    void this.options.client.layout(graph).then((outcome) => {
+    this.set({ status: 'pending', document, ...built });
+    void this.options.client.layout(built.input.graph).then((outcome) => {
       if (sequence !== this.sequence || this.disposed) {
         return;
       }
       switch (outcome.status) {
         case 'done':
           this.options.store.putLayout(key, outcome.graph);
-          this.set({ status: 'done', document, graph: outcome.graph, cached: false });
+          this.set({ status: 'done', document, ...built, graph: outcome.graph, cached: false });
           this.reportDone(sequence, receivedAt, outcome.layoutMs, false);
           return;
         case 'superseded':
