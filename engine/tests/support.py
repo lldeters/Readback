@@ -11,9 +11,10 @@ import json
 import os
 import queue
 import re
+import subprocess
 import sys
 import threading
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, Final, cast
 
@@ -320,13 +321,25 @@ class AnalysisSettings:
 
     workspace_trusted = True
     locale: str | None = None
-    storage_directory: str | None = None
+
+    def __init__(self, storage_directory: str | None = None) -> None:
+        self.storage_directory = storage_directory
 
 
-def analysis_job(method: str, token: CancelToken | None = None) -> Job:
-    """A Job for calling an analysis directly, without the engine around it."""
+def analysis_job(
+    method: str,
+    token: CancelToken | None = None,
+    *,
+    session: Session | None = None,
+    clock: Callable[[], float] | None = None,
+) -> Job:
+    """A Job for calling an analysis directly, without the engine around it; ``session`` keeps
+    state across jobs (the default is a new session without a storage directory), and
+    ``clock`` (seconds) stands in for time.perf_counter."""
     context = RequestContext(1, method, token or CancelToken())
-    return Job(context, Session(AnalysisSettings()))
+    if clock is None:
+        return Job(context, session or Session(AnalysisSettings()))
+    return Job(context, session or Session(AnalysisSettings()), clock=clock)
 
 
 # --- Processes --------------------------------------------------------------------------------
@@ -358,6 +371,20 @@ def isolated_python(code: str) -> list[str]:
     return [sys.executable, "-I", "-S", "-X", "utf8", "-c", code]
 
 
+def run_isolated(code: str, *args: str, timeout: float = 120) -> subprocess.CompletedProcess[str]:
+    """Run ``code`` with ``args`` like the engine runs (isolated_python()); it must succeed."""
+    result = subprocess.run(
+        [*isolated_python(code), *args],
+        capture_output=True,
+        check=False,
+        text=True,
+        env=sanitized_env(),
+        timeout=timeout,
+    )
+    assert result.returncode == 0, result.stderr
+    return result
+
+
 def assert_log_lines(stderr: str) -> list[str]:
     """Every stderr line is a log record or a continuation line; returns the records."""
     records: list[str] = []
@@ -367,6 +394,72 @@ def assert_log_lines(stderr: str) -> list[str]:
         assert LOG_RECORD.match(line), f"not a log line: {line!r}"
         records.append(line)
     return records
+
+
+# The engine in a fresh process, as run_engine.py starts it but fed from a file: argv is engine/,
+# engine/vendor/, the requests, the file for the responses, "sandbox" or "plain", and the names of
+# the top-level modules to report. Prints one JSON report on stdout.
+_SESSION_SCRIPT: Final = r"""
+import sys
+engine, vendor = sys.argv[1], sys.argv[2]
+sys.path[0:0] = [engine, vendor]
+from hearback_engine import sandbox
+installed = sandbox.install() if sys.argv[5] == "sandbox" else False
+finds = [0]
+def count(event, args):
+    if event == "pickle.find_class":
+        finds[0] += 1
+sys.addaudithook(count)
+import io, json
+from pathlib import Path
+from hearback_engine import logs
+logs.install(sys.stderr)
+from hearback_engine.server import Engine
+output = io.BytesIO()
+with open(sys.argv[3], "rb") as requests:
+    code = Engine(requests, output, sandboxed=installed, vendor_dir=Path(vendor)).serve()
+Path(sys.argv[4]).write_bytes(output.getvalue())
+names = set(sys.argv[6:])
+loaded = sorted(name for name in sys.modules if name.split(".")[0] in names)
+print(json.dumps({"code": code, "sandboxed": installed, "findClass": finds[0], "modules": loaded}))
+"""
+
+
+def engine_session(
+    messages: Sequence[JsonObject],
+    work: Path,
+    *,
+    sandboxed: bool,
+    modules: Sequence[str] = ("jedi", "parso", "sqlglot"),
+    timeout: float = 120,
+) -> tuple[JsonObject, dict[object, JsonObject], str]:
+    """Serve ``messages`` with the engine in a fresh isolated process, with the real sandbox when
+    ``sandboxed`` (audit hooks cannot be removed, so never in the test process). Returns the
+    process's report (code, sandboxed, findClass: the pickle.find_class events, modules: which of
+    the top-level ``modules`` it loaded), the responses by id, and its stderr."""
+    requests = work / "requests.bin"
+    responses = work / "responses.bin"
+    requests.write_bytes(b"".join(encode_frame(message) for message in messages))
+    result = subprocess.run(
+        [
+            *isolated_python(_SESSION_SCRIPT),
+            str(ENGINE_DIR),
+            str(VENDOR_DIR),
+            str(requests),
+            str(responses),
+            "sandbox" if sandboxed else "plain",
+            *modules,
+        ],
+        capture_output=True,
+        check=False,
+        text=True,
+        env=sanitized_env(),
+        timeout=timeout,
+    )
+    assert result.returncode == 0, result.stderr
+    report: JsonObject = json.loads(result.stdout)
+    answers = {frame.get("id"): frame for frame in split_frames(responses.read_bytes())}
+    return report, answers, result.stderr
 
 
 # --- In-process engine ------------------------------------------------------------------------

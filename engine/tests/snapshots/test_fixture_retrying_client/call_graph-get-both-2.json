@@ -1,0 +1,516 @@
+{
+  "diagnostics": [],
+  "edges": [
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 51,
+            "line": 20
+          },
+          "file": "<fixtures>/python/retrying_client.py",
+          "start": {
+            "character": 15,
+            "line": 20
+          }
+        }
+      ],
+      "id": "e:calls:py:retrying_client.RetryingClient.get->py:retrying_client.RetryingClient._request_with_retry",
+      "kind": "calls",
+      "source": "py:retrying_client.RetryingClient.get",
+      "target": "py:retrying_client.RetryingClient._request_with_retry"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 46,
+            "line": 27
+          },
+          "file": "<fixtures>/python/retrying_client.py",
+          "start": {
+            "character": 23,
+            "line": 27
+          }
+        }
+      ],
+      "id": "e:calls:py:retrying_client.RetryingClient._request_with_retry->py:retrying_client.RetryingClient._send",
+      "kind": "calls",
+      "source": "py:retrying_client.RetryingClient._request_with_retry",
+      "target": "py:retrying_client.RetryingClient._send"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 40,
+            "line": 29
+          },
+          "file": "<fixtures>/python/retrying_client.py",
+          "start": {
+            "character": 16,
+            "line": 29
+          }
+        }
+      ],
+      "id": "e:calls:py:retrying_client.RetryingClient._request_with_retry->py:retrying_client.RetryingClient._log_retry",
+      "kind": "calls",
+      "source": "py:retrying_client.RetryingClient._request_with_retry",
+      "target": "py:retrying_client.RetryingClient._log_retry"
+    },
+    {
+      "confidence": "inferred",
+      "evidence": [
+        {
+          "end": {
+            "character": 51,
+            "line": 20
+          },
+          "file": "<fixtures>/python/retrying_client.py",
+          "start": {
+            "character": 15,
+            "line": 20
+          }
+        }
+      ],
+      "id": "e:raises:py:retrying_client.RetryingClient.get->py:builtins.RuntimeError",
+      "kind": "raises",
+      "props": {
+        "via": [
+          "py:retrying_client.RetryingClient._request_with_retry"
+        ]
+      },
+      "source": "py:retrying_client.RetryingClient.get",
+      "target": "py:builtins.RuntimeError"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 47,
+            "line": 30
+          },
+          "file": "<fixtures>/python/retrying_client.py",
+          "start": {
+            "character": 8,
+            "line": 30
+          }
+        }
+      ],
+      "id": "e:raises:py:retrying_client.RetryingClient._request_with_retry->py:builtins.RuntimeError",
+      "kind": "raises",
+      "source": "py:retrying_client.RetryingClient._request_with_retry",
+      "target": "py:builtins.RuntimeError"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 31,
+            "line": 28
+          },
+          "file": "<fixtures>/python/retrying_client.py",
+          "start": {
+            "character": 19,
+            "line": 28
+          }
+        }
+      ],
+      "id": "e:catches:py:retrying_client.RetryingClient._request_with_retry->py:builtins.TimeoutError",
+      "kind": "catches",
+      "source": "py:retrying_client.RetryingClient._request_with_retry",
+      "target": "py:builtins.TimeoutError"
+    }
+  ],
+  "focus": "py:retrying_client.RetryingClient.get",
+  "meta": {
+    "durationMs": 0,
+    "engineVersion": "<engine>"
+  },
+  "nodes": [
+    {
+      "id": "py:retrying_client.RetryingClient.get",
+      "kind": "method",
+      "label": "RetryingClient.get",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "catches": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "public",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 2,
+          "lines": 6,
+          "nesting": 1,
+          "parameters": 1,
+          "sloc": 6
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          },
+          {
+            "annotation": "str",
+            "kind": "positionalOrKeyword",
+            "name": "url"
+          }
+        ],
+        "raises": [
+          {
+            "confidence": "inferred",
+            "evidence": [
+              {
+                "end": {
+                  "character": 51,
+                  "line": 20
+                },
+                "file": "<fixtures>/python/retrying_client.py",
+                "start": {
+                  "character": 15,
+                  "line": 20
+                }
+              }
+            ],
+            "target": "py:builtins.RuntimeError",
+            "type": "RuntimeError",
+            "via": [
+              "py:retrying_client.RetryingClient._request_with_retry"
+            ]
+          }
+        ],
+        "sideEffects": [],
+        "sideEffectsComplete": false,
+        "signature": "(self, url: str) -> bytes",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 22
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 4,
+          "line": 17
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 17
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 8,
+          "line": 17
+        }
+      }
+    },
+    {
+      "id": "py:retrying_client.RetryingClient._request_with_retry",
+      "kind": "method",
+      "label": "RetryingClient._request_with_retry",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [
+          "RuntimeError",
+          "range"
+        ],
+        "catches": [
+          {
+            "confidence": "certain",
+            "evidence": [
+              {
+                "end": {
+                  "character": 31,
+                  "line": 28
+                },
+                "file": "<fixtures>/python/retrying_client.py",
+                "start": {
+                  "character": 19,
+                  "line": 28
+                }
+              }
+            ],
+            "target": "py:builtins.TimeoutError",
+            "type": "TimeoutError"
+          }
+        ],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "private",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 3,
+          "lines": 7,
+          "nesting": 2,
+          "parameters": 2,
+          "sloc": 7
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          },
+          {
+            "annotation": "str",
+            "kind": "positionalOrKeyword",
+            "name": "method"
+          },
+          {
+            "annotation": "str",
+            "kind": "positionalOrKeyword",
+            "name": "url"
+          }
+        ],
+        "raises": [
+          {
+            "confidence": "certain",
+            "evidence": [
+              {
+                "end": {
+                  "character": 47,
+                  "line": 30
+                },
+                "file": "<fixtures>/python/retrying_client.py",
+                "start": {
+                  "character": 8,
+                  "line": 30
+                }
+              }
+            ],
+            "target": "py:builtins.RuntimeError",
+            "type": "RuntimeError"
+          }
+        ],
+        "sideEffects": [],
+        "sideEffectsComplete": false,
+        "signature": "(self, method: str, url: str) -> bytes",
+        "visibility": "private"
+      },
+      "range": {
+        "end": {
+          "character": 47,
+          "line": 30
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 4,
+          "line": 24
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 27,
+          "line": 24
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 8,
+          "line": 24
+        }
+      }
+    },
+    {
+      "id": "py:retrying_client.RetryingClient._send",
+      "kind": "method",
+      "label": "RetryingClient._send",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "catches": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "private",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 2,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          },
+          {
+            "annotation": "str",
+            "kind": "positionalOrKeyword",
+            "name": "method"
+          },
+          {
+            "annotation": "str",
+            "kind": "positionalOrKeyword",
+            "name": "url"
+          }
+        ],
+        "raises": [],
+        "sideEffects": [
+          {
+            "category": "network",
+            "confidence": "inferred",
+            "description": "Sends a request through the request() method of a client or session.",
+            "detail": "self.session.request",
+            "evidence": [
+              {
+                "end": {
+                  "character": 71,
+                  "line": 33
+                },
+                "file": "<fixtures>/python/retrying_client.py",
+                "start": {
+                  "character": 15,
+                  "line": 33
+                }
+              }
+            ],
+            "rule": "network.request-methods"
+          }
+        ],
+        "sideEffectsComplete": false,
+        "signature": "(self, method: str, url: str) -> bytes",
+        "visibility": "private"
+      },
+      "range": {
+        "end": {
+          "character": 71,
+          "line": 33
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 4,
+          "line": 32
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 32
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 8,
+          "line": 32
+        }
+      }
+    },
+    {
+      "id": "py:retrying_client.RetryingClient._log_retry",
+      "kind": "method",
+      "label": "RetryingClient._log_retry",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [
+          "print"
+        ],
+        "catches": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "private",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 1,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          },
+          {
+            "annotation": "int",
+            "kind": "positionalOrKeyword",
+            "name": "attempt"
+          }
+        ],
+        "raises": [],
+        "sideEffects": [
+          {
+            "category": "output",
+            "confidence": "certain",
+            "description": "Writes to standard output with print().",
+            "detail": "print",
+            "evidence": [
+              {
+                "end": {
+                  "character": 33,
+                  "line": 36
+                },
+                "file": "<fixtures>/python/retrying_client.py",
+                "start": {
+                  "character": 8,
+                  "line": 36
+                }
+              }
+            ],
+            "rule": "output.print"
+          }
+        ],
+        "sideEffectsComplete": true,
+        "signature": "(self, attempt: int) -> None",
+        "visibility": "private"
+      },
+      "range": {
+        "end": {
+          "character": 33,
+          "line": 36
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 4,
+          "line": 35
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 35
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 8,
+          "line": 35
+        }
+      }
+    },
+    {
+      "id": "py:builtins.RuntimeError",
+      "kind": "external",
+      "label": "RuntimeError",
+      "props": {
+        "group": "stdlib",
+        "package": "builtins",
+        "symbol": "builtins.RuntimeError"
+      }
+    },
+    {
+      "id": "py:builtins.TimeoutError",
+      "kind": "external",
+      "label": "TimeoutError",
+      "props": {
+        "group": "stdlib",
+        "package": "builtins",
+        "symbol": "builtins.TimeoutError"
+      }
+    }
+  ],
+  "schemaVersion": 2,
+  "view": "callGraph"
+}

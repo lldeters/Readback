@@ -19,7 +19,13 @@ import {
   workspaceFiles,
   type Comparison,
 } from './fileSet';
-import { analysisRequest, ClassAnatomyRequest, ControlFlowRequest } from './requests';
+import {
+  analysisRequest,
+  ClassAnatomyRequest,
+  ControlFlowRequest,
+  DiffCompareRequest,
+  ModuleGraphRequest,
+} from './requests';
 import { MAX_BATCH_FILES, WorkspaceIndexer } from './workspaceIndexer';
 
 const ajv = new Ajv2020({ allErrors: true, strict: true, allowUnionTypes: true });
@@ -267,6 +273,39 @@ describe('the host builds params that the protocol schema accepts', () => {
       client.dispose();
     });
 
+    it('sends python/moduleGraph params that the schema accepts', async () => {
+      const { client, sent } = await recordingClient();
+      const fileSet = selectPythonFiles(root, ['/ws/a.py', '/ws/shop/b.py'], {
+        platform: 'linux',
+      });
+      const outcome = await client.request({
+        type: ModuleGraphRequest,
+        key: { owner: 'panel', view: 'moduleGraph' },
+        priority: 'foreground',
+        userAction: true,
+        folder: root,
+        prepare: () =>
+          Promise.resolve(
+            workspaceFiles(
+              fileSet,
+              [{ file: '/ws/a.py', text: 'import shop.b\n' }],
+              undefined,
+              'linux',
+            ),
+          ),
+        params: (_settings, prepared) => ({
+          workspace: prepared.workspace,
+          scopes: ['/ws/shop'],
+          focusFile: '/ws/a.py',
+        }),
+      }).outcome;
+      expect(outcome.status).toBe('ok');
+      expect(sent.map(({ method }) => method)).toEqual(['python/moduleGraph']);
+      expectValid('ModuleGraphParams', sent[0]?.params);
+      expect(sent[0]?.params).toMatchObject({ options: { useJedi: true, maxNodes: 50 } });
+      client.dispose();
+    });
+
     it('sends ControlFlowParams for a position in a dirty document', async () => {
       const { client, sent } = await recordingClient();
       const outcome = await client.request({
@@ -286,6 +325,33 @@ describe('the host builds params that the protocol schema accepts', () => {
       expect(sent[0]?.method).toBe('python/controlFlow');
       expectValid('ControlFlowParams', sent[0]?.params);
       expect(sent[0]?.params).toMatchObject({ options: { maxNodes: 50 } });
+      client.dispose();
+    });
+
+    it('sends diff/compare params with a base of a renamed file that the schema accepts', async () => {
+      const { client, sent } = await recordingClient();
+      const outcome = await client.request({
+        type: DiffCompareRequest,
+        key: { owner: 'tree', view: 'outline' },
+        priority: 'background',
+        userAction: false,
+        folder: root,
+        params: () => ({
+          language: 'python' as const,
+          source: { file: '/ws/a.py', text: 'def f():\n    return 1\n' },
+          base: { revision, file: '/ws/old_a.py', text: 'def f():\n    return 0\n' },
+          workspace: { root },
+        }),
+      }).outcome;
+      expect(outcome.status).toBe('ok');
+      expect(sent.map(({ method }) => method)).toEqual(['diff/compare']);
+      expectValid('DiffCompareParams', sent[0]?.params);
+      // Without a base: the outline of a file deleted in the working tree.
+      expectValid('DiffCompareParams', {
+        language: 'python',
+        source: { file: '/ws/gone.py', text: null },
+        workspace: { root },
+      });
       client.dispose();
     });
   });

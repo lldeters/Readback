@@ -89,7 +89,9 @@ python -m pytest --cov --cov-report=term-missing
 ```
 
 `python -m pytest --snapshot-update` writes the JSON snapshots in `engine/tests/snapshots/` instead
-of comparing with them; review the diff before committing it.
+of comparing with them, and the three shared examples that are fixture results, unformatted;
+`npm run snapshots:update` runs it from the repository root and then formats `shared/examples/`
+with Prettier. Review the diff before committing it.
 
 `npm run test:integration` runs two labels: `integration` opens `test/fixtures/workspace`, and
 `changes` opens a temporary Git repository that `scripts/git-fixture.mjs` builds hermetically

@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import itertools
+import os
 import sys
 import textwrap
 from pathlib import Path
@@ -374,6 +375,97 @@ def test_lazy_imports() -> None:
     }
 
 
+def dynamic(text: str, name: str = "pkg.m") -> list[tuple[Any, ...]]:
+    """The dynamic imports of a module: line, flags, the name as written and the module."""
+    module = module_of(text, name)
+    return [
+        (entry.call.lineno - 1, sorted(entry.flags), entry.written, entry.module)
+        for entry in module.imports.dynamic
+    ]
+
+
+def test_dynamic_imports() -> None:
+    """importlib.import_module() and __import__() with a constant name, as importlib resolves it;
+    any other name is computed (None)."""
+    assert dynamic(
+        "import importlib\n"
+        "from importlib import import_module as load\n"
+        "CSV = importlib.import_module('plugins.csv_export')\n"
+        "def f(name):\n"
+        "    import importlib as il\n"
+        "    il.import_module(f'plugins.{name}')\n"
+        "    return load('.sub', __package__)\n"
+        "lazy_loader = lambda: __import__('a.b')\n"
+        "if flag:\n"
+        "    __import__('q', globals(), locals(), [], 1)\n"
+        "importlib.import_module('..up', package='pkg.deep')\n"
+        "importlib.import_module('.z')\n"
+        "importlib.import_module('.z', package=None)\n"
+        "importlib.import_module('.z', package=anchor)\n"
+        "importlib.import_module(*args)\n"
+        "importlib.import_module(name='kw')\n"
+        "importlib.import_module('not a name')\n"
+        "__import__('x', level=level)\n"
+        "__import__('', level=2)\n"
+        "importlib.__import__('legacy')\n"
+    ) == [
+        (2, ["dynamic"], "plugins.csv_export", "plugins.csv_export"),
+        (5, ["deferred", "dynamic"], None, None),
+        (6, ["deferred", "dynamic"], ".sub", "pkg.sub"),
+        (7, ["deferred", "dynamic"], "a.b", "a.b"),
+        (9, ["conditional", "dynamic"], ".q", "pkg.q"),
+        (10, ["dynamic"], "..up", "pkg.up"),
+        (11, ["dynamic"], ".z", None),  # a relative name needs a package (TypeError)
+        (12, ["dynamic"], ".z", None),
+        (13, ["dynamic"], None, None),
+        (14, ["dynamic"], None, None),
+        (15, ["dynamic"], "kw", "kw"),
+        (16, ["dynamic"], "not a name", None),
+        (17, ["dynamic"], None, None),
+        (18, ["dynamic"], "..", None),  # beyond the top-level package
+        (19, ["dynamic"], "legacy", "legacy"),
+    ]
+
+
+def test_calls_that_are_no_dynamic_imports() -> None:
+    assert (
+        dynamic(
+            "from mylib import import_module\n"
+            "import_module('a')\n"
+            "importlib.import_module('b')\n"  # importlib is not imported
+            "def import_module(name):\n    pass\n"
+            "__import__()\n"  # no name: a TypeError, nothing imported
+            "__import__('')\n"  # an empty name: a ValueError
+            "loader.import_module('c')\n"
+        )
+        == []
+    )
+    # A module whose text names no importer is not walked at all.
+    assert dynamic("import importlib\nload = importlib.util.find_spec\nload('a')\n") == []
+
+
+def test_the_import_of_a_function_scope_names_the_importer() -> None:
+    assert dynamic(
+        "import_module = None\n"
+        "def f():\n"
+        "    from importlib import import_module\n"
+        "    return import_module('a')\n"
+        "class C:\n"
+        "    from importlib import import_module as load\n"
+        "    plugin = load('b')\n"
+        "    def g(self):\n"
+        "        return load('c')\n"  # the class scope is invisible to its methods
+    ) == [(3, ["deferred", "dynamic"], "a", "a"), (6, ["dynamic"], "b", "b")]
+
+
+def test_dynamic_imports_in_deep_expressions_need_no_recursion() -> None:
+    text = "import importlib\n"
+    text += "y = " + " + ".join(["importlib.import_module('m')"] * 3_000) + "\n"
+    found = dynamic(text)
+    assert len(found) == 3_000
+    assert found[0] == (1, ["dynamic"], "m", "m")
+
+
 @pytest.mark.parametrize(
     ("text", "names"),
     [
@@ -494,6 +586,56 @@ def test_modules_below_a_namespace_package_may_come_from_other_portions(tmp_path
         "module-not-found",
         {"module": "pkg.ns.gone"},
     )
+
+
+def test_where_an_import_leads(tmp_path: Path) -> None:
+    """ModuleMap.locate(), on which resolve_module() and the module graph build."""
+    write(tmp_path, "google/myapp/x.py", "pkg/__init__.py", "pkg/ns/y.py", "types/z.py", "app.py")
+    mapped = ModuleMap(SourceRoots(str(tmp_path)), files(tmp_path))
+    assert {
+        name: mapped.locate(name)
+        for name in (
+            "app",
+            "pkg",
+            "pkg.ns.y",
+            "pkg.ns",
+            "google",
+            "google.myapp",
+            "pkg.gone",
+            "pkg.ns.gone",
+            "google.protobuf",
+            "json",
+            "sys",
+            "types",
+            "types.z",
+            "requests",
+        )
+    } == {
+        "app": "module",
+        "pkg": "module",
+        "pkg.ns.y": "module",
+        "pkg.ns": "package",
+        "google": "package",
+        "google.myapp": "package",
+        "pkg.gone": "missing",
+        "pkg.ns.gone": "missing",
+        "google.protobuf": "portion",
+        "json": "external",
+        "sys": "external",
+        "types": "external",  # the standard library wins over a namespace directory
+        "types.z": "external",
+        "requests": "external",
+    }
+
+
+def test_path_keys_compare_like_the_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = modules.path_key(str(Path("/w", "shop")))
+    assert modules.path_key(str(Path("/w", "shop")) + os.sep) == folder
+    assert modules.path_key(str(Path("/w", "x", "..", "shop"))) == folder
+    # Linux compares case-sensitively; Windows and macOS fold the case.
+    assert (modules.path_key(str(Path("/W", "Shop"))) == folder) is modules._FOLD_CASE
+    monkeypatch.setattr(modules, "_FOLD_CASE", True)
+    assert modules.path_key(str(Path("/W", "Shop"))) == folder
 
 
 def test_an_absolute_import_inside_the_package() -> None:

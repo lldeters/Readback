@@ -23,8 +23,13 @@ exceptions (FunctionProps.sideEffects, sideEffectsComplete, raises and catches; 
 ADR 014) under the rules of options.sideEffectRules; a rules file that cannot be used adds a
 rules-file-invalid diagnostic and leaves the built-in rules in force.
 
-The analysis never imports Jedi, whatever options.useJedi says (P1-028). A comparison with a base
-version (params.base, workspace.bases) is the change detection's (WP10).
+The analysis never imports Jedi, whatever options.useJedi says (P1-028).
+
+With a base (params.base for the file, workspace.baseRevision and bases for the others), the
+anatomy of the base version is built the same way and compared with it (changes.Versions, ADR
+016): every node and edge gets its status, the members, attributes and edges that only the base
+has come back as ghosts, and each StateCell its change, a cell only the base fills as deleted
+with the base's access. A symbol that only the base has is focused as its ghost.
 """
 
 from __future__ import annotations
@@ -36,6 +41,7 @@ from typing import TYPE_CHECKING, Final
 
 from hearback_engine import graph
 from hearback_engine.python_analysis import facts, metrics
+from hearback_engine.python_analysis.changes import Versions
 from hearback_engine.python_analysis.facts import (
     INITIALIZERS,
     Assignment,
@@ -93,6 +99,7 @@ if TYPE_CHECKING:
         PropertyAccessor,
         PropertyProps,
         Range,
+        StateMatrix,
         Visibility,
     )
     from hearback_engine.protocol import ClassAnatomyParams
@@ -125,29 +132,132 @@ def analyze(params: ClassAnatomyParams, job: Job) -> GraphDocument:
         withheld=() if workspace is None else workspace.get("withheld", ()),
     )
     resolver = Resolver.of(files)
+    versions = Versions.of(
+        job, files, source=source, base=params.get("base"), workspace=workspace, resolver=resolver
+    )
     module = resolver.module_at(source["file"])
-    if module is None:  # deleted in the working tree
+    if module is None and versions is None:  # deleted in the working tree
         document = graph.empty_document("classAnatomy")
         document["meta"] = job.meta()
         return document
     options = params.get("options", {})
-    tag = (
-        None if resolver.modules.reachable(module.file) else relative_path(module.file, files.root)
-    )
-    anatomy = _Anatomy(resolver, module, job, rule_set(options.get("sideEffectRules")), tag)
-    document = anatomy.build()
+    rules = rule_set(options.get("sideEffectRules"))
+    anatomy = None
+    tag = None
+    if module is not None:  # None: deleted in the working tree
+        tag = _tag(resolver, module, files.root)
+        anatomy = _Anatomy(resolver, module, job, rules, tag)
+        anatomy.collect()
+    if versions is not None:
+        document = _compare(anatomy, versions, source["file"], job, rules)
+    else:
+        assert anatomy is not None  # noqa: S101 - returned above without a module
+        document = anatomy.document()
     _focus(document, module, params, tag)
-    document["meta"] = job.meta()
+    document["meta"] = job.meta(base_revision=None if versions is None else versions.revision)
     cap = graph.node_cap(options.get("maxNodes"), "classAnatomy")
-    removed = graph.truncate(
-        document,
-        cap,
-        keep=anatomy.group_of(document.get("focus")),
-        edge_limit=graph.EDGE_FACTOR * cap,
-    )
+    focus = document.get("focus")
+    keep = [] if focus is None else [focus]
+    if anatomy is not None and focus is not None and focus in anatomy.nodes:
+        keep = anatomy.group_of(focus)
+    removed = graph.truncate(document, cap, keep=keep, edge_limit=graph.EDGE_FACTOR * cap)
     if removed:
         _drop_ids(document, removed)
     return document
+
+
+def _tag(resolver: Resolver, module: Module, root: str | None) -> str | None:
+    """The suffix of the ids of the file's symbols: its path when imports cannot reach it."""
+    return None if resolver.modules.reachable(module.file) else relative_path(module.file, root)
+
+
+def _compare(
+    anatomy: _Anatomy | None, versions: Versions, path: str, job: Job, rules: RuleSet
+) -> GraphDocument:
+    """The working version's anatomy (None: the file is deleted) compared with the anatomy of
+    the file's base version (ADR 016)."""
+    base = None
+    old = versions.bases.get(path)
+    if old is None or old.text is not None:
+        resolver = versions.base_resolver
+        module = resolver.module_at(versions.base_path(path))
+        if module is not None:
+            base = _Anatomy(resolver, module, job, rules, _tag(resolver, module, versions.root))
+            base.collect()
+    if anatomy is not None and base is not None:
+        _exchange(anatomy, base, versions)
+    document = graph.empty_document("classAnatomy") if anatomy is None else anatomy.document()
+    base_document = None if base is None else base.document()
+    mapped = {} if base_document is None else versions.map_base_ids(base_document)
+    merged = versions.merge(document, base_document)
+    if base_document is not None:
+        _compare_matrices(merged, base_document, mapped)
+    # The files of the context cards.
+    files = set() if anatomy is None else {info.module.file for info in anatomy.classes.values()}
+    if base is not None:
+        files.update(versions.working_path(info.module.file) for info in base.classes.values())
+    merged["diagnostics"].extend([*versions.base_problems(path, files), *versions.partial()])
+    return merged
+
+
+def _exchange(working: _Anatomy, base: _Anatomy, versions: Versions) -> None:
+    """Each version's context cards also draw the attributes that the other version's cards
+    draw (_Anatomy.draw_attribute)."""
+    for info, name in base.context_attributes():
+        working.draw_attribute(versions.working_id(info.module.file, info.symbol.id), name)
+    for info, name in working.context_attributes():
+        base.draw_attribute(versions.base_id(info.module.file, info.symbol.id), name)
+
+
+def _compare_matrices(document: GraphDocument, base: GraphDocument, mapped: dict[str, str]) -> None:
+    """StateCell.change of every class: a cell of both versions is unchanged or modified (another
+    access), one only the working version has added, one only the base has comes back deleted
+    with the base's access, its row and column joined to the matrix."""
+    old_classes = {
+        mapped.get(node["id"], node["id"]): node
+        for node in base["nodes"]
+        if node["kind"] == "class"
+    }
+    present = {node["id"] for node in document["nodes"]}
+    for node in document["nodes"]:
+        if node["kind"] != "class" or "change" not in node:
+            continue
+        props: ClassProps = node.get("props", {})  # type: ignore[assignment]
+        matrix = props.get("matrix")
+        if matrix is None:
+            continue
+        if node["change"] == "deleted":  # a ghost, whose ids the merge mapped
+            for cell in matrix["cells"]:
+                cell["change"] = "deleted"
+            continue
+        old_node = old_classes.get(node["id"])
+        old_props: ClassProps = {} if old_node is None else old_node.get("props", {})  # type: ignore[assignment]
+        _compare_matrix(matrix, old_props.get("matrix"), mapped, present)
+
+
+def _compare_matrix(
+    matrix: StateMatrix, old: StateMatrix | None, mapped: dict[str, str], present: set[str]
+) -> None:
+    old_cells = {
+        (mapped.get(cell["row"], cell["row"]), mapped.get(cell["column"], cell["column"])): cell
+        for cell in ([] if old is None else old["cells"])
+    }
+    for cell in matrix["cells"]:
+        found = old_cells.pop((cell["row"], cell["column"]), None)
+        if found is None:
+            cell["change"] = "added"
+        else:
+            cell["change"] = "unchanged" if found["access"] == cell["access"] else "modified"
+    for (row, column), found in old_cells.items():
+        if row not in present or column not in present:
+            continue
+        if row not in matrix["rows"]:
+            matrix["rows"].append(row)
+        if column not in matrix["columns"]:
+            matrix["columns"].append(column)
+        matrix["cells"].append(
+            {"row": row, "column": column, "access": found["access"], "change": "deleted"}
+        )
 
 
 # --- Building the document ----------------------------------------------------------------------
@@ -229,6 +339,11 @@ class _Anatomy:
     # -- the document -----------------------------------------------------------------------
 
     def build(self) -> GraphDocument:
+        self.collect()
+        return self.document()
+
+    def collect(self) -> None:
+        """The cards, edges and diagnostics of the file's classes and their context cards."""
         module = self.module
         file_classes = [symbol for symbol in module.symbols if symbol.kind == "class"]
         for cls in self.job.each(file_classes):
@@ -248,6 +363,10 @@ class _Anatomy:
         for info in list(self.classes.values()):
             if not info.context:
                 self._finish(info)
+
+    def document(self) -> GraphDocument:
+        """The document of what collect() found."""
+        module = self.module
         document = graph.empty_document("classAnatomy")
         document["nodes"] = [*self._ordered_nodes()]
         document["edges"] = [_edge(draft) for draft in self.edges.values()]
@@ -258,6 +377,30 @@ class _Anatomy:
             *self.diagnostics,
         ]
         return document
+
+    def context_attributes(self) -> list[tuple[_Class, str]]:
+        """The attributes drawn on the context cards, with their cards."""
+        return [
+            (info, name)
+            for info in self.classes.values()
+            if info.context
+            for name in info.attributes
+        ]
+
+    def draw_attribute(self, class_id: str, name: str) -> None:
+        """Draw the attribute ``name`` on the context card ``class_id`` when the class assigns it
+        and the card lacks it. A context card draws only the attributes the file uses; the
+        comparison with a base draws on both versions' cards the attributes either draws, so
+        that an attribute compares with itself rather than counting as added or deleted when
+        only its use changed."""
+        info = self.classes.get(class_id)
+        if info is None or not info.context or name in info.attributes:
+            return
+        if name not in self._assignments_of(info.symbol):
+            return
+        node = self._attribute_node(info.module, info.symbol, name)[0]
+        info.attributes[name] = node["id"]
+        self._add(info, node)
 
     def group_of(self, node_id: str | None) -> list[str]:
         """What a truncated document keeps first: the focus, its class, the class's methods and
@@ -896,13 +1039,14 @@ class _Anatomy:
 
 
 def _focus(
-    document: GraphDocument, module: Module, params: ClassAnatomyParams, tag: str | None
+    document: GraphDocument, module: Module | None, params: ClassAnatomyParams, tag: str | None
 ) -> None:
     """Focus on the class or method that params.symbol names, else on the one at params.position,
     else on none (ClassAnatomyParams). A symbol inside a member, such as an attribute or a nested
     function, focuses its class or method; a symbol the file does not define gets
     symbol-not-found, and the position decides. With ``tag``, the suffix of the file's ids, the
-    symbol may come with or without it."""
+    symbol may come with or without it. A compared document holds the ghosts of the symbols that
+    only the base has, so their ids focus them."""
     parents = {node["id"]: node.get("parent") for node in document["nodes"]}
     kinds = {node["id"]: node["kind"] for node in document["nodes"]}
 
@@ -922,7 +1066,7 @@ def _focus(
             document["focus"] = found
             return
         known = symbol in parents or tagged(plain) in parents
-        if not known and module.symbols.get(plain) is None:
+        if not known and (module is None or module.symbols.get(plain) is None):
             document["diagnostics"].append(
                 {
                     "severity": "warning",
@@ -932,7 +1076,7 @@ def _focus(
                 }
             )
     where = params.get("position")
-    if where is None:
+    if where is None or module is None:
         return
     inner = module.symbols.innermost(where["line"], where["character"], kinds=_FOCUS_KINDS)
     while inner is not None:

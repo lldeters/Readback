@@ -1,6 +1,6 @@
 # ADR 003: Engine process isolation and sandbox
 
-- Status: Accepted
+- Status: Accepted, amended by [ADR 015](015-jedi-and-sandbox-rules.md)
 - Date: 2026-10-31
 
 ## Context

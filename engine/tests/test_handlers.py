@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 from typing import Any, Final
 
@@ -110,57 +109,170 @@ def test_props_contract(initialized: EngineHarness, graph_schema: dict[str, Any]
             support.assert_valid(graph_schema, PROPS_DEFINITIONS[node["kind"]], node["props"])
 
 
-# The engine in a fresh process, fed from a file: initialize, two classAnatomy requests, shutdown.
-_LAZY_IMPORTS = """\
-import io, sys
-from pathlib import Path
-sys.path[0:0] = [sys.argv[1], sys.argv[2]]
-from hearback_engine.server import Engine
-output = io.BytesIO()
-with open(sys.argv[3], "rb") as requests:
-    code = Engine(requests, output, sandboxed=False, vendor_dir=Path(sys.argv[2])).serve()
-Path(sys.argv[4]).write_bytes(output.getvalue())
-lazy = ("jedi", "parso", "sqlglot")
-print(code, sorted(name for name in sys.modules if name.split(".")[0] in lazy))
-"""
+WS_CALLS: Final = PYTHON / "ws_calls"
+WS_CALLS_FILES: Final = sorted(str(path) for path in WS_CALLS.rglob("*.py"))
+REVISION: Final = "3f2c1d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e"
 
 
-def test_class_anatomy_never_imports_jedi_parso_or_sqlglot(vendored: Path, tmp_path: Path) -> None:
-    """P1-028: with useJedi true and with false, although the vendored packages are importable."""
-    messages = [
-        support.request("engine/initialize", support.initialize_params(), id=0),
-        *(
-            support.request(
-                "python/classAnatomy",
-                fixture_params("retrying_client", options={"useJedi": use_jedi}),
-                id=request_id,
-            )
-            for request_id, use_jedi in ((1, True), (2, False))
+def compared_requests() -> list[tuple[str, dict[str, Any]]]:
+    """Every view and diff/compare on the P1-157 scenario, compared with its base."""
+    base = (PYTHON / "retrying_client.py").read_text(encoding="utf-8")
+    working = (PYTHON / "changes" / "scenario" / "working.py").read_text(encoding="utf-8")
+    file = str(PYTHON / "retrying_client.py")
+    source = {"file": file, "text": working}
+    workspace = {
+        "root": str(PYTHON),
+        "files": FILES,
+        "baseRevision": REVISION,
+        "bases": [{"file": file, "base": {"revision": REVISION, "text": base}}],
+    }
+    symbol = "py:retrying_client.RetryingClient._request_with_retry"
+    return [
+        ("python/classAnatomy", {"source": source, "workspace": workspace}),
+        (
+            "python/callGraph",
+            {
+                "source": source,
+                "symbol": symbol,
+                "hops": 2,
+                "direction": "both",
+                "workspace": workspace,
+                "options": {"useJedi": False},
+            },
         ),
-        support.request("engine/shutdown", id=3),
+        (
+            "python/controlFlow",
+            {
+                "source": source,
+                "symbol": symbol,
+                "base": {"revision": REVISION, "text": base},
+                "workspace": {"root": str(PYTHON)},
+            },
+        ),
+        ("python/moduleGraph", {"workspace": workspace}),
+        (
+            "diff/compare",
+            {"language": "python", "source": source, "base": {"revision": REVISION, "text": base}},
+        ),
+    ]
+
+
+def test_no_result_claims_an_author(
+    initialized: EngineHarness, graph_schema: dict[str, Any]
+) -> None:
+    """P1-047 in every view and in diff/compare, compared with a base: no node carries an
+    attribution, and every result is schema-valid and names its base revision."""
+    for request_id, (method, params) in enumerate(compared_requests(), start=1):
+        response = initialized.call(method, params, id=request_id)
+        assert "result" in response, response
+        result = response["result"]
+        support.assert_valid(graph_schema, support.result_definition(result), result)
+        nodes = result["symbols"] if method == "diff/compare" else result["nodes"]
+        assert nodes, method
+        assert all("attribution" not in node for node in nodes), method
+        assert result["meta"]["baseRevision"] == REVISION, method
+        assert any(node.get("change") == "deleted" for node in nodes) or method in (
+            "python/controlFlow",
+            "python/moduleGraph",
+        ), method
+
+
+def call_graph_params(symbol: str, *, use_jedi: bool, hops: int = 1) -> dict[str, Any]:
+    module = symbol.removeprefix("py:").rsplit(".", 1)[0]
+    return {
+        "source": {"file": str(WS_CALLS.joinpath(*module.split(".")).with_suffix(".py"))},
+        "symbol": symbol,
+        "hops": hops,
+        "direction": "outgoing",
+        "workspace": {"root": str(WS_CALLS), "files": WS_CALLS_FILES},
+        "options": {"useJedi": use_jedi},
+    }
+
+
+def lazy_session(tmp_path: Path, *requests: tuple[str, dict[str, Any]]) -> tuple[Any, ...]:
+    """The engine in a fresh process: initialize with a storage directory, ``requests`` (ids from
+    1), shutdown and exit. Returns the loaded analysis libraries and the responses by id."""
+    storage = tmp_path / "storage"
+    storage.mkdir()
+    messages = [
+        support.request(
+            "engine/initialize", support.initialize_params(storageDirectory=str(storage)), id=0
+        ),
+        *(
+            support.request(method, params, id=request_id)
+            for request_id, (method, params) in enumerate(requests, start=1)
+        ),
+        support.request("engine/shutdown", id=len(requests) + 1),
         support.notification("engine/exit"),
     ]
-    requests = tmp_path / "requests.bin"
-    requests.write_bytes(b"".join(support.encode_frame(message) for message in messages))
-    responses = tmp_path / "responses.bin"
-    result = subprocess.run(
-        [
-            *support.isolated_python(_LAZY_IMPORTS),
-            str(support.ENGINE_DIR),
-            str(vendored),
-            str(requests),
-            str(responses),
-        ],
-        capture_output=True,
-        check=True,
-        text=True,
-        env=support.sanitized_env(),
-        timeout=60,
-    )
-    assert result.stdout.strip() == "0 []", result.stderr
-    answers = {frame["id"]: frame for frame in support.split_frames(responses.read_bytes())}
+    report, answers, stderr = support.engine_session(messages, tmp_path, sandboxed=False)
+    assert report["code"] == 0, stderr
     assert answers[0]["result"]["vendored"], "the vendored packages must be importable"
+    errors = {key: answer["error"] for key, answer in answers.items() if "error" in answer}
+    assert not errors, errors
+    return report["modules"], answers
+
+
+def test_only_jedi_resolution_imports_jedi_parso_or_sqlglot(vendored: Path, tmp_path: Path) -> None:
+    """P1-028, P1-129: classAnatomy with useJedi true and false, controlFlow, moduleGraph,
+    indexFiles, diff/compare, a call graph with useJedi false and one without an obj.method()
+    call leave jedi, parso and sqlglot unloaded, although the vendored packages are importable."""
+    anatomy = fixture_params("retrying_client")
+    modules, answers = lazy_session(
+        tmp_path,
+        ("python/classAnatomy", {**anatomy, "options": {"useJedi": True}}),
+        ("python/classAnatomy", {**anatomy, "options": {"useJedi": False}}),
+        (
+            "python/controlFlow",
+            {
+                "source": anatomy["source"],
+                "symbol": "py:retrying_client.RetryingClient._send",
+                "options": {"useJedi": True},
+            },
+        ),
+        ("python/callGraph", call_graph_params("py:shop.orders.status", use_jedi=False)),
+        ("python/callGraph", call_graph_params("py:shop.pricing.total", use_jedi=True)),
+        (
+            "python/moduleGraph",
+            {
+                "workspace": {"root": str(WS_CALLS), "files": WS_CALLS_FILES},
+                "options": {"useJedi": True},
+            },
+        ),
+        (
+            "python/indexFiles",
+            {"workspace": {"root": str(WS_CALLS), "files": WS_CALLS_FILES}},
+        ),
+        (
+            "diff/compare",
+            {
+                "language": "python",
+                "source": anatomy["source"],
+                "base": {"revision": "0" * 40, "text": "class RetryingClient:\n    pass\n"},
+                "options": {"useJedi": True},
+            },
+        ),
+    )
+    assert modules == []
     first, second = (answers[request_id]["result"] for request_id in (1, 2))
     ids = [node["id"] for node in first["nodes"]]
     assert "py:retrying_client.RetryingClient" in ids, json.dumps(first)[:300]
     assert [node["id"] for node in second["nodes"]] == ids
+    status = answers[4]["result"]
+    reasons = [
+        node["props"]["reasonCode"] for node in status["nodes"] if node["kind"] == "unresolved"
+    ]
+    assert reasons == ["type-resolution-off"]
+
+
+def test_the_first_obj_method_call_imports_jedi(vendored: Path, tmp_path: Path) -> None:
+    """P1-129: Jedi loads with the first call site that needs it, and never sqlglot."""
+    modules, answers = lazy_session(
+        tmp_path, ("python/callGraph", call_graph_params("py:shop.orders.status", use_jedi=True))
+    )
+    assert {name.split(".")[0] for name in modules} == {"jedi", "parso"}
+    edges = answers[1]["result"]["edges"]
+    found = [edge for edge in edges if edge["target"] == "py:shop.client.Client.get"]
+    assert [(edge["confidence"], edge["props"]) for edge in found] == [
+        ("inferred", {"resolvedBy": "jedi"})
+    ]

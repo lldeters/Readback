@@ -4,10 +4,11 @@
 // and gets its first snapshot once Git reports a HEAD. After that, every change event of the
 // repository recomputes its snapshot 500 ms after the last one, and onDidChange fires only when
 // a snapshot differs. Against the merge base, the base is resolved once per HEAD and settings,
-// so a snapshot then only runs diffWith. Base texts come from Repository.show and are cached by
-// (revision, path). A comparison reads them in a fixed order, a few at a time, and stops once its
-// budget is spent, so a large diff never reads more than it can send; a cancelled request stops
-// reading.
+// and the commits' changes since it (diffBetween) are read once per merge base and HEAD commit, so
+// a snapshot then only reads the state groups of the last git status. Base texts come from
+// Repository.show and are cached by (revision, path). A comparison reads them in a fixed order, a
+// few at a time, and stops once its budget is spent, so a large diff never reads more than it can
+// send; a cancelled request stops reading.
 // vscode-free: Git comes in through GitSource (gitAccess.ts), the settings through a callback
 // that reads them per repository root.
 import { stat } from 'node:fs/promises';
@@ -35,7 +36,15 @@ import {
   type BaseResolution,
   type ResolvedBase,
 } from './baseResolver';
-import { changesSinceCommit, changesSinceHead, repositoryPath, type FileChange } from './changeSet';
+import {
+  changesSinceCommit,
+  changesSinceHead,
+  hidesCopies,
+  repositoryPath,
+  type ChangeEntry,
+  type FileChange,
+  type StatusGroups,
+} from './changeSet';
 import type { GitAcquisition, GitApi, GitRepository, GitSource } from './gitAccess';
 import { pathUnavailableReason, type ExtensionUnavailableReason } from './gitAvailability';
 
@@ -174,6 +183,11 @@ interface Tracked {
    * Source Control progress.
    */
   resolved: { readonly key: string; readonly resolution: BaseResolution } | undefined;
+  /**
+   * The commits' changes between a merge base and a HEAD commit (key), which never change: a git
+   * status then costs no git process of Hearback's at all.
+   */
+  commits?: { readonly key: string; readonly diff: readonly ChangeEntry[] };
 }
 
 /** A base text as read: its text, oversized when it exceeds ENGINE_FILE_LIMIT, undefined if none. */
@@ -1033,24 +1047,75 @@ export class ChangeTracker {
   private async snapshotOf(tracked: Tracked): Promise<RepositorySnapshot> {
     const { repository, root } = tracked;
     const settings = this.ports.settings(root);
-    const head = repository.state.HEAD;
+    const { state } = repository;
+    const head = state.HEAD;
     if (head === undefined) {
       return { root, settings, changes: [] };
     }
+    // HEAD and the groups of one git status, read together before the first await, so that the
+    // commits' changes and the working tree's describe the same HEAD.
+    const groups: StatusGroups = {
+      indexChanges: [...state.indexChanges],
+      workingTreeChanges: [...state.workingTreeChanges],
+      untrackedChanges: [...state.untrackedChanges],
+      mergeChanges: [...state.mergeChanges],
+    };
     const base = await this.baseOf(tracked, head, settings);
     if (base.status !== 'resolved') {
       return { root, settings, head: headState(head), base, changes: [] };
     }
     const changes =
       base.base.kind === 'HEAD'
-        ? changesSinceHead(root, repository.state, this.platform)
+        ? changesSinceHead(root, groups, this.platform)
         : changesSinceCommit(
             root,
-            await repository.diffWith(base.base.revision),
-            repository.state,
+            await this.commitsSince(tracked, base.base.revision, head.commit ?? 'HEAD'),
+            groups,
             this.platform,
           );
     return { root, settings, head: headState(head), base, changes };
+  }
+
+  /**
+   * The commits' changes from the merge base to HEAD: diffBetween(revision, commit), the commit
+   * of the HEAD that the groups belong to, cached until either changes. diffBetween runs a
+   * tree-to-tree git diff, which never rewrites .git/index (D07); a failure rejects, and the
+   * snapshot keeps its last state.
+   */
+  private async commitsSince(
+    tracked: Tracked,
+    revision: string,
+    commit: string,
+  ): Promise<readonly ChangeEntry[]> {
+    const key = JSON.stringify([revision, commit]);
+    if (tracked.commits?.key === key) {
+      return tracked.commits.diff;
+    }
+    const diff = await tracked.repository.diffBetween(revision, commit);
+    tracked.commits = { key, diff };
+    await this.warnAboutCopies(tracked);
+    return diff;
+  }
+
+  /**
+   * Logs once per merge base and HEAD commit when the repository's diff.renames makes git report
+   * copies, which diffBetween leaves out (hidesCopies()): a file copied since the merge base then
+   * shows no change against it. getConfig reads the repository's own configuration only (git
+   * config --local), so a global diff.renames goes unnoticed (ADR 016).
+   */
+  private async warnAboutCopies(tracked: Tracked): Promise<void> {
+    let renames: string;
+    try {
+      renames = await tracked.repository.getConfig('diff.renames');
+    } catch {
+      return;
+    }
+    if (hidesCopies(renames)) {
+      this.log.warn(
+        `diff.renames is '${renames.trim()}' in ${tracked.root}: Git leaves out the files copied ` +
+          'since the merge base, so they show no change against it.',
+      );
+    }
   }
 
   /**

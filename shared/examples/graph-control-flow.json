@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 2,
+  "view": "controlFlow",
+  "nodes": [
+    {
+      "id": "py:retrying_client.RetryingClient._request_with_retry@entry",
+      "kind": "entry",
+      "label": "def _request_with_retry(self, method: str, url: str) -> bytes",
+      "range": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 24, "character": 4 },
+        "end": { "line": 24, "character": 65 }
+      },
+      "selectionRange": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 24, "character": 8 },
+        "end": { "line": 24, "character": 27 }
+      }
+    },
+    {
+      "id": "py:retrying_client.RetryingClient._request_with_retry@body/0",
+      "kind": "loop",
+      "label": "for attempt in range(self.max_retries)",
+      "range": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 25, "character": 8 },
+        "end": { "line": 25, "character": 46 }
+      }
+    },
+    {
+      "id": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0",
+      "kind": "try",
+      "label": "try",
+      "range": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 26, "character": 12 },
+        "end": { "line": 26, "character": 15 }
+      }
+    },
+    {
+      "id": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0",
+      "kind": "return",
+      "label": "return self._send(method, url)",
+      "range": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 27, "character": 16 },
+        "end": { "line": 27, "character": 46 }
+      },
+      "props": { "earlyExit": true }
+    },
+    {
+      "id": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0",
+      "kind": "handler",
+      "label": "except TimeoutError",
+      "range": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 28, "character": 12 },
+        "end": { "line": 28, "character": 31 }
+      }
+    },
+    {
+      "id": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0",
+      "kind": "block",
+      "label": "self._log_retry(attempt)",
+      "range": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 29, "character": 16 },
+        "end": { "line": 29, "character": 40 }
+      },
+      "props": { "statements": 1 }
+    },
+    {
+      "id": "py:retrying_client.RetryingClient._request_with_retry@body/1",
+      "kind": "raise",
+      "label": "raise RuntimeError(\"retries exhausted\")",
+      "range": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 30, "character": 8 },
+        "end": { "line": 30, "character": 47 }
+      }
+    },
+    {
+      "id": "py:retrying_client.RetryingClient._request_with_retry@exit",
+      "kind": "exit",
+      "label": "exit"
+    },
+    {
+      "id": "py:retrying_client.RetryingClient._request_with_retry@exception",
+      "kind": "exit",
+      "label": "exceptional exit",
+      "props": { "exceptional": true }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@entry->py:retrying_client.RetryingClient._request_with_retry@body/0",
+      "kind": "flow",
+      "source": "py:retrying_client.RetryingClient._request_with_retry@entry",
+      "target": "py:retrying_client.RetryingClient._request_with_retry@body/0",
+      "confidence": "certain"
+    },
+    {
+      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0",
+      "kind": "flow",
+      "source": "py:retrying_client.RetryingClient._request_with_retry@body/0",
+      "target": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0",
+      "confidence": "certain",
+      "props": { "branch": "loopNext" }
+    },
+    {
+      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0",
+      "kind": "flow",
+      "source": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0",
+      "target": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0",
+      "confidence": "certain"
+    },
+    {
+      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0",
+      "kind": "flow",
+      "source": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0",
+      "target": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0",
+      "confidence": "inferred",
+      "props": { "branch": "exception", "text": "TimeoutError", "exceptional": true }
+    },
+    {
+      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0->py:retrying_client.RetryingClient._request_with_retry@exit",
+      "kind": "flow",
+      "source": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/body/0",
+      "target": "py:retrying_client.RetryingClient._request_with_retry@exit",
+      "confidence": "certain"
+    },
+    {
+      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0->py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0",
+      "kind": "flow",
+      "source": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0",
+      "target": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0",
+      "confidence": "certain"
+    },
+    {
+      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0->py:retrying_client.RetryingClient._request_with_retry@body/0",
+      "kind": "flow",
+      "source": "py:retrying_client.RetryingClient._request_with_retry@body/0/body/0/handler0/0",
+      "target": "py:retrying_client.RetryingClient._request_with_retry@body/0",
+      "confidence": "certain",
+      "props": { "branch": "back", "back": true }
+    },
+    {
+      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/0->py:retrying_client.RetryingClient._request_with_retry@body/1",
+      "kind": "flow",
+      "source": "py:retrying_client.RetryingClient._request_with_retry@body/0",
+      "target": "py:retrying_client.RetryingClient._request_with_retry@body/1",
+      "confidence": "certain",
+      "props": { "branch": "loopDone" }
+    },
+    {
+      "id": "e:flow:py:retrying_client.RetryingClient._request_with_retry@body/1->py:retrying_client.RetryingClient._request_with_retry@exception",
+      "kind": "flow",
+      "source": "py:retrying_client.RetryingClient._request_with_retry@body/1",
+      "target": "py:retrying_client.RetryingClient._request_with_retry@exception",
+      "confidence": "inferred",
+      "props": { "branch": "exception", "text": "RuntimeError", "exceptional": true }
+    }
+  ],
+  "diagnostics": [],
+  "meta": { "engineVersion": "0.0.1", "durationMs": 0 },
+  "focus": "py:retrying_client.RetryingClient._request_with_retry@entry"
+}

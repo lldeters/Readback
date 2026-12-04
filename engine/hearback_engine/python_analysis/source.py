@@ -22,8 +22,9 @@ import platform
 import sys
 import threading
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, TypeVar
 
 from hearback_engine.graph import Diagnostic, position, text_range
 from hearback_engine.python_analysis import fstrings, syntax
@@ -43,6 +44,8 @@ _FIELD_COLUMNS: Final = sys.version_info < (3, 12)
 # reserved address space, of which a parse touches only what it needs.
 _PARSE_IN_THREAD: Final = sys.version_info < (3, 12)
 _PARSE_STACK_BYTES: Final = 255 * 1024 * 1024
+
+T = TypeVar("T")
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,34 +175,45 @@ def _parse(text: str, lines: LineIndex) -> ast.Module | SyntaxProblem:
 
 def _ast_parse(text: str) -> ast.Module:
     """ast.parse() on a thread with a stack deep enough for any file within the size limit."""
-    outcome: list[ast.Module | BaseException] = []
+
+    def run() -> ast.Module:
+        return ast.parse(text)
+
+    return on_deep_stack(run)
+
+
+def on_deep_stack(function: Callable[[], T]) -> T:
+    """``function()`` on a thread with a stack of _PARSE_STACK_BYTES, for work whose recursion in C
+    can overflow the main thread's stack on Python 3.10 and 3.11 (ast.parse(), Jedi). It runs on
+    the calling thread when the platform refuses such a thread; its exceptions come back there."""
+    outcome: list[tuple[T] | BaseException] = []
 
     def run() -> None:
         try:
-            outcome.append(ast.parse(text))
+            outcome.append((function(),))
         except BaseException as error:  # noqa: BLE001 - raised again on the calling thread
             outcome.append(error)
 
-    worker = threading.Thread(target=run, name="hearback-parse", daemon=True)
+    worker = threading.Thread(target=run, name="hearback-deep-stack", daemon=True)
     try:
         previous = threading.stack_size(_PARSE_STACK_BYTES)
     except (ValueError, RuntimeError):  # the platform cannot set a thread's stack size
-        return ast.parse(text)
+        return function()
     try:
         worker.start()
-    except RuntimeError:  # no thread with such a stack: parse on this one
+    except RuntimeError:  # no thread with such a stack: run on this one
         started = False
     else:
         started = True
     finally:
         threading.stack_size(previous)
     if not started:
-        return ast.parse(text)
+        return function()
     worker.join()
     [result] = outcome
     if isinstance(result, BaseException):
         raise result
-    return result
+    return result[0]
 
 
 def _syntax_problem(text: str, lines: LineIndex, error: SyntaxError) -> SyntaxProblem:

@@ -145,12 +145,29 @@ export function copyInto(root, files) {
  * @property {string} root Real path of the repository's work tree.
  * @property {string} head The SHA of HEAD.
  * @property {string} branch The branch HEAD is on.
- * @property {string[]} files The committed files, repository-relative with '/'.
+ * @property {string[]} files The files of HEAD's commit, repository-relative with '/'; the first
+ *   is sample.py.
+ * @property {string} [mainBranch] The branch the feature branch started from.
+ * @property {string} [mergeBase] The SHA of the merge base of HEAD and mainBranch.
  */
 
 /**
- * The repository of the 'changes' label: one commit on main with sample.py and no remote, so
- * VS Code's own history provider has nothing to write into its configuration.
+ * The files of the main branch's commit besides sample.py, which the feature branch changes
+ * (P1-039, D07): it modifies branch_only.py, deletes deleted_on_branch.py, renames
+ * renamed_old.py and adds feature_added.py.
+ */
+const MAIN_FILES = {
+  'branch_only.py': 'def greet(name: str) -> str:\n    return "Hello, " + name\n',
+  'deleted_on_branch.py': 'def legacy() -> int:\n    return 1\n',
+  'renamed_old.py': 'def moved() -> int:\n    return 2\n',
+};
+
+/**
+ * The repository of the 'changes' label, without a remote, so VS Code's own history provider has
+ * nothing to write into its configuration: main has one commit with sample.py and the files of
+ * MAIN_FILES, and HEAD is on the branch 'feature' one commit later, which changes those files.
+ * Against HEAD the work tree is clean; against the merge base (main's commit) the branch's
+ * changes show.
  * @param {Sandbox} sandbox
  * @param {string} [name]
  * @returns {RepositoryDescription}
@@ -159,15 +176,31 @@ export function createChangesRepository(sandbox, name = 'changes') {
   const root = path.join(sandbox.directory, name);
   mkdirSync(root);
   sandbox.git(root, 'init', '--quiet');
-  const files = { 'sample.py': SAMPLE };
-  copyInto(root, files);
-  sandbox.git(root, 'add', '--', ...Object.keys(files));
+  copyInto(root, { 'sample.py': SAMPLE });
+  for (const [relative, text] of Object.entries(MAIN_FILES)) {
+    writeFileSync(path.join(root, relative), text);
+  }
+  sandbox.git(root, 'add', '--', 'sample.py', ...Object.keys(MAIN_FILES));
   sandbox.git(root, 'commit', '--quiet', '--no-verify', '-m', 'Add the sample module');
+  const mainBranch = sandbox.git(root, 'symbolic-ref', '--short', 'HEAD');
+  const mergeBase = sandbox.git(root, 'rev-parse', 'HEAD');
+  sandbox.git(root, 'checkout', '--quiet', '-b', 'feature');
+  writeFileSync(
+    path.join(root, 'branch_only.py'),
+    'def greet(name: str) -> str:\n    return f"Hello, {name}!"\n',
+  );
+  writeFileSync(path.join(root, 'feature_added.py'), 'def feature() -> int:\n    return 3\n');
+  sandbox.git(root, 'rm', '--quiet', '--', 'deleted_on_branch.py');
+  sandbox.git(root, 'mv', '--', 'renamed_old.py', 'renamed_new.py');
+  sandbox.git(root, 'add', '--', 'branch_only.py', 'feature_added.py');
+  sandbox.git(root, 'commit', '--quiet', '--no-verify', '-m', 'Work on the feature');
   return {
     root,
     head: sandbox.git(root, 'rev-parse', 'HEAD'),
     branch: sandbox.git(root, 'symbolic-ref', '--short', 'HEAD'),
-    files: Object.keys(files),
+    files: ['sample.py', 'branch_only.py', 'feature_added.py', 'renamed_new.py'],
+    mainBranch,
+    mergeBase,
   };
 }
 

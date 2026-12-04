@@ -13,7 +13,7 @@ Modules:
     cache         bounded in-memory caches (parsed sources by path, hash, engine version)
     workspace     the bounded reader for files and the precedence of the host's texts
     logs          the stderr log format
-    sandbox       audit hook against process creation, network and native code
+    sandbox       audit hook against process creation, network, native code and outside code
     runtime_info  interpreter facts and vendored packages for engine/initialize
     python_analysis  positions, parsing, newer syntax, and the Python analyses
     sql_analysis  SQL and dbt analyses of later phases

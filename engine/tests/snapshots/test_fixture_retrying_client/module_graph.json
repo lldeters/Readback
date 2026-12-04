@@ -1,0 +1,29 @@
+{
+  "diagnostics": [],
+  "edges": [],
+  "focus": "py:retrying_client",
+  "meta": {
+    "durationMs": 0,
+    "engineVersion": "<engine>"
+  },
+  "nodes": [
+    {
+      "id": "py:retrying_client",
+      "kind": "module",
+      "label": "retrying_client",
+      "range": {
+        "end": {
+          "character": 0,
+          "line": 40
+        },
+        "file": "<fixtures>/python/retrying_client.py",
+        "start": {
+          "character": 0,
+          "line": 0
+        }
+      }
+    }
+  ],
+  "schemaVersion": 2,
+  "view": "moduleGraph"
+}

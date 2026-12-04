@@ -281,7 +281,9 @@ class Method:
     CLASS_ANATOMY = "python/classAnatomy"
     CALL_GRAPH = "python/callGraph"
     CONTROL_FLOW = "python/controlFlow"
+    MODULE_GRAPH = "python/moduleGraph"
     INDEX_FILES = "python/indexFiles"
+    DIFF_COMPARE = "diff/compare"
     EXIT = "engine/exit"
     SET_LOG_LEVEL = "engine/setLogLevel"
     # Handled by the JSON-RPC layer itself, so it is not listed in Capabilities.methods.

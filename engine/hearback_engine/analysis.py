@@ -27,11 +27,15 @@ if TYPE_CHECKING:
         CallGraphParams,
         ClassAnatomyParams,
         ControlFlowParams,
+        DiffCompareParams,
         FileOverlay,
         IndexFilesParams,
+        ModuleGraphParams,
         SourceFile,
         WithheldFile,
     )
+    from .python_analysis.changes import ComparisonCache
+    from .python_analysis.jedi_support import JediState
     from .python_analysis.workspace_index import WorkspaceIndex
     from .rpc import MethodTable, RequestContext, RequestHandler
     from .workspace import Workspace
@@ -71,6 +75,8 @@ class Session:
         self.settings = settings
         self._sources = sources
         self._index: WorkspaceIndex | None = None
+        self._jedi: JediState | None = None
+        self._comparisons: ComparisonCache | None = None
 
     @property
     def sources(self) -> SourceCache:
@@ -91,6 +97,30 @@ class Session:
 
             self._index = WorkspaceIndex(self.sources)
         return self._index
+
+    @property
+    def jedi(self) -> JediState:
+        """Jedi's answers (resolution step 3); the first call graph that asks creates them. Jedi
+        itself loads only with the first call site that needs it."""
+        if self._jedi is None:
+            from .python_analysis.jedi_support import (  # noqa: PLC0415 - loaded on first use
+                JediState,
+            )
+
+            self._jedi = JediState()
+        return self._jedi
+
+    @property
+    def comparisons(self) -> ComparisonCache:
+        """The comparisons with a base kept between requests (ADR 016); the first request that
+        compares creates them."""
+        if self._comparisons is None:
+            from .python_analysis.changes import (  # noqa: PLC0415 - loaded on first use
+                ComparisonCache,
+            )
+
+            self._comparisons = ComparisonCache()
+        return self._comparisons
 
 
 class Job:
@@ -188,10 +218,22 @@ def _control_flow() -> Callable[[ControlFlowParams, Job], GraphDocument]:
     return control_flow.analyze
 
 
+def _module_graph() -> Callable[[ModuleGraphParams, Job], GraphDocument]:
+    from .python_analysis import module_graph  # noqa: PLC0415 - loaded on the first request
+
+    return module_graph.analyze
+
+
 def _index_files() -> Callable[[IndexFilesParams, Job], IndexResult]:
     from .python_analysis import workspace_index  # noqa: PLC0415 - loaded on the first request
 
     return workspace_index.analyze
+
+
+def _diff_compare() -> Callable[[DiffCompareParams, Job], ChangeSummary]:
+    from .python_analysis import changes  # noqa: PLC0415 - loaded on the first request
+
+    return changes.analyze
 
 
 # One entry per implemented analysis request, in the order of ORDER.
@@ -199,7 +241,9 @@ ANALYSES: Final[tuple[Analysis[Any, Any], ...]] = (
     Analysis(Method.CLASS_ANATOMY, validation.class_anatomy_params, _class_anatomy),
     Analysis(Method.CALL_GRAPH, validation.call_graph_params, _call_graph),
     Analysis(Method.CONTROL_FLOW, validation.control_flow_params, _control_flow),
+    Analysis(Method.MODULE_GRAPH, validation.module_graph_params, _module_graph),
     Analysis(Method.INDEX_FILES, validation.index_files_params, _index_files),
+    Analysis(Method.DIFF_COMPARE, validation.diff_compare_params, _diff_compare),
 )
 
 

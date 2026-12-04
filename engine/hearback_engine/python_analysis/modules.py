@@ -18,7 +18,9 @@ Imports (P1-069): absolute and relative imports with ``__package__`` semantics, 
 submodules a from-import names, re-export chains up to MAX_REEXPORT_DEPTH, and star imports
 (inferred). Every binding records its scope and the flags typeOnly (under ``if TYPE_CHECKING:``),
 deferred (inside a function), conditional (inside if, try or match outside functions), lazy
-(PEP 810) and star.
+(PEP 810) and star. Calls of ``importlib.import_module()`` and ``__import__()`` are dynamic imports
+(ImportTable.dynamic, flag dynamic): a constant name gives its module, any other is computed at
+run time. They bind no name, so name resolution never looks at them; the module graph draws them.
 
 Resolution (spec 6.1.3 steps 1 and 2, D05): a name is looked up in the lambdas and
 comprehensions around it (symbols.scope_code()), its scope, the enclosing function scopes (class
@@ -123,6 +125,13 @@ _DEFERRED: Final[frozenset[ImportFlag]] = frozenset({"deferred"})
 _CONDITIONAL: Final[frozenset[ImportFlag]] = frozenset({"conditional"})
 _LAZY: Final[frozenset[ImportFlag]] = frozenset({"lazy"})
 _STAR: Final[frozenset[ImportFlag]] = frozenset({"star"})
+_DYNAMIC: Final[frozenset[ImportFlag]] = frozenset({"dynamic"})
+# A module's text names one of these when it has a dynamic import.
+_DYNAMIC_NAMES: Final = ("import_module", "__import__")
+# The functions whose calls import a module by name (ImportTable.dynamic), as the imports name them.
+DYNAMIC_IMPORTERS: Final = frozenset(
+    {"importlib.import_module", "importlib.__import__", "builtins.__import__"}
+)
 # Windows and macOS compare paths case-insensitively, like the host's pathKey().
 _FOLD_CASE: Final = sys.platform in ("win32", "darwin")
 
@@ -166,6 +175,12 @@ def _fold(path: str) -> str:
     return path.lower() if _FOLD_CASE else path
 
 
+def path_key(path: str) -> str:
+    """``path`` normalized, and case-folded on Windows and macOS, as the host compares paths;
+    links are not resolved."""
+    return _fold(os.path.normpath(path))
+
+
 @dataclass(frozen=True, slots=True)
 class _Root:
     # Normalized, as the host spelled it.
@@ -205,6 +220,19 @@ class SourceRoots:
         directory, file = os.path.split(normal)
         return _module_name([*self._chain(directory), file]), len(self._roots)
 
+    def search_path(self) -> list[str]:
+        """The folders an import would search to find the modules as these roots name them,
+        deepest root first: a root itself, or for a root inside a chain of packages the folder
+        above the chain (``<folder>/..`` for a folder ``mypkg`` with an ``__init__.py``). Jedi's
+        project gets them as its sys.path (jedi_support)."""
+        found: dict[str, None] = {}
+        for root in self._roots:
+            base = root.path
+            for _ in self._chain(root.path):
+                base = os.path.dirname(base)  # noqa: PTH120 - the host's spelling, as in _chain()
+            found[base] = None
+        return list(found)
+
     def _chain(self, directory: str) -> tuple[str, ...]:
         """The packages a directory is part of: its own name and those of its parents, as long
         as each directory has an ``__init__.py``."""
@@ -235,6 +263,10 @@ def _module_name(parts: list[str]) -> ModuleName:
     if len(names) > 1 and names[-1] == "__init__":
         return ModuleName(".".join(names[:-1]), is_package=True)
     return ModuleName(".".join(names))
+
+
+# Where an import of a module name leads (ModuleMap.locate()).
+ModuleLocation = Literal["external", "module", "package", "missing", "portion"]
 
 
 class ModuleMap:
@@ -312,6 +344,25 @@ class ModuleMap:
         """The top-level package of ``module`` is a module or regular package of the workspace,
         so nothing outside the workspace adds submodules to it."""
         return top_level(module) in self._files
+
+    def locate(self, module: str) -> ModuleLocation:
+        """Where an import of the absolute name ``module`` leads, as at run time (ADR 013):
+
+        - external: the interpreter's builtin modules, and every top-level name the workspace
+          does not own (the standard library, third-party packages);
+        - module: the workspace file that provides it (file());
+        - package: a namespace package of the workspace (PEP 420);
+        - missing: a module that a regular workspace package lacks (module-not-found);
+        - portion: a module below a namespace package of the workspace that the workspace lacks,
+          which a portion outside it may provide (an inferred external target).
+        """
+        if top_level(module) in BUILTIN_MODULES or not self.owns(module):
+            return "external"
+        if module in self._files:
+            return "module"
+        if self.namespace(module):
+            return "package"
+        return "missing" if self.regular(module) else "portion"
 
     def reachable(self, path: str) -> bool:
         """Imports reach the module in ``path``: it is the file that provides its module (a
@@ -393,16 +444,39 @@ class ImportBinding:
         return "conditional" in self.flags
 
 
+@dataclass(frozen=True, slots=True)
+class DynamicImport:
+    """A call of ``importlib.import_module()`` or ``__import__()``, which imports a module by name
+    at run time. Its flags are those an import statement in its place would have, plus dynamic;
+    a call inside a lambda is deferred."""
+
+    call: ast.Call
+    scope: ScopeNode
+    flags: frozenset[ImportFlag]
+    # The name as written: the constant string, with the dots of an __import__() level in front;
+    # None when the name, its package or its level is computed at run time.
+    written: str | None
+    # The absolute module of a constant name; None when it is computed, when a relative name has
+    # no package to resolve against, or when it is no dotted name.
+    module: str | None
+
+
 class ImportTable:
-    """The import bindings of one module, in source order, and its static ``__all__``."""
+    """The import bindings of one module, in source order, its static ``__all__`` and its dynamic
+    imports."""
 
     def __init__(
-        self, bindings: Sequence[ImportBinding] = (), all_names: Sequence[str] | None = None
+        self,
+        bindings: Sequence[ImportBinding] = (),
+        all_names: Sequence[str] | None = None,
+        dynamic: Sequence[DynamicImport] = (),
     ) -> None:
         self.bindings = tuple(bindings)
         # The names of a static __all__ (a list or tuple of strings, extended by +=, append or
         # extend); None when the module has none or computes it.
         self.all_names = None if all_names is None else tuple(all_names)
+        # The calls of importlib.import_module() and __import__(), in source order.
+        self.dynamic = tuple(dynamic)
         self._named: dict[tuple[int, str], list[ImportBinding]] = {}
         self._stars: dict[int, list[ImportBinding]] = {}
         for binding in self.bindings:
@@ -433,11 +507,20 @@ class ImportTable:
         return f"builtins.{name}" if first in BUILTIN_NAMES else name
 
 
-def collect_imports(tree: ast.Module, module: ModuleName) -> ImportTable:
-    """The import bindings of a module, nested scopes included."""
-    collector = _ImportCollector(module)
+def collect_imports(
+    tree: ast.Module, module: ModuleName, *, text: str | None = None
+) -> ImportTable:
+    """The import bindings of a module, nested scopes included, and its dynamic imports.
+
+    ``text`` is the module's source: when it names neither ``import_module`` nor ``__import__``,
+    the module has no dynamic import, and the walk skips its expressions."""
+    calls = text is None or any(name in text for name in _DYNAMIC_NAMES)
+    collector = _ImportCollector(module, calls=calls)
     collector.collect(tree)
-    return ImportTable(collector.bindings, collector.all_names())
+    table = ImportTable(collector.bindings, collector.all_names())
+    if not collector.candidates:
+        return table
+    return ImportTable(table.bindings, table.all_names, collector.dynamic(table, tree))
 
 
 @dataclass(frozen=True, slots=True)
@@ -454,11 +537,15 @@ class _Pending:
 
 
 class _ImportCollector:
-    def __init__(self, module: ModuleName) -> None:
+    def __init__(self, module: ModuleName, *, calls: bool = True) -> None:
         self.module = module
         self.bindings: list[ImportBinding] = []
         self._all: list[str] | None = None
         self._all_dynamic = False
+        # Whether to look at the calls in the module's expressions, and those found: the calls
+        # with their scope and the flags an import statement in their place would have.
+        self._calls = calls
+        self.candidates: list[tuple[ast.Call, ScopeNode, frozenset[ImportFlag]]] = []
 
     def all_names(self) -> list[str] | None:
         return None if self._all_dynamic else self._all
@@ -483,6 +570,8 @@ class _ImportCollector:
         if isinstance(statement, (ast.Import, ast.ImportFrom)):
             self.imports(statement, where)
             return []
+        if self._calls:
+            self._scan(statement, where)
         if isinstance(statement, FUNCTION_TYPES):
             flags = (where.flags - _CONDITIONAL) | _DEFERRED
             return [_Pending(statement.body, 0, statement, flags, None, in_function=True)]
@@ -530,6 +619,78 @@ class _ImportCollector:
         for alias in statement.names:
             star = alias.name == "*"
             add("*" if star else alias.asname or alias.name, absolute, alias.name, None)
+
+    def _scan(self, statement: ast.stmt, where: _Pending) -> None:
+        """Keep the calls in the statement's own expressions, which may be dynamic imports; one
+        inside a lambda runs later, if at all, as if in a function."""
+        later = (where.flags - _CONDITIONAL) | _DEFERRED
+        for call, in_lambda in _own_calls(statement):
+            self.candidates.append((call, where.scope, later if in_lambda else where.flags))
+
+    def dynamic(self, table: ImportTable, tree: ast.Module) -> list[DynamicImport]:
+        """The candidates that call importlib.import_module() or __import__(), as the imports of
+        their scope or of the module name the callee, in source order."""
+        found: list[DynamicImport] = []
+        for call, scope, flags in self.candidates:
+            name = dotted(call.func)
+            importer = None if name is None else _callee(table, scope, tree, name)
+            if importer in DYNAMIC_IMPORTERS:
+                entry = self._dynamic(call, scope, flags | _DYNAMIC, importer)
+                if entry is not None:
+                    found.append(entry)
+        found.sort(key=lambda entry: (entry.call.lineno, entry.call.col_offset))
+        return found
+
+    def _dynamic(
+        self, call: ast.Call, scope: ScopeNode, flags: frozenset[ImportFlag], importer: str | None
+    ) -> DynamicImport | None:
+        """The import of one call: ``import_module(name, package)`` or ``__import__(name, ...,
+        level)``, as importlib resolves them. None for a call without a name or with an empty
+        one, which imports nothing (a TypeError or a ValueError at run time)."""
+        written: str | None = None
+        module: str | None = None
+        unpacked = any(isinstance(item, ast.Starred) for item in call.args) or any(
+            keyword.arg is None for keyword in call.keywords
+        )
+        if not unpacked:
+            name = _argument(call, 0, "name")
+            if name is None:
+                return None
+            text = _string(name)
+            if text is not None and importer == "importlib.import_module":
+                written, module = self._import_module(call, text)
+            elif text is not None:
+                written, module = self._dunder_import(call, text)
+        if written == "":
+            return None
+        return DynamicImport(call, scope, flags, written, module)
+
+    def _import_module(self, call: ast.Call, text: str) -> tuple[str | None, str | None]:
+        """What ``import_module(text, package)`` imports: the name as written and the absolute
+        module; (None, None) when its package is computed."""
+        level = len(text) - len(text.lstrip("."))
+        if level == 0:
+            return text, _module_name_or_none(text)
+        anchor = _argument(call, 1, "package")
+        package = _string(anchor)
+        if isinstance(anchor, ast.Name) and anchor.id == "__package__":
+            package = self.module.package
+        elif package is None and not _is_none(anchor):
+            return None, None
+        relative = None if package is None else resolve_relative(package, level, text[level:])
+        return text, _module_name_or_none(relative)
+
+    def _dunder_import(self, call: ast.Call, text: str) -> tuple[str | None, str | None]:
+        """What ``__import__(text, ..., level)`` imports, relative to the module's own package
+        for a level above 0; (None, None) when the level is computed."""
+        depth = _argument(call, 4, "level")
+        level = 0 if depth is None else _level(depth)
+        if level is None:
+            return None, None
+        if level == 0:
+            return text, _module_name_or_none(text)
+        relative = resolve_relative(self.module.package, level, text)
+        return "." * level + text, _module_name_or_none(relative)
 
     def dunder_all(self, statement: ast.stmt) -> None:
         """Follow a static ``__all__``: assigned a list or tuple of strings, then extended."""
@@ -591,6 +752,65 @@ def _guarded(statement: ast.stmt, key: str) -> bool:
     return isinstance(statement, (ast.If, ast.Match))
 
 
+def _own_calls(statement: ast.stmt) -> Iterator[tuple[ast.Call, bool]]:
+    """The calls in the expressions of ``statement`` itself, outside its nested blocks (the
+    collector visits those on their own), with whether each sits inside a lambda. The walk keeps
+    its own stack, as deeply nested expressions would exceed the recursion limit."""
+    stack: list[tuple[ast.AST, bool]] = [
+        (child, False) for child in ast.iter_child_nodes(statement)
+    ]
+    while stack:
+        node, in_lambda = stack.pop()
+        if isinstance(node, ast.stmt):
+            continue
+        if isinstance(node, ast.Call):
+            yield node, in_lambda
+        inner = in_lambda or isinstance(node, ast.Lambda)
+        stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+
+
+def _callee(table: ImportTable, scope: ScopeNode, tree: ast.Module, name: str) -> str | None:
+    """The dotted name that the callee ``name`` refers to through the last import of its first
+    name in the call's scope, else in the module; ``builtins.<name>`` for a builtin that no import
+    binds; None for anything else."""
+    first, dot, rest = name.partition(".")
+    for where in dict.fromkeys((scope, tree)):
+        bindings = table.named(where, first)
+        if bindings:
+            binding = bindings[-1]
+            if binding.bound is not None:
+                return f"{binding.bound}{dot}{rest}"
+            if binding.module is not None and binding.member is not None:
+                return f"{binding.module}.{binding.member}{dot}{rest}"
+            return None
+    return f"builtins.{name}" if first in BUILTIN_NAMES else None
+
+
+def _argument(call: ast.Call, index: int, keyword: str) -> ast.expr | None:
+    """The argument at position ``index`` or with the name ``keyword``, if the call passes it."""
+    if index < len(call.args):
+        return call.args[index]
+    return next((item.value for item in call.keywords if item.arg == keyword), None)
+
+
+def _level(value: ast.expr) -> int | None:
+    """A constant level of ``__import__()``; None for any other expression."""
+    if isinstance(value, ast.Constant) and type(value.value) is int and value.value >= 0:
+        return value.value
+    return None
+
+
+def _is_none(value: ast.expr | None) -> bool:
+    return value is None or (isinstance(value, ast.Constant) and value.value is None)
+
+
+def _module_name_or_none(name: str | None) -> str | None:
+    """``name`` when it is a dotted name that an import could name, otherwise None."""
+    if name is None or not all(part.isidentifier() for part in name.split(".")):
+        return None
+    return name
+
+
 def _string(value: ast.expr | None) -> str | None:
     if isinstance(value, ast.Constant) and isinstance(value.value, str):
         return value.value
@@ -622,7 +842,9 @@ class Module:
         # The workspace folder; ids are unique only within it.
         self.root = root
         tree = source.tree
-        self.imports = collect_imports(tree, name) if tree is not None else ImportTable()
+        self.imports = (
+            collect_imports(tree, name, text=source.text) if tree is not None else ImportTable()
+        )
         self.symbols = SymbolTable.build(source, name.name, canonical=self.imports.canonical)
         self._names: dict[int, ScopeNames] = {}
         self._inner: dict[int, frozenset[str]] = {}
@@ -959,14 +1181,18 @@ class Resolver:
         come from a portion outside the workspace, so it is an inferred external target.
         """
         top = top_level(name)
-        if top in BUILTIN_MODULES or not self.modules.owns(name):
+        location = self.modules.locate(name)
+        if location == "external":
             return Target("external", name, id=dotted_id(top), group=external_group(name))
-        loaded = self.module(name)
-        if loaded is not None:
-            return Target("module", name, id=module_id(name), module=loaded)
-        if self.modules.namespace(name):
+        if location == "module":
+            loaded = self.module(name)
+            if loaded is not None:
+                return Target("module", name, id=module_id(name), module=loaded)
+            # A loader that has no text of the file (the map holds no deleted file).
+            location = "missing" if self.modules.regular(name) else "portion"
+        if location == "package":
             return Target("package", name, id=module_id(name))
-        if self.modules.regular(name):
+        if location == "missing":
             return _not_found(written or name)
         return Target(
             "external", name, id=dotted_id(top), confidence="inferred", group=external_group(name)

@@ -496,6 +496,7 @@ def test_schemas_are_valid_draft_2020_12(
 def test_examples_validate(protocol_schema: JsonObject, graph_schema: JsonObject) -> None:
     examples = [
         (graph_schema, None, "graph-class-anatomy.json"),
+        (graph_schema, None, "graph-control-flow.json"),
         (graph_schema, "ChangeSummary", "change-summary.json"),
         (protocol_schema, "InitializeResult", "initialize-result.json"),
     ]

@@ -400,13 +400,13 @@ export interface ControlFlowParams {
 export interface ModuleGraphParams {
   workspace: WorkspaceFiles;
   /**
-   * Absolute paths of the folders selected in the Explorer; without them the whole workspace folder.
+   * Absolute paths of the folders and files selected in the Explorer, whose modules the graph draws with their imports; without them, or when the list is empty, the whole workspace folder.
    *
    * @maxItems 5000
    */
   scopes?: string[];
   /**
-   * Absolute path of the file whose module the graph focuses on.
+   * Absolute path of the file whose module the graph focuses on; its imports are drawn also when it lies outside the scopes.
    */
   focusFile?: string;
   options?: AnalysisOptions;

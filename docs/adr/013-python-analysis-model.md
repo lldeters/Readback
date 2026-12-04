@@ -230,8 +230,9 @@ Spec 6.1.3 exactly (D05). The engine never imports or runs any code it resolves.
    scope, functions included, although the flag `conditional` marks such imports outside
    functions only; a branch under `if TYPE_CHECKING:` and a `finally` block count as running.
 3. **Jedi, optional (`hearback.engine.useJedi`): inferred,** with `CallEdgeProps.resolvedBy`
-   `jedi`, only for `obj.method()` sites that steps 1 and 2 leave open; its safe configuration
-   gets a record of its own (D08).
+   `jedi`, only for `obj.method()` sites that steps 1 and 2 leave open; its safe configuration,
+   its budget and the sandbox rules it needs are in
+   [ADR 015](015-jedi-and-sandbox-rules.md) (D08).
 4. **The language-server comparison, as an explicit action: inferred,** with `resolvedBy`
    `languageServer`.
 
@@ -329,7 +330,8 @@ unresolved placeholders. It never imports Jedi.
 ### Call graph
 
 `python/callGraph` (`python_analysis/call_graph.py`) shows the callers and callees of one
-function or method over `hops` levels across the workspace files. It never imports Jedi.
+function or method over `hops` levels across the workspace files. It is the only analysis
+that imports Jedi, for resolution step 3 ([ADR 015](015-jedi-and-sandbox-rules.md)).
 
 - **Focus:** the function or method that `symbol` names (a symbol inside one, such as a nested
   class, focuses it), else the innermost one at `position`. Without one the document is empty and
@@ -349,12 +351,18 @@ function or method over `hops` levels across the workspace files. It never impor
   its top-level package (`py:json`), whose `ExternalProps.names` lists the dotted names behind its
   edges. Builtins and the methods of literals have no edge; `FunctionProps.builtinCalls` lists the
   builtins called by name, as in the class anatomy. Every other call leads to an unresolved node
-  for its expression: `obj.method()` on a receiver of unknown type is `type-resolution-off` with
-  `useJedi` false and `unknown-receiver-type` otherwise, `getattr(...)()` is a `dynamic-call` for
+  for its expression: `getattr(...)()` is a `dynamic-call` for
   the whole call, `handlers[key]()` a `subscript-call`, a call of a parameter, a variable, an
   attribute's value or any other computed callee (`make()()`, a lambda) a `local-value`, and
   names that do not resolve keep their reason (`undefined-name`, `module-not-found`,
   `module-unavailable`, `never-assigned`, `external-base`).
+- **Step 3:** with `useJedi` true (the default), `obj.method()` on a receiver of unknown type
+  goes to Jedi, outgoing for the calls the hops follow and incoming for the calls of the
+  candidate callers whose method name is the target's. Each definition Jedi finds is an
+  inferred edge with `resolvedBy` `jedi`, and a workspace function among them is followed
+  like any other. The call stays `unknown-receiver-type` when Jedi finds no target and
+  `type-resolution-skipped` when it did not examine the call (budget spent, or Jedi failed);
+  with `useJedi` false it is `type-resolution-off`.
 - **Exceptions:** every function node carries the class anatomy's props (`function_props()`,
   without `selfUnused`, which needs the whole class) and draws `raises` edges for
   `FunctionProps.raises` and for the raises its handlers surely catch (`handled`), and `catches`
@@ -374,7 +382,42 @@ function or method over `hops` levels across the workspace files. It never impor
 - **Diagnostics:** those of the source file's parse and its duplicate definitions (with `nodeId`
   when the document has the node); after them one `file-too-large` or `file-unreadable` with
   `Diagnostic.file` for each other workspace file whose text the graph needed (ADR 012, "The reason
-  `module-unavailable`"); then `rules-file-invalid`, `symbol-not-found` and `graph-truncated`.
+  `module-unavailable`"); then `rules-file-invalid`, `jedi-unavailable`,
+  `jedi-budget-exceeded`, `symbol-not-found` and `graph-truncated`.
+
+### Module graph
+
+`python/moduleGraph` (`python_analysis/module_graph.py`) shows the import dependencies of a
+workspace folder (P1-081 to P1-083). It reads the imports from the summaries of the workspace
+index, which the host's index batches usually built; the summaries it lacks are built on demand,
+with a check for cancellation before each file, so a cancelled request answers -32800 after at most
+one file (P1-022). It never resolves a name and never imports Jedi.
+
+- **Nodes:** a module node (`py:<module>`, the whole file as its range) for each file of the scopes
+  (`scopes`, else the whole folder) and the focus file; a package's `__init__.py` has
+  `ModuleProps.packageInit`. Each module sits in the node of its package: the `__init__.py` of a
+  regular package, or a package node with `PackageProps.namespace` for a directory without one. The
+  targets of the imports join them: workspace modules outside the scopes, whose own imports are
+  not drawn; one external node per top-level package outside the workspace (`py:json`, `py:os` for
+  `os.path`, group `stdlib` or `thirdParty`) whose `ExternalProps.names` lists the dotted names
+  behind its edges; and placeholders.
+- **Edges:** one `imports` edge per importing module and target, with the range of every statement
+  or call behind it as evidence. `import a.b.c` imports `a.b.c`; `from m import x` imports the
+  submodule `m.x` when the workspace has it, and always below a namespace package, otherwise `m`.
+  `ImportEdgeProps.flags` keeps the flags that every statement behind the edge has, and the edge is
+  as sure as its surest statement: certain for an import statement that reaches its module,
+  inferred for a dynamic import with a constant name (`importlib.import_module()`, `__import__()`)
+  and for a module that a portion outside the workspace may provide. A relative import without a
+  parent package and a module that a regular workspace package lacks lead to a `module-not-found`
+  placeholder, a computed name to a `computed-import` placeholder.
+- **Cycles:** iterative Tarjan over the modules whose imports the graph draws. A hard cycle is a
+  strongly connected component of the import-time edges (neither `typeOnly`, `deferred` nor
+  `lazy`); a soft cycle is a component of all edges that is no hard cycle. Each edge inside a cycle
+  carries `ImportEdgeProps.cycle`, and each cycle gives one `import-cycle` diagnostic.
+- **Ids, problems and size:** a file that imports cannot reach gets the suffix `~<path>`, as in the
+  call graph. Files without a text and files that do not parse are module nodes without edges,
+  with their problem as a diagnostic that names their node. `graph.truncate()` cuts the document at
+  `graph.node_cap()` (10 × `maxNodes`, at most 10,000) and the edge budget, keeping the focus.
 
 ### Refinements of the approved plan
 
@@ -459,8 +502,8 @@ Class anatomy (milestone 3), confirmed by the owner on 2026-12-04:
   therefore needs modules that import each other.
 - `sideEffects`, `sideEffectsComplete`, `raises` and `catches` are on every method and nested
   function of the document, context cards included, and not on properties
-  ([ADR 014](014-side-effect-rules.md)). `base` (ghost symbols) comes with the change detection
-  (WP10); until then the class anatomy leaves it out.
+  ([ADR 014](014-side-effect-rules.md)). `base` and the ghost symbols are the change detection's
+  (WP10, [ADR 016](016-change-detection.md)).
 
 Call graph and workspace index (milestone 3), confirmed by the owner on 2026-12-04:
 
@@ -480,8 +523,9 @@ Call graph and workspace index (milestone 3), confirmed by the owner on 2026-12-
   and of an attribute's value is `local-value` with the callee's text as `name`, as the class
   anatomy names attribute values. `cls()` in a class method is a `local-value` too: step 1 resolves
   receivers only in attribute access.
-- With `useJedi` true (the default) a call that needs type-aware resolution is
-  `unknown-receiver-type` until step 3 arrives (WP07).
+- With `useJedi` true (the default) a call that needs type-aware resolution was
+  `unknown-receiver-type` until step 3 arrived with WP07; the block "Call graph with Jedi"
+  below describes it since.
 - Module-level code, class bodies and property accessors are not part of the call graph: their
   calls have no source node, a symbol of a class or property finds no function, and a property
   read is no call here.
@@ -489,8 +533,8 @@ Call graph and workspace index (milestone 3), confirmed by the owner on 2026-12-
   is in the document for its own sake, an external exception node labelled with its short name
   for Python's own classes and its dotted name otherwise, and function nodes labelled with their
   qualified name (`Client._send`).
-- `base` and the ghost symbols of a deleted function come with the change detection (WP10); until
-  then the call graph leaves `base`, `workspace.baseRevision`, `bases` and `omittedBases` aside.
+- `base`, `workspace.baseRevision`, `bases`, `omittedBases` and the ghost symbols of a deleted
+  function are the change detection's (WP10, [ADR 016](016-change-detection.md)).
 
 Control flow (milestone 3, WP08), confirmed by the owner on 2026-12-04:
 
@@ -547,8 +591,8 @@ speed > 10`); `try` and `finally` show their keyword; a block shows its first st
   "The edge budget").
 - The retry shape of P1-153 to P1-155 is tested on the package's own fixture
   (`Gateway._request_with_retry` in `cfg_cases.py`); the test on `retrying_client.py` belongs to
-  the fixture package (WP11). `params.base` is accepted and ignored until the change detection
-  (WP10).
+  the fixture package (WP11). `params.base` is the change detection's (WP10,
+  [ADR 016](016-change-detection.md)).
 
 Integration of milestone 3, confirmed by the owner on 2026-12-04:
 
@@ -589,6 +633,83 @@ Integration of milestone 3, confirmed by the owner on 2026-12-04:
   then its attributes, the most used first; before, it kept the card in its own order, attributes
   first, so a class with 600 attributes kept none of its methods, edges or matrix rows, and a base
   that the cut left out looked like a class outside the workspace in the MRO.
+
+Module graph (milestone 4, WP09), to be reported to the owner for confirmation:
+
+- The summaries of the workspace index did not hold what the module graph needs, so they gained
+  the range of each import statement (the evidence), the dynamic imports and where the text ends
+  (the module node's range). The import table finds the dynamic imports: calls of
+  `importlib.import_module()` and also of `__import__()`, whose callee the imports of the call's
+  scope or of the module name; the walk over a module's expressions runs only when its text names
+  `import_module` or `__import__`. A constant name resolves as importlib does (a relative name
+  against a constant `package`, `__package__` or the `level`), and a call inside a lambda is
+  deferred. A dynamic import with a computed name keeps the flag `dynamic` on its edge to the
+  `computed-import` placeholder.
+- `from m import x` imports the submodule `m.x` when the workspace has it and `m` otherwise, as
+  grimp (the engine of import-linter) counts it, without asking whether `m` binds a name `x`: the
+  summaries keep no module-level names, and reading `m` would cost the parse that the index
+  avoids. `import a.b.c` draws an edge to `a.b.c` only, not to the packages it imports first.
+- The future statements (`from __future__ import ...`) draw no edge: they are directives to the
+  compiler (PEP 236), and every module that has one would point at the same node.
+- An import that resolves to no module gets a placeholder as spec 5.3 asks, `module-not-found`
+  with the module as written, beyond the plan's `computed-import`.
+- A module below a namespace package of the workspace that the workspace lacks (`google.protobuf`
+  beside a workspace `google/` directory) would take the id `py:google` of the namespace package,
+  so it gets the node `py:google.protobuf` (the first part of its name outside the workspace)
+  inside the namespace package's node, with `package` `google`; the schema's `ExternalProps` text
+  says so ([ADR 012](012-contract-v2-and-analysis-requests.md)). A namespace directory that the
+  standard library takes over, or a package with a builtin module's name, gets no package node,
+  and the files below it (which carry the `~<path>` suffix) have no parent.
+- Containers: the packages around every module node are nodes too, also when they lie outside the
+  scopes, so that `parent` is always set; such a package's `__init__.py` is a module node whose
+  own imports are not drawn.
+- Scopes may name files as well as folders (a multi-select in the Explorer), an empty list means
+  the whole folder, and the focus file is read also when it lies outside the scopes; a focus file
+  outside the request's files gives no focus and no diagnostic.
+- Cycles are found among the modules whose imports the graph draws, so a scope can hide a cycle
+  that runs through a module outside it. An edge between two modules of one hard cycle belongs to
+  it, whatever its own flags; any other edge inside a soft cycle belongs to that. A module that
+  imports itself is a cycle of one. The cycles are numbered by their first module in document
+  order, a hard one before a soft one. `ImportCycleArgs.modules` is a closed walk from the cycle's
+  first module, each time to the nearest module not yet visited, and back: the cycle itself when
+  it is a simple one, otherwise a walk that passes some modules twice (`a → b → a → c → a`), cut
+  with `…` before the way back at 400 code points. Severities: hard `warning`, soft `information`.
+- The problems of every module the graph reads (`file-too-large`, `file-unreadable`,
+  `syntax-error`, `newer-syntax`) are diagnostics with the module's `nodeId`: the module graph is
+  the view of all of them. Modules outside the scopes report nothing, because their text is not
+  needed.
+- Order: the workspace nodes by module name (the file that imports reach before the one they do
+  not), then the external nodes by id, then the placeholders; the edges by importing module, in
+  source order.
+- `workspace.baseRevision`, `bases` and `omittedBases` are the change detection's (WP10,
+  [ADR 016](016-change-detection.md)).
+- Measured on a generated workspace of 5,000 modules (4-vCPU sandbox): cold 9 to 15 s (the index
+  batches do this work before), warm 0.3 to 1.6 s; a cancel on 2,000 files answers in 3 to 12 ms.
+
+Call graph with Jedi (milestone 4, WP07), to be reported to the owner for confirmation; the
+configuration and the sandbox rules are in [ADR 015](015-jedi-and-sandbox-rules.md):
+
+- Step 3 asks Jedi with `goto(follow_imports=True)` at the code point column of the method
+  name's last character. Each definition it finds is one inferred edge, up to eight per call
+  (`x = A() if c else B(); x.run()` draws both), and the hops follow the workspace functions
+  among them; incoming, every candidate caller's call whose method name is the target's is
+  asked, and the caller is drawn when one of the definitions is the target.
+- A definition maps to the engine's symbol of its qualified name in the engine's version of
+  its module, so the host's text decides: a method that only the saved file has is no
+  target. A class leads to the `__init__` that runs, or to the class, as in step 2; a
+  definition in the standard library to its package's external node, with Jedi's full name
+  (`json.decoder.JSONDecoder.decode`) in `ExternalProps.names`; one in `builtins` gives no
+  edge and no placeholder, as a builtin called by name. Attributes, properties and files
+  outside the request's file set give nothing, and the call stays `unknown-receiver-type`.
+- `CallEdgeProps.resolvedBy` `jedi` marks an edge that only step 3 found; an edge that steps
+  1 and 2 also find keeps their confidence and no `resolvedBy`.
+- A call that Jedi did not examine is `type-resolution-skipped`, beside one
+  `jedi-budget-exceeded` or `jedi-unavailable` (both warnings) after `rules-file-invalid`.
+- Jedi's search path comes from `SourceRoots.search_path()`: `<folder>/src` and the folder,
+  or for a root inside a chain of regular packages the folder above the chain, so that Jedi
+  names modules as this record does.
+- `source.on_deep_stack()` is the parse thread of Python 3.10 and 3.11, generalized: Jedi
+  runs on it as well.
 
 ## Consequences
 

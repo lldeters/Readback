@@ -1,0 +1,814 @@
+{
+  "diagnostics": [
+    {
+      "args": {
+        "count": 3,
+        "kind": "hard",
+        "modules": "ring.a → ring.b → ring.c → ring.a"
+      },
+      "code": "import-cycle",
+      "message": "Import cycle of 3 modules: ring.a → ring.b → ring.c → ring.a",
+      "severity": "warning"
+    },
+    {
+      "args": {
+        "count": 2,
+        "kind": "soft",
+        "modules": "shop.audit → shop.orders → shop.audit"
+      },
+      "code": "import-cycle",
+      "message": "Import cycle of 2 modules through deferred or type-only imports: shop.audit → shop.orders → shop.audit",
+      "severity": "information"
+    }
+  ],
+  "edges": [
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 11,
+            "line": 2
+          },
+          "file": "<fixtures>/python/ws_modgraph/app.py",
+          "start": {
+            "character": 0,
+            "line": 2
+          }
+        }
+      ],
+      "id": "e:imports:py:app->py:json",
+      "kind": "imports",
+      "source": "py:app",
+      "target": "py:json"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 14,
+            "line": 3
+          },
+          "file": "<fixtures>/python/ws_modgraph/app.py",
+          "start": {
+            "character": 0,
+            "line": 3
+          }
+        }
+      ],
+      "id": "e:imports:py:app->py:os",
+      "kind": "imports",
+      "source": "py:app",
+      "target": "py:os"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 15,
+            "line": 5
+          },
+          "file": "<fixtures>/python/ws_modgraph/app.py",
+          "start": {
+            "character": 0,
+            "line": 5
+          }
+        }
+      ],
+      "id": "e:imports:py:app->py:requests",
+      "kind": "imports",
+      "source": "py:app",
+      "target": "py:requests"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 28,
+            "line": 7
+          },
+          "file": "<fixtures>/python/ws_modgraph/app.py",
+          "start": {
+            "character": 0,
+            "line": 7
+          }
+        }
+      ],
+      "id": "e:imports:py:app->py:shop",
+      "kind": "imports",
+      "source": "py:app",
+      "target": "py:shop"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 16,
+            "line": 3
+          },
+          "file": "<fixtures>/python/ws_modgraph/plugins/loader.py",
+          "start": {
+            "character": 0,
+            "line": 3
+          }
+        }
+      ],
+      "id": "e:imports:py:plugins.loader->py:importlib",
+      "kind": "imports",
+      "source": "py:plugins.loader",
+      "target": "py:importlib"
+    },
+    {
+      "confidence": "unresolved",
+      "evidence": [
+        {
+          "end": {
+            "character": 25,
+            "line": 6
+          },
+          "file": "<fixtures>/python/ws_modgraph/plugins/loader.py",
+          "start": {
+            "character": 4,
+            "line": 6
+          }
+        }
+      ],
+      "id": "e:imports:py:plugins.loader->unresolved:py:plugins.loader/plugins.legacy",
+      "kind": "imports",
+      "props": {
+        "flags": [
+          "conditional"
+        ]
+      },
+      "source": "py:plugins.loader",
+      "target": "unresolved:py:plugins.loader/plugins.legacy"
+    },
+    {
+      "confidence": "inferred",
+      "evidence": [
+        {
+          "end": {
+            "character": 57,
+            "line": 10
+          },
+          "file": "<fixtures>/python/ws_modgraph/plugins/loader.py",
+          "start": {
+            "character": 6,
+            "line": 10
+          }
+        }
+      ],
+      "id": "e:imports:py:plugins.loader->py:plugins.csv_export",
+      "kind": "imports",
+      "props": {
+        "flags": [
+          "dynamic"
+        ]
+      },
+      "source": "py:plugins.loader",
+      "target": "py:plugins.csv_export"
+    },
+    {
+      "confidence": "unresolved",
+      "evidence": [
+        {
+          "end": {
+            "character": 53,
+            "line": 14
+          },
+          "file": "<fixtures>/python/ws_modgraph/plugins/loader.py",
+          "start": {
+            "character": 11,
+            "line": 14
+          }
+        }
+      ],
+      "id": "e:imports:py:plugins.loader->unresolved:py:plugins.loader/importlib.import_module(f'plugins.{name}')",
+      "kind": "imports",
+      "props": {
+        "flags": [
+          "deferred",
+          "dynamic"
+        ]
+      },
+      "source": "py:plugins.loader",
+      "target": "unresolved:py:plugins.loader/importlib.import_module(f'plugins.{name}')"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 18,
+            "line": 2
+          },
+          "file": "<fixtures>/python/ws_modgraph/ring/a.py",
+          "start": {
+            "character": 0,
+            "line": 2
+          }
+        }
+      ],
+      "id": "e:imports:py:ring.a->py:ring.b",
+      "kind": "imports",
+      "props": {
+        "cycle": {
+          "index": 0,
+          "kind": "hard"
+        }
+      },
+      "source": "py:ring.a",
+      "target": "py:ring.b"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 18,
+            "line": 2
+          },
+          "file": "<fixtures>/python/ws_modgraph/ring/b.py",
+          "start": {
+            "character": 0,
+            "line": 2
+          }
+        }
+      ],
+      "id": "e:imports:py:ring.b->py:ring.c",
+      "kind": "imports",
+      "props": {
+        "cycle": {
+          "index": 0,
+          "kind": "hard"
+        }
+      },
+      "source": "py:ring.b",
+      "target": "py:ring.c"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 13,
+            "line": 2
+          },
+          "file": "<fixtures>/python/ws_modgraph/ring/c.py",
+          "start": {
+            "character": 0,
+            "line": 2
+          }
+        }
+      ],
+      "id": "e:imports:py:ring.c->py:ring.a",
+      "kind": "imports",
+      "props": {
+        "cycle": {
+          "index": 0,
+          "kind": "hard"
+        }
+      },
+      "source": "py:ring.c",
+      "target": "py:ring.a"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 31,
+            "line": 2
+          },
+          "file": "<fixtures>/python/ws_modgraph/shop/__init__.py",
+          "start": {
+            "character": 0,
+            "line": 2
+          }
+        }
+      ],
+      "id": "e:imports:py:shop->py:shop.orders",
+      "kind": "imports",
+      "source": "py:shop",
+      "target": "py:shop.orders"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 35,
+            "line": 3
+          },
+          "file": "<fixtures>/python/ws_modgraph/shop/audit.py",
+          "start": {
+            "character": 0,
+            "line": 3
+          }
+        }
+      ],
+      "id": "e:imports:py:shop.audit->py:shop.orders",
+      "kind": "imports",
+      "props": {
+        "cycle": {
+          "index": 1,
+          "kind": "soft"
+        }
+      },
+      "source": "py:shop.audit",
+      "target": "py:shop.orders"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 32,
+            "line": 3
+          },
+          "file": "<fixtures>/python/ws_modgraph/shop/orders.py",
+          "start": {
+            "character": 0,
+            "line": 3
+          }
+        }
+      ],
+      "id": "e:imports:py:shop.orders->py:typing",
+      "kind": "imports",
+      "source": "py:shop.orders",
+      "target": "py:typing"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 21,
+            "line": 5
+          },
+          "file": "<fixtures>/python/ws_modgraph/shop/orders.py",
+          "start": {
+            "character": 0,
+            "line": 5
+          }
+        }
+      ],
+      "id": "e:imports:py:shop.orders->py:shop.pricing",
+      "kind": "imports",
+      "source": "py:shop.orders",
+      "target": "py:shop.pricing"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 29,
+            "line": 8
+          },
+          "file": "<fixtures>/python/ws_modgraph/shop/orders.py",
+          "start": {
+            "character": 4,
+            "line": 8
+          }
+        }
+      ],
+      "id": "e:imports:py:shop.orders->py:shop.models",
+      "kind": "imports",
+      "props": {
+        "flags": [
+          "typeOnly"
+        ]
+      },
+      "source": "py:shop.orders",
+      "target": "py:shop.models"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 23,
+            "line": 12
+          },
+          "file": "<fixtures>/python/ws_modgraph/shop/orders.py",
+          "start": {
+            "character": 4,
+            "line": 12
+          }
+        }
+      ],
+      "id": "e:imports:py:shop.orders->py:shop.audit",
+      "kind": "imports",
+      "props": {
+        "cycle": {
+          "index": 1,
+          "kind": "soft"
+        },
+        "flags": [
+          "deferred"
+        ]
+      },
+      "source": "py:shop.orders",
+      "target": "py:shop.audit"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 21,
+            "line": 2
+          },
+          "file": "<fixtures>/python/ws_modgraph/shop/pricing.py",
+          "start": {
+            "character": 0,
+            "line": 2
+          }
+        }
+      ],
+      "id": "e:imports:py:shop.pricing->py:shop.models",
+      "kind": "imports",
+      "props": {
+        "flags": [
+          "star"
+        ]
+      },
+      "source": "py:shop.pricing",
+      "target": "py:shop.models"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 29,
+            "line": 5
+          },
+          "file": "<fixtures>/python/ws_modgraph/shop/pricing.py",
+          "start": {
+            "character": 4,
+            "line": 5
+          }
+        }
+      ],
+      "id": "e:imports:py:shop.pricing->py:ujson",
+      "kind": "imports",
+      "props": {
+        "flags": [
+          "conditional"
+        ]
+      },
+      "source": "py:shop.pricing",
+      "target": "py:ujson"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 28,
+            "line": 7
+          },
+          "file": "<fixtures>/python/ws_modgraph/shop/pricing.py",
+          "start": {
+            "character": 4,
+            "line": 7
+          }
+        }
+      ],
+      "id": "e:imports:py:shop.pricing->py:json",
+      "kind": "imports",
+      "props": {
+        "flags": [
+          "conditional"
+        ]
+      },
+      "source": "py:shop.pricing",
+      "target": "py:json"
+    }
+  ],
+  "focus": "py:app",
+  "meta": {
+    "durationMs": 0,
+    "engineVersion": "<engine>"
+  },
+  "nodes": [
+    {
+      "id": "py:app",
+      "kind": "module",
+      "label": "app",
+      "range": {
+        "end": {
+          "character": 0,
+          "line": 15
+        },
+        "file": "<fixtures>/python/ws_modgraph/app.py",
+        "start": {
+          "character": 0,
+          "line": 0
+        }
+      }
+    },
+    {
+      "id": "py:plugins",
+      "kind": "module",
+      "label": "plugins",
+      "props": {
+        "packageInit": true
+      },
+      "range": {
+        "end": {
+          "character": 0,
+          "line": 1
+        },
+        "file": "<fixtures>/python/ws_modgraph/plugins/__init__.py",
+        "start": {
+          "character": 0,
+          "line": 0
+        }
+      }
+    },
+    {
+      "id": "py:plugins.csv_export",
+      "kind": "module",
+      "label": "plugins.csv_export",
+      "parent": "py:plugins",
+      "range": {
+        "end": {
+          "character": 0,
+          "line": 5
+        },
+        "file": "<fixtures>/python/ws_modgraph/plugins/csv_export.py",
+        "start": {
+          "character": 0,
+          "line": 0
+        }
+      }
+    },
+    {
+      "id": "py:plugins.loader",
+      "kind": "module",
+      "label": "plugins.loader",
+      "parent": "py:plugins",
+      "range": {
+        "end": {
+          "character": 0,
+          "line": 15
+        },
+        "file": "<fixtures>/python/ws_modgraph/plugins/loader.py",
+        "start": {
+          "character": 0,
+          "line": 0
+        }
+      }
+    },
+    {
+      "id": "py:ring",
+      "kind": "package",
+      "label": "ring",
+      "props": {
+        "namespace": true
+      }
+    },
+    {
+      "id": "py:ring.a",
+      "kind": "module",
+      "label": "ring.a",
+      "parent": "py:ring",
+      "range": {
+        "end": {
+          "character": 0,
+          "line": 5
+        },
+        "file": "<fixtures>/python/ws_modgraph/ring/a.py",
+        "start": {
+          "character": 0,
+          "line": 0
+        }
+      }
+    },
+    {
+      "id": "py:ring.b",
+      "kind": "module",
+      "label": "ring.b",
+      "parent": "py:ring",
+      "range": {
+        "end": {
+          "character": 0,
+          "line": 5
+        },
+        "file": "<fixtures>/python/ws_modgraph/ring/b.py",
+        "start": {
+          "character": 0,
+          "line": 0
+        }
+      }
+    },
+    {
+      "id": "py:ring.c",
+      "kind": "module",
+      "label": "ring.c",
+      "parent": "py:ring",
+      "range": {
+        "end": {
+          "character": 0,
+          "line": 5
+        },
+        "file": "<fixtures>/python/ws_modgraph/ring/c.py",
+        "start": {
+          "character": 0,
+          "line": 0
+        }
+      }
+    },
+    {
+      "id": "py:shop",
+      "kind": "module",
+      "label": "shop",
+      "props": {
+        "packageInit": true
+      },
+      "range": {
+        "end": {
+          "character": 0,
+          "line": 5
+        },
+        "file": "<fixtures>/python/ws_modgraph/shop/__init__.py",
+        "start": {
+          "character": 0,
+          "line": 0
+        }
+      }
+    },
+    {
+      "id": "py:shop.audit",
+      "kind": "module",
+      "label": "shop.audit",
+      "parent": "py:shop",
+      "range": {
+        "end": {
+          "character": 0,
+          "line": 8
+        },
+        "file": "<fixtures>/python/ws_modgraph/shop/audit.py",
+        "start": {
+          "character": 0,
+          "line": 0
+        }
+      }
+    },
+    {
+      "id": "py:shop.models",
+      "kind": "module",
+      "label": "shop.models",
+      "parent": "py:shop",
+      "range": {
+        "end": {
+          "character": 0,
+          "line": 9
+        },
+        "file": "<fixtures>/python/ws_modgraph/shop/models.py",
+        "start": {
+          "character": 0,
+          "line": 0
+        }
+      }
+    },
+    {
+      "id": "py:shop.orders",
+      "kind": "module",
+      "label": "shop.orders",
+      "parent": "py:shop",
+      "range": {
+        "end": {
+          "character": 0,
+          "line": 16
+        },
+        "file": "<fixtures>/python/ws_modgraph/shop/orders.py",
+        "start": {
+          "character": 0,
+          "line": 0
+        }
+      }
+    },
+    {
+      "id": "py:shop.pricing",
+      "kind": "module",
+      "label": "shop.pricing",
+      "parent": "py:shop",
+      "range": {
+        "end": {
+          "character": 0,
+          "line": 12
+        },
+        "file": "<fixtures>/python/ws_modgraph/shop/pricing.py",
+        "start": {
+          "character": 0,
+          "line": 0
+        }
+      }
+    },
+    {
+      "id": "py:importlib",
+      "kind": "external",
+      "label": "importlib",
+      "props": {
+        "group": "stdlib",
+        "names": [
+          "importlib"
+        ],
+        "package": "importlib"
+      }
+    },
+    {
+      "id": "py:json",
+      "kind": "external",
+      "label": "json",
+      "props": {
+        "group": "stdlib",
+        "names": [
+          "json"
+        ],
+        "package": "json"
+      }
+    },
+    {
+      "id": "py:os",
+      "kind": "external",
+      "label": "os",
+      "props": {
+        "group": "stdlib",
+        "names": [
+          "os.path"
+        ],
+        "package": "os"
+      }
+    },
+    {
+      "id": "py:requests",
+      "kind": "external",
+      "label": "requests",
+      "props": {
+        "group": "thirdParty",
+        "names": [
+          "requests"
+        ],
+        "package": "requests"
+      }
+    },
+    {
+      "id": "py:typing",
+      "kind": "external",
+      "label": "typing",
+      "props": {
+        "group": "stdlib",
+        "names": [
+          "typing.TYPE_CHECKING"
+        ],
+        "package": "typing"
+      }
+    },
+    {
+      "id": "py:ujson",
+      "kind": "external",
+      "label": "ujson",
+      "props": {
+        "group": "thirdParty",
+        "names": [
+          "ujson"
+        ],
+        "package": "ujson"
+      }
+    },
+    {
+      "id": "unresolved:py:plugins.loader/plugins.legacy",
+      "kind": "unresolved",
+      "label": "plugins.legacy",
+      "props": {
+        "args": {
+          "module": "plugins.legacy"
+        },
+        "expression": "plugins.legacy",
+        "reasonCode": "module-not-found"
+      },
+      "reason": "No workspace file provides the module plugins.legacy."
+    },
+    {
+      "id": "unresolved:py:plugins.loader/importlib.import_module(f'plugins.{name}')",
+      "kind": "unresolved",
+      "label": "importlib.import_module(f\"plugins.{name}\")",
+      "props": {
+        "expression": "importlib.import_module(f\"plugins.{name}\")",
+        "reasonCode": "computed-import"
+      },
+      "reason": "The module name is computed at run time."
+    }
+  ],
+  "schemaVersion": 2,
+  "view": "moduleGraph"
+}

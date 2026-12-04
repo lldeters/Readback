@@ -1,8 +1,107 @@
 {
   "schemaVersion": 2,
   "view": "classAnatomy",
-  "focus": "py:retrying_client.RetryingClient.get",
   "nodes": [
+    {
+      "id": "py:retrying_client.BaseClient",
+      "kind": "class",
+      "label": "BaseClient",
+      "range": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 0, "character": 0 },
+        "end": { "line": 2, "character": 30 }
+      },
+      "selectionRange": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 0, "character": 6 },
+        "end": { "line": 0, "character": 16 }
+      },
+      "props": {
+        "bases": [],
+        "decorators": [],
+        "mro": ["py:retrying_client.BaseClient", "py:builtins.object"],
+        "components": [],
+        "matrix": {
+          "rows": ["py:retrying_client.BaseClient.__init__"],
+          "columns": ["py:retrying_client.BaseClient.session"],
+          "cells": [
+            {
+              "row": "py:retrying_client.BaseClient.__init__",
+              "column": "py:retrying_client.BaseClient.session",
+              "access": "W"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "py:retrying_client.BaseClient.session",
+      "kind": "attribute",
+      "label": "session",
+      "parent": "py:retrying_client.BaseClient",
+      "range": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 2, "character": 8 },
+        "end": { "line": 2, "character": 20 }
+      },
+      "selectionRange": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 2, "character": 13 },
+        "end": { "line": 2, "character": 20 }
+      },
+      "props": {
+        "scope": "instance",
+        "assignments": [
+          {
+            "range": {
+              "file": "/workspace/retrying_client.py",
+              "start": { "line": 2, "character": 8 },
+              "end": { "line": 2, "character": 30 }
+            },
+            "method": "py:retrying_client.BaseClient.__init__"
+          }
+        ],
+        "outsideInit": false,
+        "owner": "py:retrying_client.BaseClient"
+      }
+    },
+    {
+      "id": "py:retrying_client.BaseClient.__init__",
+      "kind": "method",
+      "label": "__init__",
+      "parent": "py:retrying_client.BaseClient",
+      "range": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 1, "character": 4 },
+        "end": { "line": 2, "character": 30 }
+      },
+      "selectionRange": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 1, "character": 8 },
+        "end": { "line": 1, "character": 16 }
+      },
+      "props": {
+        "signature": "(self, session) -> None",
+        "parameters": [
+          { "name": "self", "kind": "positionalOrKeyword" },
+          { "name": "session", "kind": "positionalOrKeyword" }
+        ],
+        "async": false,
+        "decorators": [],
+        "visibility": "dunder",
+        "methodKind": "instance",
+        "group": "dunder",
+        "abstract": false,
+        "metrics": { "complexity": 1, "nesting": 0, "lines": 2, "sloc": 2, "parameters": 1 },
+        "sideEffects": [],
+        "sideEffectsComplete": true,
+        "raises": [],
+        "catches": [],
+        "builtinCalls": [],
+        "dynamicSelfAccess": false,
+        "selfUnused": false
+      }
+    },
     {
       "id": "py:retrying_client.RetryingClient",
       "kind": "class",
@@ -24,10 +123,136 @@
           "py:retrying_client.RetryingClient",
           "py:retrying_client.BaseClient",
           "py:builtins.object"
-        ]
+        ],
+        "components": [
+          [
+            "py:retrying_client.RetryingClient.timeout",
+            "py:retrying_client.RetryingClient.get",
+            "py:retrying_client.RetryingClient._request_with_retry",
+            "py:retrying_client.RetryingClient._send",
+            "py:retrying_client.RetryingClient._timeout",
+            "py:retrying_client.RetryingClient._cache",
+            "py:retrying_client.RetryingClient.max_retries",
+            "py:retrying_client.BaseClient.session"
+          ]
+        ],
+        "matrix": {
+          "rows": [
+            "py:retrying_client.RetryingClient.__init__",
+            "py:retrying_client.RetryingClient.timeout",
+            "py:retrying_client.RetryingClient.get",
+            "py:retrying_client.RetryingClient._request_with_retry",
+            "py:retrying_client.RetryingClient._send",
+            "py:retrying_client.RetryingClient._log_retry",
+            "py:retrying_client.RetryingClient.call_by_name"
+          ],
+          "columns": [
+            "py:retrying_client.RetryingClient.max_retries",
+            "py:retrying_client.RetryingClient._timeout",
+            "py:retrying_client.RetryingClient._cache",
+            "py:retrying_client.BaseClient.session"
+          ],
+          "cells": [
+            {
+              "row": "py:retrying_client.RetryingClient.__init__",
+              "column": "py:retrying_client.RetryingClient._timeout",
+              "access": "W"
+            },
+            {
+              "row": "py:retrying_client.RetryingClient.__init__",
+              "column": "py:retrying_client.RetryingClient._cache",
+              "access": "W"
+            },
+            {
+              "row": "py:retrying_client.RetryingClient.timeout",
+              "column": "py:retrying_client.RetryingClient._timeout",
+              "access": "R"
+            },
+            {
+              "row": "py:retrying_client.RetryingClient.get",
+              "column": "py:retrying_client.RetryingClient._cache",
+              "access": "RW"
+            },
+            {
+              "row": "py:retrying_client.RetryingClient._request_with_retry",
+              "column": "py:retrying_client.RetryingClient.max_retries",
+              "access": "R"
+            },
+            {
+              "row": "py:retrying_client.RetryingClient._send",
+              "column": "py:retrying_client.RetryingClient._timeout",
+              "access": "R"
+            },
+            {
+              "row": "py:retrying_client.RetryingClient._send",
+              "column": "py:retrying_client.BaseClient.session",
+              "access": "R"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "py:retrying_client.RetryingClient.max_retries",
+      "kind": "attribute",
+      "label": "max_retries",
+      "parent": "py:retrying_client.RetryingClient",
+      "range": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 6, "character": 4 },
+        "end": { "line": 6, "character": 15 }
       },
-      "change": "modified",
-      "changeDetail": { "changedDescendants": 1 }
+      "selectionRange": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 6, "character": 4 },
+        "end": { "line": 6, "character": 15 }
+      },
+      "props": {
+        "scope": "class",
+        "annotation": "int",
+        "default": "3",
+        "assignments": [
+          {
+            "range": {
+              "file": "/workspace/retrying_client.py",
+              "start": { "line": 6, "character": 4 },
+              "end": { "line": 6, "character": 24 }
+            }
+          }
+        ],
+        "owner": "py:retrying_client.RetryingClient"
+      }
+    },
+    {
+      "id": "py:retrying_client.RetryingClient._timeout",
+      "kind": "attribute",
+      "label": "_timeout",
+      "parent": "py:retrying_client.RetryingClient",
+      "range": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 10, "character": 8 },
+        "end": { "line": 10, "character": 21 }
+      },
+      "selectionRange": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 10, "character": 13 },
+        "end": { "line": 10, "character": 21 }
+      },
+      "props": {
+        "scope": "instance",
+        "assignments": [
+          {
+            "range": {
+              "file": "/workspace/retrying_client.py",
+              "start": { "line": 10, "character": 8 },
+              "end": { "line": 10, "character": 31 }
+            },
+            "method": "py:retrying_client.RetryingClient.__init__"
+          }
+        ],
+        "outsideInit": false,
+        "owner": "py:retrying_client.RetryingClient"
+      }
     },
     {
       "id": "py:retrying_client.RetryingClient._cache",
@@ -49,18 +274,89 @@
         "annotation": "dict[str, bytes]",
         "assignments": [
           {
-            "method": "py:retrying_client.RetryingClient.__init__",
             "range": {
               "file": "/workspace/retrying_client.py",
               "start": { "line": 11, "character": 8 },
               "end": { "line": 11, "character": 42 }
-            }
+            },
+            "method": "py:retrying_client.RetryingClient.__init__"
           }
         ],
         "outsideInit": false,
         "owner": "py:retrying_client.RetryingClient"
+      }
+    },
+    {
+      "id": "py:retrying_client.RetryingClient.__init__",
+      "kind": "method",
+      "label": "__init__",
+      "parent": "py:retrying_client.RetryingClient",
+      "range": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 8, "character": 4 },
+        "end": { "line": 11, "character": 42 }
       },
-      "change": "unchanged"
+      "selectionRange": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 8, "character": 8 },
+        "end": { "line": 8, "character": 16 }
+      },
+      "props": {
+        "signature": "(self, session, timeout: float = 5.0) -> None",
+        "parameters": [
+          { "name": "self", "kind": "positionalOrKeyword" },
+          { "name": "session", "kind": "positionalOrKeyword" },
+          {
+            "name": "timeout",
+            "kind": "positionalOrKeyword",
+            "annotation": "float",
+            "default": "5.0"
+          }
+        ],
+        "async": false,
+        "decorators": [],
+        "visibility": "dunder",
+        "methodKind": "instance",
+        "group": "dunder",
+        "abstract": false,
+        "metrics": { "complexity": 1, "nesting": 0, "lines": 4, "sloc": 4, "parameters": 2 },
+        "sideEffects": [],
+        "sideEffectsComplete": true,
+        "raises": [],
+        "catches": [],
+        "builtinCalls": ["super"],
+        "dynamicSelfAccess": false,
+        "selfUnused": false
+      }
+    },
+    {
+      "id": "py:retrying_client.RetryingClient.timeout",
+      "kind": "property",
+      "label": "timeout",
+      "parent": "py:retrying_client.RetryingClient",
+      "range": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 13, "character": 4 },
+        "end": { "line": 15, "character": 28 }
+      },
+      "selectionRange": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 14, "character": 8 },
+        "end": { "line": 14, "character": 15 }
+      },
+      "props": {
+        "accessors": [
+          {
+            "kind": "get",
+            "signature": "(self) -> float",
+            "range": {
+              "file": "/workspace/retrying_client.py",
+              "start": { "line": 13, "character": 4 },
+              "end": { "line": 15, "character": 28 }
+            }
+          }
+        ]
+      }
     },
     {
       "id": "py:retrying_client.RetryingClient.get",
@@ -88,24 +384,147 @@
         "visibility": "public",
         "methodKind": "instance",
         "group": "public",
+        "abstract": false,
         "metrics": { "complexity": 2, "nesting": 1, "lines": 6, "sloc": 6, "parameters": 1 },
+        "sideEffects": [],
+        "sideEffectsComplete": false,
         "raises": [
           {
             "type": "RuntimeError",
-            "target": "py:builtins.RuntimeError",
             "confidence": "inferred",
-            "via": ["py:retrying_client.RetryingClient._request_with_retry"],
+            "target": "py:builtins.RuntimeError",
             "evidence": [
               {
                 "file": "/workspace/retrying_client.py",
                 "start": { "line": 20, "character": 15 },
                 "end": { "line": 20, "character": 51 }
               }
+            ],
+            "via": ["py:retrying_client.RetryingClient._request_with_retry"]
+          }
+        ],
+        "catches": [],
+        "builtinCalls": [],
+        "dynamicSelfAccess": false,
+        "selfUnused": false
+      }
+    },
+    {
+      "id": "py:retrying_client.RetryingClient._request_with_retry",
+      "kind": "method",
+      "label": "_request_with_retry",
+      "parent": "py:retrying_client.RetryingClient",
+      "range": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 24, "character": 4 },
+        "end": { "line": 30, "character": 47 }
+      },
+      "selectionRange": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 24, "character": 8 },
+        "end": { "line": 24, "character": 27 }
+      },
+      "props": {
+        "signature": "(self, method: str, url: str) -> bytes",
+        "parameters": [
+          { "name": "self", "kind": "positionalOrKeyword" },
+          { "name": "method", "kind": "positionalOrKeyword", "annotation": "str" },
+          { "name": "url", "kind": "positionalOrKeyword", "annotation": "str" }
+        ],
+        "async": false,
+        "decorators": [],
+        "visibility": "private",
+        "methodKind": "instance",
+        "group": "private",
+        "abstract": false,
+        "metrics": { "complexity": 3, "nesting": 2, "lines": 7, "sloc": 7, "parameters": 2 },
+        "sideEffects": [],
+        "sideEffectsComplete": false,
+        "raises": [
+          {
+            "type": "RuntimeError",
+            "confidence": "certain",
+            "target": "py:builtins.RuntimeError",
+            "evidence": [
+              {
+                "file": "/workspace/retrying_client.py",
+                "start": { "line": 30, "character": 8 },
+                "end": { "line": 30, "character": 47 }
+              }
             ]
           }
-        ]
+        ],
+        "catches": [
+          {
+            "type": "TimeoutError",
+            "confidence": "certain",
+            "target": "py:builtins.TimeoutError",
+            "evidence": [
+              {
+                "file": "/workspace/retrying_client.py",
+                "start": { "line": 28, "character": 19 },
+                "end": { "line": 28, "character": 31 }
+              }
+            ]
+          }
+        ],
+        "builtinCalls": ["RuntimeError", "range"],
+        "dynamicSelfAccess": false,
+        "selfUnused": false
+      }
+    },
+    {
+      "id": "py:retrying_client.RetryingClient._send",
+      "kind": "method",
+      "label": "_send",
+      "parent": "py:retrying_client.RetryingClient",
+      "range": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 32, "character": 4 },
+        "end": { "line": 33, "character": 71 }
       },
-      "change": "added"
+      "selectionRange": {
+        "file": "/workspace/retrying_client.py",
+        "start": { "line": 32, "character": 8 },
+        "end": { "line": 32, "character": 13 }
+      },
+      "props": {
+        "signature": "(self, method: str, url: str) -> bytes",
+        "parameters": [
+          { "name": "self", "kind": "positionalOrKeyword" },
+          { "name": "method", "kind": "positionalOrKeyword", "annotation": "str" },
+          { "name": "url", "kind": "positionalOrKeyword", "annotation": "str" }
+        ],
+        "async": false,
+        "decorators": [],
+        "visibility": "private",
+        "methodKind": "instance",
+        "group": "private",
+        "abstract": false,
+        "metrics": { "complexity": 1, "nesting": 0, "lines": 2, "sloc": 2, "parameters": 2 },
+        "sideEffects": [
+          {
+            "category": "network",
+            "rule": "network.request-methods",
+            "description": "Sends a request through the request() method of a client or session.",
+            "confidence": "inferred",
+            "detail": "self.session.request",
+            "evidence": [
+              {
+                "file": "/workspace/retrying_client.py",
+                "start": { "line": 33, "character": 15 },
+                "end": { "line": 33, "character": 71 }
+              }
+            ]
+          }
+        ],
+        "sideEffectsComplete": false,
+        "raises": [],
+        "catches": [],
+        "builtinCalls": [],
+        "dynamicSelfAccess": false,
+        "selfUnused": false
+      }
     },
     {
       "id": "py:retrying_client.RetryingClient._log_retry",
@@ -133,7 +552,7 @@
         "visibility": "private",
         "methodKind": "instance",
         "group": "private",
-        "selfUnused": true,
+        "abstract": false,
         "metrics": { "complexity": 1, "nesting": 0, "lines": 2, "sloc": 2, "parameters": 1 },
         "sideEffects": [
           {
@@ -151,9 +570,13 @@
             ]
           }
         ],
-        "builtinCalls": ["print"]
-      },
-      "change": "unchanged"
+        "sideEffectsComplete": true,
+        "raises": [],
+        "catches": [],
+        "builtinCalls": ["print"],
+        "dynamicSelfAccess": false,
+        "selfUnused": true
+      }
     },
     {
       "id": "py:retrying_client.RetryingClient.call_by_name",
@@ -181,27 +604,161 @@
         "visibility": "public",
         "methodKind": "instance",
         "group": "public",
+        "abstract": false,
         "metrics": { "complexity": 1, "nesting": 0, "lines": 2, "sloc": 2, "parameters": 1 },
+        "sideEffects": [],
         "sideEffectsComplete": false,
+        "raises": [],
+        "catches": [],
         "builtinCalls": ["getattr"],
-        "dynamicSelfAccess": true
-      },
-      "change": "unchanged"
+        "dynamicSelfAccess": true,
+        "selfUnused": false
+      }
     },
     {
       "id": "unresolved:py:retrying_client.RetryingClient.call_by_name/getattr(self, name)()",
       "kind": "unresolved",
       "label": "getattr(self, name)()",
+      "reason": "The target is looked up at run time with getattr.",
       "props": {
-        "expression": "getattr(self, name)()",
         "reasonCode": "dynamic-call",
-        "args": { "function": "getattr" }
-      },
-      "change": "unchanged",
-      "reason": "dynamic call via getattr"
+        "args": { "function": "getattr" },
+        "expression": "getattr(self, name)()"
+      }
     }
   ],
   "edges": [
+    {
+      "id": "e:writes:py:retrying_client.BaseClient.__init__->py:retrying_client.BaseClient.session",
+      "kind": "writes",
+      "source": "py:retrying_client.BaseClient.__init__",
+      "target": "py:retrying_client.BaseClient.session",
+      "confidence": "certain",
+      "evidence": [
+        {
+          "file": "/workspace/retrying_client.py",
+          "start": { "line": 2, "character": 8 },
+          "end": { "line": 2, "character": 20 }
+        }
+      ]
+    },
+    {
+      "id": "e:inherits:py:retrying_client.RetryingClient->py:retrying_client.BaseClient",
+      "kind": "inherits",
+      "source": "py:retrying_client.RetryingClient",
+      "target": "py:retrying_client.BaseClient",
+      "confidence": "certain",
+      "evidence": [
+        {
+          "file": "/workspace/retrying_client.py",
+          "start": { "line": 5, "character": 21 },
+          "end": { "line": 5, "character": 31 }
+        }
+      ]
+    },
+    {
+      "id": "e:overrides:py:retrying_client.RetryingClient.__init__->py:retrying_client.BaseClient.__init__",
+      "kind": "overrides",
+      "source": "py:retrying_client.RetryingClient.__init__",
+      "target": "py:retrying_client.BaseClient.__init__",
+      "confidence": "certain",
+      "evidence": [
+        {
+          "file": "/workspace/retrying_client.py",
+          "start": { "line": 8, "character": 8 },
+          "end": { "line": 8, "character": 16 }
+        }
+      ]
+    },
+    {
+      "id": "e:calls:py:retrying_client.RetryingClient.__init__->py:retrying_client.BaseClient.__init__",
+      "kind": "calls",
+      "source": "py:retrying_client.RetryingClient.__init__",
+      "target": "py:retrying_client.BaseClient.__init__",
+      "confidence": "certain",
+      "evidence": [
+        {
+          "file": "/workspace/retrying_client.py",
+          "start": { "line": 9, "character": 8 },
+          "end": { "line": 9, "character": 33 }
+        }
+      ]
+    },
+    {
+      "id": "e:writes:py:retrying_client.RetryingClient.__init__->py:retrying_client.RetryingClient._timeout",
+      "kind": "writes",
+      "source": "py:retrying_client.RetryingClient.__init__",
+      "target": "py:retrying_client.RetryingClient._timeout",
+      "confidence": "certain",
+      "evidence": [
+        {
+          "file": "/workspace/retrying_client.py",
+          "start": { "line": 10, "character": 8 },
+          "end": { "line": 10, "character": 21 }
+        }
+      ]
+    },
+    {
+      "id": "e:writes:py:retrying_client.RetryingClient.__init__->py:retrying_client.RetryingClient._cache",
+      "kind": "writes",
+      "source": "py:retrying_client.RetryingClient.__init__",
+      "target": "py:retrying_client.RetryingClient._cache",
+      "confidence": "certain",
+      "evidence": [
+        {
+          "file": "/workspace/retrying_client.py",
+          "start": { "line": 11, "character": 8 },
+          "end": { "line": 11, "character": 19 }
+        }
+      ]
+    },
+    {
+      "id": "e:reads:py:retrying_client.RetryingClient.timeout->py:retrying_client.RetryingClient._timeout",
+      "kind": "reads",
+      "source": "py:retrying_client.RetryingClient.timeout",
+      "target": "py:retrying_client.RetryingClient._timeout",
+      "confidence": "certain",
+      "evidence": [
+        {
+          "file": "/workspace/retrying_client.py",
+          "start": { "line": 15, "character": 15 },
+          "end": { "line": 15, "character": 28 }
+        }
+      ]
+    },
+    {
+      "id": "e:reads:py:retrying_client.RetryingClient.get->py:retrying_client.RetryingClient._cache",
+      "kind": "reads",
+      "source": "py:retrying_client.RetryingClient.get",
+      "target": "py:retrying_client.RetryingClient._cache",
+      "confidence": "certain",
+      "evidence": [
+        {
+          "file": "/workspace/retrying_client.py",
+          "start": { "line": 18, "character": 18 },
+          "end": { "line": 18, "character": 29 }
+        },
+        {
+          "file": "/workspace/retrying_client.py",
+          "start": { "line": 19, "character": 19 },
+          "end": { "line": 19, "character": 30 }
+        }
+      ]
+    },
+    {
+      "id": "e:calls:py:retrying_client.RetryingClient.get->py:retrying_client.RetryingClient._request_with_retry",
+      "kind": "calls",
+      "source": "py:retrying_client.RetryingClient.get",
+      "target": "py:retrying_client.RetryingClient._request_with_retry",
+      "confidence": "certain",
+      "evidence": [
+        {
+          "file": "/workspace/retrying_client.py",
+          "start": { "line": 20, "character": 15 },
+          "end": { "line": 20, "character": 51 }
+        }
+      ]
+    },
     {
       "id": "e:mutates:py:retrying_client.RetryingClient.get->py:retrying_client.RetryingClient._cache",
       "kind": "mutates",
@@ -215,8 +772,77 @@
           "end": { "line": 21, "character": 24 }
         }
       ],
-      "props": { "mutation": "subscript" },
-      "change": "added"
+      "props": { "mutation": "subscript" }
+    },
+    {
+      "id": "e:reads:py:retrying_client.RetryingClient._request_with_retry->py:retrying_client.RetryingClient.max_retries",
+      "kind": "reads",
+      "source": "py:retrying_client.RetryingClient._request_with_retry",
+      "target": "py:retrying_client.RetryingClient.max_retries",
+      "confidence": "certain",
+      "evidence": [
+        {
+          "file": "/workspace/retrying_client.py",
+          "start": { "line": 25, "character": 29 },
+          "end": { "line": 25, "character": 45 }
+        }
+      ]
+    },
+    {
+      "id": "e:calls:py:retrying_client.RetryingClient._request_with_retry->py:retrying_client.RetryingClient._send",
+      "kind": "calls",
+      "source": "py:retrying_client.RetryingClient._request_with_retry",
+      "target": "py:retrying_client.RetryingClient._send",
+      "confidence": "certain",
+      "evidence": [
+        {
+          "file": "/workspace/retrying_client.py",
+          "start": { "line": 27, "character": 23 },
+          "end": { "line": 27, "character": 46 }
+        }
+      ]
+    },
+    {
+      "id": "e:calls:py:retrying_client.RetryingClient._request_with_retry->py:retrying_client.RetryingClient._log_retry",
+      "kind": "calls",
+      "source": "py:retrying_client.RetryingClient._request_with_retry",
+      "target": "py:retrying_client.RetryingClient._log_retry",
+      "confidence": "certain",
+      "evidence": [
+        {
+          "file": "/workspace/retrying_client.py",
+          "start": { "line": 29, "character": 16 },
+          "end": { "line": 29, "character": 40 }
+        }
+      ]
+    },
+    {
+      "id": "e:reads:py:retrying_client.RetryingClient._send->py:retrying_client.BaseClient.session",
+      "kind": "reads",
+      "source": "py:retrying_client.RetryingClient._send",
+      "target": "py:retrying_client.BaseClient.session",
+      "confidence": "certain",
+      "evidence": [
+        {
+          "file": "/workspace/retrying_client.py",
+          "start": { "line": 33, "character": 15 },
+          "end": { "line": 33, "character": 27 }
+        }
+      ]
+    },
+    {
+      "id": "e:reads:py:retrying_client.RetryingClient._send->py:retrying_client.RetryingClient._timeout",
+      "kind": "reads",
+      "source": "py:retrying_client.RetryingClient._send",
+      "target": "py:retrying_client.RetryingClient._timeout",
+      "confidence": "certain",
+      "evidence": [
+        {
+          "file": "/workspace/retrying_client.py",
+          "start": { "line": 33, "character": 57 },
+          "end": { "line": 33, "character": 70 }
+        }
+      ]
     },
     {
       "id": "e:calls:py:retrying_client.RetryingClient.call_by_name->unresolved:py:retrying_client.RetryingClient.call_by_name/getattr(self, name)()",
@@ -230,8 +856,7 @@
           "start": { "line": 39, "character": 15 },
           "end": { "line": 39, "character": 36 }
         }
-      ],
-      "change": "unchanged"
+      ]
     }
   ],
   "diagnostics": [
@@ -248,9 +873,6 @@
       "nodeId": "py:retrying_client.RetryingClient._log_retry"
     }
   ],
-  "meta": {
-    "engineVersion": "0.0.1",
-    "durationMs": 12.5,
-    "baseRevision": "3f2c1d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e"
-  }
+  "meta": { "engineVersion": "0.0.1", "durationMs": 0 },
+  "focus": "py:retrying_client.RetryingClient.get"
 }

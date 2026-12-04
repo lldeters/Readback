@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   changesSinceCommit,
   changesSinceHead,
+  hidesCopies,
   repositoryPath,
   type StatusGroups,
 } from './changeSet';
@@ -239,9 +240,33 @@ describe('changesSinceHead', () => {
 });
 
 describe('changesSinceCommit', () => {
-  it('maps diffWith and adds the untracked files and conflicts that git diff leaves out', () => {
-    const changes = changesSinceCommit(
-      root,
+  const since = (diff: Change[], parts: Partial<StatusGroups>) =>
+    changesSinceCommit(root, diff, groups(parts), 'linux');
+  const summary = (diff: Change[], parts: Partial<StatusGroups>) =>
+    since(diff, parts).map(({ path, kind, basePath }) =>
+      basePath === undefined ? `${path} ${kind}` : `${path} ${kind} from ${basePath}`,
+    );
+
+  it('cannot see a copy, which diffBetween leaves out (diff.renames = copies)', () => {
+    // a.py copied to b.py on the branch and both edited: git diff --diff-filter=ADMR lists
+    // "M a.py" and "A b.py", but with diff.renames = copies only "M a.py" (b.py is C, filtered),
+    // so b.py shows no change against the merge base, which lacks it (ADR 016).
+    expect(
+      summary([change(Status.MODIFIED, 'a.py'), change(Status.INDEX_ADDED, 'b.py')], {}),
+    ).toEqual(['a.py modified', 'b.py added']);
+    expect(summary([change(Status.MODIFIED, 'a.py')], {})).toEqual(['a.py modified']);
+    expect(['copies', 'copy', ' Copies\n'].map(hidesCopies)).toEqual([true, true, true]);
+    expect(['', 'true', 'false', 'renames', '1'].map(hidesCopies)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it('keeps the commits’ changes where the working tree leaves the files alone', () => {
+    const changes = since(
       [
         change(Status.INDEX_ADDED, 'feature.py'),
         change(Status.MODIFIED, 'branch_only.py'),
@@ -249,17 +274,13 @@ describe('changesSinceCommit', () => {
         change(Status.INDEX_RENAMED, 'renamed.py', 'previous.py'),
       ],
       {
-        workingTreeChanges: [
-          change(Status.UNTRACKED, 'scratch.py'),
-          change(Status.MODIFIED, 'branch_only.py'),
-        ],
+        workingTreeChanges: [change(Status.UNTRACKED, 'scratch.py')],
         untrackedChanges: [change(Status.UNTRACKED, 'separate.py')],
         mergeChanges: [
           change(Status.BOTH_MODIFIED, 'conflicted.py'),
           change(Status.BOTH_DELETED, 'both_deleted.py'),
         ],
       },
-      'linux',
     );
     expect(changes).toEqual([
       { file: '/repo/both_deleted.py', path: 'both_deleted.py', kind: 'deleted', conflict: true },
@@ -279,26 +300,83 @@ describe('changesSinceCommit', () => {
     ]);
   });
 
+  it('composes the commits with the working tree path by path, following renames', () => {
+    // The repository of the D07 research: commits on a branch, then work on top of them.
+    const commits = [
+      change(Status.INDEX_ADDED, 'add_del.py'),
+      change(Status.INDEX_ADDED, 'add_mod.py'),
+      change(Status.DELETED, 'del_recreate.py'),
+      change(Status.MODIFIED, 'mod_del.py'),
+      change(Status.INDEX_RENAMED, 'ren_back2.py', 'ren_back.py'),
+      change(Status.INDEX_RENAMED, 'ren_mod2.py', 'ren_mod.py'),
+    ];
+    const working = {
+      indexChanges: [
+        change(Status.INDEX_RENAMED, 'ren_back.py', 'ren_back2.py'),
+        change(Status.INDEX_RENAMED, 'stage_ren2.py', 'stage_ren.py'),
+      ],
+      workingTreeChanges: [
+        change(Status.DELETED, 'add_del.py'),
+        change(Status.MODIFIED, 'add_mod.py'),
+        change(Status.DELETED, 'mod_del.py'),
+        change(Status.MODIFIED, 'ren_mod2.py'),
+        change(Status.UNTRACKED, 'del_recreate.py'),
+        change(Status.UNTRACKED, 'untracked_new.py'),
+      ],
+    };
+    expect(summary(commits, working)).toEqual([
+      'add_mod.py added',
+      // Deleted by the commits and created again: the merge base has it.
+      'del_recreate.py modified',
+      'mod_del.py deleted',
+      // Renamed back by the working tree: Git's statuses cannot tell that the text is the same,
+      // so it is compared (and its symbols come out unchanged).
+      'ren_back.py modified',
+      'ren_mod2.py renamed from ren_mod.py',
+      'stage_ren2.py renamed from stage_ren.py',
+      'untracked_new.py added',
+    ]);
+  });
+
+  it('follows a rename of the commits through a rename and a deletion of the working tree', () => {
+    const commits = [change(Status.INDEX_RENAMED, 'b.py', 'a.py')];
+    expect(
+      summary(commits, { indexChanges: [change(Status.INDEX_RENAMED, 'c.py', 'b.py')] }),
+    ).toEqual(['c.py renamed from a.py']);
+    expect(summary(commits, { workingTreeChanges: [change(Status.DELETED, 'b.py')] })).toEqual([
+      'b.py deleted from a.py',
+    ]);
+    // An unstaged deletion of a file the commits modified leaves a ghost at its path.
+    expect(
+      summary([change(Status.MODIFIED, 'm.py')], {
+        workingTreeChanges: [change(Status.DELETED, 'm.py')],
+      }),
+    ).toEqual(['m.py deleted']);
+    // The working tree renames a file the commits did not touch.
+    expect(
+      summary([], { indexChanges: [change(Status.INDEX_RENAMED, 'new.py', 'old.py')] }),
+    ).toEqual(['new.py renamed from old.py']);
+    // A file renamed away by the commits and created again is modified, the rename stays.
+    expect(
+      summary([change(Status.INDEX_RENAMED, 'n.py', 'o.py')], {
+        workingTreeChanges: [change(Status.UNTRACKED, 'o.py')],
+      }),
+    ).toEqual(['n.py renamed from o.py', 'o.py modified']);
+  });
+
   it('guesses the kind of a conflict against the merge base from its state', () => {
     expect(
-      changesSinceCommit(
-        root,
-        [],
-        {
-          workingTreeChanges: [],
-          untrackedChanges: [],
-          mergeChanges: [
-            change(Status.ADDED_BY_US, 'added_by_us.py'),
-            change(Status.ADDED_BY_THEM, 'added_by_them.py'),
-            change(Status.BOTH_ADDED, 'both_added.py'),
-            change(Status.DELETED_BY_US, 'deleted_by_us.py'),
-            change(Status.DELETED_BY_THEM, 'deleted_by_them.py'),
-            change(Status.BOTH_MODIFIED, 'both_modified.py'),
-            change(Status.BOTH_DELETED, 'both_deleted.py'),
-          ],
-        },
-        'linux',
-      ).map(({ path, kind, conflict }) => [path, kind, conflict]),
+      since([], {
+        mergeChanges: [
+          change(Status.ADDED_BY_US, 'added_by_us.py'),
+          change(Status.ADDED_BY_THEM, 'added_by_them.py'),
+          change(Status.BOTH_ADDED, 'both_added.py'),
+          change(Status.DELETED_BY_US, 'deleted_by_us.py'),
+          change(Status.DELETED_BY_THEM, 'deleted_by_them.py'),
+          change(Status.BOTH_MODIFIED, 'both_modified.py'),
+          change(Status.BOTH_DELETED, 'both_deleted.py'),
+        ],
+      }).map(({ path, kind, conflict }) => [path, kind, conflict]),
     ).toEqual([
       ['added_by_them.py', 'added', true],
       ['added_by_us.py', 'added', true],
@@ -310,19 +388,32 @@ describe('changesSinceCommit', () => {
     ]);
   });
 
-  it('lists a file once when it is both in the diff and untracked', () => {
+  it('lists a file once, also when it is in the commits, the working tree and a conflict', () => {
     expect(
-      changesSinceCommit(
-        root,
-        [change(Status.DELETED, 'a.py')],
-        {
-          workingTreeChanges: [change(Status.UNTRACKED, 'a.py')],
-          untrackedChanges: [],
-          mergeChanges: [],
-        },
-        'linux',
-      ).map(({ kind }) => kind),
-    ).toEqual(['deleted']);
+      since([change(Status.MODIFIED, 'a.py')], {
+        indexChanges: [change(Status.INDEX_MODIFIED, 'a.py')],
+        workingTreeChanges: [change(Status.MODIFIED, 'a.py')],
+        mergeChanges: [change(Status.BOTH_MODIFIED, 'a.py')],
+      }).map(({ kind, conflict }) => [kind, conflict]),
+    ).toEqual([['modified', true]]);
+  });
+
+  it('compares paths case-insensitively where the platform does', () => {
+    const darwin = changesSinceCommit(
+      root,
+      [change(Status.DELETED, 'Mod.py')],
+      groups({ workingTreeChanges: [change(Status.UNTRACKED, 'mod.py')] }),
+      'darwin',
+    );
+    expect(darwin.map(({ path, kind }) => `${path} ${kind}`)).toEqual(['mod.py modified']);
+  });
+
+  it('leaves files out that are no Python files on either side of a rename', () => {
+    expect(
+      summary([change(Status.INDEX_RENAMED, 'notes.txt', 'tool.py')], {
+        workingTreeChanges: [change(Status.UNTRACKED, 'README.md')],
+      }),
+    ).toEqual(['tool.py deleted']);
   });
 });
 
