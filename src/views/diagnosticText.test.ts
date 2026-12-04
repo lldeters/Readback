@@ -280,6 +280,10 @@ describe('diagnosticText', () => {
     expect(fallback('syntax-error', null)).toBe('English');
     expect(fallback('self-unused', { method: { name: 'get' } })).toBe('English');
     expect(fallback('graph-truncated', { limit: '3000' })).toBe('English');
+    expect(fallback('graph-truncated', { limit: 3000, edges: '12000' })).toBe('English');
+    expect(fallback('graph-truncated', { limit: 3000, edges: 12_000 })).toBe(
+      '«The graph was cut off at 12000 edges, before it reached 3000 nodes.»',
+    );
     expect(fallback('file-too-large', { size: Number.NaN, limit: 1_048_576 })).toBe('English');
     expect(fallback('import-cycle', { kind: 'hard', count: 2 })).toBe('English');
     expect(fallback('rules-file-invalid', { path: '/r.json', rule: 2 })).toBe('English');

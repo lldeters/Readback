@@ -50,6 +50,7 @@
   "The side-effect rules file {path} cannot be used: {detail} The built-in rules still apply.": "The side-effect rules file {path} cannot be used: {detail} The built-in rules still apply.",
   "Rule {rule} of the side-effect rules file {path} is invalid: {detail} The built-in rules still apply.": "Rule {rule} of the side-effect rules file {path} is invalid: {detail} The built-in rules still apply.",
   "The graph was cut off at {limit} nodes.": "The graph was cut off at {limit} nodes.",
+  "The graph was cut off at {edges} edges, before it reached {limit} nodes.": "The graph was cut off at {edges} edges, before it reached {limit} nodes.",
   "The file has {size} bytes, more than the limit of {limit} bytes, and was skipped.": "The file has {size} bytes, more than the limit of {limit} bytes, and was skipped.",
   "The file could not be read: {reason}.": "The file could not be read: {reason}.",
   "There is no suitable class or function at this position.": "There is no suitable class or function at this position.",

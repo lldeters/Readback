@@ -50,6 +50,7 @@
   "The side-effect rules file {path} cannot be used: {detail} The built-in rules still apply.": "Die Regeldatei für Seiteneffekte {path} kann nicht verwendet werden: {detail} Die eingebauten Regeln gelten weiterhin.",
   "Rule {rule} of the side-effect rules file {path} is invalid: {detail} The built-in rules still apply.": "Regel {rule} der Regeldatei für Seiteneffekte {path} ist ungültig: {detail} Die eingebauten Regeln gelten weiterhin.",
   "The graph was cut off at {limit} nodes.": "Der Graph wurde bei {limit} Knoten abgeschnitten.",
+  "The graph was cut off at {edges} edges, before it reached {limit} nodes.": "Der Graph wurde bei {edges} Kanten abgeschnitten, bevor er {limit} Knoten erreichte.",
   "The file has {size} bytes, more than the limit of {limit} bytes, and was skipped.": "Die Datei hat {size} Bytes, mehr als die Grenze von {limit} Bytes, und wurde übersprungen.",
   "The file could not be read: {reason}.": "Die Datei konnte nicht gelesen werden: {reason}.",
   "There is no suitable class or function at this position.": "An dieser Position gibt es keine passende Klasse oder Funktion.",

@@ -1150,8 +1150,8 @@ def test_the_edge_budget(tmp_path: Path, graph_schema: dict[str, Any]) -> None:
         {
             "severity": "warning",
             "code": "graph-truncated",
-            "message": f"The graph was cut off at {count} nodes.",
-            "args": {"limit": count},
+            "message": f"The graph was cut off at {budget} edges, before it reached 500 nodes.",
+            "args": {"limit": 500, "edges": budget},
         }
     ]
     flow = Chart(document, "py:sample.f")

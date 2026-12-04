@@ -358,6 +358,17 @@ that the search for callers could not look into. A syntax error in another modul
 of that module's own views. The host's `diagnosticText.ts` localizes the reason; the webview's
 table follows with its other tables.
 
+**The edge budget of a control flow**, added by the integration of milestone 3 and to be reported
+to the owner for confirmation. WP08 stops building a control flow once its edges exceed 4 × the
+node cap (exception edges fan out from every node that may raise to every handler) and marks it
+truncated, a case that `Meta.truncated` (above) and `graph-truncated` did not define: the
+diagnostic claimed a cut at the number of nodes built so far, far below the configured cap, as if
+that were the setting. `Meta.truncated` and `graph-truncated` now also cover that budget, and
+`GraphTruncatedArgs` gained the optional `edges`, the budget, set only for this case; `limit`
+stays the node cap. Host and webview say "The graph was cut off at {edges} edges, before it
+reached {limit} nodes." `schemaVersion` stays 2, as for the other additions of milestone 3 before
+the release.
+
 ## Consequences
 
 - Engine, host and webview share one closed contract. An undocumented props key fails schema

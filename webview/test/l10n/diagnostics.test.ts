@@ -150,6 +150,13 @@ describe('diagnosticText', () => {
     expect(diagnosticText(diagnostic('graph-truncated', { limit: '3000' }))).toBe(
       'English fallback',
     );
+    expect(diagnosticText(diagnostic('graph-truncated', { limit: 3000, edges: '12000' }))).toBe(
+      'English fallback',
+    );
+    // The edge budget of a control flow says so, rather than a node count below the setting.
+    expect(diagnosticText(diagnostic('graph-truncated', { limit: 3000, edges: 12_000 }))).toBe(
+      'The graph was cut off at 12000 edges, before it reached 3000 nodes.',
+    );
     expect(diagnosticText(diagnostic('rules-file-invalid', { path: '/r.json', rule: 2 }))).toBe(
       'English fallback',
     );

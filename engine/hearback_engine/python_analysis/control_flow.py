@@ -280,17 +280,19 @@ def _cap(document: GraphDocument, flow: Flow, cap: int) -> None:
         unreached = set(flow.exits[1:]) - {edge["target"] for edge in document["edges"]}
         document["nodes"] = [node for node in document["nodes"] if node["id"] not in unreached]
     elif flow.cut:
-        _report_truncated(document, len(flow.nodes))
+        _report_truncated(document, cap, EDGE_FACTOR * cap)
 
 
-def _report_truncated(document: GraphDocument, limit: int) -> None:
+def _report_truncated(document: GraphDocument, limit: int, edges: int) -> None:
+    """graph-truncated for a flowchart that the edge budget stopped before the node cap: args
+    name the node cap and the budget, so the text does not pass the nodes built for a setting."""
     document["meta"]["truncated"] = True
     document["diagnostics"].append(
         {
             "severity": "warning",
             "code": "graph-truncated",
-            "message": f"The graph was cut off at {limit} nodes.",
-            "args": {"limit": limit},
+            "message": f"The graph was cut off at {edges} edges, before it reached {limit} nodes.",
+            "args": {"limit": limit, "edges": edges},
         }
     )
 

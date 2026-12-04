@@ -153,7 +153,7 @@
     },
     "DiagnosticCode": {
       "title": "DiagnosticCode",
-      "description": "Stable diagnostic codes; the UI localizes by code and args (DiagnosticArgsByCode) and falls back to the English message. syntax-error: the file does not parse (the last valid graph stays visible). newer-syntax: the file uses syntax newer than the engine's interpreter. base-syntax-error: the base version does not parse, so its changes cannot be computed. self-unused: a method does not use self. attribute-outside-init: an instance attribute is first assigned outside the initializers. mro-conflict: the bases allow no consistent method resolution order. duplicate-definition: a name is defined more than once in one scope. import-cycle: modules import each other in a cycle. rules-file-invalid: the side-effect rules file is invalid; the built-in rules still apply. graph-truncated: the engine reached its safety cap (meta.truncated). file-too-large: a file exceeds the size limit and was skipped. file-unreadable: a file is not a regular file or could not be read. symbol-not-found: there is no suitable symbol at the requested position. jedi-unavailable: Jedi failed, the call graph continues without it. jedi-budget-exceeded: Jedi's time budget ran out, the remaining call sites stay unresolved. changes-partial: change information is incomplete. git-unavailable: Git is not available, so there is no diff base. base-unavailable: Git runs, but the repository gives no diff base (BaseUnavailableReason). files-capped: a workspace folder has, or may have, more Python files than the host analyzes. The engine never emits git-unavailable, base-unavailable and files-capped: the host adds them to its results.",
+      "description": "Stable diagnostic codes; the UI localizes by code and args (DiagnosticArgsByCode) and falls back to the English message. syntax-error: the file does not parse (the last valid graph stays visible). newer-syntax: the file uses syntax newer than the engine's interpreter. base-syntax-error: the base version does not parse, so its changes cannot be computed. self-unused: a method does not use self. attribute-outside-init: an instance attribute is first assigned outside the initializers. mro-conflict: the bases allow no consistent method resolution order. duplicate-definition: a name is defined more than once in one scope. import-cycle: modules import each other in a cycle. rules-file-invalid: the side-effect rules file is invalid; the built-in rules still apply. graph-truncated: the engine reached its safety cap, or the edge budget of a control flow (meta.truncated). file-too-large: a file exceeds the size limit and was skipped. file-unreadable: a file is not a regular file or could not be read. symbol-not-found: there is no suitable symbol at the requested position. jedi-unavailable: Jedi failed, the call graph continues without it. jedi-budget-exceeded: Jedi's time budget ran out, the remaining call sites stay unresolved. changes-partial: change information is incomplete. git-unavailable: Git is not available, so there is no diff base. base-unavailable: Git runs, but the repository gives no diff base (BaseUnavailableReason). files-capped: a workspace folder has, or may have, more Python files than the host analyzes. The engine never emits git-unavailable, base-unavailable and files-capped: the host adds them to its results.",
       "type": "string",
       "enum": [
         "syntax-error",
@@ -928,7 +928,12 @@
       "required": ["limit"],
       "properties": {
         "limit": {
-          "description": "The safety cap that the engine reached: 10 × maxNodes, at most 10,000 nodes.",
+          "description": "The safety cap on nodes: 10 × maxNodes, at most 10,000 nodes.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "edges": {
+          "description": "Set when the engine stopped at the edge budget of a control flow (4 × limit edges; exception edges fan out from every node that may raise to every handler) before it reached limit nodes: that budget. The graph then holds fewer nodes than limit.",
           "type": "integer",
           "minimum": 1
         }
@@ -1315,7 +1320,7 @@
           "type": "string"
         },
         "truncated": {
-          "description": "True when the engine reached its safety cap (10 × hearback.graph.maxNodes, at most 10,000 nodes) and cut the graph; a graph-truncated diagnostic explains it. The webview collapses graphs above maxNodes itself.",
+          "description": "True when the engine reached its safety cap (10 × hearback.graph.maxNodes, at most 10,000 nodes), or a control flow its edge budget (4 × that cap), and cut the graph; a graph-truncated diagnostic explains it. The webview collapses graphs above maxNodes itself.",
           "type": "boolean"
         }
       }

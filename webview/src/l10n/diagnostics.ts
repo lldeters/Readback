@@ -157,8 +157,13 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
           { rule: numberArg(rule, 'rule'), path: stringArg(path, 'path'), detail },
         );
   },
-  'graph-truncated': ({ limit }) =>
-    l10n.t('The graph was cut off at {limit} nodes.', { limit: numberArg(limit, 'limit') }),
+  'graph-truncated': ({ limit, edges }) =>
+    edges === undefined
+      ? l10n.t('The graph was cut off at {limit} nodes.', { limit: numberArg(limit, 'limit') })
+      : l10n.t('The graph was cut off at {edges} edges, before it reached {limit} nodes.', {
+          edges: numberArg(edges, 'edges'),
+          limit: numberArg(limit, 'limit'),
+        }),
   'file-too-large': ({ size, limit }) =>
     l10n.t('The file has {size} bytes, more than the limit of {limit} bytes, and was skipped.', {
       size: numberArg(size, 'size'),

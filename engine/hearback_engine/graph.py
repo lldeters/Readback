@@ -290,8 +290,13 @@ class RulesFileInvalidArgs(_RulesFileInvalidArgsRequired, total=False):
     rule: int
 
 
-class GraphTruncatedArgs(TypedDict):
+class _GraphTruncatedArgsRequired(TypedDict):
     limit: int
+
+
+class GraphTruncatedArgs(_GraphTruncatedArgsRequired, total=False):
+    # The edge budget of a control flow that stopped the build before the node cap.
+    edges: int
 
 
 class FileTooLargeArgs(TypedDict):
