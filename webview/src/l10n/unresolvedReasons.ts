@@ -5,40 +5,54 @@ import * as l10n from '@vscode/l10n';
 import type { UnresolvedArgsByCode } from '../../../src/shared/generated/graph';
 import type { NodeOfKind } from '../graph/documentIndex';
 import { propsOf } from '../graph/documentIndex';
-import { localized, type Texts } from './localized';
+import { localized, stringArg, type Texts } from './localized';
 
 const UNRESOLVED_REASONS: Texts<UnresolvedArgsByCode> = {
   'dynamic-call': ({ function: lookup }) =>
-    l10n.t('The target is looked up at run time with {function}.', { function: lookup }),
+    l10n.t('The target is looked up at run time with {function}.', {
+      function: stringArg(lookup, 'function'),
+    }),
   'subscript-call': () => l10n.t('The target is the result of a subscript.'),
   'local-value': ({ name }) =>
-    l10n.t('The target is the local value {name}, which is only known at run time.', { name }),
+    l10n.t('The target is the local value {name}, which is only known at run time.', {
+      name: stringArg(name, 'name'),
+    }),
   'unknown-receiver-type': ({ receiver, method }) =>
     l10n.t('The type of {receiver} is unknown, so {method}() cannot be resolved.', {
-      receiver,
-      method,
+      receiver: stringArg(receiver, 'receiver'),
+      method: stringArg(method, 'method'),
     }),
   'type-resolution-off': ({ receiver, method }) =>
     l10n.t(
       '{receiver}.{method}() needs type-aware resolution, which is turned off (hearback.engine.useJedi).',
-      { receiver, method },
+      { receiver: stringArg(receiver, 'receiver'), method: stringArg(method, 'method') },
     ),
   'type-resolution-skipped': ({ receiver, method }) =>
-    l10n.t('Type-aware resolution did not examine {receiver}.{method}().', { receiver, method }),
+    l10n.t('Type-aware resolution did not examine {receiver}.{method}().', {
+      receiver: stringArg(receiver, 'receiver'),
+      method: stringArg(method, 'method'),
+    }),
   'external-base': ({ base, name }) =>
     l10n.t('The lookup of {name} reached the base class {base} outside the workspace.', {
-      base,
-      name,
+      base: stringArg(base, 'base'),
+      name: stringArg(name, 'name'),
     }),
   'never-assigned': ({ attribute }) =>
-    l10n.t('The attribute {attribute} is never assigned in the class hierarchy.', { attribute }),
+    l10n.t('The attribute {attribute} is never assigned in the class hierarchy.', {
+      attribute: stringArg(attribute, 'attribute'),
+    }),
   'undefined-name': ({ name, module }) =>
     module === undefined
-      ? l10n.t('No scope, import or builtin defines {name}.', { name })
-      : l10n.t('The module {module} does not define {name}.', { module, name }),
+      ? l10n.t('No scope, import or builtin defines {name}.', { name: stringArg(name, 'name') })
+      : l10n.t('The module {module} does not define {name}.', {
+          module: stringArg(module, 'module'),
+          name: stringArg(name, 'name'),
+        }),
   'computed-import': () => l10n.t('The module name is computed at run time.'),
   'module-not-found': ({ module }) =>
-    l10n.t('No workspace file provides the module {module}.', { module }),
+    l10n.t('No workspace file provides the module {module}.', {
+      module: stringArg(module, 'module'),
+    }),
   'computed-class': () => l10n.t('The class depends on a value computed at run time.'),
 };
 

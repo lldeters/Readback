@@ -115,6 +115,66 @@ describe('diagnosticText', () => {
     expect(diagnosticText(diagnostic('import-cycle', null))).toBe('English fallback');
   });
 
+  it('falls back to the English message for keys of Object.prototype in nested tables', () => {
+    expect(diagnosticText(diagnostic('file-unreadable', { reason: 'toString' }))).toBe(
+      'English fallback',
+    );
+    expect(diagnosticText(diagnostic('git-unavailable', { reason: '__proto__' }))).toBe(
+      'English fallback',
+    );
+    expect(diagnosticText(diagnostic('base-unavailable', { reason: 'constructor' }))).toBe(
+      'English fallback',
+    );
+    expect(
+      diagnosticText(
+        diagnostic('import-cycle', { kind: 'hasOwnProperty', count: 2, modules: 'a → b → a' }),
+      ),
+    ).toBe('English fallback');
+    expect(
+      diagnosticText(
+        diagnostic('newer-syntax', {
+          feature: 'valueOf',
+          requiredVersion: '3.12',
+          runningVersion: '3.10.20',
+        }),
+      ),
+    ).toBe('English fallback');
+  });
+
+  it('falls back to the English message for missing or mistyped placeholder values', () => {
+    expect(diagnosticText(diagnostic('syntax-error', {}))).toBe('English fallback');
+    expect(diagnosticText(diagnostic('syntax-error', undefined))).toBe('English fallback');
+    expect(diagnosticText(diagnostic('self-unused', { method: { name: 'get' } }))).toBe(
+      'English fallback',
+    );
+    expect(diagnosticText(diagnostic('graph-truncated', { limit: '3000' }))).toBe(
+      'English fallback',
+    );
+    expect(diagnosticText(diagnostic('rules-file-invalid', { path: '/r.json', rule: 2 }))).toBe(
+      'English fallback',
+    );
+    expect(
+      diagnosticText(diagnostic('base-unavailable', { reason: 'noMainBranch', candidates: [1] })),
+    ).toBe('English fallback');
+    expect(diagnosticText(diagnostic('files-capped', { root: '/w', limit: 5000 }))).toBe(
+      'English fallback',
+    );
+    // Optional args may be left out.
+    expect(diagnosticText(diagnostic('symbol-not-found', {}))).toBe(
+      'There is no suitable class or function at this position.',
+    );
+    expect(
+      diagnosticText(diagnostic('rules-file-invalid', { path: '/r.json', detail: 'Bad.' })),
+    ).toBe(
+      'The side-effect rules file /r.json cannot be used: Bad. The built-in rules still apply.',
+    );
+  });
+
+  it('shows a syntax feature or a Git reason it does not know as it is', () => {
+    expect(newerSyntaxFeatureText('toString' as never)).toBe('toString');
+    expect(gitUnavailableReasonText('constructor' as never)).toBe('constructor');
+  });
+
   it('translates through the l10n bundle', () => {
     l10n.config({ contents: german });
     expect(diagnosticText(diagnostic('changes-partial', { files: 2 }))).toBe(
@@ -152,6 +212,23 @@ describe('unresolvedReasonText', () => {
       'English reason',
     );
     expect(unresolvedReasonText(unresolved(undefined))).toBe('getattr(self, name)()');
+    // Missing or mistyped args: the reason, never a placeholder.
+    expect(unresolvedReasonText(unresolved({ reasonCode: 'dynamic-call' }, 'English reason'))).toBe(
+      'English reason',
+    );
+    expect(
+      unresolvedReasonText(
+        unresolved({ reasonCode: 'dynamic-call', args: { function: 7 } }, 'English reason'),
+      ),
+    ).toBe('English reason');
+    expect(
+      unresolvedReasonText(
+        unresolved({ reasonCode: 'undefined-name', args: { name: 'x', module: null } }, 'Reason'),
+      ),
+    ).toBe('Reason');
+    expect(
+      unresolvedReasonText(unresolved({ reasonCode: 'constructor', args: {} }, 'English reason')),
+    ).toBe('English reason');
   });
 
   it('translates through the l10n bundle', () => {

@@ -5,7 +5,8 @@
 // schema's mappings, so a code or argument the schema renames or adds fails the typecheck, and
 // test/repo/l10nCodes.test.ts checks the placeholders and the German bundle. The host shortens
 // the values in base-unavailable's args before it sends them (one line, 80 characters), so they
-// are shown as they come.
+// are shown as they come. Every value is checked against the schema (localized.ts): args that do
+// not fit show the English message.
 import * as l10n from '@vscode/l10n';
 import type {
   BaseUnavailableArgs,
@@ -17,7 +18,7 @@ import type {
   NewerSyntaxFeature,
   UnreadableReason,
 } from '../../../src/shared/generated/graph';
-import { localized, present, type Texts } from './localized';
+import { entryOf, localized, numberArg, stringArg, stringsArg, type Texts } from './localized';
 
 /** The syntax features of newer-syntax; the names keep Python's keywords and the PEP numbers. */
 const NEWER_SYNTAX_FEATURES: Readonly<Record<NewerSyntaxFeature, () => string>> = {
@@ -58,17 +59,17 @@ const BASE_UNAVAILABLE_REASONS: Readonly<
   invalidMainBranch: ({ value }) =>
     l10n.t(
       'Changes are not shown: "{value}" is not a valid branch name (hearback.diff.mainBranch).',
-      { value: present(value, 'value') },
+      { value: stringArg(value, 'value') },
     ),
   mainBranchNotFound: ({ mainBranch }) =>
     l10n.t(
       'Changes are not shown: the main branch "{mainBranch}" was not found or has no history in common with HEAD (hearback.diff.mainBranch).',
-      { mainBranch: present(mainBranch, 'mainBranch') },
+      { mainBranch: stringArg(mainBranch, 'mainBranch') },
     ),
   noMainBranch: ({ candidates }) =>
     l10n.t(
       'Changes are not shown: none of {candidates} has a history in common with HEAD. Set hearback.diff.mainBranch.',
-      { candidates: present(candidates, 'candidates').join(', ') },
+      { candidates: stringsArg(candidates, 'candidates').join(', ') },
     ),
 };
 
@@ -76,78 +77,103 @@ const IMPORT_CYCLES: Readonly<
   Record<CycleKind, (args: DiagnosticArgsByCode['import-cycle']) => string>
 > = {
   hard: ({ count, modules }) =>
-    l10n.t('Import cycle of {count} modules: {modules}', { count, modules }),
+    l10n.t('Import cycle of {count} modules: {modules}', {
+      count: numberArg(count, 'count'),
+      modules: stringArg(modules, 'modules'),
+    }),
   soft: ({ count, modules }) =>
     l10n.t('Import cycle of {count} modules through deferred or type-only imports: {modules}', {
-      count,
-      modules,
+      count: numberArg(count, 'count'),
+      modules: stringArg(modules, 'modules'),
     }),
 };
 
 const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
-  'syntax-error': ({ detail }) => l10n.t('Syntax error: {detail}', { detail }),
+  'syntax-error': ({ detail }) =>
+    l10n.t('Syntax error: {detail}', { detail: stringArg(detail, 'detail') }),
   'newer-syntax': ({ feature, requiredVersion, runningVersion }) =>
     l10n.t(
       'This file uses {feature}, which needs Python {requiredVersion}; the engine runs Python {runningVersion}.',
-      { feature: NEWER_SYNTAX_FEATURES[feature](), requiredVersion, runningVersion },
+      {
+        feature: entryOf(NEWER_SYNTAX_FEATURES, feature, 'feature')(),
+        requiredVersion: stringArg(requiredVersion, 'requiredVersion'),
+        runningVersion: stringArg(runningVersion, 'runningVersion'),
+      },
     ),
   'base-syntax-error': ({ detail }) =>
     l10n.t('The base version has a syntax error, so its changes cannot be shown: {detail}', {
-      detail,
+      detail: stringArg(detail, 'detail'),
     }),
-  'self-unused': ({ method }) => l10n.t('{method} does not use self.', { method }),
+  'self-unused': ({ method }) =>
+    l10n.t('{method} does not use self.', { method: stringArg(method, 'method') }),
   'attribute-outside-init': ({ attribute, method }) =>
     l10n.t(
       'The instance attribute {attribute} is first assigned in {method}, outside the initializer.',
-      { attribute, method },
+      { attribute: stringArg(attribute, 'attribute'), method: stringArg(method, 'method') },
     ),
   'mro-conflict': ({ className }) =>
     l10n.t('The bases of {className} allow no consistent method resolution order.', {
-      className,
+      className: stringArg(className, 'className'),
     }),
   'duplicate-definition': ({ name }) =>
-    l10n.t('{name} is defined more than once in the same scope.', { name }),
-  'import-cycle': (args) => IMPORT_CYCLES[args.kind](args),
+    l10n.t('{name} is defined more than once in the same scope.', {
+      name: stringArg(name, 'name'),
+    }),
+  'import-cycle': (args) => entryOf(IMPORT_CYCLES, args.kind, 'kind')(args),
   'rules-file-invalid': ({ path, detail, rule }) =>
     rule === undefined
       ? l10n.t(
           'The side-effect rules file {path} cannot be used: {detail} The built-in rules still apply.',
-          { path, detail },
+          { path: stringArg(path, 'path'), detail: stringArg(detail, 'detail') },
         )
       : l10n.t(
           'Rule {rule} of the side-effect rules file {path} is invalid: {detail} The built-in rules still apply.',
-          { rule, path, detail },
+          {
+            rule: numberArg(rule, 'rule'),
+            path: stringArg(path, 'path'),
+            detail: stringArg(detail, 'detail'),
+          },
         ),
-  'graph-truncated': ({ limit }) => l10n.t('The graph was cut off at {limit} nodes.', { limit }),
+  'graph-truncated': ({ limit }) =>
+    l10n.t('The graph was cut off at {limit} nodes.', { limit: numberArg(limit, 'limit') }),
   'file-too-large': ({ size, limit }) =>
     l10n.t('The file has {size} bytes, more than the limit of {limit} bytes, and was skipped.', {
-      size,
-      limit,
+      size: numberArg(size, 'size'),
+      limit: numberArg(limit, 'limit'),
     }),
   'file-unreadable': ({ reason }) =>
-    l10n.t('The file could not be read: {reason}.', { reason: UNREADABLE_REASONS[reason]() }),
+    l10n.t('The file could not be read: {reason}.', {
+      reason: entryOf(UNREADABLE_REASONS, reason, 'reason')(),
+    }),
   'symbol-not-found': ({ symbol }) =>
     symbol === undefined
       ? l10n.t('There is no suitable class or function at this position.')
-      : l10n.t('The symbol {symbol} was not found.', { symbol }),
+      : l10n.t('The symbol {symbol} was not found.', { symbol: stringArg(symbol, 'symbol') }),
   'jedi-unavailable': ({ detail }) =>
-    l10n.t('Jedi failed, so the call graph is built without it: {detail}', { detail }),
+    l10n.t('Jedi failed, so the call graph is built without it: {detail}', {
+      detail: stringArg(detail, 'detail'),
+    }),
   'jedi-budget-exceeded': ({ budgetMs, skipped }) =>
     l10n.t("Jedi's time budget of {budgetMs} ms ran out; {skipped} call sites stay unresolved.", {
-      budgetMs,
-      skipped,
+      budgetMs: numberArg(budgetMs, 'budgetMs'),
+      skipped: numberArg(skipped, 'skipped'),
     }),
   'changes-partial': ({ files }) =>
     // Changed files whose base was left out, or files of a nested repository without a base,
     // whose status is unknown: files, like the host's text.
-    l10n.t('Change information is missing for {files} files.', { files }),
+    l10n.t('Change information is missing for {files} files.', {
+      files: numberArg(files, 'files'),
+    }),
   'git-unavailable': ({ reason }) =>
     l10n.t('Change detection is unavailable: {reason}.', {
-      reason: GIT_UNAVAILABLE_REASONS[reason](),
+      reason: entryOf(GIT_UNAVAILABLE_REASONS, reason, 'reason')(),
     }),
-  'base-unavailable': (args) => BASE_UNAVAILABLE_REASONS[args.reason](args),
-  'files-capped': ({ root, limit, total, searchLimited }) => {
-    if (searchLimited !== true) {
+  'base-unavailable': (args) => entryOf(BASE_UNAVAILABLE_REASONS, args.reason, 'reason')(args),
+  'files-capped': (args) => {
+    const root = stringArg(args.root, 'root');
+    const limit = numberArg(args.limit, 'limit');
+    const total = numberArg(args.total, 'total');
+    if (args.searchLimited !== true) {
       return l10n.t('Only the first {limit} of the {total} Python files in {root} are analyzed.', {
         limit,
         total,
@@ -176,12 +202,14 @@ export function diagnosticText(diagnostic: Pick<Diagnostic, 'code' | 'args' | 'm
   return localized(DIAGNOSTICS, diagnostic.code, diagnostic.args, diagnostic.message);
 }
 
-/** The name of a syntax feature of newer-syntax, in the display language. */
+/** The name of a syntax feature of newer-syntax, in the display language; else the feature. */
 export function newerSyntaxFeatureText(feature: NewerSyntaxFeature): string {
-  return NEWER_SYNTAX_FEATURES[feature]();
+  return Object.hasOwn(NEWER_SYNTAX_FEATURES, feature) ? NEWER_SYNTAX_FEATURES[feature]() : feature;
 }
 
-/** Why Git gives no diff base, in the display language (the banner's reason). */
+/** Why Git gives no diff base, in the display language (the banner's reason); else the reason. */
 export function gitUnavailableReasonText(reason: GitUnavailableReason): string {
-  return GIT_UNAVAILABLE_REASONS[reason]();
+  return Object.hasOwn(GIT_UNAVAILABLE_REASONS, reason)
+    ? GIT_UNAVAILABLE_REASONS[reason]()
+    : reason;
 }
