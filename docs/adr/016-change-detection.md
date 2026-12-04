@@ -113,8 +113,10 @@ view builds its document of both versions the same way and merges them
   mapped into the working namespace.
 - A node that only the base document has comes back as a ghost when its symbol or file was
   deleted; one whose symbol still exists joins the document only as the end of a deleted edge, with
-  its status. Ghosts' ranges, those in their props and the evidence of deleted edges are positions
-  in the base revision.
+  its status and its own ranges in the working text (`Versions.working_place()`), as every node of
+  the working version has them; its props stay the base document's. Ghosts' ranges, the ranges in
+  props copied from the base document and the evidence of deleted edges are positions in the base
+  revision.
 - Edges compare by id. An edge only one document has is added or deleted when the other version's
   analysis looked at its source's code; otherwise it has its source's status. An edge with an end
   whose file's changes are unknown has no status.
@@ -150,9 +152,13 @@ Per view:
   is drawn from the base, deleted throughout; an added function's is added throughout.
 - **Module graph:** the module graph of both versions. A module node takes the status of its
   whole file: added, deleted as a ghost, modified when a symbol of it changed, unchanged otherwise
-  (with `formattingOnly` when its text changed). Import edges compare by id; an import only the
-  base has is deleted when the working version read its module's imports, and brings back the
-  module it led to. A renamed file's module compares under its new name.
+  (with `formattingOnly` when its text changed). Import edges compare by id, their flags and
+  whether and in which kind of cycle they are, not the cycle's index, which numbers the cycles of
+  one version; an import only the base has is deleted when the working version read its module's
+  imports, carries no `ImportEdgeProps.cycle` (it is in no cycle of the working version), and
+  brings back the module it led to. A renamed file's module compares under its new name. A
+  `base-syntax-error` is reported for every file whose imports either version read, so a deleted
+  file whose base does not parse reports it too.
 
 ### Git access (D07)
 
@@ -236,6 +242,13 @@ To be reported to the owner for confirmation:
   occur once on each side anchor the comparison first, and a gap that is still too large is one
   hunk; 20,000 lines with every other one changed take 0.08 s instead of 19 s. Below the limit
   the hunks are difflib's, as before.
+- **The end of a deleted edge** that still exists has its ranges in the working text, not the
+  base revision's (`Range.revision` stays on ghosts and base-only evidence, as the schema says);
+  its props remain the base document's view of it, with their ranges in the base revision.
+- **Cycles of deleted import edges:** a deleted edge carries no `ImportEdgeProps.cycle`, and the
+  cycle's index plays no part when edges compare; its kind does.
+- **Base syntax errors in the module graph** come from the files either version read, so that a
+  deleted file whose base does not parse is reported.
 
 ## Consequences
 

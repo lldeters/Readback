@@ -51,8 +51,9 @@ a file only when its summary is missing or stale, and never resolves a name.
   node takes the status of its whole file (added, deleted as a ghost, modified when a symbol of
   it changed, unchanged with formattingOnly when only its text did), the other nodes and the
   import edges theirs from the comparison by id; an import edge only the base has is deleted when
-  its module's imports were read in the working version. A renamed file's module compares under
-  its new name.
+  its module's imports were read in the working version, and carries no ImportEdgeProps.cycle
+  (the indexes number the working version's cycles). A renamed file's module compares under its
+  new name.
 """
 
 from __future__ import annotations
@@ -60,7 +61,7 @@ from __future__ import annotations
 import os
 from collections import deque
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 from hearback_engine import graph
 from hearback_engine.python_analysis.changes import BaseIndex, Versions
@@ -619,7 +620,17 @@ def _compare(
         return edge["source"] in read[in_base]
 
     merged = versions.merge(document, base_document, examined=examined, file_status=True)
-    files = sorted(working.read_files())
+    for edge in merged["edges"]:
+        # A deleted edge is in no cycle of the working version, whose cycles the indexes number.
+        props = cast("dict[str, object] | None", edge.get("props"))
+        if edge.get("change") == "deleted" and props is not None:
+            props.pop("cycle", None)
+            if not props:
+                del edge["props"]
+    # The files either version read, so that a deleted file's base that does not parse is
+    # reported too.
+    read_files = {*working.read_files(), *map(versions.working_path, builder.read_files())}
+    files = sorted(read_files)
     if files:
         merged["diagnostics"].extend(versions.base_problems(files[0], files[1:]))
     merged["diagnostics"].extend(versions.partial())

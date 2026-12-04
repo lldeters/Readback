@@ -1054,6 +1054,91 @@ def test_a_deleted_import_brings_back_the_module_it_led_to() -> None:
     assert "revision" not in b["range"]  # the file is the same in both versions
 
 
+def _module_graph(files: dict[str, str], bases: dict[str, str | None], **params: Any) -> Any:
+    request: Any = {
+        "workspace": {
+            "root": "/w",
+            "files": sorted(f"/w/{name}" for name in files),
+            "overlays": [{"file": f"/w/{name}", "text": text} for name, text in files.items()],
+            "baseRevision": REVISION,
+            "bases": [
+                {"file": f"/w/{name}", "base": {"revision": REVISION, "text": text}}
+                for name, text in bases.items()
+            ],
+        },
+        **params,
+    }
+    document = module_graph.analyze(request, support.analysis_job("python/moduleGraph"))
+    _valid(document)
+    return document
+
+
+def _node(document: GraphDocument, node_id: str) -> Node:
+    return next(node for node in document["nodes"] if node["id"] == node_id)
+
+
+def test_the_end_of_a_deleted_edge_that_still_exists_has_its_working_ranges() -> None:
+    """A node joins only as the end of a deleted edge, but it is a node of the working version:
+    its ranges are those of the working text, without a revision, also when its file changed."""
+    base = (
+        "class E(Exception):\n    pass\n\n\ndef f():\n    try:\n        return 1\n"
+        "    except E:\n        return 0\n"
+    )
+    working = "\n\nclass E(Exception):\n    pass\n\n\ndef f():\n    return 2\n"
+    document = _calls({"a.py": working}, {"a.py": base}, symbol="py:a.f", hops=1)
+    assert _edges(document) == {"e:catches:py:a.f->py:a.E": "deleted"}
+    exception = _node(document, "py:a.E")
+    assert exception["change"] == "unchanged"
+    assert exception["range"] == {
+        "file": "/w/a.py",
+        "start": {"line": 2, "character": 0},
+        "end": {"line": 3, "character": 8},
+    }
+    assert exception["selectionRange"]["start"] == {"line": 2, "character": 6}
+    # The module graph: the base version of a.py imported b.py, which changed since.
+    graph_document = _module_graph(
+        {"a.py": "import json\n", "b.py": "\n\nX = 2\n"},
+        {"a.py": "import b\nimport json\n", "b.py": "X = 1\n"},
+        scopes=["/w/a.py"],
+    )
+    assert _edges(graph_document)["e:imports:py:a->py:b"] == "deleted"
+    module = _node(graph_document, "py:b")
+    assert module["change"] == "modified"
+    assert module["range"] == {
+        "file": "/w/b.py",
+        "start": {"line": 0, "character": 0},
+        "end": {"line": 3, "character": 0},
+    }
+
+
+def test_a_deleted_import_edge_is_in_no_cycle() -> None:
+    """The cycle indexes number the working version's cycles: the base's cycle c1 <-> c2 is
+    broken, a new cycle a1 <-> a2 is index 0, and the deleted edge carries no cycle."""
+    document = _module_graph(
+        {"a1.py": "import a2\n", "a2.py": "import a1\n", "c1.py": "import c2\n", "c2.py": "\n"},
+        {"a2.py": "\n", "c2.py": "import c1\n"},
+    )
+    edges = {edge["id"]: edge for edge in document["edges"]}
+    deleted = edges["e:imports:py:c2->py:c1"]
+    assert deleted["change"] == "deleted"
+    assert "props" not in deleted
+    assert edges["e:imports:py:a2->py:a1"]["props"] == {"cycle": {"index": 0, "kind": "hard"}}
+    cycles = [d["args"]["modules"] for d in document["diagnostics"] if d["code"] == "import-cycle"]
+    assert cycles == ["a1 → a2 → a1"]
+
+
+def test_a_deleted_file_whose_base_does_not_parse_reports_it() -> None:
+    document = _module_graph(
+        {"a.py": "import b\n", "b.py": "X = 1\n"},
+        {"gone.py": "import a\ndef broken(:\n"},
+    )
+    assert _statuses(document)["py:gone"] == "deleted"
+    [problem] = document["diagnostics"]
+    assert problem["code"] == "base-syntax-error"
+    assert problem["range"]["file"] == "/w/gone.py"
+    assert problem["range"]["revision"] == REVISION
+
+
 def test_a_reformatted_module_is_unchanged_in_the_module_graph() -> None:
     request: Any = {
         "workspace": {

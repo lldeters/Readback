@@ -53,8 +53,9 @@ same in both versions. A view builds its document of both versions and merges th
   unchanged or modified as the base's node of the same id is missing, equal or different, its
   positions left out and the ids it names mapped.
 - Nodes that only the base document has come back as ghosts when their symbol (or file) was
-  deleted; one that still exists joins only as the end of a deleted edge. Their ranges, and those
-  in their props and in the evidence of deleted edges, are positions in the base revision.
+  deleted; their ranges, and those in their props and in the evidence of deleted edges, are
+  positions in the base revision. A node that still exists joins only as the end of a deleted
+  edge, with its ranges in the working text (its props stay the base document's).
 - An edge is compared by id; one only one document has is added or deleted when the other
   version's analysis looked at its source's code (each view says what it looked at), so that an
   edge the other version never searched for gets the status of its source.
@@ -81,6 +82,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
 
 from hearback_engine import graph
+from hearback_engine.python_analysis.facts import class_assignments
 from hearback_engine.python_analysis.modules import (
     Module,
     ModuleMap,
@@ -1126,6 +1128,26 @@ class Versions:
         module nodes take the status of their whole file (the module graph)."""
         return _Merge(self, working, base, examined, file_status=file_status).run()
 
+    def working_place(self, node: Node, working_path: str) -> tuple[Range, Range | None] | None:
+        """The range and selection range in the working text of a node that the base document
+        drew and that still exists, by its id in the working namespace: those of its symbol, or
+        an attribute's first assignment in its class (``node["parent"]``); None when the working
+        version has no such place."""
+        module = self.working_resolver.module_at(working_path)
+        if module is None:
+            return None
+        if node["kind"] in SYMBOL_KINDS:
+            symbol = module.symbols.get(self.plain_id(node["id"], working_path))
+            return None if symbol is None else (symbol.range, symbol.selection_range)
+        owner = node.get("parent")
+        if node["kind"] != "attribute" or owner is None:
+            return None
+        cls = module.symbols.get(self.plain_id(owner, working_path))
+        places = None if cls is None else class_assignments(cls).get(node["label"])
+        if not places:
+            return None
+        return module.source.lines.range(module.file, places[0].target), None
+
     def map_base_ids(self, base: GraphDocument) -> dict[str, str]:
         """The ids of ``base``'s nodes in the working namespace: a renamed file's module prefix
         and the ``~<path>`` suffix mapped, a renamed symbol mapped to its new id, and the ids
@@ -1396,15 +1418,25 @@ class _Merge:
         self, node: Node, mapped: str, change: tuple[ChangeStatus, ChangeDetail] | None
     ) -> Node:
         """A node of the base version that still exists but that the working document lacks,
-        for a deleted edge that leads to it: its ranges in the base revision when its file
-        changed."""
+        for a deleted edge that leads to it. It is a node of the working version, so its own
+        ranges are those of the working text (Versions.working_place()), without a revision;
+        what its props describe is the base document's, with their ranges in the base revision
+        when its file changed."""
         where = node.get("range")
-        changed = where is not None and self.versions.changed(
-            self.versions.working_path(where["file"])
-        )
+        path = None if where is None else self.versions.working_path(where["file"])
+        changed = path is not None and self.versions.changed(path)
         revision = self.versions.revision if changed else None
         endpoint = cast("Node", _from_base(node, self.mapped, revision))
         endpoint["id"] = mapped
+        if changed:
+            assert path is not None  # noqa: S101 - changed only with a path
+            endpoint.pop("range", None)
+            endpoint.pop("selectionRange", None)
+            place = self.versions.working_place(endpoint, path)
+            if place is not None:
+                endpoint["range"], selection = place
+                if selection is not None:
+                    endpoint["selectionRange"] = selection
         self._mark(endpoint, change)
         return endpoint
 
