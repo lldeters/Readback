@@ -8,6 +8,7 @@ import hashlib
 import random
 import subprocess
 import sys
+import threading
 from typing import Any, cast
 
 import pytest
@@ -186,6 +187,14 @@ def test_the_parse_thread_hands_back_errors() -> None:
     with pytest.raises(SyntaxError):
         source._ast_parse("x = (\n")
     assert isinstance(source._ast_parse("x = 1\n"), ast.Module)
+
+
+def test_the_platform_accepts_the_parse_stack() -> None:
+    """A refused size would parse deep files on the main thread's stack; Windows refuses 256 MiB."""
+    if not source._PARSE_IN_THREAD:
+        pytest.skip("Python 3.12 and later parse on the calling thread")
+    previous = threading.stack_size(source._PARSE_STACK_BYTES)
+    assert threading.stack_size(previous) == source._PARSE_STACK_BYTES
 
 
 @pytest.mark.parametrize(

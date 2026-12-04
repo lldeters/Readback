@@ -37,10 +37,12 @@ _TOO_DEEP: Final = "the source is nested too deeply to parse"
 _FIELD_COLUMNS: Final = sys.version_info < (3, 12)
 # Python 3.10 and 3.11 build the tree without a depth check (see the module docstring). A level of
 # nesting takes about 64 bytes of C stack there, and a 1 MiB file holds at most about 520,000;
-# measured on 3.10, 32 MiB parse that, so 256 MiB leave room for compilers with larger frames. The
-# stack is reserved address space; only the part a parse touches is ever committed.
+# measured on 3.10, 32 MiB parse that, so 255 MiB leave room for compilers with larger frames.
+# Windows accepts sizes below 256 MiB only (THREAD_MAX_STACKSIZE in CPython's thread_nt.h), and a
+# refused size would make parse() fall back to the main thread's stack. On POSIX the stack is
+# reserved address space, of which a parse touches only what it needs.
 _PARSE_IN_THREAD: Final = sys.version_info < (3, 12)
-_PARSE_STACK_BYTES: Final = 256 * 1024 * 1024
+_PARSE_STACK_BYTES: Final = 255 * 1024 * 1024
 
 
 @dataclass(frozen=True, slots=True)
