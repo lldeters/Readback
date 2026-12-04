@@ -206,7 +206,7 @@ contains a dash (`NodePropsByKind`, `DiagnosticArgsByCode`, `UnresolvedArgsByCod
 `dependentRequired` included. `test_validation.py` runs them side by side with the schema on a
 complete example of each def and on every single mutation of it.
 
-**Refinements of the approved plan**, reported to the owner:
+**Refinements of the approved plan**, confirmed by the owner on 2026-12-03:
 
 - The plan names most props fields; this record fixes their types. Examples: `components` as lists
   of member ids, `matrix` as rows, columns and non-empty cells, `assignments` with the assigning
@@ -227,7 +227,7 @@ complete example of each def and on every single mutation of it.
   package regenerates both examples from the engine snapshots.
 
 **Refinements after the review of WP01**, made before any later package builds on this record and
-reported to the owner:
+confirmed by the owner on 2026-12-03:
 
 - `python/classAnatomy` takes `WorkspaceFiles` instead of the plan's `WorkspaceRoot`, because D04
   has the host send the file list and the dirty documents, and class anatomy reads base classes in
@@ -249,7 +249,7 @@ reported to the owner:
   come with the tables that use them (WP12, WP20, WP24), because `npm run l10n:export` extracts
   only strings that code uses.
 
-**Refinements of D21 from the review of WP12**, to be reported to the owner for confirmation:
+**Refinements of D21 from the review of WP12**, confirmed by the owner on 2026-12-03:
 
 - The scheduler requeues preempted background work only when it ended with its cancellation. A
   preempted job that timed out (the engine was killed) or crashed the engine settles with that
@@ -273,7 +273,7 @@ reported to the owner:
   log and the fallback.
 
 **Refinements from the integration of milestone 2**, made before the first release carries
-contract v2 and to be reported to the owner for confirmation. The two host-only codes take the
+contract v2 and confirmed by the owner on 2026-12-03. The two host-only codes take the
 `DiagnosticCode` enum from the 17 codes of the approved plan to 19:
 
 - `NewerSyntaxArgs.feature` is a code of the enum `NewerSyntaxFeature` (`except-star`,

@@ -376,7 +376,7 @@ function or method over `hops` levels across the workspace files. It never impor
 
 ### Refinements of the approved plan
 
-Reported to the owner:
+Confirmed by the owner on 2026-12-03:
 
 - Package chains for roots that are packages, and `src/` with an `__init__.py` as an ordinary
   package; NFKC-normalized module names; the precedence when two files claim one module; builtin

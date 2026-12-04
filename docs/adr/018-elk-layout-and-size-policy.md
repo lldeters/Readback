@@ -220,7 +220,7 @@ and stays alive instead of running a one-time check; Phase 0's worker check at p
 so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`; and the page uses
 `getState` and `setState`.
 
-**Refinements of the approved plan**, reported to the owner:
+**Refinements of the approved plan**, confirmed by the owner on 2026-12-03:
 
 - The plan's file list for this package leaves out `src/views/graphPanelState.ts`. It changes,
   because its message switch covers every page message: it records `layoutDone` and accepts the
