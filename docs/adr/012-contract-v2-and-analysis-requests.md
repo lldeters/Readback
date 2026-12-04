@@ -400,6 +400,29 @@ so they now say it; the schemas change in their text only, and `schemaVersion` s
 - `ModuleGraphParams.scopes` may name files as well as folders, and an empty list means the whole
   folder; `focusFile` is read also when it lies outside the scopes.
 
+**The shared examples from the fixture's snapshots**, refined by the fixture package (milestone 4,
+WP11), to be reported to the owner for confirmation. The contract itself does not change:
+
+- Three examples are engine results for `retrying_client.py`, made by
+  `engine/tests/test_fixture_retrying_client.py`: `graph-class-anatomy.json` is the class anatomy
+  focused on `get`, the new `graph-control-flow.json` the control flow of `_request_with_retry`,
+  and `change-summary.json` the result of `diff/compare`. `pytest --snapshot-update` writes them
+  next to the snapshots, and `npm run snapshots:update` runs that and then formats them with
+  Prettier. The engine test and `test/repo/examples.test.ts` compare each example with its
+  snapshot. The examples spell the fixtures folder `/workspace/` and carry the engine's version and
+  a `durationMs` of 0; the comparison maps these back to the snapshot's placeholders.
+  `initialize-result.json` stays hand-written.
+- `change-summary.json` comes from the P1-157 scenario: `_send` edited, `_log_retry` deleted and
+  `get` reformatted, compared with the fixture as the base. The plan snapshots the reformat pair as
+  well, but that pair leaves every symbol unchanged with `formattingOnly`. The scenario shows a
+  modified method, a deleted one as a ghost whose ranges carry the base revision, a
+  formatting-only edit and `changedDescendants`. The docstring-only edit and the added method of
+  the hand-written example are gone; `test_changes.py` covers both.
+- `graph-class-anatomy.json` keeps the three corrections above. It grows from 6 nodes and 2 edges
+  to the whole result, 15 nodes and 16 edges, and loses the change statuses and the base revision
+  of the hand-written version, because the class anatomy without a base has none. `test_changes.py`
+  covers the compared views (P1-045).
+
 ## Consequences
 
 - Engine, host and webview share one closed contract. An undocumented props key fails schema
