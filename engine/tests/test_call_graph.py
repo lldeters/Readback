@@ -930,7 +930,10 @@ def test_a_long_inheritance_chain_needs_no_recursion() -> None:
         {"source": source, "workspace": workspace}, support.analysis_job("python/classAnatomy")
     )
     (cls,) = [node for node in anatomy["nodes"] if node["id"] == "py:a.Top"]
-    assert len(cls["props"]["mro"]) == count + 2  # type: ignore[typeddict-item]
+    # The MRO of 1,002 classes is listed up to MAX_MRO.
+    mro = cls["props"]["mro"]  # type: ignore[typeddict-item]
+    assert len(mro) == class_anatomy.MAX_MRO
+    assert mro[:3] == ["py:a.Top", f"py:b.C{count - 1}", f"py:b.C{count - 2}"]
     assert "mro-conflict" not in [d["code"] for d in anatomy["diagnostics"]]
 
 

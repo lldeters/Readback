@@ -842,6 +842,24 @@ def test_a_cut_document_keeps_the_classes_of_the_focus_mro(tmp_path: Path) -> No
     assert "py:base.Base" in ids
 
 
+def test_the_edges_are_cut_at_their_budget(graph_schema: dict[str, Any]) -> None:
+    """Below the node cap, 60 methods that each read 60 attributes made 3,600 edges; at maxNodes
+    50 the budget is 4 x 500, and the focused method's edges stay first."""
+    body = "".join(f"        self.a{i} = {i}\n" for i in range(60))
+    reads = " + ".join(f"self.a{i}" for i in range(60))
+    methods = "".join(f"    def m{i}(self):\n        return {reads}\n" for i in range(60))
+    text = f"class M:\n    def __init__(self):\n{body}{methods}"
+    document = anatomy(
+        {"file": "/w/m.py", "text": text}, symbol="py:m.M.m59", options={"maxNodes": 50}
+    )
+    assert len(document["nodes"]) < 500
+    assert len(document["edges"]) == 2_000
+    assert document["meta"]["truncated"] is True
+    assert document["diagnostics"][-1]["args"] == {"limit": 500, "edges": 2_000}
+    assert len(edges(document, "reads", "py:m.M.m59")) == 60
+    support.assert_valid(graph_schema, None, document)
+
+
 def test_a_cancelled_request_stops() -> None:
     token = CancelToken()
     token.cancel()

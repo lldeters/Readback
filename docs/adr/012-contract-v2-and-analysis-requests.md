@@ -358,16 +358,22 @@ that the search for callers could not look into. A syntax error in another modul
 of that module's own views. The host's `diagnosticText.ts` localizes the reason; the webview's
 table follows with its other tables.
 
-**The edge budget of a control flow**, added by the integration of milestone 3 and to be reported
-to the owner for confirmation. WP08 stops building a control flow once its edges exceed 4 × the
-node cap (exception edges fan out from every node that may raise to every handler) and marks it
-truncated, a case that `Meta.truncated` (above) and `graph-truncated` did not define: the
-diagnostic claimed a cut at the number of nodes built so far, far below the configured cap, as if
-that were the setting. `Meta.truncated` and `graph-truncated` now also cover that budget, and
-`GraphTruncatedArgs` gained the optional `edges`, the budget, set only for this case; `limit`
-stays the node cap. Host and webview say "The graph was cut off at {edges} edges, before it
-reached {limit} nodes." `schemaVersion` stays 2, as for the other additions of milestone 3 before
-the release.
+**The edge budget**, added by the integration of milestone 3 and to be reported to the owner for
+confirmation. WP08 stopped building a control flow once its edges exceeded 4 × the node cap
+(exception edges fan out from every node that may raise to every handler) and marked it truncated,
+a case that `Meta.truncated` (above) and `graph-truncated` did not define: the diagnostic claimed a
+cut at the number of nodes built so far, far below the configured cap, as if that were the
+setting. The class anatomy and the call graph had no edge limit at all: below the node cap a
+document held up to 59,200 edges (55 MiB). `graph.truncate()` now cuts every document at
+`graph.EDGE_FACTOR` (4) × its node cap in edges as well: the control flow stops building there, the
+class anatomy and the call graph keep all their nodes and the edges at their focus first (the
+class anatomy then its card's), then the others in document order. `Meta.truncated` and
+`graph-truncated` cover that budget, and `GraphTruncatedArgs` gained the optional `edges`, the
+budget, set only when the edges and not the nodes reached their limit; `limit` stays the node cap.
+Host and webview say "The graph was cut off at {edges} edges, before it reached {limit} nodes."
+`ClassProps.mro` lists at most 100 classes (`maxItems`): every class lists its whole order, so a
+deep hierarchy made the props grow with the square of its depth (38 MiB of 55 for 2,000 classes).
+`schemaVersion` stays 2, as for the other additions of milestone 3 before the release.
 
 ## Consequences
 

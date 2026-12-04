@@ -405,6 +405,10 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   the workspace: neither has a node. In a cut document (`meta.truncated`), such an entry other than
   a builtin says "outside the workspace, or left out of the cut-off graph"; the engine keeps the
   classes of the focused class's MRO, so its own list is exact.
+- The engine also cuts every document at 4 × its node cap in edges, keeping the edges at the focus
+  first, and lists at most 100 classes in `ClassProps.mro` ([ADR 012](012-contract-v2-and-analysis-requests.md),
+  "The edge budget"): documents below the node cap held up to 59,200 edges and 55 MiB, which made
+  messages of many MiB, main-thread stalls in the page and layouts that ran into the timeout.
 - Bidirectional control characters (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069)
   in a string literal or a comment reordered how a label reads (Trojan Source, CVE-2021-42574): a
   condition could look like a comparison followed by a comment. `DocumentIndex` hands every text

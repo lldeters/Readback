@@ -136,10 +136,10 @@ if TYPE_CHECKING:
     from hearback_engine.protocol import ControlFlowParams, TextPosition
     from hearback_engine.python_analysis.positions import LineIndex, Located
 
-# The builder stops at EDGE_FACTOR times as many edges as the node cap: exception edges fan out
-# from every node that may raise to every handler that may catch, and a long try body with many
-# handlers would otherwise make a graph of millions of edges below the node cap.
-EDGE_FACTOR: Final = 4
+# The builder stops at graph.EDGE_FACTOR times as many edges as the node cap: exception edges fan
+# out from every node that may raise to every handler that may catch, and a long try body with
+# many handlers would otherwise make a graph of millions of edges below the node cap.
+EDGE_FACTOR: Final = graph.EDGE_FACTOR
 # The longest label is graph.MAX_LABEL code points; longer ones end in an ellipsis. Only the
 # first symbols.LABEL_WINDOW code points of a statement are read for its label.
 MAX_LABEL: Final = graph.MAX_LABEL

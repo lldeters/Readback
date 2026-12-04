@@ -108,6 +108,9 @@ _FOCUS_NODES: Final = frozenset({"class", "method", "property"})
 _ACCESSOR_ORDER: Final[tuple[AccessorKind, ...]] = ("get", "set", "delete")
 _RANK: Final[dict[Confidence, int]] = {"unresolved": 0, "inferred": 1, "certain": 2}
 _NOT_IMPLEMENTED: Final = frozenset({"NotImplementedError", "builtins.NotImplementedError"})
+# ClassProps.mro lists at most this many classes: every class lists its whole MRO, so a deep
+# hierarchy made the props grow with the square of its depth (38 MiB for 2,000 classes).
+MAX_MRO: Final = 100
 
 
 def analyze(params: ClassAnatomyParams, job: Job) -> GraphDocument:
@@ -136,7 +139,12 @@ def analyze(params: ClassAnatomyParams, job: Job) -> GraphDocument:
     _focus(document, module, params, tag)
     document["meta"] = job.meta()
     cap = graph.node_cap(options.get("maxNodes"))
-    removed = graph.truncate(document, cap, keep=anatomy.group_of(document.get("focus")))
+    removed = graph.truncate(
+        document,
+        cap,
+        keep=anatomy.group_of(document.get("focus")),
+        edge_limit=graph.EDGE_FACTOR * cap,
+    )
     if removed:
         _drop_ids(document, removed)
     return document
@@ -375,7 +383,7 @@ class _Anatomy:
         for ref in mro.classes:
             if ref.symbol is not None and (ref.id not in owners or ref.module is self.module):
                 owners[ref.id] = ref.module
-        return [self._ref_id(ref, owners) for ref in mro.classes]
+        return [self._ref_id(ref, owners) for ref in mro.classes[:MAX_MRO]]
 
     def _file_class(self, cls: Symbol) -> None:
         module = self.module

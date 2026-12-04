@@ -27,6 +27,10 @@ from . import ENGINE_VERSION
 DEFAULT_MAX_NODES: Final = 300
 MAX_RESULT_NODES: Final = 10_000
 _CAP_FACTOR: Final = 10
+# A result keeps at most EDGE_FACTOR x its node cap edges (truncate()): a graph well below the
+# node cap can hold tens of thousands of edges (classes with many bases, attributes that every
+# method touches), which no layout handles and which make messages of many MiB.
+EDGE_FACTOR: Final = 4
 # Text that an analysis copies from the source into a label, a reason's args or a detail is at most
 # MAX_LABEL code points and ends in ELLIPSIS when cut (shorten()); a reason, which names up to two
 # args, at most MAX_REASON. Every level of a chain such as a()()()... is an expression of its own,
@@ -984,17 +988,57 @@ def node_cap(max_nodes: int | None) -> int:
     return min(_CAP_FACTOR * limit, MAX_RESULT_NODES)
 
 
-def truncate(document: GraphDocument, limit: int, *, keep: Sequence[str] = ()) -> set[str]:
-    """Cut ``document`` to at most ``limit`` nodes, set meta.truncated and add graph-truncated;
-    return the ids of the nodes it removed (empty when the document fits).
+def truncate(
+    document: GraphDocument,
+    limit: int,
+    *,
+    keep: Sequence[str] = (),
+    edge_limit: int | None = None,
+) -> set[str]:
+    """Cut ``document`` to at most ``limit`` nodes and ``edge_limit`` edges, set meta.truncated
+    and add graph-truncated; return the ids of the nodes it removed.
 
     The nodes in ``keep`` stay first, then the others in document order; a node stays only with
     its parent, so the containment stays whole. Edges and nodeIds of diagnostics that refer to a
-    removed node go with it. Props that list node ids are the caller's to clean up.
+    removed node go with it. Above ``edge_limit`` (EDGE_FACTOR x the node cap), the edges stay in
+    the order of the first of their ends in ``keep`` (the focus's edges first), then the others in
+    document order. Props that list node ids are the caller's to clean up.
     """
     nodes = document["nodes"]
-    if len(nodes) <= limit:
-        return set()
+    removed: set[str] = set()
+    cut_nodes = len(nodes) > limit
+    if cut_nodes:
+        removed = _cut_nodes(document, limit, keep)
+    edges = document["edges"]
+    cut_edges = edge_limit is not None and len(edges) > edge_limit
+    if edge_limit is not None and cut_edges:
+        # An edge ranks by the earlier of its ends in ``keep``, so the focus's edges come first.
+        place = {node_id: position for position, node_id in reversed(list(enumerate(keep)))}
+        last = len(place)
+
+        def rank(i: int) -> tuple[int, int]:
+            edge = edges[i]
+            return min(place.get(edge["source"], last), place.get(edge["target"], last)), i
+
+        chosen = set(sorted(range(len(edges)), key=rank)[:edge_limit])
+        document["edges"] = [edge for i, edge in enumerate(edges) if i in chosen]
+    if not cut_nodes and not cut_edges:
+        return removed
+    document["meta"]["truncated"] = True
+    if cut_nodes or edge_limit is None:
+        args: GraphTruncatedArgs = {"limit": limit}
+        message = f"The graph was cut off at {limit} nodes."
+    else:
+        args = {"limit": limit, "edges": edge_limit}
+        message = f"The graph was cut off at {edge_limit} edges, before it reached {limit} nodes."
+    document["diagnostics"].append(
+        {"severity": "warning", "code": "graph-truncated", "message": message, "args": args}
+    )
+    return removed
+
+
+def _cut_nodes(document: GraphDocument, limit: int, keep: Sequence[str]) -> set[str]:
+    nodes = document["nodes"]
     parents = {node["id"]: node.get("parent") for node in nodes}
     kept: set[str] = set()
 
@@ -1021,13 +1065,4 @@ def truncate(document: GraphDocument, limit: int, *, keep: Sequence[str] = ()) -
             del diagnostic["nodeId"]
     if document.get("focus") in removed:
         del document["focus"]
-    document["meta"]["truncated"] = True
-    document["diagnostics"].append(
-        {
-            "severity": "warning",
-            "code": "graph-truncated",
-            "message": f"The graph was cut off at {limit} nodes.",
-            "args": {"limit": limit},
-        }
-    )
     return removed

@@ -299,7 +299,7 @@ export type FlowBranch =
  */
 export type Severity = 'error' | 'warning' | 'information' | 'hint';
 /**
- * Stable diagnostic codes; the UI localizes by code and args (DiagnosticArgsByCode) and falls back to the English message. syntax-error: the file does not parse (the last valid graph stays visible). newer-syntax: the file uses syntax newer than the engine's interpreter. base-syntax-error: the base version does not parse, so its changes cannot be computed. self-unused: a method does not use self. attribute-outside-init: an instance attribute is first assigned outside the initializers. mro-conflict: the bases allow no consistent method resolution order. duplicate-definition: a name is defined more than once in one scope. import-cycle: modules import each other in a cycle. rules-file-invalid: the side-effect rules file is invalid; the built-in rules still apply. graph-truncated: the engine reached its safety cap, or the edge budget of a control flow (meta.truncated). file-too-large: a file exceeds the size limit and was skipped. file-unreadable: a file is not a regular file or could not be read. symbol-not-found: there is no suitable symbol at the requested position. jedi-unavailable: Jedi failed, the call graph continues without it. jedi-budget-exceeded: Jedi's time budget ran out, the remaining call sites stay unresolved. changes-partial: change information is incomplete. git-unavailable: Git is not available, so there is no diff base. base-unavailable: Git runs, but the repository gives no diff base (BaseUnavailableReason). files-capped: a workspace folder has, or may have, more Python files than the host analyzes. The engine never emits git-unavailable, base-unavailable and files-capped: the host adds them to its results.
+ * Stable diagnostic codes; the UI localizes by code and args (DiagnosticArgsByCode) and falls back to the English message. syntax-error: the file does not parse (the last valid graph stays visible). newer-syntax: the file uses syntax newer than the engine's interpreter. base-syntax-error: the base version does not parse, so its changes cannot be computed. self-unused: a method does not use self. attribute-outside-init: an instance attribute is first assigned outside the initializers. mro-conflict: the bases allow no consistent method resolution order. duplicate-definition: a name is defined more than once in one scope. import-cycle: modules import each other in a cycle. rules-file-invalid: the side-effect rules file is invalid; the built-in rules still apply. graph-truncated: the engine reached its safety cap or its edge budget (meta.truncated). file-too-large: a file exceeds the size limit and was skipped. file-unreadable: a file is not a regular file or could not be read. symbol-not-found: there is no suitable symbol at the requested position. jedi-unavailable: Jedi failed, the call graph continues without it. jedi-budget-exceeded: Jedi's time budget ran out, the remaining call sites stay unresolved. changes-partial: change information is incomplete. git-unavailable: Git is not available, so there is no diff base. base-unavailable: Git runs, but the repository gives no diff base (BaseUnavailableReason). files-capped: a workspace folder has, or may have, more Python files than the host analyzes. The engine never emits git-unavailable, base-unavailable and files-capped: the host adds them to its results.
  *
  * This interface was referenced by `GraphDocument`'s JSON-Schema
  * via the `definition` "DiagnosticCode".
@@ -504,7 +504,9 @@ export interface ClassProps {
    */
   decorators?: string[];
   /**
-   * The method resolution order (C3) as ids, starting with the class itself: workspace classes by their node ids, classes outside the workspace by their symbol ids (py:<dotted name>, e.g. py:builtins.object), and a base that cannot be resolved by the id of its unresolved node (unresolved:<class id>/<expression>), which the class's inherits edge targets. Classes outside the workspace and unresolved bases enter C3 with object as their only base; the side panel marks both. The list ends where mroError stops it.
+   * The method resolution order (C3) as ids, starting with the class itself: workspace classes by their node ids, classes outside the workspace by their symbol ids (py:<dotted name>, e.g. py:builtins.object), and a base that cannot be resolved by the id of its unresolved node (unresolved:<class id>/<expression>), which the class's inherits edge targets. Classes outside the workspace and unresolved bases enter C3 with object as their only base; the side panel marks both. The list ends where mroError stops it, and after at most 100 classes.
+   *
+   * @maxItems 100
    */
   mro?: string[];
   /**
@@ -1258,7 +1260,7 @@ export interface GraphTruncatedArgs {
    */
   limit: number;
   /**
-   * Set when the engine stopped at the edge budget of a control flow (4 × limit edges; exception edges fan out from every node that may raise to every handler) before it reached limit nodes: that budget. The graph then holds fewer nodes than limit.
+   * Set when the document reached its edge budget, 4 × limit edges, but not limit nodes: that budget. A control flow stops building there (exception edges fan out from every node that may raise to every handler) and holds fewer nodes than limit; a class anatomy or a call graph keeps all its nodes and the edges at its focus first.
    */
   edges?: number;
 }
@@ -1397,7 +1399,7 @@ export interface Meta {
    */
   dialect?: string;
   /**
-   * True when the engine reached its safety cap (10 × hearback.graph.maxNodes, at most 10,000 nodes), or a control flow its edge budget (4 × that cap), and cut the graph; a graph-truncated diagnostic explains it. The webview collapses graphs above maxNodes itself.
+   * True when the engine reached its safety cap (10 × hearback.graph.maxNodes, at most 10,000 nodes) or its edge budget (4 × that cap in edges) and cut the graph; a graph-truncated diagnostic explains it. The webview collapses graphs above maxNodes itself.
    */
   truncated?: boolean;
 }

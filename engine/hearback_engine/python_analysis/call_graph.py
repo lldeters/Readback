@@ -138,7 +138,12 @@ def analyze(params: CallGraphParams, job: Job) -> GraphDocument:
         *diagnostics,
     ]
     document["meta"] = job.meta()
-    graph.truncate(document, cap, keep=[] if focus_id is None else [focus_id])
+    graph.truncate(
+        document,
+        cap,
+        keep=[] if focus_id is None else [focus_id],
+        edge_limit=graph.EDGE_FACTOR * cap,
+    )
     return document
 
 
