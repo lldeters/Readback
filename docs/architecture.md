@@ -36,8 +36,9 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 │   │   registry, the parse cache and the bounded file reader;
 │   │   python_analysis/ (positions, parsing, newer syntax, symbols,
 │   │   modules; facts, metrics, side effects, exceptions, the class
-│   │   anatomy, call graph with workspace index and control flow; later
-│   │   Jedi) and, from Phase 2, sql_analysis/ (sqlglot, dbt adapter)
+│   │   anatomy, call graph with workspace index and Jedi, control flow
+│   │   and module graph) and, from Phase 2, sql_analysis/ (sqlglot, dbt
+│   │   adapter)
 │   └── vendor/: sqlglot, jedi, parso (generated, not committed)
 │
 ├── Webview: React 19, @xyflow/react 12, dist/webview/main.js + main.css  webview/src/
@@ -68,7 +69,7 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 | Layout worker             | `webview/worker/layout.worker.ts`, `webview/src/layout/`          | Runs the ELK layout off the UI thread in a long-lived worker started from a blob, one layout at a time.                                                 |
 | Engine bootstrap          | `engine/run_engine.py`                                            | Stays parseable by old Pythons, checks the version, sets `sys.path`, installs the sandbox, then imports and starts the server.                          |
 | Engine package            | `engine/hearback_engine/`                                         | JSON-RPC server, the analysis registry, the parse cache and the bounded file reader. Version constants in `__init__.py`.                                |
-| Python analysis           | `engine/hearback_engine/python_analysis/`                         | Positions, parsing with newer-syntax detection, symbols, ids and module resolution; the class anatomy, call graph, control flow and module graph.       |
+| Python analysis           | `engine/hearback_engine/python_analysis/`                         | Positions, parsing with newer-syntax detection, symbols, ids, module resolution; the class anatomy, call graph with Jedi, control flow, module graph.   |
 | Contracts                 | `shared/`, `src/engine/protocol.ts`, `src/shared/`                | JSON Schemas (source of truth), generated TypeScript types, protocol constants, the webview message contract.                                           |
 | Build and release scripts | `esbuild.mjs`, `scripts/`                                         | Bundling, schema type generation, vendoring, license gate and notices, the Restricted Mode test launcher.                                               |
 
@@ -269,7 +270,12 @@ explains each measure:
 - The engine keeps a private duplicate of the original stdout for the protocol and points file
   descriptor 1 at stderr, so a stray `print()` in a library cannot corrupt the framing.
 - An audit hook (`sys.addaudithook`) refuses to create processes, open sockets or load native code
-  through `ctypes`. The bootstrap installs it right after the version check and the `sys.path`
+  through `ctypes`. Since [ADR 015](adr/015-jedi-and-sandbox-rules.md) it also refuses to unpickle
+  anything but the classes of parso's cache, to import anything but standard library modules
+  while `sys.path` holds a folder other than the engine's, its vendored packages and the
+  standard library, to load an extension module or run code from a file outside those folders,
+  and, while Jedi runs, to open a FIFO, a socket or a device.
+  The bootstrap installs it right after the version check and the `sys.path`
   setup and before it imports the server, so the module-level code of the server and of everything
   it imports already runs under it. The server claims stdout first and then asks the sandbox
   again, which adds no second hook and returns the state verified by a probe event;
@@ -292,8 +298,12 @@ ways: the audit hook at runtime, a ruff `banned-api` lint for the engine's own c
 
 The audit hook is defense in depth, not a security boundary: native code can bypass it. The
 guarantee that matters is that the engine only parses (with `ast` and sqlglot) and never imports or
-executes user code. From Phase 1, Jedi runs in-process with `jedi.InterpreterEnvironment()`, which
-needs no subprocess.
+executes user code. Jedi (resolution step 3 of the call graph) runs in-process with
+`jedi.InterpreterEnvironment()`, which needs no subprocess, and with the configuration of
+[ADR 015](adr/015-jedi-and-sandbox-rules.md): a project whose search path is the standard
+library and the workspace's source roots, no compiled modules from outside the engine's
+`sys.path`, no project files, no module imported instead of parsed, a budget of 1.5 s per
+request, and parso's pickles in `<storageDirectory>/jedi`.
 
 ## Graph model
 

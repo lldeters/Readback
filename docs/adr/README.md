@@ -14,7 +14,7 @@ resulting design.
 | ------------------------------------------------ | ----------------------------------------------------------- | --------------------------------------------------------------------- |
 | [001](001-architecture.md)                       | Extension host, Python analysis engine and React webview    | Accepted                                                              |
 | [002](002-toolchain.md)                          | TypeScript 6, ESLint 10, esbuild targets, Vitest, Node 24   | Accepted                                                              |
-| [003](003-engine-sandbox.md)                     | Engine process isolation and sandbox                        | Accepted                                                              |
+| [003](003-engine-sandbox.md)                     | Engine process isolation and sandbox                        | Accepted, amended by [015](015-jedi-and-sandbox-rules.md)             |
 | [004](004-interpreter-discovery.md)              | Interpreter discovery and Restricted Mode                   | Accepted, amended by [011](011-workspace-interpreter-confirmation.md) |
 | [005](005-engine-protocol.md)                    | JSON-RPC 2.0 over stdio between extension and engine        | Accepted, amended by [012](012-contract-v2-and-analysis-requests.md)  |
 | [006](006-graph-schema.md)                       | Graph schema, positions and types on both sides             | Accepted, amended by [012](012-contract-v2-and-analysis-requests.md)  |
@@ -26,6 +26,7 @@ resulting design.
 | [012](012-contract-v2-and-analysis-requests.md)  | Contract v2: graph schema, protocol, analysis requests      | Accepted                                                              |
 | [013](013-python-analysis-model.md)              | Python analysis model: ids, module names, resolution        | Accepted                                                              |
 | [014](014-side-effect-rules.md)                  | Side-effect rules and exceptions                            | Accepted                                                              |
+| [015](015-jedi-and-sandbox-rules.md)             | Jedi as resolution step 3, its configuration and sandbox    | Accepted                                                              |
 | [018](018-elk-layout-and-size-policy.md)         | ELK packaging, layout worker and graph size policy          | Accepted                                                              |
 
 New records use the next number and this outline:

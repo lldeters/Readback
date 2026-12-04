@@ -230,8 +230,9 @@ Spec 6.1.3 exactly (D05). The engine never imports or runs any code it resolves.
    scope, functions included, although the flag `conditional` marks such imports outside
    functions only; a branch under `if TYPE_CHECKING:` and a `finally` block count as running.
 3. **Jedi, optional (`hearback.engine.useJedi`): inferred,** with `CallEdgeProps.resolvedBy`
-   `jedi`, only for `obj.method()` sites that steps 1 and 2 leave open; its safe configuration
-   gets a record of its own (D08).
+   `jedi`, only for `obj.method()` sites that steps 1 and 2 leave open; its safe configuration,
+   its budget and the sandbox rules it needs are in
+   [ADR 015](015-jedi-and-sandbox-rules.md) (D08).
 4. **The language-server comparison, as an explicit action: inferred,** with `resolvedBy`
    `languageServer`.
 
@@ -329,7 +330,8 @@ unresolved placeholders. It never imports Jedi.
 ### Call graph
 
 `python/callGraph` (`python_analysis/call_graph.py`) shows the callers and callees of one
-function or method over `hops` levels across the workspace files. It never imports Jedi.
+function or method over `hops` levels across the workspace files. It is the only analysis
+that imports Jedi, for resolution step 3 ([ADR 015](015-jedi-and-sandbox-rules.md)).
 
 - **Focus:** the function or method that `symbol` names (a symbol inside one, such as a nested
   class, focuses it), else the innermost one at `position`. Without one the document is empty and
@@ -349,12 +351,18 @@ function or method over `hops` levels across the workspace files. It never impor
   its top-level package (`py:json`), whose `ExternalProps.names` lists the dotted names behind its
   edges. Builtins and the methods of literals have no edge; `FunctionProps.builtinCalls` lists the
   builtins called by name, as in the class anatomy. Every other call leads to an unresolved node
-  for its expression: `obj.method()` on a receiver of unknown type is `type-resolution-off` with
-  `useJedi` false and `unknown-receiver-type` otherwise, `getattr(...)()` is a `dynamic-call` for
+  for its expression: `getattr(...)()` is a `dynamic-call` for
   the whole call, `handlers[key]()` a `subscript-call`, a call of a parameter, a variable, an
   attribute's value or any other computed callee (`make()()`, a lambda) a `local-value`, and
   names that do not resolve keep their reason (`undefined-name`, `module-not-found`,
   `module-unavailable`, `never-assigned`, `external-base`).
+- **Step 3:** with `useJedi` true (the default), `obj.method()` on a receiver of unknown type
+  goes to Jedi, outgoing for the calls the hops follow and incoming for the calls of the
+  candidate callers whose method name is the target's. Each definition Jedi finds is an
+  inferred edge with `resolvedBy` `jedi`, and a workspace function among them is followed
+  like any other. The call stays `unknown-receiver-type` when Jedi finds no target and
+  `type-resolution-skipped` when it did not examine the call (budget spent, or Jedi failed);
+  with `useJedi` false it is `type-resolution-off`.
 - **Exceptions:** every function node carries the class anatomy's props (`function_props()`,
   without `selfUnused`, which needs the whole class) and draws `raises` edges for
   `FunctionProps.raises` and for the raises its handlers surely catch (`handled`), and `catches`
@@ -374,7 +382,8 @@ function or method over `hops` levels across the workspace files. It never impor
 - **Diagnostics:** those of the source file's parse and its duplicate definitions (with `nodeId`
   when the document has the node); after them one `file-too-large` or `file-unreadable` with
   `Diagnostic.file` for each other workspace file whose text the graph needed (ADR 012, "The reason
-  `module-unavailable`"); then `rules-file-invalid`, `symbol-not-found` and `graph-truncated`.
+  `module-unavailable`"); then `rules-file-invalid`, `jedi-unavailable`,
+  `jedi-budget-exceeded`, `symbol-not-found` and `graph-truncated`.
 
 ### Module graph
 
@@ -514,8 +523,9 @@ Call graph and workspace index (milestone 3), confirmed by the owner on 2026-12-
   and of an attribute's value is `local-value` with the callee's text as `name`, as the class
   anatomy names attribute values. `cls()` in a class method is a `local-value` too: step 1 resolves
   receivers only in attribute access.
-- With `useJedi` true (the default) a call that needs type-aware resolution is
-  `unknown-receiver-type` until step 3 arrives (WP07).
+- With `useJedi` true (the default) a call that needs type-aware resolution was
+  `unknown-receiver-type` until step 3 arrived with WP07; the block "Call graph with Jedi"
+  below describes it since.
 - Module-level code, class bodies and property accessors are not part of the call graph: their
   calls have no source node, a symbol of a class or property finds no function, and a property
   read is no call here.
@@ -675,6 +685,31 @@ Module graph (milestone 4, WP09), to be reported to the owner for confirmation:
   then the module graph leaves them aside.
 - Measured on a generated workspace of 5,000 modules (4-vCPU sandbox): cold 9 to 15 s (the index
   batches do this work before), warm 0.3 to 1.6 s; a cancel on 2,000 files answers in 3 to 12 ms.
+
+Call graph with Jedi (milestone 4, WP07), to be reported to the owner for confirmation; the
+configuration and the sandbox rules are in [ADR 015](015-jedi-and-sandbox-rules.md):
+
+- Step 3 asks Jedi with `goto(follow_imports=True)` at the code point column of the method
+  name's last character. Each definition it finds is one inferred edge, up to eight per call
+  (`x = A() if c else B(); x.run()` draws both), and the hops follow the workspace functions
+  among them; incoming, every candidate caller's call whose method name is the target's is
+  asked, and the caller is drawn when one of the definitions is the target.
+- A definition maps to the engine's symbol of its qualified name in the engine's version of
+  its module, so the host's text decides: a method that only the saved file has is no
+  target. A class leads to the `__init__` that runs, or to the class, as in step 2; a
+  definition in the standard library to its package's external node, with Jedi's full name
+  (`json.decoder.JSONDecoder.decode`) in `ExternalProps.names`; one in `builtins` gives no
+  edge and no placeholder, as a builtin called by name. Attributes, properties and files
+  outside the request's file set give nothing, and the call stays `unknown-receiver-type`.
+- `CallEdgeProps.resolvedBy` `jedi` marks an edge that only step 3 found; an edge that steps
+  1 and 2 also find keeps their confidence and no `resolvedBy`.
+- A call that Jedi did not examine is `type-resolution-skipped`, beside one
+  `jedi-budget-exceeded` or `jedi-unavailable` (both warnings) after `rules-file-invalid`.
+- Jedi's search path comes from `SourceRoots.search_path()`: `<folder>/src` and the folder,
+  or for a root inside a chain of regular packages the folder above the chain, so that Jedi
+  names modules as this record does.
+- `source.on_deep_stack()` is the parse thread of Python 3.10 and 3.11, generalized: Jedi
+  runs on it as well.
 
 ## Consequences
 

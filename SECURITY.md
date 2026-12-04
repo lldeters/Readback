@@ -24,11 +24,20 @@ and the fix and its disclosure will be coordinated with you.
 
 - **Local analysis.** Hearback analyzes code on your machine by parsing it. It has no backend, no
   accounts and no telemetry, and the analysis needs no network access.
-- **The engine never runs your code.** The Python engine only parses (with `ast` and sqlglot). It
-  starts in isolated mode (`-I -S -X utf8`) with its own vendored dependencies, so nothing from
-  your Python environment runs. Before it loads its server and the analysis libraries, it installs
-  an audit hook that blocks process creation (`multiprocessing` included), network sockets and
-  `ctypes` inside the engine. The hook is defense in depth, not a security boundary.
+- **The engine never runs your code.** The Python engine only parses (with `ast`, Jedi and
+  sqlglot). It starts in isolated mode (`-I -S -X utf8`) with its own vendored dependencies, so
+  nothing from your Python environment runs. Before it loads its server and the analysis
+  libraries, it installs an audit hook that blocks process creation (`multiprocessing`
+  included), network sockets and `ctypes` inside the engine, refuses to import or run code from
+  outside its own folders and the standard library, to unpickle anything but parso's parse
+  trees, and, while Jedi runs, to open FIFOs or devices. The hook is defense in depth, not a
+  security boundary.
+- **Jedi.** With `hearback.engine.useJedi` on (the default), the call graph asks Jedi for the
+  targets of calls such as `obj.method()`. Jedi runs inside the engine with a configuration
+  that never imports or runs workspace code: no site-packages, no compiled modules from the
+  workspace, no Jedi project files (`.jedi/`), no modules imported instead of parsed. It reads
+  the workspace modules it follows and keeps their parse trees, which contain your source code,
+  as pickles in the extension's global storage (`engine/jedi`).
 - **Interpreter selection.** Hearback runs only the interpreter it found through
   `hearback.engine.pythonPath`, the Python extension or `PATH`, after checking it with a minimal
   probe. Because some editors ship with Workspace Trust disabled, two kinds of interpreter need a
@@ -41,9 +50,10 @@ and the fix and its disclosure will be coordinated with you.
   not the repository's, so in a trusted workspace this includes a project `.venv` that was active
   in the shell that started the editor. The Python extension itself may still run the interpreters
   it finds, so open untrusted code in Restricted Mode.
-- **Restricted Mode.** In an untrusted workspace, Hearback ignores `hearback.engine.pythonPath` from
-  workspace settings, does not consult the Python extension and never starts an interpreter that
-  lies inside the workspace; static analysis keeps working.
+- **Restricted Mode.** In an untrusted workspace, Hearback ignores `hearback.engine.pythonPath`,
+  `hearback.engine.useJedi` and `hearback.sideEffects.rulesFile` from workspace settings, does not
+  consult the Python extension and never starts an interpreter that lies inside the workspace;
+  static analysis keeps working.
 - **Webview.** The graph view uses a strict Content Security Policy with a nonce, loads no external
   resources, runs no inline scripts and renders identifiers from your code as text only.
 - **Later phases.** Git and agent hooks, prediction runs and LLM features will be unavailable in
