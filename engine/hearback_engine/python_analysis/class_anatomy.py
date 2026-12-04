@@ -496,16 +496,24 @@ class _Anatomy:
             assignments.append(assignment)
         props["assignments"] = assignments
         if scope == "instance":
-            props["outsideInit"] = self._outside_init(module, cls, places)
+            props["outsideInit"] = self._outside_init(module, cls, name, places)
         props["owner"] = cls.id
         return props
 
     # -- attribute-outside-init -------------------------------------------------------------
 
-    def _outside_init(self, module: Module, cls: Symbol, places: list[Assignment]) -> bool:
-        """No initializer assigns the attribute, nor does the class body declare it."""
+    def _outside_init(
+        self, module: Module, cls: Symbol, name: str, places: list[Assignment]
+    ) -> bool:
+        """No initializer assigns the attribute, nor does a class body declare it, along the
+        workspace classes of the MRO: an attribute that a base's ``__init__`` sets is not first
+        assigned outside the initializers of a subclass that assigns it again elsewhere."""
         initializers = self._initializers_of(module, cls)
-        return not any(p.member is None or id(p.member) in initializers for p in places)
+        for owner in self.resolver.mro(module, cls).workspace:
+            found = places if owner is cls else self._assignments_of(owner).get(name, [])
+            if any(p.member is None or id(p.member) in initializers for p in found):
+                return False
+        return True
 
     def _initializers_of(self, module: Module, cls: Symbol) -> set[int]:
         """The methods that initialize instances of ``cls``: the INITIALIZERS of every workspace

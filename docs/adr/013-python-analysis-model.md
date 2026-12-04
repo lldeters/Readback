@@ -424,6 +424,10 @@ Class anatomy (milestone 3), to be reported to the owner for confirmation:
 - Components leave out every member that does not use the receiver, not only self-unused ones (an
   override that ignores self would otherwise be a part of its own); constructors are the
   initializers of attribute-outside-init.
+- `attribute-outside-init` counts the initializers and class bodies of every workspace class
+  along the MRO: an attribute that a base's `__init__` assigns or a base's body declares is not
+  outside init in a subclass that assigns it again in another method, as pylint's
+  attribute-defined-outside-init counts the parents.
 - A bare class-body annotation is an instance attribute (PEP 526, dataclass fields), although the
   schema's `AttributeScope` describes `class` as declared in the class body; an annotation with a
   value is a class attribute with a default, as `max_retries` in the fixture.

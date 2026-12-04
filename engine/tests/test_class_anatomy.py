@@ -546,6 +546,23 @@ def test_unresolved_bases_get_a_placeholder() -> None:
     assert edge(document, "inherits", "py:m.A", placeholder)["confidence"] == "unresolved"
 
 
+def test_attributes_that_a_base_initializes_are_not_outside_init() -> None:
+    """The initializers and class bodies of every workspace class along the MRO count, as for
+    pylint's attribute-defined-outside-init."""
+    text = (
+        "class Base:\n    shared = 0\n\n    def __init__(self):\n        self.conn = None\n\n\n"
+        "class Child(Base):\n    def open(self):\n        self.conn = 1\n        self.shared = 2\n"
+        "        self.late = 3\n"
+    )
+    document = anatomy({"file": "/w/m.py", "text": text})
+    outside = {
+        name: props(document, f"py:m.Child.{name}")["outsideInit"] for name in ("conn", "shared")
+    }
+    assert outside == {"conn": False, "shared": False}
+    assert props(document, "py:m.Child.late")["outsideInit"] is True
+    assert codes(document) == [("attribute-outside-init", "py:m.Child.late")]
+
+
 def test_a_base_named_like_its_class(tmp_path: Path) -> None:
     """Python evaluates the bases before it binds the class's name, so ``class Base(Base)`` names
     the imported Base and a redefinition ``class A(A)`` the A before it."""
