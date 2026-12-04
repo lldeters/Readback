@@ -263,7 +263,7 @@ export type LanguageServerCheck = 'confirmed' | 'notReported' | 'resolved';
  */
 export type MutationKind = 'subscript' | 'attribute' | 'delete' | 'method';
 /**
- * typeOnly: under if TYPE_CHECKING; deferred: inside a function; conditional: inside if or try at module level; lazy: a lazy import (PEP 810); star: from x import *; dynamic: importlib.import_module with a constant name (inferred).
+ * typeOnly: under if TYPE_CHECKING; deferred: inside a function; conditional: inside if or try at module level; lazy: a lazy import (PEP 810); star: from x import *; dynamic: a call of importlib.import_module() or __import__(), inferred with a constant name, unresolved (computed-import) with a computed one.
  *
  * This interface was referenced by `GraphDocument`'s JSON-Schema
  * via the `definition` "ImportFlag".
@@ -811,7 +811,7 @@ export interface FlowNodeProps {
   removedLines?: number;
 }
 /**
- * A target outside the workspace. Calls and imports collapse into one node per top-level package, with the id py:<package> (py:os for os.path); the views show it collapsed and list its names when it is expanded (spec 6.1.5). An exception class outside the workspace gets a node of its own, with the id py:<symbol>, for raises and catches edges.
+ * A target outside the workspace. Calls and imports collapse into one node per top-level package, with the id py:<package> (py:os for os.path); the views show it collapsed and list its names when it is expanded (spec 6.1.5). A module below a namespace package of the workspace that the workspace lacks, which a portion outside it may provide, gets the node of the first part of its name outside the workspace instead (py:google.protobuf, with package google), inside the node of that namespace package, which holds the id py:google. An exception class outside the workspace gets a node of its own, with the id py:<symbol>, for raises and catches edges.
  *
  * This interface was referenced by `GraphDocument`'s JSON-Schema
  * via the `definition` "ExternalProps".
@@ -1050,7 +1050,7 @@ export interface AccessEdgeProps {
  */
 export interface ImportEdgeProps {
   /**
-   * Set only when every import statement behind the edge has the flag.
+   * Set only when every import statement or dynamic import behind the edge has the flag.
    */
   flags?: ImportFlag[];
   cycle?: ImportCycle;

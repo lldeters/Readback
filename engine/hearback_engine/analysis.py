@@ -29,6 +29,7 @@ if TYPE_CHECKING:
         ControlFlowParams,
         FileOverlay,
         IndexFilesParams,
+        ModuleGraphParams,
         SourceFile,
         WithheldFile,
     )
@@ -188,6 +189,12 @@ def _control_flow() -> Callable[[ControlFlowParams, Job], GraphDocument]:
     return control_flow.analyze
 
 
+def _module_graph() -> Callable[[ModuleGraphParams, Job], GraphDocument]:
+    from .python_analysis import module_graph  # noqa: PLC0415 - loaded on the first request
+
+    return module_graph.analyze
+
+
 def _index_files() -> Callable[[IndexFilesParams, Job], IndexResult]:
     from .python_analysis import workspace_index  # noqa: PLC0415 - loaded on the first request
 
@@ -199,6 +206,7 @@ ANALYSES: Final[tuple[Analysis[Any, Any], ...]] = (
     Analysis(Method.CLASS_ANATOMY, validation.class_anatomy_params, _class_anatomy),
     Analysis(Method.CALL_GRAPH, validation.call_graph_params, _call_graph),
     Analysis(Method.CONTROL_FLOW, validation.control_flow_params, _control_flow),
+    Analysis(Method.MODULE_GRAPH, validation.module_graph_params, _module_graph),
     Analysis(Method.INDEX_FILES, validation.index_files_params, _index_files),
 )
 
