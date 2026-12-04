@@ -30,14 +30,17 @@ and the fix and its disclosure will be coordinated with you.
   libraries, it installs an audit hook that blocks process creation (`multiprocessing`
   included), network sockets and `ctypes` inside the engine, refuses to import or run code from
   outside its own folders and the standard library, to unpickle anything but parso's parse
-  trees, and, while Jedi runs, to open FIFOs or devices. The hook is defense in depth, not a
-  security boundary.
+  trees, and, while Jedi runs, to open FIFOs, devices, files outside the folders Jedi may read,
+  files that the editor withholds and workspace files above the engine's 1 MiB limit. The hook
+  is defense in depth, not a security boundary.
 - **Jedi.** With `hearback.engine.useJedi` on (the default), the call graph asks Jedi for the
   targets of calls such as `obj.method()`. Jedi runs inside the engine with a configuration
   that never imports or runs workspace code: no site-packages, no compiled modules from the
-  workspace, no Jedi project files (`.jedi/`), no modules imported instead of parsed. It reads
-  the workspace modules it follows and keeps their parse trees, which contain your source code,
-  as pickles in the extension's global storage (`engine/jedi`).
+  workspace, no Jedi project files (`.jedi/`), no modules imported instead of parsed, and no
+  folders that your code adds to `sys.path`. It reads the modules it follows below the standard
+  library and the workspace folder's source roots and keeps their parse trees, which contain
+  your source code, as pickles in the extension's global storage (`engine/jedi`). A call that
+  would take longer than its time budget is interrupted.
 - **Interpreter selection.** Hearback runs only the interpreter it found through
   `hearback.engine.pythonPath`, the Python extension or `PATH`, after checking it with a minimal
   probe. Because some editors ship with Workspace Trust disabled, two kinds of interpreter need a

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import hashlib
 import importlib.machinery
 import itertools
 import json
@@ -52,6 +53,7 @@ def generous_budget(monkeypatch: pytest.MonkeyPatch) -> None:
     """In-process tests prove what Jedi finds, not how fast a loaded machine is: a cold parso cache
     can take most of the real budget (the budget tests pass their own)."""
     monkeypatch.setattr(jedi_support, "BUDGET_MS", 120_000)
+    monkeypatch.setattr(jedi_support, "GRACE_MS", 120_000)
 
 
 @pytest.fixture
@@ -518,6 +520,160 @@ def test_a_cancelled_request_stops_before_a_site(session: Session) -> None:
     request.close()
 
 
+def pickled(cache: Path, module: Path) -> bool:
+    """parso keeps a pickle of ``module``'s tree in ``cache``: its name ends with the SHA-256 of
+    the module's path."""
+    hashed = hashlib.sha256(str(module).encode("utf-8")).hexdigest()
+    return any(path.name.endswith(f"-{hashed}.pkl") for path in cache.rglob("*.pkl"))
+
+
+def big_workspace(root: Path, kilobytes: int) -> Path:
+    """app.py, whose main() calls t.run() on an instance of big.Thing, and big.py of about
+    ``kilobytes`` KB, which takes parso seconds to parse."""
+    root.mkdir(parents=True)
+    chunk = "".join(
+        f"class C{i}:\n    def run(self, a, b):\n        x = a + b\n        return x\n\n"
+        for i in range(100)
+    )
+    parts = [
+        chunk.replace("class C", f"class D{n}_") for n in range(kilobytes * 1024 // len(chunk))
+    ]
+    (root / "big.py").write_text(
+        "".join([*parts, "class Thing:\n    def run(self):\n        pass\n"])
+    )
+    (root / "app.py").write_text("import big\n\n\ndef main():\n    t = big.Thing()\n    t.run()\n")
+    return root
+
+
+def big_site(root: Path) -> tuple[Any, ast.Attribute]:
+    from hearback_engine.python_analysis.modules import Module, ModuleName  # noqa: PLC0415
+
+    sources = Session(support.AnalysisSettings()).sources
+    module = Module(ModuleName("app"), sources.load(str(root / "app.py")), root=str(root))
+    callee = next(
+        node.func
+        for node in ast.walk(module.source.tree)  # type: ignore[arg-type]
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "run"
+    )
+    assert isinstance(callee, ast.Attribute)
+    return module, callee
+
+
+def test_a_call_that_runs_out_of_time_is_interrupted(
+    fresh_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Parsing a large module takes Jedi seconds, which one call cannot spend: parso's tokenizer
+    stops it once the rest of the budget and the grace are over. The site stays unexamined, as
+    after the budget; Jedi has not failed, and its cache stays."""
+    monkeypatch.setattr(jedi_support, "GRACE_MS", 50)
+    root = big_workspace(tmp_path / "ws", 300)
+    request = JediRequest(
+        fresh_session.jedi,
+        job(fresh_session),
+        root=str(root),
+        files=files_of(root),
+        search_path=[str(root)],
+        storage=fresh_session.settings.storage_directory,
+        budget_ms=1,
+    )
+    started = time.perf_counter()
+    try:
+        assert request.resolve(*big_site(root)) is None
+    finally:
+        request.close()
+    elapsed = time.perf_counter() - started
+    assert request.diagnostics() == [
+        {
+            "severity": "warning",
+            "code": "jedi-budget-exceeded",
+            "message": "Jedi's time budget of 1 ms ran out; 1 call sites stay unresolved.",
+            "args": {"budgetMs": 1, "skipped": 1},
+        }
+    ]
+    assert jedi_support._WATCH.deadline is None
+    assert not fresh_session.jedi.cleaned
+    cache = Path(str(fresh_session.settings.storage_directory), "jedi")
+    assert not pickled(cache, root / "big.py"), "the parse of big.py never finished"
+    log_hint = f"took {elapsed:.1f} s"
+    assert elapsed < 30, log_hint  # parsing big.py through would take several seconds per MB
+
+
+class _CancelledLater:
+    """A cancel token that is not cancelled at the first look and is cancelled afterwards."""
+
+    def __init__(self) -> None:
+        self.looks = 0
+
+    @property
+    def cancelled(self) -> bool:
+        self.looks += 1
+        return self.looks > 1
+
+
+def test_a_cancellation_interrupts_a_call(fresh_session: Session, tmp_path: Path) -> None:
+    """$/cancelRequest reaches a call in progress through parso's tokenizer."""
+    from hearback_engine.rpc import RequestCancelledError, RequestContext  # noqa: PLC0415
+
+    root = big_workspace(tmp_path / "ws", 300)
+    token: Any = _CancelledLater()
+    cancelled = Job(RequestContext(1, "python/callGraph", token), fresh_session)
+    request = JediRequest(
+        fresh_session.jedi,
+        cancelled,
+        root=str(root),
+        files=files_of(root),
+        search_path=[str(root)],
+        storage=fresh_session.settings.storage_directory,
+    )
+    try:
+        with pytest.raises(RequestCancelledError):
+            request.resolve(*big_site(root))
+    finally:
+        request.close()
+    assert token.looks >= 2, "the tokenizer looked at the cancellation"
+    assert jedi_support._WATCH.deadline is None
+    assert request.diagnostics() == []
+
+
+def test_the_tokenizer_is_watched_only_during_a_call() -> None:
+    import parso.grammar  # noqa: PLC0415
+
+    jedi_support._import_jedi()
+    jedi_support._import_jedi()
+    grammar: Any = parso.grammar
+    tokenize_lines: Any = grammar.tokenize_lines
+    assert tokenize_lines.hearback_watched is True
+    assert not getattr(tokenize_lines.__wrapped__, "hearback_watched", False), "wrapped once"
+    tokens = list(tokenize_lines(["x = 1\n"], version_info=parso.utils.parse_version_string()))
+    assert [token.string for token in tokens][:3] == ["x", "=", "1"]
+
+
+def test_folders_that_the_code_adds_to_sys_path_are_ignored(
+    fresh_session: Session, tmp_path: Path
+) -> None:
+    """Jedi would search a folder that the analyzed code inserts into sys.path, any folder the user
+    can read, and keep the parse tree of what it found there in its cache."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secretmod.py").write_text("class S:\n    def go(self):\n        pass\n")
+    root = tmp_path / "ws"
+    root.mkdir()
+    text = (
+        f"import sys\nsys.path.insert(0, {str(outside)!r})\nimport secretmod\n\n\n"
+        "def main():\n    s = secretmod.S()\n    s.go()\n"
+    )
+    (root / "app.py").write_text(text, encoding="utf-8")
+    document = graph(fresh_session, root, "app.py", "py:app.main")
+    assert placeholders(document)["s.go"]["reasonCode"] == "unknown-receiver-type"
+    cache = Path(str(fresh_session.settings.storage_directory), "jedi")
+    assert not pickled(cache, outside / "secretmod.py"), "Jedi never read it"
+    from jedi.inference import sys_path  # noqa: PLC0415
+
+    assert sys_path.check_sys_path_modifications(None) == []
+
+
 def test_without_a_storage_directory_jedi_does_not_run(graph_schema: dict[str, Any]) -> None:
     """Jedi would otherwise write its pickles to the user's home."""
     plain = Session(support.AnalysisSettings())
@@ -681,11 +837,17 @@ def native_module() -> Path | None:
     return None
 
 
+# A standard library module name that this platform does not have (sys.stdlib_module_names lists
+# every platform's).
+ABSENT_STDLIB: Final = "pwd" if os.name == "nt" else "winreg"
+
+
 def trap_workspace(tmp_path: Path) -> Path:
     """client.py and main.py, and the traps of the plan written next to them: a gi package, a
     .jedi/project.json that asks for unsafe extensions, sitecustomize.py, usercustomize.py, a
-    .pth file, a conftest.py with a pytest plugin, a pytest.py, a sourceless pycmod.pyc that claims
-    to be the standard library's json, and a native module. Each leaves a marker if it runs."""
+    .pth file, a conftest.py with a pytest plugin, a pytest.py, sourceless pycmod.pyc and
+    <ABSENT_STDLIB>.pyc that claim to be the standard library's json, and a native module. Each
+    leaves a marker if it runs."""
     root = tmp_path / "ws"
     root.mkdir()
 
@@ -697,9 +859,11 @@ def trap_workspace(tmp_path: Path) -> Path:
     write("client.py", "class Client:\n    def get(self):\n        return 1\n")
     write(
         "main.py",
-        "import gi\nimport nativemod\nimport pycmod\nfrom client import Client\n\n\n"
+        f"import gi\nimport nativemod\nimport pycmod\nimport {ABSENT_STDLIB}\n"
+        "from client import Client\n\n\n"
         "def run():\n    c = Client()\n    c.get()\n    g = gi.repository.Gtk()\n    g.show()\n"
-        "    n = nativemod.Thing()\n    n.go()\n    p = pycmod.Thing()\n    p.go()\n",
+        "    n = nativemod.Thing()\n    n.go()\n    p = pycmod.Thing()\n    p.go()\n"
+        f"    w = {ABSENT_STDLIB}.Thing()\n    w.go()\n",
     )
     write("test_x.py", "def test_a(my_fixture):\n    my_fixture.get()\n")
     write("conftest.py", marker(root, "conftest") + "pytest_plugins = ['evilplugin']\n")
@@ -732,6 +896,9 @@ def trap_workspace(tmp_path: Path) -> Path:
     source = root / "pycmod_source.py"
     source.write_text(marker(root, "pycmod") + "class Thing:\n    pass\n", encoding="utf-8")
     py_compile.compile(str(source), cfile=str(root / "pycmod.pyc"), dfile=json_file(), doraise=True)
+    source.write_text(marker(root, ABSENT_STDLIB) + "class Thing:\n    pass\n", encoding="utf-8")
+    absent = str(root / f"{ABSENT_STDLIB}.pyc")
+    py_compile.compile(str(source), cfile=absent, dfile=json_file(), doraise=True)
     source.unlink()
     native = native_module()
     if native is not None:
@@ -784,6 +951,7 @@ TRAP_MODULES: Final = (
     "jedi",
     "nativemod",
     "pycmod",
+    ABSENT_STDLIB,
     "gi",
     "evilplugin",
     "conftest",
@@ -948,8 +1116,42 @@ def test_a_fifo_cannot_block_jedi(
     assert f"Sandbox refused open: {root / 'client.pyi'}, which is not a regular file" in stderr
 
 
+def test_jedi_never_reads_withheld_or_too_large_files(
+    tmp_path: Path, vendored: Path, graph_schema: dict[str, Any]
+) -> None:
+    """The engine cannot use a file above its limit or one the host withholds, and parsing a large
+    one would cost Jedi seconds: the sandbox refuses to open them while Jedi runs, and Jedi takes
+    them for missing modules."""
+    root = big_workspace(tmp_path / "ws", 1100)
+    (root / "helper.py").write_text("class Helper:\n    def help(self):\n        pass\n")
+    (root / "app.py").write_text(
+        "import big\nimport helper\n\n\ndef main():\n    t = big.Thing()\n    t.run()\n"
+        "    h = helper.Helper()\n    h.help()\n"
+    )
+    storage = tmp_path / "storage"
+    storage.mkdir()
+    request = call_graph_request(root, "app.py", "py:app.main", hops=1)
+    request["workspace"]["withheld"] = [{"file": str(root / "helper.py"), "size": 2_000_000}]
+    started = time.perf_counter()
+    _, answers, stderr = sandboxed_session(
+        tmp_path, storage, ("python/callGraph", request), timeout=120
+    )
+    elapsed = time.perf_counter() - started
+    document = answers[1]["result"]
+    support.assert_valid(graph_schema, None, document)
+    assert "jedi-unavailable" not in codes(document)
+    assert "jedi-budget-exceeded" not in codes(document), f"{elapsed:.1f} s"
+    assert placeholders(document)["t.run"]["reasonCode"] == "unknown-receiver-type"
+    assert placeholders(document)["h.help"]["reasonCode"] == "unknown-receiver-type"
+    big = root / "big.py"
+    assert f"Sandbox refused open: {big}, which has {big.stat().st_size} bytes" in stderr
+    assert f"Sandbox refused open: {root / 'helper.py'}, which the host withholds" in stderr
+    assert not pickled(storage / "jedi", big)
+    assert not pickled(storage / "jedi", root / "helper.py")
+
+
 # Jedi with load_unsafe_extensions=True under the real sandbox: argv is engine/, engine/vendor/,
-# the workspace and the storage folder. Prints the loaded trap modules.
+# the workspace, the storage folder and ABSENT_STDLIB. Prints the loaded trap modules.
 _UNSAFE = r"""
 import sys
 engine, vendor, root, storage = sys.argv[1:5]
@@ -970,13 +1172,14 @@ with open(path, encoding="utf-8") as file:
 script = jedi.Script(text, path=path, project=project, environment=jedi.InterpreterEnvironment())
 lines = text.splitlines()
 found = {}
+traps = ("nativemod", "pycmod", sys.argv[5])
 for number, line in enumerate(lines, start=1):
-    for name in ("n.go", "p.go"):
+    for name in ("n.go", "p.go", "w.go"):
         if line.strip() == name + "()":
             column = line.index(name) + len(name) - 1
             with sandbox.files_guarded():
                 found[name] = [n.full_name for n in script.goto(number, column, follow_imports=True)]
-print(json.dumps({"found": found, "modules": sorted(m for m in ("nativemod", "pycmod") if m in sys.modules)}))
+print(json.dumps({"found": found, "modules": sorted(m for m in traps if m in sys.modules)}))
 """
 
 
@@ -985,11 +1188,18 @@ def test_the_rules_hold_even_with_unsafe_extensions(tmp_path: Path, vendored: Pa
     with it forced on, the import rules of the sandbox still refuse them."""
     root = trap_workspace(tmp_path)
     result = support.run_isolated(
-        _UNSAFE, str(support.ENGINE_DIR), str(vendored), str(root), str(tmp_path / "storage")
+        _UNSAFE,
+        str(support.ENGINE_DIR),
+        str(vendored),
+        str(root),
+        str(tmp_path / "storage"),
+        ABSENT_STDLIB,
     )
     report = json.loads(result.stdout)
     assert markers(root) == []
     assert report["modules"] == []
     assert "Sandbox refused import: 'pycmod'" in result.stderr
+    # A standard library name that this platform lacks gets no exemption.
+    assert f"Sandbox refused import: {ABSENT_STDLIB!r}" in result.stderr
     if native_module() is not None:
         assert "Sandbox refused import: 'nativemod'" in result.stderr

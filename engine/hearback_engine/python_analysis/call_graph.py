@@ -204,6 +204,7 @@ def _jedi(job: Job, workspace: Workspace, resolver: Resolver) -> JediRequest:
         files=workspace.paths,
         search_path=resolver.modules.roots.search_path(),
         storage=job.session.settings.storage_directory,
+        withheld=[path for path in workspace.paths if workspace.withheld(path)],
     )
 
 

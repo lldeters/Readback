@@ -271,10 +271,11 @@ explains each measure:
   descriptor 1 at stderr, so a stray `print()` in a library cannot corrupt the framing.
 - An audit hook (`sys.addaudithook`) refuses to create processes, open sockets or load native code
   through `ctypes`. Since [ADR 015](adr/015-jedi-and-sandbox-rules.md) it also refuses to unpickle
-  anything but the classes of parso's cache, to import anything but standard library modules
-  while `sys.path` holds a folder other than the engine's, its vendored packages and the
-  standard library, to load an extension module or run code from a file outside those folders,
-  and, while Jedi runs, to open a FIFO, a socket or a device.
+  anything but the classes of parso's cache, to import anything but the standard library
+  modules those folders hold while `sys.path` holds a folder other than the engine's, its
+  vendored packages and the standard library, to load an extension module or run code from a
+  file outside those folders, and, while Jedi runs, to open a FIFO, a socket or a device, a file
+  outside the folders Jedi may read, a withheld file or a workspace file above the size limit.
   The bootstrap installs it right after the version check and the `sys.path`
   setup and before it imports the server, so the module-level code of the server and of everything
   it imports already runs under it. The server claims stdout first and then asks the sandbox
@@ -301,9 +302,10 @@ guarantee that matters is that the engine only parses (with `ast` and sqlglot) a
 executes user code. Jedi (resolution step 3 of the call graph) runs in-process with
 `jedi.InterpreterEnvironment()`, which needs no subprocess, and with the configuration of
 [ADR 015](adr/015-jedi-and-sandbox-rules.md): a project whose search path is the standard
-library and the workspace's source roots, no compiled modules from outside the engine's
-`sys.path`, no project files, no module imported instead of parsed, a budget of 1.5 s per
-request, and parso's pickles in `<storageDirectory>/jedi`.
+library and the workspace's source roots (not the folders the analyzed code adds to `sys.path`),
+no compiled modules from outside the engine's `sys.path`, no project files, no module imported
+instead of parsed, a budget of 1.5 s per request that interrupts a call running past it, and
+parso's pickles in `<storageDirectory>/jedi`.
 
 ## Graph model
 

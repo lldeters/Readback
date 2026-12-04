@@ -44,6 +44,19 @@ Python 3.10 and 3.15 found these ways in which Jedi could run, read or write wha
 - Measured cost (4-vCPU sandbox, 3.10 and 3.15): importing Jedi takes 70 to 160 ms; the first
   call of a Script 40 to 320 ms, or 0.5 to 0.85 s when it first reaches the standard library with
   a cold parso cache; later calls 0.2 to 30 ms.
+- Measured in the review of milestone 4: parso parses about 0.1 to 0.15 MB per second, and Jedi
+  reads every module it follows whatever its size. One `goto()` into a module of 0.9 MB, within
+  the engine's limit, took 6 to 8.5 s; one of 8.4 MB, which the host withholds, 52 s and 2.4 GB,
+  in which time a cancellation went unanswered; and as long as the parse never finishes, no
+  pickle is written, so every request repeats it. A profile function (`sys.setprofile`) that
+  checks a deadline made the same call four times slower (35 million events); a check in parso's
+  tokenizer every 512 tokens costs nothing measurable and stops the call within milliseconds.
+- Jedi also searches the folders that the analyzed code adds to `sys.path`
+  (`sys.path.insert(0, ...)`, `jedi.inference.sys_path.check_sys_path_modifications()`, on every
+  import, whatever `smart_sys_path` says), so a workspace could make it read and pickle files
+  from any folder the user can read.
+- `sys.stdlib_module_names` names the standard library modules of every platform: `winreg` and
+  `msvcrt` on POSIX, `pwd` and `grp` on Windows, although the platform lacks them.
 
 ## Decision
 
@@ -82,12 +95,15 @@ script.goto(line, codepoint_column, follow_imports=True)
   the chain (`SourceRoots.search_path()`).
 - `text` is the engine's text of the file (the host's text first), so Jedi never reads the file it
   analyzes; it reads the other modules from disk.
+- The folders that the analyzed code adds to `sys.path` are ignored:
+  `jedi.inference.sys_path.check_sys_path_modifications` answers nothing (set when Jedi is
+  imported).
 - `jedi.Interpreter` and `get_default_project()` are never used; a test checks the module's names.
 - Without `InitializeParams.storageDirectory`, or with a relative one, Jedi does not run
   (`jedi-unavailable`): it would write its pickles to the user's home.
 - Every call into Jedi runs under `warnings.catch_warnings()` with warnings ignored, inside
-  `sandbox.files_guarded()`, and on Python 3.10 and 3.11 on the 255 MiB-stack thread of
-  `source.on_deep_stack()`.
+  `sandbox.files_guarded()` with the request's `sandbox.FileLimits` (rule 4 below), and on
+  Python 3.10 and 3.11 on the 255 MiB-stack thread of `source.on_deep_stack()`.
 
 ### What an answer becomes
 
@@ -112,8 +128,16 @@ Jedi finds nothing for is `unknown-receiver-type`, one it did not examine
 - 1,500 ms of Jedi time per request (`BUDGET_MS`): the import, the Scripts and the calls count,
   the rest of the request does not. `Job.checkpoint()` runs before every call. Once the budget is
   spent, the remaining calls stay `type-resolution-skipped`, and the document gets one
-  `jedi-budget-exceeded` (warning) with the budget and the number of calls left out. A single call
-  in progress cannot be interrupted.
+  `jedi-budget-exceeded` (warning) with the budget and the number of calls left out.
+- A call in progress is interrupted once it runs `GRACE_MS` (250 ms) past the rest of the budget,
+  or when the request is cancelled: parso's tokenizer (`parso.grammar.tokenize_lines`, wrapped
+  when Jedi is imported) checks the clock and the cancellation every `CHECK_TOKENS` (512) tokens
+  and raises a private `BaseException`, which Jedi's `except Exception` handlers let pass.
+  Parsing is where Jedi spends its seconds; its inference has limits of its own. An interrupted
+  call leaves its site `type-resolution-skipped` and counted in `jedi-budget-exceeded`, without
+  `jedi-unavailable` and without cleaning the cache; a cancelled one ends the request with -32800.
+  The Script and parso's in-memory trees are dropped, because the diff parser may have stopped
+  halfway.
 - Any exception from Jedi ends its use for the request: the remaining calls stay
   `type-resolution-skipped`, and the document gets one `jedi-unavailable` (warning) with the
   exception as `detail`. The first failure of an engine session also deletes
@@ -142,18 +166,28 @@ hook keeps refusing processes, sockets and `ctypes`, and applies four rules:
    a function or module that the tree module imports, and dotted names are refused.
 2. **`import`:** while `sys.path` holds an entry that is not one of the trusted ones (Jedi swaps
    `sys.path` while it searches or imports modules), only modules whose top-level name is a
-   standard library or builtin module name may be imported; this keeps `traceback`'s lazy
-   `_colorize` import on 3.15 working. An import whose file name (the second event of an extension
-   module, which carries no `sys.path`) lies outside the trusted folders is always refused.
+   standard library module that this interpreter has may be imported: one that
+   `importlib.machinery.PathFinder` finds in the trusted folders, a built-in one or one already
+   loaded, computed once by `install()` before the hook is added (`available_stdlib()`, about
+   3 ms). This keeps `traceback`'s lazy `_colorize` import on 3.15 working, while a name of
+   another platform (`winreg` on POSIX) gets no exemption. An import whose file name (the second
+   event of an extension module, which carries no `sys.path`) lies outside the trusted folders is
+   always refused.
 3. **`exec`:** a code object whose `co_filename` is an absolute path outside the trusted folders
    never runs. Pseudo names (`<string>`, `<frozen os>`) and relative names pass. A sourceless
    `.pyc` keeps the file name it was compiled with and can claim to be the standard library, so
    rule 2 is the second line against it, and `load_unsafe_extensions=False` the first.
 4. **`open`, while `files_guarded()` is active** (around every call into Jedi): a FIFO, a socket
-   or a block device, and a character device opened as a file object, are refused. Descriptors
-   that C code opens with mode `None` pass (`os.urandom()` opens `/dev/urandom` on some builds).
-   `os.stat()` is no audit event, so the hook may call it; a path it cannot check is left to
-   `open()`.
+   or a block device, and a character device opened as a file object, are refused. With the
+   request's `FileLimits`, a file opened as a file object is also refused when it lies outside
+   the folders Jedi may read (the standard library, `engine/vendor/`, the cache folder and the
+   request's source roots; an entry itself counts, such as `python310.zip`), when the host
+   withholds it, and when it is larger than the engine's own limit (`MAX_FILE_BYTES`, 1 MiB)
+   outside the standard library, `engine/vendor/` and the cache folder. Jedi takes such a refusal
+   for a module or stub that does not exist. Descriptors that C code opens with mode `None` pass
+   (`os.urandom()` opens `/dev/urandom` on some builds); Jedi and parso open files as file
+   objects only. Links are not resolved, as the engine's own reader follows them too. `os.stat()`
+   is no audit event, so the hook may call it; a path it cannot check is left to `open()`.
 
 A refusal raises `PermissionError` and logs one line with the module, file or path, never the
 environment. Jedi turns some refusals into "nothing found" (a module it cannot load, a stub it
@@ -162,12 +196,14 @@ cannot open) and passes others out of `goto()`, which ends its use for the reque
 The rules are tested in-process (the rule functions, and `SandboxHook` objects that are never
 installed), and end to end in fresh processes with the real hook: the traps of the plan written
 into a temporary workspace (`gi/__init__.py`, `.jedi/project.json`, `sitecustomize.py`,
-`usercustomize.py`, a `.pth` file, `conftest.py` with a pytest plugin, `pytest.py`, a sourceless
-`.pyc` that claims to be `json`, a native module copied from the interpreter, a planted pickle, and
-on POSIX FIFOs named `client.pyi` and `aaa.py`) leave no marker; with `load_unsafe_extensions`
-forced on, the import rules still refuse the native module and the `.pyc`; two engines with one
-storage directory run every analysis without a refusal, and the second loads parso's pickles
-without writing or deleting one.
+`usercustomize.py`, a `.pth` file, `conftest.py` with a pytest plugin, `pytest.py`, sourceless
+`.pyc` files that claim to be `json`, one of them named like a standard library module the
+platform lacks (`winreg.pyc`, `pwd.pyc` on Windows), a native module copied from the interpreter,
+a planted pickle, and on POSIX FIFOs named `client.pyi` and `aaa.py`) leave no marker; with
+`load_unsafe_extensions` forced on, the import rules still refuse the native module and both
+`.pyc` files; a module above the size limit and a withheld one are refused while Jedi runs; two
+engines with one storage directory run every analysis without a refusal, and the second loads
+parso's pickles without writing or deleting one.
 
 ### Refinements of the approved plan
 
@@ -206,6 +242,23 @@ To be reported to the owner for confirmation:
 - **Only one Script at a time and no parse trees between requests**, so that parso's diff parser
   never changes a tree that another Script holds, and memory stays bounded.
 
+### Refinements of the review of milestone 4
+
+To be reported to the owner for confirmation:
+
+- **Interrupting a call.** The plan's budget is checked between calls; a call that runs past the
+  rest of the budget by `GRACE_MS` (250 ms), or past a cancellation, is now interrupted through
+  parso's tokenizer, and its site counts as left out by the budget. Jedi's time per request is
+  thus at most about `BUDGET_MS` + `GRACE_MS`.
+- **The `open` rule's limits.** While Jedi runs, it may open files only below the standard
+  library, the vendored packages, its cache folder and the source roots, never a withheld file,
+  and no file above 1 MiB outside the first three. The plan's rules name no limits on what Jedi
+  reads; the engine cannot use a module above its limit anyway.
+- **No `sys.path` modifications.** Jedi ignores the folders the analyzed code adds to
+  `sys.path`; the plan's search path is the standard library and the source roots only.
+- **The import rule's exemption** covers the standard library modules this interpreter has, not
+  every name of `sys.stdlib_module_names`; the plan says "stdlib module names stay exempt".
+
 ## Consequences
 
 - With the default `useJedi` true, `c = Client(); c.get()` resolves to `Client.get` (P1-070);
@@ -233,7 +286,11 @@ To be reported to the owner for confirmation:
   files outside the request from disk and costs time against the budget.
 - **An allowlist of modules for the pickle rule, as the plan wrote it:** admits whatever the two
   modules import.
-- **Refusing large files in the `open` rule:** a large generated module would end Jedi's use in
-  every request that touches it; Jedi crops files at 10 MB after reading them.
+- **Leaving large files to Jedi:** Jedi crops files at 10 MB only after reading them, and one
+  call into a large module took up to 52 s; a refused file is a missing module for Jedi, so its
+  use goes on for the other calls.
+- **A profile function or `sys.monitoring` as the deadline:** `sys.setprofile` made Jedi four
+  times slower; `sys.monitoring` exists only from Python 3.12. The tokenizer covers parsing on
+  every version at no measurable cost.
 - **A light type inference of our own before Jedi:** custom code next to a maintained library and
   a deviation from spec 6.1.3 (the plan's open question, not in 0.1.0).

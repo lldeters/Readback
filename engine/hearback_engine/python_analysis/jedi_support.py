@@ -17,15 +17,19 @@ The configuration (ADR 015):
   site-packages, no parent folders), and never imports a compiled module from outside the
   engine's own sys.path. The text is the engine's (the host's text first); Jedi never reads the
   file itself. jedi.Interpreter and get_default_project() (which reads ``.jedi/project.json``)
-  are never used.
+  are never used. The folders that the analyzed code adds to ``sys.path`` (``sys.path.insert(0,
+  ...)``), which Jedi would search too, are ignored (_configure()).
 - jedi.settings: ``auto_import_modules = []``, so no module is imported instead of parsed;
   ``cache_directory = <storageDirectory>/jedi``, where parso keeps its pickles (the parse trees of
   the files Jedi read; without a storageDirectory Jedi does not run, rather than write to the
   user's home); ``dynamic_params_for_other_modules = False``, so Jedi's search for the arguments of
   a parameter stays in its module instead of walking the workspace folder from disk.
 - Every call into Jedi runs under ``warnings.catch_warnings()`` with warnings ignored, inside
-  sandbox.files_guarded() (no FIFO or device can block it), and on Python 3.10 and 3.11 on the
-  deep-stack thread of source.on_deep_stack(), because Jedi raises the recursion limit to 3,000.
+  sandbox.files_guarded() with the request's sandbox.FileLimits (no FIFO or device can block it;
+  it may open files only below the standard library, the vendored packages, its cache folder and
+  the source roots, never a file the host withholds, and no workspace file above the engine's
+  size limit), and on Python 3.10 and 3.11 on the deep-stack thread of source.on_deep_stack(),
+  because Jedi raises the recursion limit to 3,000.
 - ``goto(line, column, follow_imports=True)`` on the method's name gives the definitions the call
   can reach, also for a method that a decorator wraps. A function or class in a file of the request
   maps to the engine's symbol of the same qualified name in the engine's version of that module
@@ -35,7 +39,11 @@ The configuration (ADR 015):
 
 The budget: BUDGET_MS of Jedi time per request (the import, the Scripts and the calls), with
 Job.checkpoint() before every call. The sites after it is spent stay unexamined
-(type-resolution-skipped), and the document gets one jedi-budget-exceeded. On any exception the
+(type-resolution-skipped), and the document gets one jedi-budget-exceeded. A single call that
+runs past the rest of the budget plus GRACE_MS, or past a cancellation, is interrupted: parso's
+tokenizer checks the clock and the request's cancellation every CHECK_TOKENS tokens (parsing is
+where Jedi spends its seconds; its inference has limits of its own). An interrupted call leaves
+its site unexamined like the budget, or ends the request with the cancellation. On any exception the
 request continues without Jedi (a Script that raised once answers nothing afterwards): the
 remaining sites stay unexamined and the document gets jedi-unavailable with the exception. The
 first failure of an engine session also deletes ``<cache>/CPython-3XY-*``, so a damaged or planted
@@ -60,7 +68,7 @@ import shutil
 import sys
 import time
 import warnings
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar
@@ -69,6 +77,7 @@ from hearback_engine import graph, runtime_info, sandbox
 from hearback_engine.cache import LruCache
 from hearback_engine.python_analysis.modules import path_key
 from hearback_engine.python_analysis.source import on_deep_stack
+from hearback_engine.workspace import MAX_FILE_BYTES
 
 if TYPE_CHECKING:
     from hearback_engine.analysis import Job
@@ -81,6 +90,10 @@ T = TypeVar("T")
 
 # Jedi's time per request, in milliseconds (D08).
 BUDGET_MS: Final = 1500
+# How long a call may run past the rest of the budget before it is interrupted, in milliseconds.
+GRACE_MS: Final = 250
+# parso's tokenizer checks the deadline and the cancellation after this many tokens.
+CHECK_TOKENS: Final = 512
 # Answers kept per engine session.
 ANSWER_CAPACITY: Final = 5_000
 # Definitions kept per site: alternatives such as x = A() if c else B() give one each.
@@ -142,6 +155,37 @@ class _Unavailable(Exception):
     """Jedi cannot run for this request."""
 
 
+class _Interrupted(BaseException):
+    """Raised inside Jedi when its call ran out of time or the request was cancelled; a
+    BaseException, so that Jedi's own ``except Exception`` handlers let it pass."""
+
+    def __init__(self, *, cancelled: bool) -> None:
+        super().__init__("cancelled" if cancelled else "out of time")
+        self.cancelled = cancelled
+
+
+class _Watch:
+    """The deadline and the cancellation of the Jedi call in progress, which the tokenizer checks
+    (_watched()); None between calls. The engine serves one request at a time."""
+
+    def __init__(self) -> None:
+        self.deadline: float | None = None
+        self.clock: Callable[[], float] = time.perf_counter
+        self.cancelled: Callable[[], bool] = lambda: False
+
+    def check(self) -> None:
+        deadline = self.deadline
+        if deadline is None:
+            return
+        if self.cancelled():
+            raise _Interrupted(cancelled=True)
+        if self.clock() > deadline:
+            raise _Interrupted(cancelled=False)
+
+
+_WATCH: Final = _Watch()
+
+
 class JediRequest:
     """Jedi for one call-graph request. close() must follow, also after a cancellation."""
 
@@ -154,16 +198,20 @@ class JediRequest:
         files: Iterable[str],
         search_path: Sequence[str],
         storage: str | None,
+        withheld: Iterable[str] = (),
         budget_ms: int | None = None,
         clock: Callable[[], float] = time.perf_counter,
     ) -> None:
-        """``budget_ms`` defaults to BUDGET_MS."""
+        """``withheld`` are the request's files whose text the host withholds; ``budget_ms``
+        defaults to BUDGET_MS."""
         self._state = state
         self._job = job
         self._root = root
         self._files = {path_key(file): file for file in files}
         self._search_path = tuple(search_path)
         self._storage = storage
+        self._withheld = tuple(withheld)
+        self._limits: sandbox.FileLimits | None = None
         self.budget_ms = BUDGET_MS if budget_ms is None else budget_ms
         self._clock = clock
         self._spent = 0.0
@@ -267,9 +315,18 @@ class JediRequest:
         return found
 
     def _examine(self, key: _Key, module: Module, line: int, column: int) -> Answer | None:
-        """Ask Jedi; None after a failure."""
+        """Ask Jedi; None after a failure or when the call ran out of time."""
         try:
             answer = self._goto(module, line, column)
+        except _Interrupted as interruption:
+            # Jedi may have changed parso's trees halfway: start afresh with the next Script.
+            self._script = None
+            _drop_trees()
+            if interruption.cancelled:
+                self._job.checkpoint()
+            self._budget_skipped.add(key)
+            log.info("Jedi ran out of time at %s:%d:%d.", module.file, line, column)
+            return None
         except Exception as error:  # noqa: BLE001 - any failure of Jedi ends its use here
             self._fail(error)
             return None
@@ -291,9 +348,17 @@ class JediRequest:
         if storage is None or not os.path.isabs(storage):  # noqa: PTH117 - the host's string
             msg = "the engine has no storage directory for Jedi's cache"
             raise _Unavailable(msg)
+        cache = os.path.join(storage, CACHE_FOLDER)  # noqa: PTH118
+        stable_folders = [*standard_library(), str(runtime_info.VENDOR_DIR), cache]
+        self._limits = sandbox.FileLimits.of(
+            folders=[*stable_folders, *self._search_path],
+            unlimited=stable_folders,
+            max_bytes=MAX_FILE_BYTES,
+            refused=self._withheld,
+        )
         jedi = self._call(_import_jedi)
         jedi.settings.auto_import_modules = []
-        jedi.settings.cache_directory = os.path.join(storage, CACHE_FOLDER)  # noqa: PTH118
+        jedi.settings.cache_directory = cache
         jedi.settings.dynamic_params_for_other_modules = False
         sys_path = [*standard_library(), *self._search_path]
         self._project = jedi.Project(
@@ -322,11 +387,22 @@ class JediRequest:
 
     def _call(self, action: Callable[[], T]) -> T:
         """``action`` with Jedi's guards, on the deep-stack thread where needed, counted against
-        the budget."""
+        the budget, and interrupted once it runs GRACE_MS past the rest of the budget or the
+        request is cancelled."""
         started = self._clock()
+        remaining = max(self.budget_ms / 1000 - self._spent, 0.0)
+        _WATCH.clock = self._clock
+        _WATCH.cancelled = lambda: self._job.context.cancelled
+        _WATCH.deadline = started + remaining + GRACE_MS / 1000
+        limits = self._limits
+
+        def guarded() -> T:
+            return _guarded(action, limits)
+
         try:
-            return on_deep_stack(lambda: _guarded(action)) if _DEEP_STACK else _guarded(action)
+            return on_deep_stack(guarded) if _DEEP_STACK else guarded()
         finally:
+            _WATCH.deadline = None
             self._spent += self._clock() - started
 
     def _answer(self, names: Iterable[Any]) -> Answer:
@@ -390,11 +466,52 @@ class JediRequest:
 def _import_jedi() -> Any:
     import jedi  # noqa: PLC0415 - loaded by the first site that needs it (P1-028)
 
+    _adapt(jedi)
     return jedi
 
 
-def _guarded(action: Callable[[], T]) -> T:
-    with sandbox.files_guarded(), warnings.catch_warnings():
+def _adapt(jedi: Any) -> None:
+    """Jedi's changes for the engine, made once: parso's tokenizer checks _WATCH, and the folders
+    that the analyzed code adds to sys.path are ignored. Jedi would otherwise search them (they
+    can be any folder the user can read) and keep the parse trees of what it found there in its
+    cache, whatever smart_sys_path says (jedi.inference.imports reads them through
+    jedi.inference.sys_path.check_sys_path_modifications on every import)."""
+    import parso.grammar  # noqa: PLC0415 - imported with jedi
+    from jedi.inference import sys_path  # noqa: PLC0415
+
+    sys_path.check_sys_path_modifications = _no_sys_path_modifications
+    grammar: Any = parso.grammar
+    if not getattr(grammar.tokenize_lines, "hearback_watched", False):
+        grammar.tokenize_lines = _watched(grammar.tokenize_lines)
+
+
+def _no_sys_path_modifications(_module_context: object) -> list[str]:
+    return []
+
+
+def _watched(tokenize_lines: Callable[..., Iterator[T]]) -> Callable[..., Iterator[T]]:
+    """parso's tokenizer, checking _WATCH every CHECK_TOKENS tokens while a call is watched."""
+
+    @functools.wraps(tokenize_lines)
+    def watched(*args: Any, **kwargs: Any) -> Iterator[T]:
+        tokens = tokenize_lines(*args, **kwargs)
+        if _WATCH.deadline is None:
+            yield from tokens
+            return
+        count = 0
+        for token in tokens:
+            count += 1
+            if count >= CHECK_TOKENS:
+                count = 0
+                _WATCH.check()
+            yield token
+
+    watched.hearback_watched = True  # type: ignore[attr-defined]
+    return watched
+
+
+def _guarded(action: Callable[[], T], limits: sandbox.FileLimits | None = None) -> T:
+    with sandbox.files_guarded(limits), warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return action()
 

@@ -13,14 +13,15 @@ directory, so four further rules (ADR 015) guard what Jedi could be tricked into
 - ``pickle.find_class``: only the classes that parso's cache pickles, defined in parso.cache and
   parso.python.tree, may be unpickled; anything else (``builtins.exec``, ``os.system``) is refused.
 - ``import``: while sys.path holds entries other than the ones it had when the sandbox was
-  installed (the engine, its vendored packages and the standard library), only standard library
-  modules may be imported, and a module whose file lies outside those folders (an extension module
-  of the workspace) never is.
+  installed (the engine, its vendored packages and the standard library), only the standard library
+  modules that those folders hold (or that are built in) may be imported, and a module whose file
+  lies outside those folders (an extension module of the workspace) never is.
 - ``exec``: code objects from a file outside those folders never run; pseudo file names such as
   ``<string>`` and ``<frozen os>`` pass.
 - ``open``, only while files_guarded() is active (around every call into Jedi): a FIFO, a socket
   or a device, such as a FIFO named ``client.pyi``, is refused instead of blocking the engine or
-  being read forever (open_refusal()).
+  being read forever (open_refusal()); with FileLimits, so is a file outside the folders Jedi may
+  read, a file the host withholds and a file above the engine's size limit (FileLimits.refusal()).
 
 engine/run_engine.py installs the hook before it imports the server, so the module-level code of
 the server and of everything it imports already runs under it. The hook is defense in depth
@@ -33,6 +34,7 @@ in subprocesses only and test the rules through Rules and the hook object direct
 from __future__ import annotations
 
 import functools
+import importlib.machinery
 import logging
 import os
 import stat
@@ -83,8 +85,6 @@ BLOCKED_EVENTS: Final = PROCESS_EVENTS | NETWORK_EVENTS | NATIVE_CODE_EVENTS
 
 # The modules whose classes parso's cache pickles (parso.cache._NodeCacheItem and the tree classes).
 PICKLE_MODULES: Final = frozenset({"parso.cache", "parso.python.tree"})
-# Modules of the standard library: importable even while sys.path holds foreign entries.
-STDLIB_MODULES: Final = frozenset(sys.stdlib_module_names) | frozenset(sys.builtin_module_names)
 
 # Raised once after installation to prove the hook is really active (see install()).
 PROBE_EVENT: Final = "hearback.sandbox.probe"
@@ -101,14 +101,20 @@ class Rules:
     entries: frozenset[str]
     # The same folders with a trailing separator, for prefix tests.
     prefixes: tuple[str, ...]
+    # The top-level standard library modules that may be imported while sys.path holds foreign
+    # entries: those the trusted folders hold, the built-in ones and those already loaded.
+    stdlib: frozenset[str]
 
     @classmethod
-    def of(cls, paths: Iterable[object]) -> Rules:
+    def of(cls, paths: Iterable[object], *, stdlib: Iterable[str] | None = None) -> Rules:
         """The rules for the sys.path entries ``paths``; entries that are not text are ignored,
-        as the import system ignores them."""
-        entries = frozenset(normal_path(path) for path in paths if isinstance(path, str))
+        as the import system ignores them. ``stdlib`` defaults to available_stdlib() of the
+        entries."""
+        texts = [path for path in paths if isinstance(path, str)]
+        entries = frozenset(normal_path(path) for path in texts)
         prefixes = tuple(sorted(e if e.endswith(os.sep) else e + os.sep for e in entries))
-        return cls(entries, prefixes)
+        names = available_stdlib(texts) if stdlib is None else frozenset(stdlib)
+        return cls(entries, prefixes, names)
 
     def inside(self, path: object) -> bool:
         """``path`` is one of the trusted folders or lies below one."""
@@ -129,7 +135,7 @@ class Rules:
             return f"{module!r} from {_shown(filename)}, outside the engine's folders"
         if not isinstance(path, list) or not isinstance(module, str):
             return None
-        if module.partition(".")[0] in STDLIB_MODULES:
+        if module.partition(".")[0] in self.stdlib:
             return None
         foreign = [entry for entry in path if not self._trusted_entry(entry)]
         if foreign:
@@ -154,6 +160,28 @@ class Rules:
             return False
 
 
+def available_stdlib(paths: Iterable[str]) -> frozenset[str]:
+    """The names of sys.stdlib_module_names that this interpreter can import from ``paths`` (the
+    trusted folders), are built in or are already loaded. sys.stdlib_module_names also names the
+    modules of other platforms (winreg and msvcrt on POSIX, pwd and grp on Windows): exempting
+    those would let a sourceless .pyc of such a name in a foreign sys.path entry, whose code
+    object claims a file in the standard library, pass both the import and the exec rule. The
+    search runs before the hook is added and raises no import event."""
+    folders = list(paths)
+    found = set(sys.builtin_module_names)
+    for name in sys.stdlib_module_names:
+        if name in found or name in sys.modules:
+            found.add(name)
+            continue
+        try:
+            spec = importlib.machinery.PathFinder.find_spec(name, folders)
+        except (ImportError, OSError, ValueError):
+            spec = None
+        if spec is not None:
+            found.add(name)
+    return frozenset(found)
+
+
 def pickle_refusal(args: tuple[object, ...]) -> str | None:
     """Why a ``pickle.find_class`` event (module, name) is refused, or None: only a class that is
     defined in one of PICKLE_MODULES, which are imported by then, may be loaded."""
@@ -168,25 +196,89 @@ def pickle_refusal(args: tuple[object, ...]) -> str | None:
     return f"{_shown(module)}.{_shown(name)}, which parso's cache never pickles"
 
 
-def open_refusal(args: tuple[object, ...]) -> str | None:
+def open_refusal(args: tuple[object, ...], limits: FileLimits | None = None) -> str | None:
     """Why an ``open`` event (path, mode, flags) is refused while files are guarded, or None:
     a FIFO, a socket or a block device, whose open() can block the engine forever, and a
     character device opened as a file object (a module that is a link to /dev/zero would be read
-    forever). Descriptors that C code opens with mode None, such as os.urandom()'s /dev/urandom,
-    pass. os.stat() raises no audit event; a path that cannot be checked is left to open()."""
+    forever); with ``limits``, also what FileLimits refuses. Descriptors that C code opens with
+    mode None, such as os.urandom()'s /dev/urandom, pass. os.stat() raises no audit event; a path
+    that cannot be checked is left to open()."""
     path = args[0] if args else None
     if path is None or isinstance(path, int):
         return None
+    mode = args[1] if len(args) > 1 else None
+    checked = limits if mode is not None else None
+    refusal = None if checked is None else checked.place_refusal(path)
+    if refusal is not None:
+        return refusal
     try:
         # os.stat() takes the str, bytes and path-like paths of the event; anything else raises.
-        mode = os.stat(path).st_mode  # type: ignore[arg-type]  # noqa: PTH116
+        status = os.stat(path)  # type: ignore[arg-type]  # noqa: PTH116
     except (OSError, TypeError, ValueError):
         return None
-    if stat.S_ISREG(mode) or stat.S_ISDIR(mode):
-        return None
-    if stat.S_ISCHR(mode) and (len(args) < 2 or args[1] is None):  # noqa: PLR2004 - path, mode
+    if stat.S_ISREG(status.st_mode):
+        return None if checked is None else checked.size_refusal(path, status.st_size)
+    if stat.S_ISDIR(status.st_mode) or (stat.S_ISCHR(status.st_mode) and mode is None):
         return None
     return f"{_shown(path)}, which is not a regular file"
+
+
+@dataclass(frozen=True)
+class FileLimits:
+    """What files_guarded() lets Jedi open besides open_refusal()'s checks (ADR 015): files below
+    ``folders`` only (the standard library, the vendored packages, Jedi's cache folder and the
+    request's source roots), never a file the host withholds, and outside ``unlimited`` (the
+    standard library, the vendored packages and the cache folder) no file above ``max_bytes``,
+    the engine's own limit: the engine cannot use a module it cannot read, and parsing a large
+    one would cost Jedi seconds. Jedi takes the refusal for a module or stub that does not
+    exist. Links are not resolved, as the engine's own reader follows them too."""
+
+    # Normalized folders with a trailing separator (normal_path()).
+    folders: tuple[str, ...]
+    unlimited: tuple[str, ...]
+    max_bytes: int
+    # Normalized paths.
+    refused: frozenset[str]
+
+    @classmethod
+    def of(
+        cls,
+        *,
+        folders: Iterable[str],
+        unlimited: Iterable[str],
+        max_bytes: int,
+        refused: Iterable[str] = (),
+    ) -> FileLimits:
+        return cls(
+            _prefixes(folders),
+            _prefixes(unlimited),
+            max_bytes,
+            frozenset(normal_path(path) for path in refused),
+        )
+
+    def place_refusal(self, path: object) -> str | None:
+        """Why opening ``path`` is refused before its size counts, or None."""
+        try:
+            normal = normal_path(path)
+        except (TypeError, ValueError):
+            return f"{_shown(path)}, which is no file path"
+        # A folder itself counts too: an entry such as python310.zip is a file.
+        if not (normal + os.sep).startswith(self.folders):
+            return f"{_shown(path)}, outside the folders Jedi may read"
+        if normal in self.refused:
+            return f"{_shown(path)}, which the host withholds"
+        return None
+
+    def size_refusal(self, path: object, size: int) -> str | None:
+        """Why opening the regular file ``path`` of ``size`` bytes is refused, or None."""
+        if size <= self.max_bytes or (normal_path(path) + os.sep).startswith(self.unlimited):
+            return None
+        return f"{_shown(path)}, which has {size} bytes, more than {self.max_bytes}"
+
+
+def _prefixes(folders: Iterable[str]) -> tuple[str, ...]:
+    found = {normal_path(folder) for folder in folders}
+    return tuple(sorted(f if f.endswith(os.sep) else f + os.sep for f in found))
 
 
 def normal_path(path: object) -> str:
@@ -197,24 +289,29 @@ def normal_path(path: object) -> str:
 
 
 class _Guard:
-    """How many files_guarded() blocks are active."""
+    """How many files_guarded() blocks are active, and the limits of the innermost."""
 
     depth = 0
+    limits: FileLimits | None = None
 
 
 _GUARD: Final = _Guard()
 
 
 @contextmanager
-def files_guarded() -> Iterator[None]:
+def files_guarded(limits: FileLimits | None = None) -> Iterator[None]:
     """While active, the installed hook refuses to open what is neither a regular file nor a
-    directory (open_refusal()). jedi_support wraps every call into Jedi in it: Jedi opens workspace
-    files and stub candidates itself, without the engine's bounded reader."""
+    directory, and with ``limits`` what they refuse (open_refusal()). jedi_support wraps every
+    call into Jedi in it: Jedi opens workspace files and stub candidates itself, without the
+    engine's bounded reader."""
+    previous = _GUARD.limits
     _GUARD.depth += 1
+    _GUARD.limits = limits
     try:
         yield
     finally:
         _GUARD.depth -= 1
+        _GUARD.limits = previous
 
 
 class SandboxHook:
@@ -253,7 +350,7 @@ class SandboxHook:
 
 
 def _guarded_open_refusal(args: tuple[object, ...]) -> str | None:
-    return open_refusal(args) if _GUARD.depth else None
+    return open_refusal(args, _GUARD.limits) if _GUARD.depth else None
 
 
 def install() -> bool:
