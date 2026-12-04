@@ -3,10 +3,11 @@
 // real blob worker, with no CSP violations and no page or React Flow errors while the page renders
 // them; every view of the panel does so on the engine's fixture (WP22). The documents are the
 // engine's snapshots of its fixtures, so the page gets what the engine really returns. What the
-// cards, rows, boxes, edges and labels show is checked by the webview's unit tests (ClassCard,
-// StateMatrix, MroPanel, ClassAnatomyView, CallGraphView, ControlFlowView, ModuleGraphView);
-// showing the views through the engine (Hearback: Show Class Anatomy and the others) follows with
-// WP16's commands.
+// cards, rows, boxes, edges and labels show, the change markers of compared documents included, is
+// checked by the webview's unit tests (ClassCard, StateMatrix, MroPanel, ClassAnatomyView,
+// CallGraphView, ControlFlowView, ModuleGraphView); showing the views through the engine (Hearback:
+// Show Class Anatomy and the others), and P1-025's "types an error and sees the banner", follow
+// with WP16's commands.
 import * as assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -114,7 +115,7 @@ suite('Graph views', function () {
     assert.deepStrictEqual(state.errors, []);
   });
 
-  test('draws change markers, ghosts included', async () => {
+  test('lays out a compared class anatomy, ghosts included, without errors', async () => {
     const document = snapshot('retrying_client');
     const marked = {
       ...document,
@@ -182,7 +183,7 @@ suite('Graph views', function () {
     }
   });
 
-  test('draws change markers in the call graph and the control flow', async () => {
+  test('lays out compared call graphs and control flows without errors', async () => {
     const calls = snapshot('place_order_both_2', 'callGraph', 'test_call_graph');
     assertCleanLayout(
       await show(
@@ -208,7 +209,7 @@ suite('Graph views', function () {
     );
   });
 
-  test('draws change markers in the module graph, on the edges of a cycle too', async () => {
+  test('lays out a compared module graph, the edges of a cycle included, without errors', async () => {
     const modules = snapshot('ws_modgraph', 'moduleGraph', 'test_module_graph');
     assertCleanLayout(
       await show(
