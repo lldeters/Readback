@@ -123,8 +123,10 @@ export interface AnalysisRequest<
     prepared: NoInfer<Prepared>,
   ) => NoInfer<Omit<P, 'options'>>;
   /**
-   * Problems that prepare found, such as workspaceFiles().diagnostics; the outcome lists them
-   * among its hostDiagnostics.
+   * Problems that prepare found, such as fileTooLargeDiagnostic() for a dirty document above the
+   * engine's limit that the request cannot withhold: the source of python/controlFlow or
+   * diff/compare, whose WorkspaceRoot has no withheld (ADR 012). The workspace indexer reports
+   * such a document of an index batch itself. The outcome lists them among its hostDiagnostics.
    */
   readonly hostDiagnostics?: (prepared: NoInfer<Prepared>) => readonly Diagnostic[];
   /** The notification's Retry action for a failed user action. */
