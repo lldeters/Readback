@@ -1,0 +1,262 @@
+# ADR 016: Change detection: what counts as modified, the Git access and a base in every view
+
+- Status: Accepted
+- Date: 2026-12-04
+
+## Context
+
+Spec 5.4 asks every view for the change status of its nodes and edges (added, modified, deleted,
+unchanged) against a base, HEAD or the merge base with the main branch, with ghost nodes for what
+was deleted and the changed lines as hunks. It contradicts itself about "modified": once a node is
+modified when its syntax tree differs, once when a hunk overlaps it. A reformatted method always
+overlaps a hunk. The approved plan settles it with D06 (strict syntax trees, with flags that let
+Phase 3 treat some changes as understood, spec 7.2) and the Git access with D07 (the Git
+extension's API only, a read-only subset, Hearback never starts git). Contract v2
+([ADR 012](012-contract-v2-and-analysis-requests.md)) carries the result: `ChangeStatus`,
+`ChangeDetail`, `Range.revision` for positions in the base's text, `ChangeSummary` and `Hunk`,
+`BaseVersion` and `FileBase`, `WorkspaceFiles.baseRevision`, `bases` and `omittedBases`,
+`FlowNodeProps.removedLines`, `StateCell.change` and `diff/compare`.
+
+Facts that shaped the decision, measured in milestones 2 and 4 (git 2.43, Python 3.10.20 and
+3.15.0b4, VS Code's Git extension at release/1.105):
+
+- `Repository.diffWith(ref)`, which the plan named for the merge base, runs
+  `git diff --name-status <commit>` against the working tree. After files were touched without a
+  change of content, git refreshes their stat information and rewrites `.git/index` under
+  `index.lock`, also with `GIT_OPTIONAL_LOCKS=0` (`builtin/diff.c`, `refresh_index_quietly()`). The
+  tree-to-tree `diffBetween(ref1, ref2)` (`git diff ref1...ref2`) never reads the working tree, and
+  the state groups come from the Git extension's own `git status`, which runs with
+  `GIT_OPTIONAL_LOCKS=0`. Reading the groups starts no process. `diffBetween` rejects on a missing
+  object, for example in a shallow clone.
+- The state groups and `diffBetween` describe a file differently: a file the commits deleted and
+  the working tree created again is untracked in the groups and deleted in the diff, while against
+  the merge base it is modified.
+- `ast.dump(include_attributes=False)` gives the same verdicts on 3.10 and 3.15 for 28 tricky
+  pairs, but its text differs between versions (3.13 leaves empty fields out, 3.15 also
+  `ctx=Load()`), and `ast.compare()` exists only from 3.14. Black removes `u` prefixes and
+  re-indents docstrings; both change the tree.
+- `difflib.SequenceMatcher` with `autojunk=False` took 56 s on a 20,000-line file with repeated
+  lines, the default 0.03 to 0.07 s with the same opcodes. `str.splitlines()` splits at more
+  characters than the engine's positions (form feed, U+2028 and others).
+- Jedi reads the modules it follows from the working tree on disk, so it cannot answer for a base
+  version ([ADR 015](015-jedi-and-sandbox-rules.md)).
+
+## Decision
+
+### What counts as modified (D06)
+
+A symbol (module, class, function, method, property) is modified if and only if the position-free
+syntax tree of its own part differs between the base and the working text. Its own part is its
+definition, every part of a folded symbol included (overload stubs, property accessors), with each
+nested definition replaced by a placeholder that names it, in order: a container counts only its
+own statements. Identical lines and hunks play no part in the verdict. The engine compares SHA-256
+digests of an iterative walk over the trees' fields without their attributes, which says what
+`ast.dump(include_attributes=False)` says without its version-dependent spelling and without
+recursion; digests are kept only within one request.
+
+Change details (`ChangeDetail`); when the trees differ, the docstring, the imports and the members
+are tried in this order, and the first that explains the difference alone sets its flag:
+
+- `formattingOnly`: the trees are equal but the symbol's own lines differ (formatting, comments,
+  blank lines); the symbol stays unchanged.
+- `docstringOnly`: only the docstring differs; modified.
+- `importsReorderedOnly`: a module whose import statements stay where they were but import in
+  another order (statements, or the names of one statement); modified.
+- `membersReorderedOnly`: a class or module whose nested definitions only changed their order;
+  modified, its members are not.
+- `changedDescendants`: the number of nested definitions, at any depth, that are added, modified
+  or deleted.
+- `renamedFrom`: an added symbol whose own part without its name equals that of a deleted symbol
+  of the same kind and parent (the parent's own rename followed); the deleted symbol gets no ghost,
+  and the renamed symbol's nested definitions and attributes follow it.
+
+### Ghosts, renamed files and hunks
+
+- A symbol that only the base has comes back as a ghost: status deleted, its ranges (and every
+  range in its props) positions in the base revision's text (`Range.revision`), in the file as the
+  base named it. A renamed file maps the module prefix of the base's ids to the working module
+  (`py:old.f` compares with `py:new.f`).
+- When one version of a file has no syntax tree (a syntax error, newer syntax, an unreadable file),
+  its symbols get no status, as a file in `omittedBases`; a base that does not parse is a
+  `base-syntax-error` (or `newer-syntax`) with the revision on its range.
+- Hunks come from difflib over the lines of both texts, split at CRLF, CR and LF as the positions
+  are and compared without their line breaks, so a change of line endings alone is no change. The
+  common start and end are stripped first, and the matcher keeps its junk heuristic.
+
+### diff/compare
+
+`diff/compare` returns the outline of one file: the module, its classes, functions, methods and
+properties in source order, each ghost after the definitions of its parent. Without a base it is
+the outline alone (the spec's `python/analyzeFile`); with one, every node has its status and
+details, and the summary has the hunks and `baseRevision`.
+
+### A base in every view
+
+`params.base` gives the base version of the request's file, `WorkspaceFiles.baseRevision`,
+`bases` and `omittedBases` that of the folder; every other file is the same in both versions. A
+view builds its document of both versions the same way and merges them
+(`python_analysis/changes.py`, `Versions`):
+
+- A symbol node takes the D06 status of its symbol. Every other node (an attribute, a placeholder,
+  an external package, an exception class) is added, unchanged or modified as the base document's
+  node of the same id is missing, equal or different, its positions left out and the ids it names
+  mapped into the working namespace.
+- A node that only the base document has comes back as a ghost when its symbol or file was
+  deleted; one whose symbol still exists joins the document only as the end of a deleted edge, with
+  its status. Ghosts' ranges, those in their props and the evidence of deleted edges are positions
+  in the base revision.
+- Edges compare by id. An edge only one document has is added or deleted when the other version's
+  analysis looked at its source's code; otherwise it has its source's status. An edge with an end
+  whose file's changes are unknown has no status.
+- A file in `omittedBases` and a file one of whose versions has no syntax tree are the same in both
+  versions' analyses (the working text stands in for the base), so the calls and imports into them
+  compare as they are, and their nodes have no status. The result carries `changes-partial` for
+  omitted bases.
+- `meta.baseRevision` is set whenever the request compared, also when nothing changed.
+- `params.symbol` is looked up in the working text, then in the base (ADR 012): a ghost symbol
+  gets the same views, focused on its ghost.
+
+Per view:
+
+- **Class anatomy:** the anatomy of both versions. A context card draws only the attributes the
+  file uses, so both versions' cards draw the attributes either version draws. `StateCell.change`
+  compares the cells by row and column: unchanged, modified (another access) or added; a cell only
+  the base fills comes back deleted with the base's access, its row and column joined to the
+  matrix.
+- **Call graph:** the call graph of the base version around the same function, or around the
+  ghost. Each graph then takes the hops the other took from a function both versions have and gets
+  a node for each of the other's functions, so that every edge's status rests on a look at its
+  source's code in both versions. Jedi is asked about working code only: a call of the base
+  version takes the answer for the same call in the same function of the working version, and a
+  call only the base has stays `type-resolution-skipped`.
+- **Control flow:** the flowchart of both versions of the function. The pieces of code its nodes
+  draw (a block's statements, a compound statement's header, a handler, a case, a jump) align as
+  position-free digests with difflib. A node is unchanged when all its pieces align with equal
+  ones, added when none has a counterpart, and modified otherwise; the entry compares the
+  function's header. Deleted statements leave no node: the node after them gets `removedLines`,
+  the number of base lines they had (the exit when they ended the function). An edge is added
+  unless the base has a flow between the counterparts of its ends, and modified when that flow says
+  something else (its branch, its confidence), the quoted text aside. A ghost function's flowchart
+  is drawn from the base, deleted throughout; an added function's is added throughout.
+- **Module graph:** the module graph of both versions. A module node takes the status of its
+  whole file: added, deleted as a ghost, modified when a symbol of it changed, unchanged otherwise
+  (with `formattingOnly` when its text changed). Import edges compare by id; an import only the
+  base has is deleted when the working version read its module's imports, and brings back the
+  module it led to. A renamed file's module compares under its new name.
+
+### Git access (D07)
+
+The Git extension is acquired lazily, without `extensionDependencies`, and only
+`src/changes/gitAccess.ts` touches it, through a read-only subset of its API: `show`,
+`getMergeBase`, `getConfig` (read only), `diffBetween(ref1, ref2)`, the state groups
+(`indexChanges`, `workingTreeChanges`, `untrackedChanges`, `mergeChanges`), `getRepository` and
+`toGitUri`. `getBranchBase` (it writes `.git/config`), `setConfig`, `fetch`, `hashObject`,
+`status()`, `state.refs` and `diffWith` are never called, and Hearback starts no git process.
+
+The owner decided on 2026-12-03 to replace the plan's `diffWith(mergeBase)` with the lock-free
+`diffBetween(mergeBase, HEAD)` plus the repository's state groups:
+
+- Base HEAD reads the state groups (`diffWithHEAD` would compare with the index).
+- Base mergeBase composes the commits' changes, `diffBetween(mergeBase, <HEAD commit>)`, with the
+  same state groups, path by path and following renames. A file the commits added is added, and
+  gone when the working tree deleted it. A file the commits renamed keeps their base path through a
+  later edit, rename or deletion. A file the commits deleted or renamed away and the working tree
+  created again is modified. Everything the working tree leaves alone keeps the commits' change.
+- HEAD and the groups are read together before the first `await`, and the commit diff is that of
+  the HEAD commit the groups belong to. It is cached per merge base and HEAD commit, so a status
+  event costs no git process.
+- The base chain for the main branch is the setting `hearback.diff.mainBranch`, the key
+  `branch.<HEAD>.vscode-merge-base` (read only; VS Code's history provider writes it), then
+  `origin/HEAD`, `origin/main`, `origin/master`, `main` and `master`; the first that has a merge
+  base wins.
+- Base texts come from `Repository.show` and are cached by revision and path; the working text
+  comes from the document, and the engine computes the hunks.
+
+### Refinements of the approved plan
+
+To be reported to the owner for confirmation:
+
+- **D07 details.** `diffBetween` gets the HEAD commit's SHA rather than the name `HEAD`, so that
+  the commit diff and the groups describe the same HEAD. When it rejects, the tracker logs a
+  warning and keeps its last snapshot, and the next change of the repository tries again; no
+  `base-unavailable` is reported for it.
+- **WP13 (milestone 2).** The merge base is resolved once per HEAD commit, branch and settings,
+  and Refresh resolves it again. Lookups answer from the last snapshot and wait at most
+  `LOOKUP_WAIT_MS` (1 s) for Git's first answer, then answer `pending`, so the views ask again on
+  `ChangeTracker.onDidChange`. Files of nested repositories without a base (or not opened by the
+  Git extension) go to `omittedBases`, and a single-file lookup there answers `notOpened`. Under
+  mergeBase the base text decides what a conflicted file is, because the merge or rebase in
+  progress may have another base. Bases are read `PARALLEL_READS` (8) at a time in a fixed order
+  within the 16 MiB budget; once a text does not fit, the rest go to `omittedBases` unread; lookup,
+  base reads and comparison take a cancellation token.
+- **The digests** stand for `ast.dump(include_attributes=False)`, which the plan names: the same
+  verdicts, without the version-dependent text and without recursion.
+- **Line endings:** a change of CRLF to LF alone gives no hunk and no `formattingOnly`.
+- **One flag at a time:** the details are tried in the order docstring, imports, members; a
+  symbol whose trees differ in more than one way has none. `importsReorderedOnly` needs the import
+  statements at the same places; `membersReorderedOnly` applies to modules as well as classes.
+  `changedDescendants` counts at any depth.
+- **Renames** follow the parent's rename, so the members and attributes of a renamed class follow
+  it, and need the same kind as well as the same parent.
+- **A file without a tree on one side** gets no status, like an omitted file, and the working text
+  stands in for the base in the other files' analyses; the plan does not say.
+- **Statuses of nodes that are not symbols** (attributes, placeholders, external packages,
+  exception classes) come from comparing the two documents by id, and an edge's status from both
+  analyses having looked at its source; edges into files with unknown changes have none. The plan
+  says only that edges are compared by id.
+- **Context cards and hops:** both versions' context cards draw the same attributes, and both call
+  graphs take each other's hops, so that a status never comes from one version's search alone.
+- **Jedi on the base version:** a base call takes the working call's answer; one only the base has
+  is `type-resolution-skipped`.
+- **Control flow:** the plan's "align statements with difflib" aligns the pieces of code of every
+  node (headers, handlers and cases included); deleted statements become `removedLines` on the
+  node after them rather than nodes of their own; edges ignore the quoted text (an exception type, a
+  pattern), which formatting changes; a ghost function is drawn deleted from the base.
+- **Module graph:** a module is modified when any symbol of its file is (its own part or a
+  descendant), unchanged with `formattingOnly` when only its text changed; a deleted import brings
+  back the module it led to.
+- **Ghosts' props** have their ranges in the base revision and the ids they name mapped, not only
+  the node's own ranges.
+
+## Consequences
+
+- Reformatting (P1-042) leaves every symbol unchanged, with `formattingOnly` where its own lines
+  changed; a docstring edit is modified with `docstringOnly`; and an added or removed call is an added or deleted edge in the
+  class anatomy and the call graph (P1-045). `diff/compare` and every view report the scenario of
+  P1-157 (edit `_send`, delete `_log_retry`, reformat `get`) and never an attribution (P1-047).
+- Black-style reformatting that removes `u` prefixes or re-indents a docstring is modified
+  (`docstringOnly` for the docstring), because the trees differ.
+- A compared view builds both versions, so it costs about twice as much as the plain view; the
+  workspace index keeps the working version's summaries, and the base version's summaries of
+  changed files are built per request.
+- A call that moves to another line of the same function keeps its edge, which compares as
+  unchanged; the move shows in the hunks and in the function's own status.
+- The Git extension's `show()` runs the repository's configured textconv drivers
+  (`git show --textconv`); that is the Git extension's process in a trusted workspace, and Git is
+  unavailable in Restricted Mode.
+- With `git.untrackedChanges` set to `hidden`, untracked files are in no group and show no change;
+  above `git.statusLimit` the groups are incomplete. Neither is detected in 0.1.0.
+- None of Hearback's calls writes `.git/index` any more: the 'changes' label touches a file
+  without changing it and checks that a snapshot against the merge base leaves `.git/index` alone
+  (`test/changes/mergeBase.test.ts`), so the end-to-end no-writes proof (WP26) can include it.
+
+## Alternatives considered
+
+- **Apply spec 7.2's ledger rule to the views** (docstring-only edits and reordered imports or
+  members stay unchanged): kept as flags for Phase 3 instead (D06).
+- **Modified when a hunk overlaps and the tree differs, or hunk overlap alone:** reformatting would
+  mark every overlapping symbol, against spec 5.4.
+- **Comparing `ast.dump` strings, or `ast.compare()`:** the strings differ between Python versions,
+  and `ast.compare()` needs 3.14.
+- **`diffWith(mergeBase)`**, as the plan had it: it rewrites `.git/index`. **Parsing `git diff`
+  output:** Hearback would start git itself and see only files on disk. **`extensionDependencies`
+  on `vscode.git`:** it would disable Hearback in Restricted Mode.
+- **`base-unavailable` when `diffBetween` fails:** a transient failure would replace the last good
+  snapshot by an error; the log names it, and the next change tries again.
+- **Asking Jedi about the base version's code:** Jedi reads the working tree from disk, so its
+  answers would describe the wrong version.
+- **Comparing each view's document only with the base document, without the exchange of hops and
+  context attributes:** an attribute that the file starts to use, or a call reached only by the
+  other version's hops, would count as added or deleted.
+- **Ghost nodes for deleted statements in the control flow:** they would need positions in a graph
+  whose ids are paths in the working function; `removedLines` marks the place instead.

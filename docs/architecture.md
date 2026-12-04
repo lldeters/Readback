@@ -36,9 +36,9 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 │   │   registry, the parse cache and the bounded file reader;
 │   │   python_analysis/ (positions, parsing, newer syntax, symbols,
 │   │   modules; facts, metrics, side effects, exceptions, the class
-│   │   anatomy, call graph with workspace index and Jedi, control flow
-│   │   and module graph) and, from Phase 2, sql_analysis/ (sqlglot, dbt
-│   │   adapter)
+│   │   anatomy, call graph with workspace index and Jedi, control flow,
+│   │   module graph and change detection) and, from Phase 2,
+│   │   sql_analysis/ (sqlglot, dbt adapter)
 │   └── vendor/: sqlglot, jedi, parso (generated, not committed)
 │
 ├── Webview: React 19, @xyflow/react 12, dist/webview/main.js + main.css  webview/src/
@@ -69,7 +69,7 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 | Layout worker             | `webview/worker/layout.worker.ts`, `webview/src/layout/`          | Runs the ELK layout off the UI thread in a long-lived worker started from a blob, one layout at a time.                                                 |
 | Engine bootstrap          | `engine/run_engine.py`                                            | Stays parseable by old Pythons, checks the version, sets `sys.path`, installs the sandbox, then imports and starts the server.                          |
 | Engine package            | `engine/hearback_engine/`                                         | JSON-RPC server, the analysis registry, the parse cache and the bounded file reader. Version constants in `__init__.py`.                                |
-| Python analysis           | `engine/hearback_engine/python_analysis/`                         | Positions, parsing with newer-syntax detection, symbols, ids, module resolution; the class anatomy, call graph with Jedi, control flow, module graph.   |
+| Python analysis           | `engine/hearback_engine/python_analysis/`                         | Positions, parsing, newer syntax, symbols, ids, module resolution; class anatomy, call graph with Jedi, control flow, module graph, change detection.   |
 | Contracts                 | `shared/`, `src/engine/protocol.ts`, `src/shared/`                | JSON Schemas (source of truth), generated TypeScript types, protocol constants, the webview message contract.                                           |
 | Build and release scripts | `esbuild.mjs`, `scripts/`                                         | Bundling, schema type generation, vendoring, license gate and notices, the Restricted Mode test launcher.                                               |
 

@@ -502,8 +502,8 @@ Class anatomy (milestone 3), confirmed by the owner on 2026-12-04:
   therefore needs modules that import each other.
 - `sideEffects`, `sideEffectsComplete`, `raises` and `catches` are on every method and nested
   function of the document, context cards included, and not on properties
-  ([ADR 014](014-side-effect-rules.md)). `base` (ghost symbols) comes with the change detection
-  (WP10); until then the class anatomy leaves it out.
+  ([ADR 014](014-side-effect-rules.md)). `base` and the ghost symbols are the change detection's
+  (WP10, [ADR 016](016-change-detection.md)).
 
 Call graph and workspace index (milestone 3), confirmed by the owner on 2026-12-04:
 
@@ -533,8 +533,8 @@ Call graph and workspace index (milestone 3), confirmed by the owner on 2026-12-
   is in the document for its own sake, an external exception node labelled with its short name
   for Python's own classes and its dotted name otherwise, and function nodes labelled with their
   qualified name (`Client._send`).
-- `base` and the ghost symbols of a deleted function come with the change detection (WP10); until
-  then the call graph leaves `base`, `workspace.baseRevision`, `bases` and `omittedBases` aside.
+- `base`, `workspace.baseRevision`, `bases`, `omittedBases` and the ghost symbols of a deleted
+  function are the change detection's (WP10, [ADR 016](016-change-detection.md)).
 
 Control flow (milestone 3, WP08), confirmed by the owner on 2026-12-04:
 
@@ -591,8 +591,8 @@ speed > 10`); `try` and `finally` show their keyword; a block shows its first st
   "The edge budget").
 - The retry shape of P1-153 to P1-155 is tested on the package's own fixture
   (`Gateway._request_with_retry` in `cfg_cases.py`); the test on `retrying_client.py` belongs to
-  the fixture package (WP11). `params.base` is accepted and ignored until the change detection
-  (WP10).
+  the fixture package (WP11). `params.base` is the change detection's (WP10,
+  [ADR 016](016-change-detection.md)).
 
 Integration of milestone 3, confirmed by the owner on 2026-12-04:
 
@@ -681,8 +681,8 @@ Module graph (milestone 4, WP09), to be reported to the owner for confirmation:
 - Order: the workspace nodes by module name (the file that imports reach before the one they do
   not), then the external nodes by id, then the placeholders; the edges by importing module, in
   source order.
-- `workspace.baseRevision`, `bases` and `omittedBases` come with the change detection (WP10); until
-  then the module graph leaves them aside.
+- `workspace.baseRevision`, `bases` and `omittedBases` are the change detection's (WP10,
+  [ADR 016](016-change-detection.md)).
 - Measured on a generated workspace of 5,000 modules (4-vCPU sandbox): cold 9 to 15 s (the index
   batches do this work before), warm 0.3 to 1.6 s; a cancel on 2,000 files answers in 3 to 12 ms.
 

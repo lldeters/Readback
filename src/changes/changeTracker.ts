@@ -6,10 +6,9 @@
 // a snapshot differs. Against the merge base, the base is resolved once per HEAD and settings,
 // and the commits' changes since it (diffBetween) are read once per merge base and HEAD commit, so
 // a snapshot then only reads the state groups of the last git status. Base texts come from
-// Repository.show and are cached by
-// (revision, path). A comparison reads them in a fixed order, a few at a time, and stops once its
-// budget is spent, so a large diff never reads more than it can send; a cancelled request stops
-// reading.
+// Repository.show and are cached by (revision, path). A comparison reads them in a fixed order, a
+// few at a time, and stops once its budget is spent, so a large diff never reads more than it can
+// send; a cancelled request stops reading.
 // vscode-free: Git comes in through GitSource (gitAccess.ts), the settings through a callback
 // that reads them per repository root.
 import { stat } from 'node:fs/promises';
