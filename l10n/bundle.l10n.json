@@ -214,6 +214,7 @@
   "The Hearback analysis failed: {0}": "The Hearback analysis failed: {0}",
   "Retry": "Retry",
   "{name} is hidden by the filters or the focus mode.": "{name} is hidden by the filters or the focus mode.",
+  "{name} is not drawn in this view.": "{name} is not drawn in this view.",
   "The focus mode is off.": "The focus mode is off.",
   "No matches": "No matches",
   "1 match": "1 match",

@@ -254,8 +254,10 @@ export function buildControlFlow(derived: DerivedGraph, measure: MeasureText): L
   // An exit that only dropped edges reached is not drawn.
   const connected = new Set(shown.flatMap((edge) => [edge.source, edge.target]));
   const boxes: BoxModel[] = [];
+  const omitted = new Set<string>();
   for (const node of derived.nodes) {
     if (dropped.has(node.id) && !connected.has(node.id)) {
+      omitted.add(node.id);
       continue;
     }
     const collapsed = derived.collapsed.get(node.id);
@@ -298,5 +300,6 @@ export function buildControlFlow(derived: DerivedGraph, measure: MeasureText): L
     graph: withLayoutOptions({ id: root, children, edges: elkEdges }, 'controlFlow'),
     boxes,
     edges,
+    omitted,
   };
 }

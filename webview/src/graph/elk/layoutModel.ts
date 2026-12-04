@@ -175,6 +175,11 @@ export interface LayoutInput {
   readonly boxes: readonly BoxModel[];
   /** Every edge between drawn boxes, the row loops included, in ELK input order. */
   readonly edges: readonly EdgeModel[];
+  /**
+   * Nodes of the derived graph that the builder does not draw: the control flow's exits that only
+   * returns and raises reach. The live count, the legend and the search leave them out.
+   */
+  readonly omitted?: ReadonlySet<string>;
 }
 
 /**

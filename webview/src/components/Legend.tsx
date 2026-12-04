@@ -59,11 +59,21 @@ export interface LegendContent {
   readonly exceptional: boolean;
 }
 
-/** The legend's entries for a derived graph and the edges its layout draws. */
-export function legendContent(derived: DerivedGraph, edges: readonly EdgeModel[]): LegendContent {
+/**
+ * The legend's entries for a derived graph and the edges its layout draws; `omitted` are the
+ * nodes the layout leaves out (LayoutInput.omitted).
+ */
+export function legendContent(
+  derived: DerivedGraph,
+  edges: readonly EdgeModel[],
+  omitted: ReadonlySet<string> = new Set(),
+): LegendContent {
   const byKind = new Map<string, Node>();
   const changes = new Set<string>();
   for (const node of derived.nodes) {
+    if (omitted.has(node.id)) {
+      continue;
+    }
     if (!byKind.has(node.kind)) {
       byKind.set(node.kind, node);
     }

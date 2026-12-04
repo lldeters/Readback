@@ -5,8 +5,8 @@
 // '/' and Ctrl+F (Cmd+F) focus the field: the page's own keys and hearback.focusGraphSearch.
 import * as l10n from '@vscode/l10n';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { nodeKindText } from '../graph/aria';
-import type { DocumentIndex } from '../graph/documentIndex';
+import { nodeKindText, nodeText } from '../graph/aria';
+import { hasKind, type DocumentIndex } from '../graph/documentIndex';
 import type { SearchMatch } from '../graph/search';
 
 /** At most this many matches are listed; the canvas highlights all of them. */
@@ -156,9 +156,16 @@ export function SearchBox({
                 accept(position);
               }}
             >
-              <MatchText match={match} />
-              {node === undefined ? null : (
-                <span className="search__kind">{nodeKindText(node.kind)}</span>
+              {node !== undefined && hasKind(node, 'exit') ? (
+                // An exit's label is the engine's English word: the localized name says it all.
+                <span className="search__text">{nodeText(node)}</span>
+              ) : (
+                <>
+                  <MatchText match={match} />
+                  {node === undefined ? null : (
+                    <span className="search__kind">{nodeKindText(node.kind)}</span>
+                  )}
+                </>
               )}
             </li>
           );

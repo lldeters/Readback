@@ -64,6 +64,7 @@ export interface AppProps {
 }
 
 const NO_MATCHES: ReadonlySet<string> = new Set();
+const NONE_OMITTED: ReadonlySet<string> = new Set();
 
 /** Whether the keyboard focus is in a field, where '/' is text. */
 function inField(target: EventTarget | null): boolean {
@@ -98,6 +99,8 @@ export function App({ host, boot, layout }: AppProps) {
 
   const graph = shown.status === 'pending' || shown.status === 'done' ? shown : undefined;
   const derived = graph?.derived;
+  // The nodes the view's builder leaves out (the control flow's unused exits).
+  const omitted = graph?.input.omitted ?? NONE_OMITTED;
   // The nodes of a document whose layout failed: their diagnostics stay off the banners.
   const failedNodes = useMemo(
     () =>
@@ -135,6 +138,10 @@ export function App({ host, boot, layout }: AppProps) {
         announce(
           l10n.t('{name} is hidden by the filters or the focus mode.', { name: nodeText(node) }),
         );
+        return;
+      }
+      if (current.input.omitted?.has(shownBy) === true) {
+        announce(l10n.t('{name} is not drawn in this view.', { name: nodeText(node) }));
         return;
       }
       if (shownBy !== nodeId) {
@@ -272,10 +279,18 @@ export function App({ host, boot, layout }: AppProps) {
     [layout],
   );
 
-  const matches = useMemo(
-    () => (derived === undefined ? [] : searchNodes(derived.index, query)),
-    [derived, query],
+  // Matches among the nodes the view can show: the filters may hide them, the builder must not.
+  const search = useCallback(
+    (text: string) =>
+      derived === undefined
+        ? []
+        : searchNodes(derived.index, text).filter((match) => {
+            const shownBy = derived.shownAs.get(match.nodeId);
+            return shownBy === undefined || !omitted.has(shownBy);
+          }),
+    [derived, omitted],
   );
+  const matches = useMemo(() => search(query), [search, query]);
   const matchedBoxes = useMemo(() => {
     if (derived === undefined || matches.length === 0) {
       return NO_MATCHES;
@@ -295,7 +310,7 @@ export function App({ host, boot, layout }: AppProps) {
       if (derived === undefined || next.trim() === '') {
         return;
       }
-      const count = searchNodes(derived.index, next).length;
+      const count = search(next).length;
       announce(
         count === 0
           ? l10n.t('No matches')
@@ -304,7 +319,7 @@ export function App({ host, boot, layout }: AppProps) {
             : l10n.t('{count} matches', { count: String(count) }),
       );
     },
-    [derived, announce],
+    [derived, search, announce],
   );
 
   const validSelected =
@@ -537,7 +552,7 @@ export function App({ host, boot, layout }: AppProps) {
         <div className="visually-hidden" role="status" aria-live="polite">
           {shown.status === 'done'
             ? l10n.t('{nodes} nodes and {edges} edges shown.', {
-                nodes: String(shown.derived.nodes.length),
+                nodes: String(shown.derived.nodes.filter((node) => !omitted.has(node.id)).length),
                 edges: String(shown.input.edges.length),
               })
             : null}

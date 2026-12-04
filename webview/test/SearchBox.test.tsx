@@ -9,7 +9,7 @@ import type { GraphDocument } from '../../src/shared/generated/graph';
 import { targetKey } from '../src/state/viewState';
 import { renderLaidOut } from './app';
 import { FakeHost, postFromHost } from './fakes';
-import { anatomyDocument, id } from './graph/fixtures';
+import { anatomyDocument, controlFlowSnapshot, id } from './graph/fixtures';
 
 afterEach(() => {
   l10n.config({ contents: {} });
@@ -168,5 +168,36 @@ describe('the graph search', () => {
     );
     const pane = screen.getByRole('complementary', { name: 'Details' });
     expect(within(pane).getAllByRole('heading', { level: 2 })[0]?.textContent).toBe(hostile);
+  });
+
+  it('offers only what the view draws: no exit that only returns and raises reach', async () => {
+    // Gateway._request_with_retry: 10 nodes, of which both exits are reached only from the return
+    // and the raise, each a terminal of its own, so the control flow draws 8 boxes.
+    const { container } = await renderLaidOut(controlFlowSnapshot('retry'));
+    expect(container.querySelectorAll('.react-flow__node')).toHaveLength(8);
+    expect(screen.getByText(/^8 nodes and \d+ edges shown\.$/)).toBeDefined();
+    const legend = screen.getByRole('list', { name: 'Kinds of nodes' });
+    expect(within(legend).queryByText('Exit')).toBeNull();
+    fireEvent.change(searchField(), { target: { value: 'exit' } });
+    expect(screen.getByText('No matches')).toBeDefined();
+    // A move to it (the editor's cursor, say) says so instead of selecting nothing visible.
+    act(() => {
+      postFromHost({ type: 'focusNode', nodeId: 'py:cfg_cases.Gateway._request_with_retry@exit' });
+    });
+    expect(screen.getByText('Exit is not drawn in this view.')).toBeDefined();
+  });
+
+  it('names a drawn exit in the display language', async () => {
+    // guarded: the finally block falls through to the exit and may re-raise into the exceptional
+    // exit, so both are drawn.
+    l10n.config({ contents: german });
+    await renderLaidOut(controlFlowSnapshot('guarded'));
+    const field = screen.getByRole('combobox', { name: german['Search the graph'] });
+    fireEvent.change(field, { target: { value: 'exit' } });
+    const options = within(screen.getByRole('listbox')).getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      german.Exit,
+      german['Exceptional exit'],
+    ]);
   });
 });
