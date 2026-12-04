@@ -1208,6 +1208,56 @@ def test_a_base_resolves_to_the_binding_before_the_class_statement() -> None:
     }
 
 
+def test_a_base_sees_only_the_star_imports_before_its_class_statement() -> None:
+    texts: dict[str, str | None] = {
+        "/w/a.py": (
+            "from c import *\nclass A(Base): pass\nfrom b import *\nBase = 1\n"
+            "class E(Thing): pass\nfrom json import *\nThing = 1\n"
+        ),
+        "/w/b.py": "class Base: pass\n",
+        "/w/c.py": "class Base: pass\n",
+    }
+    workspace = Workspace(SourceCache(), root="/w", files=sorted(texts), texts=texts)
+    found = Resolver.of(workspace)
+    module = loaded(found, "a")
+    refs = {
+        name: found.bases(module, symbol)[0].ref
+        for name in ("A", "E")
+        if (symbol := module.symbols.get(f"py:a.{name}")) is not None
+    }
+    assert {name: (ref.id, ref.confidence) for name, ref in refs.items()} == {
+        "A": ("py:c.Base", "inferred"),
+        "E": ("unresolved:py:a.E/Thing", "certain"),
+    }
+    reason = refs["E"].reason
+    assert reason is not None and reason.code == "undefined-name"
+    # A base that is only inferred makes the rest of the MRO inferred.
+    symbol = module.symbols.get("py:a.A")
+    assert symbol is not None
+    mro = found.mro(module, symbol)
+    assert [(ref.id, ref.confidence) for ref in mro.classes] == [
+        ("py:a.A", "certain"),
+        ("py:c.Base", "inferred"),
+        ("py:builtins.object", "inferred"),
+    ]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="type parameters need Python 3.12")
+def test_a_type_parameter_named_like_a_class_hides_it_from_the_bases() -> None:
+    found, module = single(
+        "class Base: pass\nclass Box[Base](Base): pass\nclass Bag[T](Base[T]): pass\n"
+    )
+    refs = {
+        name: found.bases(module, symbol)[0].ref
+        for name in ("Box", "Bag")
+        if (symbol := module.symbols.get(f"py:m.{name}")) is not None
+    }
+    assert {name: ref.id for name, ref in refs.items()} == {
+        "Box": "unresolved:py:m.Box/Base",
+        "Bag": "py:m.Base",
+    }
+
+
 def test_bases_outside_the_workspace_and_unresolved_bases() -> None:
     found, module = single(
         "import json\nclass E(json.JSONEncoder): pass\nclass U(make_base()): pass\n"
