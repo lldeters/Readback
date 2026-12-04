@@ -528,7 +528,9 @@ export function App({ host, boot, layout }: AppProps) {
           <div className="graph-view__canvas">
             {content}
             {shown.status === 'empty' ? <EmptyState /> : null}
-            {shown.status === 'failed' ? <ViewError reason={shown.reason} /> : null}
+            {shown.status === 'failed' ? (
+              <ViewError reason={shown.reason} lowerMaxNodes={shown.lowerMaxNodes} />
+            ) : null}
           </div>
           {graph === undefined ? null : (
             <DetailsPanel

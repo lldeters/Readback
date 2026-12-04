@@ -9,6 +9,8 @@ import {
 import type { WebviewToHostMessage } from '../../src/shared/webviewProtocol';
 import { estimateTextWidth } from '../src/graph/measure';
 import {
+  ENGINE_EDGE_FACTOR,
+  ENGINE_NODE_FACTOR,
   GraphLayoutController,
   afterNextPaint,
   buildGraph,
@@ -254,6 +256,112 @@ describe('GraphLayoutController', () => {
     expect(reports).toEqual([
       { type: 'error', message: 'The layout failed: RangeError: Maximum call stack size exceeded' },
     ]);
+  });
+
+  it('suggests a lower maxNodes when the engine would cut the document at the lowest one', async () => {
+    // At hearback.graph.maxNodes 50 the engine keeps at most 500 nodes and 2,000 edges.
+    expect([ENGINE_NODE_FACTOR, ENGINE_EDGE_FACTOR]).toEqual([10, 4]);
+    const nodes = Array.from({ length: 501 }, (_, index) => ({
+      id: `py:m.f${String(index)}`,
+      kind: 'function' as const,
+      label: `f${String(index)}`,
+    }));
+    const wide: GraphDocument = { ...DOCUMENT, nodes, edges: [], focus: 'py:m.f0' };
+    const timeout = {
+      status: 'failed',
+      reason: 'timeout',
+      message: 'The layout did not finish within 10000 ms.',
+    } as const;
+    const { controller, snapshots, pending } = setup();
+    controller.show(graphMessage(wide), 0);
+    pending[0]?.resolve(timeout);
+    await settle();
+    expect(snapshots.at(-1)).toEqual({
+      status: 'failed',
+      document: wide,
+      reason: 'tooLarge',
+      lowerMaxNodes: true,
+    });
+    // At the lowest setting already, nothing lower can help.
+    controller.updateSettings({ maxNodes: 50, defaultHops: 2 }, 0);
+    pending[1]?.resolve(timeout);
+    await settle();
+    expect(snapshots.at(-1)).toEqual({ status: 'failed', document: wide, reason: 'tooLarge' });
+  });
+
+  it('suggests a lower maxNodes when the size policy would close more groups', async () => {
+    // Twelve classes of eight methods: open at maxNodes 300, mostly closed at 50.
+    const nodes = Array.from({ length: 12 }, (_, card) => {
+      const id = `py:m.C${String(card)}`;
+      return [
+        { id, kind: 'class' as const, label: `C${String(card)}` },
+        ...Array.from({ length: 8 }, (_, row) => ({
+          id: `${id}.m${String(row)}`,
+          kind: 'method' as const,
+          label: `m${String(row)}`,
+          parent: id,
+        })),
+      ];
+    }).flat();
+    const cards: GraphDocument = {
+      ...DOCUMENT,
+      view: 'classAnatomy',
+      nodes,
+      edges: [],
+      focus: 'py:m.C0',
+    };
+    const { controller, snapshots, pending } = setup();
+    controller.show(graphMessage(cards), 0);
+    pending[0]?.resolve({ status: 'failed', reason: 'tooLarge', message: 'RangeError' });
+    await settle();
+    expect(snapshots.at(-1)).toEqual({
+      status: 'failed',
+      document: cards,
+      reason: 'tooLarge',
+      lowerMaxNodes: true,
+    });
+  });
+
+  it('suggests no lower maxNodes when it would not make the graph smaller', async () => {
+    // A control flow of a few hundred nodes has no groups, and the engine keeps it whole even at
+    // the lowest maxNodes: a lower setting changes nothing.
+    const nodes = Array.from({ length: 304 }, (_, index) => ({
+      id: `py:m.f@body/${String(index)}`,
+      kind: 'block' as const,
+      label: `y = ${String(index)}`,
+    }));
+    const edges = nodes.slice(1).map((node, index) => ({
+      id: `e:flow:${nodes[index]?.id ?? ''}->${node.id}`,
+      kind: 'flow' as const,
+      source: nodes[index]?.id ?? '',
+      target: node.id,
+      confidence: 'certain' as const,
+    }));
+    const flow: GraphDocument = { ...DOCUMENT, view: 'controlFlow', nodes, edges };
+    delete (flow as { focus?: string }).focus;
+    const { controller, snapshots, pending } = setup();
+    controller.show(graphMessage(flow), 0);
+    pending[0]?.resolve({ status: 'failed', reason: 'timeout', message: 'timeout' });
+    await settle();
+    expect(snapshots.at(-1)).toEqual({ status: 'failed', document: flow, reason: 'tooLarge' });
+  });
+
+  it("uses the factors of the engine's cap", async () => {
+    // engine/hearback_engine/graph.py: node_cap() is _CAP_FACTOR × maxNodes, the edge budget
+    // EDGE_FACTOR × the node cap. webview/ is compiled without Node types: an untyped import.
+    const specifier = 'node:fs/promises';
+    const fs = (await import(/* @vite-ignore */ specifier)) as {
+      readFile(path: URL, encoding: 'utf8'): Promise<string>;
+    };
+    const base = import.meta.url;
+    const source = await fs.readFile(
+      new URL('../../engine/hearback_engine/graph.py', base),
+      'utf8',
+    );
+    const constant = (name: string) =>
+      Number(new RegExp(`^${name}: Final = (\\d+)$`, 'm').exec(source)?.[1]);
+    expect(constant('_CAP_FACTOR')).toBe(ENGINE_NODE_FACTOR);
+    expect(constant('EDGE_FACTOR')).toBe(ENGINE_EDGE_FACTOR);
   });
 
   it('leaves the report of a failed worker to the worker client', async () => {

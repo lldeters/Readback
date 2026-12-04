@@ -159,15 +159,49 @@ describe('App', () => {
         });
       }
     });
+    // Two functions: a lower hearback.graph.maxNodes would not make the graph smaller.
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toBe(
-        'Dieser Graph ist zu groß für die Layoutberechnung.' +
-          'Lower the setting hearback.graph.maxNodes to show a smaller part of it.',
+        'Dieser Graph ist zu groß für die Layoutberechnung.',
       );
     });
     expect(host.ofType('error')).toEqual([
       { type: 'error', message: 'The layout failed: RangeError: Maximum call stack size exceeded' },
     ]);
+  });
+
+  it('suggests a lower maxNodes for a graph too large for ELK when that makes it smaller', async () => {
+    const { starter } = renderApp({ starter: fakeWorkerStarter({ autoAnswer: false }) });
+    // More nodes than the engine keeps at the lowest hearback.graph.maxNodes (500).
+    const nodes = Array.from({ length: 501 }, (_, index) => ({
+      id: `py:m.f${String(index)}`,
+      kind: 'function' as const,
+      label: `f${String(index)}`,
+    }));
+    act(() => {
+      postFromHost(graphMessage({ ...DOCUMENT, nodes, edges: [], focus: 'py:m.f0' }));
+    });
+    await waitFor(() => {
+      expect(starter.workers[0]?.last('layout')).toBeDefined();
+    });
+    const worker = starter.workers[0];
+    const request = worker?.last('layout');
+    act(() => {
+      if (worker && request) {
+        worker.answer(request, {
+          type: 'failed',
+          id: request.id,
+          message: 'RangeError: Maximum call stack size exceeded',
+          reason: 'tooLarge',
+        });
+      }
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe(
+        'This graph is too large to lay out.' +
+          'Lower the setting hearback.graph.maxNodes to show a smaller part of it.',
+      );
+    });
   });
 
   it('shows the empty state over an accessible canvas', () => {
