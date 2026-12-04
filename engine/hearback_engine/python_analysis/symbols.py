@@ -100,6 +100,13 @@ _ACCESSORS: Final[dict[str, AccessorKind]] = {"getter": "get", "setter": "set", 
 
 # The longest expression an unresolved id spells out; longer ones end in a hash of the whole.
 MAX_ID_EXPRESSION: Final = 200
+# At most this many code points of an expression's or a statement's source are read for its text:
+# every level of a chain such as a()()()... is an expression of its own, and reading or unparsing
+# each of them in full would cost the square of the chain's length.
+LABEL_WINDOW: Final = 4096
+# A chain of names and attributes with more parts is no dotted name (dotted()): resolving one
+# chain resolves every prefix of it, which would cost the square of its length.
+MAX_DOTTED_PARTS: Final = 64
 # Lines above a decorator expression searched for its '@'; only a parenthesized decorator that
 # starts on a later line than its '@' needs any.
 _DECORATOR_LOOKBACK: Final = 20
@@ -155,7 +162,23 @@ def flow_id(function: str, path: str) -> str:
 def expression_text(expression: ast.expr, lines: LineIndex | None = None) -> str:
     """An expression's text without its formatting, for ids: ast.unparse() of it, which ignores
     blanks, line breaks, parentheses and the quote style. If unparsing fails (an expression nested
-    too deeply), the source text with its whitespace collapsed."""
+    too deeply), the source text with its whitespace collapsed.
+
+    With ``lines``, an expression whose source is longer than MAX_ID_EXPRESSION code points is not
+    unparsed but spelled from its source with the whitespace collapsed: every level of a chain such
+    as ``a()()()...`` is an expression of its own, and unparsing each of them would cost the square
+    of the chain's length. Above twice that length, only the start of the source is spelled out,
+    followed by ``...`` and a hash of its length and of both ends.
+    """
+    if lines is not None:
+        start, end = source_offsets(lines, expression)
+        if end - start > MAX_ID_EXPRESSION:
+            window = 2 * MAX_ID_EXPRESSION
+            if end - start <= window:
+                return " ".join(lines.text[start:end].split())
+            head, tail = lines.text[start : start + window], lines.text[end - window : end]
+            sample = f"{end - start}\0{head}\0{tail}".encode("utf-8", "surrogatepass")
+            return f"{' '.join(head.split())}...{hashlib.sha256(sample).hexdigest()[:12]}"
     try:
         return ast.unparse(expression)
     except (RecursionError, ValueError):
@@ -166,17 +189,25 @@ def expression_text(expression: ast.expr, lines: LineIndex | None = None) -> str
 
 def source_segment(lines: LineIndex, node: ast.expr | ast.stmt) -> str:
     """The source text of an ast node, as written."""
-    start = lines.offset(node.lineno, lines.codepoint_column(node.lineno, node.col_offset))
-    end_lineno = node.lineno if node.end_lineno is None else node.end_lineno
-    end_column = node.col_offset if node.end_col_offset is None else node.end_col_offset
-    end = lines.offset(end_lineno, lines.codepoint_column(end_lineno, end_column))
+    start, end = source_offsets(lines, node)
     return lines.text[start:end]
 
 
+def source_offsets(lines: LineIndex, node: ast.expr | ast.stmt) -> tuple[int, int]:
+    """Where the source text of an ast node starts and ends in ``lines.text``."""
+    start = lines.offset(node.lineno, lines.codepoint_column(node.lineno, node.col_offset))
+    end_lineno = node.lineno if node.end_lineno is None else node.end_lineno
+    end_column = node.col_offset if node.end_col_offset is None else node.end_col_offset
+    return start, lines.offset(end_lineno, lines.codepoint_column(end_lineno, end_column))
+
+
 def dotted(expression: ast.expr) -> str | None:
-    """``a.b.c`` for a chain of names and attributes; None for any other expression."""
+    """``a.b.c`` for a chain of names and attributes; None for any other expression and for a
+    chain of more than MAX_DOTTED_PARTS parts."""
     parts: list[str] = []
     while isinstance(expression, ast.Attribute):
+        if len(parts) == MAX_DOTTED_PARTS - 1:
+            return None
         parts.append(expression.attr)
         expression = expression.value
     if not isinstance(expression, ast.Name):

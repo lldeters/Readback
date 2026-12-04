@@ -8,6 +8,7 @@ anatomy_bases.py hold the other cases. Lines are zero-based, as in the facts.
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any, Final
 
@@ -94,6 +95,16 @@ def test_the_anatomy_cases_snapshot(snapshot: support.Snapshot) -> None:
 
 
 # --- The fixture's facts ------------------------------------------------------------------------
+
+
+def test_a_long_attribute_chain_takes_linear_work() -> None:
+    """Resolving every prefix of ``a.b.b...`` took 12 s for 4,000 parts, without a checkpoint;
+    chains of more than MAX_DOTTED_PARTS parts are no dotted names."""
+    text = "class A:\n    def m(self, a):\n        self.x = a" + ".b" * 8_000 + "\n"
+    started = time.perf_counter()
+    document = anatomy({"file": "/w/chain.py", "text": text}, workspace={"root": "/w", "files": []})
+    assert time.perf_counter() - started < 10  # a minute before; a quarter second on a laptop
+    assert edge(document, "writes", "py:chain.A.m", "py:chain.A.x")
 
 
 def test_p1_134_inherits(client: GraphDocument) -> None:

@@ -499,6 +499,20 @@ Integration of milestone 3, to be reported to the owner for confirmation:
   1 MiB limit can have. Such a file then has a tree on 3.10 and 3.11, while 3.12 and later report
   the depth as `syntax-error`; where the platform cannot start such a thread, the engine parses on
   the calling thread as before.
+- Every level of a chain such as `a()()()...` is an expression of its own, so texts copied in full
+  made a 60 KB file a result of 655 MiB. Text that an analysis copies from the source (labels,
+  signatures, annotations, defaults, bases, decorators, side-effect details, and the label,
+  `expression` and args of a placeholder) is at most 120 code points and ends in `…` when cut, as
+  control-flow labels already were; only the first 4,096 code points of the source are read for
+  it. A placeholder's English `reason` is at most 400 code points.
+- The formatting-independent expression in unresolved ids (confirmed above) applies to expressions
+  whose source is at most 200 code points, the length the id spells out: a longer one is spelled
+  from its source with the whitespace collapsed, and one above 400 code points by its start, `...`
+  and a hash of its length and both ends. Unparsing every level of a chain cost the square of its
+  length; such an id now changes with the quote style or the parentheses of a long expression.
+- A chain of names and attributes with more than 64 parts is no dotted name: it resolves like any
+  other expression whose value is unknown. Resolving such a chain resolved every prefix of it,
+  which cost the square of its length (12 s for 4,000 parts in one function).
 
 ## Consequences
 

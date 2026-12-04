@@ -24,15 +24,16 @@ write that attribute. The engine never runs any of the code it looks at.
 from __future__ import annotations
 
 import ast
-import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final, Literal
 
+from hearback_engine.graph import shorten
 from hearback_engine.python_analysis.modules import Target, Unresolved
 from hearback_engine.python_analysis.symbols import (
     COMPREHENSION_TYPES,
     FUNCTION_TYPES,
+    LABEL_WINDOW,
     STATICMETHOD,
     FunctionNode,
     InnerScope,
@@ -41,7 +42,7 @@ from hearback_engine.python_analysis.symbols import (
     expression_text,
     receiver,
     scope_code,
-    source_segment,
+    source_offsets,
 )
 
 if TYPE_CHECKING:
@@ -130,7 +131,6 @@ OTHER_TYPE: Final = "object"
 _SUPER_ARGUMENTS: Final = 2
 # Builtins that look attributes of their first argument up by name.
 _LOOKUPS: Final = frozenset({"getattr", "setattr", "delattr", "hasattr"})
-_LINE_BREAK: Final = re.compile(r"[ \t\f]*(?:\r\n|\r|\n)[ \t\f]*")
 
 
 # --- Facts of one function ----------------------------------------------------------------------
@@ -678,9 +678,16 @@ def assignment_range_node(assignment: Assignment) -> ast.stmt | ast.expr:
 
 
 def written(lines: LineIndex, node: ast.expr | ast.stmt) -> str:
-    """An expression as written; one that spans lines comes without its formatting (ast.unparse),
-    so that a label or a signature stays on one line."""
-    text = source_segment(lines, node)
-    if not _LINE_BREAK.search(text):
-        return text
-    return expression_text(node, lines) if isinstance(node, ast.expr) else " ".join(text.split())
+    """An expression as written, for labels, signatures and reasons: at most MAX_LABEL code points
+    (graph.shorten()), of which only the first LABEL_WINDOW of the source are read. One that spans
+    lines comes without its formatting (expression_text()), so that the text stays on one line;
+    one that is longer than LABEL_WINDOW with its whitespace collapsed."""
+    start, end = source_offsets(lines, node)
+    cut = end - start > LABEL_WINDOW
+    text = lines.text[start : start + LABEL_WINDOW] if cut else lines.text[start:end]
+    if "\n" in text or "\r" in text:
+        if isinstance(node, ast.expr) and not cut:
+            text = expression_text(node, lines)
+        else:
+            text = " ".join(text.split())
+    return shorten(text, cut=cut)

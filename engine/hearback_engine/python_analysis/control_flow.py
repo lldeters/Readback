@@ -117,6 +117,7 @@ from hearback_engine.python_analysis.modules import Module, SourceRoots
 from hearback_engine.python_analysis.symbols import (
     DEFINITION_TYPES,
     FUNCTION_TYPES,
+    LABEL_WINDOW,
     TRY_TYPES,
     FunctionNode,
     ScopeNames,
@@ -139,11 +140,9 @@ if TYPE_CHECKING:
 # from every node that may raise to every handler that may catch, and a long try body with many
 # handlers would otherwise make a graph of millions of edges below the node cap.
 EDGE_FACTOR: Final = 4
-# The longest label, in code points; longer ones end in an ellipsis. Only the first
-# LABEL_WINDOW code points of a statement are read for its label.
-MAX_LABEL: Final = 120
-LABEL_WINDOW: Final = 4096
-ELLIPSIS: Final = "…"
+# The longest label is graph.MAX_LABEL code points; longer ones end in an ellipsis. Only the
+# first symbols.LABEL_WINDOW code points of a statement are read for its label.
+MAX_LABEL: Final = graph.MAX_LABEL
 # A cancelled request stops after at most this many new nodes.
 CHECKPOINT_NODES: Final = 256
 
@@ -1159,9 +1158,7 @@ class _Builder:
         if any(character in text for character in "\r\n#"):
             text = one_line(text)
         text = text.strip()
-        if cut or len(text) > MAX_LABEL:
-            text = text[: MAX_LABEL - 1].rstrip() + ELLIPSIS
-        return text
+        return graph.shorten(text, cut=cut)
 
 
 # --- Helpers ----------------------------------------------------------------------------------------

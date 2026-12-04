@@ -8,8 +8,10 @@ shop/orders.py holds the calls without a target. Lines are zero-based.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
+import time
 from pathlib import Path
 from typing import Any, Final
 
@@ -17,7 +19,7 @@ import pytest
 import support
 
 from hearback_engine.analysis import Job, Session
-from hearback_engine.graph import Edge, GraphDocument, Node
+from hearback_engine.graph import MAX_LABEL, MAX_REASON, Edge, GraphDocument, Node
 from hearback_engine.python_analysis import call_graph, class_anatomy
 from hearback_engine.rpc import CancelToken, RequestCancelledError, RequestContext
 from hearback_engine.workspace import MAX_FILE_BYTES
@@ -226,6 +228,26 @@ def text_graph(text: str, symbol: str, **params: Any) -> GraphDocument:
         source={"file": "/w/m.py", "text": text},
         **params,
     )
+
+
+def test_a_long_call_chain_keeps_its_texts_short() -> None:
+    """Every level of ``a()()()...`` is a placeholder of its own; uncut texts made a 60 KB file a
+    result of 655 MiB, and unparsing every level took a minute."""
+    text = "def m(a):\n    return a" + "()" * 30_000 + "\n"
+    started = time.perf_counter()
+    document = text_graph(text, "py:m.m")
+    elapsed = time.perf_counter() - started
+    placeholders = [item for item in document["nodes"] if item["kind"] == "unresolved"]
+    assert len(placeholders) > 1_000
+    assert all(len(item["label"]) <= MAX_LABEL for item in placeholders)
+    assert all(len(item.get("reason", "")) <= MAX_REASON for item in placeholders)
+    assert all(
+        len(value) <= MAX_LABEL
+        for item in placeholders
+        for value in props(document, item["id"]).get("args", {}).values()
+    )
+    assert len(json.dumps(document)) < 8 * 1024 * 1024
+    assert elapsed < 20  # a minute before; about one second on a laptop
 
 
 def test_a_recursive_function_calls_itself_once() -> None:

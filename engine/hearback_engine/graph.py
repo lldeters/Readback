@@ -18,7 +18,7 @@ UnresolvedArgsByCode), because the localized texts of host and webview interpola
 """
 
 from collections.abc import Sequence
-from typing import Final, Literal, TypedDict
+from typing import Final, Literal, TypedDict, cast
 
 from . import ENGINE_VERSION
 
@@ -27,6 +27,13 @@ from . import ENGINE_VERSION
 DEFAULT_MAX_NODES: Final = 300
 MAX_RESULT_NODES: Final = 10_000
 _CAP_FACTOR: Final = 10
+# Text that an analysis copies from the source into a label, a reason's args or a detail is at most
+# MAX_LABEL code points and ends in ELLIPSIS when cut (shorten()); a reason, which names up to two
+# args, at most MAX_REASON. Every level of a chain such as a()()()... is an expression of its own,
+# so uncut texts would make a result grow with the square of the chain's length.
+MAX_LABEL: Final = 120
+MAX_REASON: Final = 400
+ELLIPSIS: Final = "…"
 
 # --- Enumerations -----------------------------------------------------------------------------
 
@@ -896,23 +903,41 @@ def text_range(file: str, start: Position, end: Position, *, revision: str | Non
     return result
 
 
+def shorten(text: str, limit: int = MAX_LABEL, *, cut: bool = False) -> str:
+    """``text`` with at most ``limit`` code points, ending in ELLIPSIS when it is longer; ``cut``
+    says that ``text`` is already only the start of a longer text."""
+    if cut or len(text) > limit:
+        return text[: limit - 1].rstrip() + ELLIPSIS
+    return text
+
+
 def unresolved_node(
     node_id: str, label: str, reason: str, props: UnresolvedProps, *, parent: str | None = None
 ) -> Node:
     """A placeholder for a target the analysis cannot resolve (spec 5.3: never drop the edge).
 
     ``reason`` is the English fallback text; the UI localizes ``props["reasonCode"]`` with
-    ``props["args"]``.
+    ``props["args"]``. The label, the expression and the args are cut at MAX_LABEL code points
+    and the reason at MAX_REASON (shorten()).
     """
     if not reason:
         msg = "unresolved nodes must explain why (schema: reason is required)"
         raise ValueError(msg)
+    short: UnresolvedProps = {"reasonCode": props["reasonCode"]}
+    if "args" in props:
+        args = {
+            key: shorten(value) if isinstance(value, str) else value
+            for key, value in props["args"].items()
+        }
+        short["args"] = cast("UnresolvedArgs", args)
+    if "expression" in props:
+        short["expression"] = shorten(props["expression"])
     node: Node = {
         "id": node_id,
         "kind": "unresolved",
-        "label": label,
-        "reason": reason,
-        "props": props,
+        "label": shorten(label),
+        "reason": shorten(reason, MAX_REASON),
+        "props": short,
     }
     if parent is not None:
         node["parent"] = parent

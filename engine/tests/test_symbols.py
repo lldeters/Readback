@@ -574,6 +574,36 @@ def test_expression_text_falls_back_to_the_source(monkeypatch: pytest.MonkeyPatc
     assert symbols.expression_text(node) == "Call"
 
 
+def test_long_expressions_are_spelled_from_their_source() -> None:
+    """Above MAX_ID_EXPRESSION code points, expression_text() collapses the source's whitespace
+    instead of unparsing; above twice that, it spells the start and a hash, so every level of a
+    long chain stays cheap and keeps a text of its own."""
+    text = "x = f(\n    " + "a +  " * 60 + "b)\n"
+    lines = source.parse(FILE, text).lines
+    statement = ast.parse(text).body[0]
+    assert isinstance(statement, ast.Assign)
+    assert symbols.expression_text(statement.value, lines) == "f( " + "a + " * 60 + "b)"
+    text = "x = a" + "()" * 2000 + "\n"
+    lines = source.parse(FILE, text).lines
+    statement = ast.parse(text).body[0]
+    assert isinstance(statement, ast.Assign)
+    levels: list[ast.expr] = []
+    node: ast.expr = statement.value
+    while isinstance(node, ast.Call):
+        levels.append(node)
+        node = node.func
+    texts = [symbols.expression_text(level, lines) for level in levels[:300]]
+    assert len(set(texts)) == len(texts)
+    assert all(len(text) <= 2 * symbols.MAX_ID_EXPRESSION + 15 for text in texts)
+    assert texts[0].startswith("a()()") and texts[0][-15:-12] == "..."
+
+
+def test_long_chains_are_no_dotted_names() -> None:
+    longest = "a" + ".b" * (symbols.MAX_DOTTED_PARTS - 1)
+    assert symbols.dotted(expression(longest)) == longest
+    assert symbols.dotted(expression(longest + ".c")) is None
+
+
 def test_edge_flow_and_dotted_ids() -> None:
     assert symbols.edge_id("calls", "py:m.f", "py:m.g") == "e:calls:py:m.f->py:m.g"
     assert symbols.flow_id("py:m.f", "body/0") == "py:m.f@body/0"
