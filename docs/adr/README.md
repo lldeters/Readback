@@ -4,7 +4,10 @@ Each record states one decision: its context, the decision itself, the consequen
 alternatives that were considered. A record is not edited once it is accepted; a later record
 supersedes or amends it instead and both are marked accordingly. Editorial updates that leave the
 decision unchanged, such as the new names after the rename in [ADR 010](010-product-name.md), are
-the only exception. [`docs/architecture.md`](../architecture.md) describes the resulting design.
+one exception. The other is a refinement found while implementing an accepted record: it goes into
+a marked block of that record ("to be reported to the owner for confirmation", later "confirmed by
+the owner on <date>"), and the record's decision text changes only together with such a block.
+[`docs/architecture.md`](../architecture.md) describes the resulting design.
 
 | ADR                                              | Decision                                                    | Status                                                                |
 | ------------------------------------------------ | ----------------------------------------------------------- | --------------------------------------------------------------------- |
