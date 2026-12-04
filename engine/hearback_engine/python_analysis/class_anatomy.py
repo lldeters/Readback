@@ -44,7 +44,14 @@ from hearback_engine.python_analysis.facts import (
     Site,
     SiteKind,
 )
-from hearback_engine.python_analysis.modules import Mro, Resolver, Target, mangled
+from hearback_engine.python_analysis.modules import (
+    ClassRef,
+    Mro,
+    Resolver,
+    Target,
+    mangled,
+    relative_path,
+)
 from hearback_engine.python_analysis.side_effects import (
     Effects,
     FunctionEffects,
@@ -121,9 +128,12 @@ def analyze(params: ClassAnatomyParams, job: Job) -> GraphDocument:
         document["meta"] = job.meta()
         return document
     options = params.get("options", {})
-    anatomy = _Anatomy(resolver, module, job, rule_set(options.get("sideEffectRules")))
+    tag = (
+        None if resolver.modules.reachable(module.file) else relative_path(module.file, files.root)
+    )
+    anatomy = _Anatomy(resolver, module, job, rule_set(options.get("sideEffectRules")), tag)
     document = anatomy.build()
-    _focus(document, module, params)
+    _focus(document, module, params, tag)
     document["meta"] = job.meta()
     cap = graph.node_cap(options.get("maxNodes"))
     removed = graph.truncate(document, cap, keep=anatomy.group_of(document.get("focus")))
@@ -186,9 +196,14 @@ class _EdgeDraft:
 
 
 class _Anatomy:
-    def __init__(self, resolver: Resolver, module: Module, job: Job, rules: RuleSet) -> None:
+    def __init__(
+        self, resolver: Resolver, module: Module, job: Job, rules: RuleSet, tag: str | None
+    ) -> None:
         self.resolver = resolver
         self.module = module
+        # The suffix of the ids of the file's own symbols when imports cannot reach it, as in the
+        # call graph: shop.py next to shop/__init__.py may define classes of the package's ids.
+        self.tag = tag
         self.job = job
         self.rules = rules
         self.effects = Effects(resolver, rules, job)
@@ -266,10 +281,35 @@ class _Anatomy:
     def _source_diagnostics(self) -> list[Diagnostic]:
         found = self.module.source.diagnostics()
         for diagnostic in self.module.symbols.diagnostics():
-            if diagnostic.get("nodeId") not in self.nodes:
+            node_id = diagnostic.get("nodeId")
+            if node_id is not None:
+                node_id = self._id(self.module, node_id)
+            if node_id in self.nodes:
+                diagnostic["nodeId"] = node_id
+            else:
                 diagnostic.pop("nodeId", None)
             found.append(diagnostic)
         return found
+
+    # -- ids --------------------------------------------------------------------------------
+
+    def _id(self, module: Module | None, plain: str) -> str:
+        """The node id of ``plain``, the id of a symbol of ``module``: with ``~<path>`` when
+        ``module`` is the file and imports cannot reach it (ADR 013)."""
+        if self.tag is None or module is not self.module:
+            return plain
+        return f"{plain}~{self.tag}"
+
+    def _ref_id(self, ref: ClassRef, owners: dict[str, Module | None]) -> str:
+        """The node id of a class in an MRO; an unresolved base takes the id of the class whose
+        base it is (``owners`` maps the plain ids of the MRO's workspace classes to modules)."""
+        if ref.symbol is not None:
+            return self._id(ref.module, ref.id)
+        if ref.reason is not None and self.tag is not None:
+            owner = ref.id.removeprefix("unresolved:").partition("/")[0]
+            if owner in owners and owners[owner] is self.module:
+                return unresolved_id(self._id(self.module, owner), ref.name)
+        return ref.id
 
     # -- classes ----------------------------------------------------------------------------
 
@@ -289,13 +329,14 @@ class _Anatomy:
         props: ClassProps = {
             "bases": [facts.written(lines, base) for base in bases],
             "decorators": [facts.written(lines, decorator) for decorator in decorators],
-            "mro": [ref.id for ref in mro.classes],
+            "mro": self._mro_ids(mro),
         }
         if mro.error is not None:
             props["mroError"] = mro.error
         if context:
             props["context"] = True
-        node: Node = {"id": cls.id, "kind": "class", "label": cls.name, "range": cls.range}
+        node_id = self._id(module, cls.id)
+        node: Node = {"id": node_id, "kind": "class", "label": cls.name, "range": cls.range}
         if cls.selection_range is not None:
             node["selectionRange"] = cls.selection_range
         parent = cls.parent
@@ -303,14 +344,21 @@ class _Anatomy:
             not context
             and parent is not None
             and parent.kind == "class"
-            and parent.id in self.nodes
+            and self._id(module, parent.id) in self.nodes
         ):
-            node["parent"] = parent.id
+            node["parent"] = self._id(module, parent.id)
         node["props"] = props
         info = _Class(cls, module, mro, context, node, props)
-        self.classes[cls.id] = info
+        self.classes[node_id] = info
         self._add(info, node)
         return info
+
+    def _mro_ids(self, mro: Mro) -> list[str]:
+        owners: dict[str, Module | None] = {}
+        for ref in mro.classes:
+            if ref.symbol is not None and (ref.id not in owners or ref.module is self.module):
+                owners[ref.id] = ref.module
+        return [self._ref_id(ref, owners) for ref in mro.classes]
 
     def _file_class(self, cls: Symbol) -> None:
         module = self.module
@@ -329,7 +377,7 @@ class _Anatomy:
         """The node of a method or property, the nodes of the functions nested in it, and the
         facts of all their code."""
         module = self.module
-        node, props = self._member_node(module, symbol, info.symbol.id)
+        node, props = self._member_node(module, symbol, info.node["id"])
         self._add(info, node)
         member = _Member(symbol, props=props)
         for function in self._code_of(symbol):
@@ -339,7 +387,9 @@ class _Anatomy:
             if props is not None:
                 _add_facts(props, found)
         for nested, parent, receiver in self._nested_functions(symbol):
-            nested_node, nested_props = self._function_node(module, nested, parent.id)
+            nested_node, nested_props = self._function_node(
+                module, nested, self._id(module, parent.id)
+            )
             self._add(info, nested_node)
             found = facts.function_facts(context, nested, _function(nested), receiver, method=False)
             member.functions.append(found)
@@ -347,7 +397,7 @@ class _Anatomy:
         return member
 
     def _context_class(self, module: Module, cls: Symbol) -> None:
-        if cls.id not in self.classes:
+        if self._id(module, cls.id) not in self.classes:
             self._class_node(module, cls, self.resolver.mro(module, cls), context=True)
 
     def _attribute_names(self, module: Module, cls: Symbol) -> list[str]:
@@ -403,7 +453,7 @@ class _Anatomy:
         self, module: Module, member: Symbol, parent: str
     ) -> tuple[Node, FunctionProps | None]:
         """The node of a method or property; for a method also its props."""
-        node = _symbol_node(member, parent)
+        node = _symbol_node(member, self._id(module, member.id), parent)
         if member.kind == "property":
             accessors: PropertyProps = {"accessors": self._accessors(module, member)}
             node["props"] = accessors
@@ -415,7 +465,7 @@ class _Anatomy:
     def _function_node(
         self, module: Module, function: Symbol, parent: str
     ) -> tuple[Node, FunctionProps]:
-        node = _symbol_node(function, parent)
+        node = _symbol_node(function, self._id(module, function.id), parent)
         props = self._function_props(module, function, method=False)
         node["props"] = props
         return node, props
@@ -461,10 +511,10 @@ class _Anatomy:
         first = places[0]
         props = self._attribute_props(module, cls, name, places)
         node: Node = {
-            "id": attribute_id(cls, name),
+            "id": self._id(module, attribute_id(cls, name)),
             "kind": "attribute",
             "label": name,
-            "parent": cls.id,
+            "parent": self._id(module, cls.id),
             "range": lines.range(module.file, first.target),
             "selectionRange": _name_range(module.file, lines, first.target),
             "props": props,
@@ -493,12 +543,12 @@ class _Anatomy:
             }
             function = place.function or place.member
             if function is not None:
-                assignment["method"] = function.id
+                assignment["method"] = self._id(module, function.id)
             assignments.append(assignment)
         props["assignments"] = assignments
         if scope == "instance":
             props["outsideInit"] = self._outside_init(module, cls, name, places)
-        props["owner"] = cls.id
+        props["owner"] = self._id(module, cls.id)
         return props
 
     # -- attribute-outside-init -------------------------------------------------------------
@@ -563,15 +613,18 @@ class _Anatomy:
     def _inherits(self, info: _Class) -> None:
         module, cls = info.module, info.symbol
         lines = module.source.lines
+        source = info.node["id"]
         for base in self.resolver.bases(module, cls):
             ref = base.ref
             evidence = lines.range(module.file, base.expression)
-            if ref.kind == "workspace" and ref.id in self.classes:
-                self._edge(_EdgeDraft("inherits", cls.id, ref.id, ref.confidence), evidence)
+            target = self._id(ref.module, ref.id)
+            if ref.kind == "workspace" and target in self.classes:
+                self._edge(_EdgeDraft("inherits", source, target, ref.confidence), evidence)
             elif ref.kind == "unresolved" and ref.reason is not None:
+                target = unresolved_id(source, ref.name)
                 label = facts.written(lines, base.expression)
-                self._placeholder(ref.id, label, ref.reason.text, ref.reason.props(label))
-                self._edge(_EdgeDraft("inherits", cls.id, ref.id, "unresolved"), evidence)
+                self._placeholder(target, label, ref.reason.text, ref.reason.props(label))
+                self._edge(_EdgeDraft("inherits", source, target, "unresolved"), evidence)
 
     def _overrides(self, info: _Class, member: _Member) -> None:
         symbol = member.symbol
@@ -582,7 +635,8 @@ class _Anatomy:
             return
         target = self._symbol_node(found)
         if target is not None:
-            edge = _EdgeDraft("overrides", symbol.id, target, found.confidence)
+            source = self._id(info.module, symbol.id)
+            edge = _EdgeDraft("overrides", source, target, found.confidence)
             self._edge(edge, symbol.selection_range)
 
     def _inherited(self, info: _Class, name: str) -> Target | None:
@@ -593,9 +647,11 @@ class _Anatomy:
     def _sites(self, info: _Class, function: FunctionFacts) -> None:
         module = info.module
         lines = module.source.lines
-        source = function.symbol.id
+        source = self._id(module, function.symbol.id)
         row = _row(function.symbol, info.symbol)
-        accesses = self._accesses.setdefault(info.symbol.id, [])
+        if row is not None:
+            row = self._id(module, row)
+        accesses = self._accesses.setdefault(info.node["id"], [])
         for site in function.sites:
             kind: SiteKind = site.kind
             node: ast.expr = site.node
@@ -651,23 +707,25 @@ class _Anatomy:
         symbol = target.symbol
         if symbol is None:
             return None
-        if symbol.id in self.nodes and self.nodes[symbol.id]["kind"] == symbol.kind:
-            return symbol.id
+        node_id = self._id(target.module, symbol.id)
+        if node_id in self.nodes and self.nodes[node_id]["kind"] == symbol.kind:
+            return node_id
         owner = symbol.parent
         if symbol.kind not in ("method", "property") or owner is None:
             return None
-        info = self.classes.get(owner.id)
+        info = self.classes.get(self._id(target.module, owner.id))
         if info is None or not info.context or info.symbol is not owner:
             return None
-        return self._add(info, self._member_node(info.module, symbol, owner.id)[0])
+        return self._add(info, self._member_node(info.module, symbol, info.node["id"])[0])
 
     def _attribute_target(self, target: Target) -> str | None:
         node_id, owner = target.id, target.symbol
         if node_id is None or owner is None:
             return None
+        node_id = self._id(target.module, node_id)
         if node_id in self.nodes:
             return node_id
-        info = self.classes.get(owner.id)
+        info = self.classes.get(self._id(target.module, owner.id))
         if info is None or not info.context or info.symbol is not owner:
             return None
         name = target.name.rpartition(".")[2]
@@ -686,18 +744,18 @@ class _Anatomy:
     # -- per class: matrix, parts and diagnostics -------------------------------------------
 
     def _finish(self, info: _Class) -> None:
-        cls = info.symbol
         props = info.props
         mro = info.order
         own = list(info.attributes.values())
+        bases = [self._id(ref.module, ref.id) for ref in mro.classes[1:] if ref.symbol is not None]
         inherited = {
             node_id
-            for owner in mro.workspace[1:]
-            if owner.id in self.classes
-            for node_id in self.classes[owner.id].attributes.values()
+            for owner in bases
+            if owner in self.classes
+            for node_id in self.classes[owner].attributes.values()
         }
-        rows = [member.symbol.id for member in info.members]
-        accesses = self._accesses.get(cls.id, [])
+        rows = [self._id(info.module, member.symbol.id) for member in info.members]
+        accesses = self._accesses.get(info.node["id"], [])
         matrix = state_matrix(rows, own, accesses, inherited=inherited)
         unused = {id(m.symbol): self._self_unused(info, m) for m in info.members}
         for member in info.members:
@@ -710,8 +768,9 @@ class _Anatomy:
     def _components(
         self, info: _Class, attributes: set[str], unused: dict[int, bool]
     ) -> list[list[str]]:
+        module = info.module
         counted = [
-            member.symbol.id
+            self._id(module, member.symbol.id)
             for member in info.members
             if member.symbol.name not in INITIALIZERS
             and (member.symbol.kind == "property" or facts.method_kind(member.symbol) == "instance")
@@ -719,7 +778,11 @@ class _Anatomy:
             and not member.dynamic_self_access
         ]
         # The member each method, accessor or nested function belongs to.
-        rows = {f.symbol.id: m.symbol.id for m in info.members for f in m.functions}
+        rows = {
+            self._id(module, f.symbol.id): self._id(module, m.symbol.id)
+            for m in info.members
+            for f in m.functions
+        }
         uses: dict[str, list[str]] = {}
         calls: dict[str, list[str]] = {}
         for draft in self.edges.values():
@@ -764,7 +827,7 @@ class _Anatomy:
                     ),
                     "args": {"className": cls.name},
                     "range": where,
-                    "nodeId": cls.id,
+                    "nodeId": info.node["id"],
                 }
             )
         lines = info.module.source.lines
@@ -799,7 +862,7 @@ class _Anatomy:
                     "message": f"{symbol.name} does not use {receiver}.",
                     "args": {"method": symbol.name},
                     "range": symbol.selection_range or symbol.range,
-                    "nodeId": symbol.id,
+                    "nodeId": self._id(info.module, symbol.id),
                 }
             )
 
@@ -807,11 +870,14 @@ class _Anatomy:
 # --- Focus and truncation -----------------------------------------------------------------------
 
 
-def _focus(document: GraphDocument, module: Module, params: ClassAnatomyParams) -> None:
+def _focus(
+    document: GraphDocument, module: Module, params: ClassAnatomyParams, tag: str | None
+) -> None:
     """Focus on the class or method that params.symbol names, else on the one at params.position,
     else on none (ClassAnatomyParams). A symbol inside a member, such as an attribute or a nested
     function, focuses its class or method; a symbol the file does not define gets
-    symbol-not-found, and the position decides."""
+    symbol-not-found, and the position decides. With ``tag``, the suffix of the file's ids, the
+    symbol may come with or without it."""
     parents = {node["id"]: node.get("parent") for node in document["nodes"]}
     kinds = {node["id"]: node["kind"] for node in document["nodes"]}
 
@@ -820,13 +886,18 @@ def _focus(document: GraphDocument, module: Module, params: ClassAnatomyParams) 
             node_id = parents.get(node_id)
         return node_id
 
+    def tagged(plain: str) -> str:
+        return plain if tag is None else f"{plain}~{tag}"
+
     symbol = params.get("symbol")
     if symbol is not None:
-        found = card(symbol)
+        plain = symbol if tag is None else symbol.removesuffix(f"~{tag}")
+        found = card(tagged(plain)) or card(symbol)
         if found is not None:
             document["focus"] = found
             return
-        if symbol not in parents and module.symbols.get(symbol) is None:
+        known = symbol in parents or tagged(plain) in parents
+        if not known and module.symbols.get(plain) is None:
             document["diagnostics"].append(
                 {
                     "severity": "warning",
@@ -840,7 +911,7 @@ def _focus(document: GraphDocument, module: Module, params: ClassAnatomyParams) 
         return
     inner = module.symbols.innermost(where["line"], where["character"], kinds=_FOCUS_KINDS)
     while inner is not None:
-        found = card(inner.id)
+        found = card(tagged(inner.id))
         if found is not None:
             document["focus"] = found
             return
@@ -887,8 +958,8 @@ def _edge(draft: _EdgeDraft) -> Edge:
     return edge
 
 
-def _symbol_node(symbol: Symbol, parent: str) -> Node:
-    node: Node = {"id": symbol.id, "kind": symbol.kind, "label": symbol.name, "parent": parent}
+def _symbol_node(symbol: Symbol, node_id: str, parent: str) -> Node:
+    node: Node = {"id": node_id, "kind": symbol.kind, "label": symbol.name, "parent": parent}
     node["range"] = symbol.range
     if symbol.selection_range is not None:
         node["selectionRange"] = symbol.selection_range

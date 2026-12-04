@@ -1067,8 +1067,9 @@ def test_a_deleted_file(graph_schema: dict[str, Any]) -> None:
     params = params_for(CASES, symbol="py:cfg_cases.classify")
     params["source"]["text"] = None
     document = analyze(params, graph_schema)
+    # No function, as in the other views: a deleted file is no wrong cursor position.
     assert document["nodes"] == []
-    assert [diagnostic["code"] for diagnostic in document["diagnostics"]] == ["symbol-not-found"]
+    assert document["diagnostics"] == []
 
 
 def test_the_host_text_wins_over_the_file(graph_schema: dict[str, Any]) -> None:

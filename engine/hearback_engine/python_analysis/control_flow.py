@@ -113,7 +113,7 @@ from hearback_engine.graph import (
     Range,
     text_range,
 )
-from hearback_engine.python_analysis.modules import Module, SourceRoots
+from hearback_engine.python_analysis.modules import Module, SourceRoots, strip_suffix
 from hearback_engine.python_analysis.symbols import (
     DEFINITION_TYPES,
     FUNCTION_TYPES,
@@ -204,18 +204,19 @@ def analyze(params: ControlFlowParams, job: Job) -> GraphDocument:
     root = params["workspace"]["root"] if "workspace" in params else None
     symbol_id = params.get("symbol")
     position = params.get("position")
+    if symbol_id is not None:  # the call graph's id of a file that imports cannot reach
+        symbol_id = strip_suffix(symbol_id, path, root)
     document = graph.empty_document("controlFlow")
     parsed = job.workspace(source=source, root=root).load(path)
-    if parsed is not None and parsed.tree is None:
+    if parsed is None:  # deleted in the working tree: no function, as in the other views
+        pass
+    elif parsed.tree is None:
         document["diagnostics"] = parsed.diagnostics()
     else:
-        found = None
-        module = None
-        if parsed is not None:
-            module = Module(SourceRoots(root).module_name(path), parsed, root=root)
-            found = find_function(module.symbols, symbol_id, position)
-        if module is None or found is None:
-            document["diagnostics"].append(_not_found(path, symbol_id, position))
+        module = Module(SourceRoots(root).module_name(path), parsed, root=root)
+        found = find_function(module.symbols, symbol_id, position)
+        if found is None:
+            document["diagnostics"].append(_not_found(path, params.get("symbol"), position))
         else:
             options = params.get("options", {})
             cap = graph.node_cap(options.get("maxNodes"))

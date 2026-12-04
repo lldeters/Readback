@@ -20,7 +20,7 @@ import support
 
 from hearback_engine.analysis import Job, Session
 from hearback_engine.graph import MAX_LABEL, MAX_REASON, Edge, GraphDocument, Node
-from hearback_engine.python_analysis import call_graph, class_anatomy
+from hearback_engine.python_analysis import call_graph, class_anatomy, control_flow, modules
 from hearback_engine.rpc import CancelToken, RequestCancelledError, RequestContext
 from hearback_engine.workspace import MAX_FILE_BYTES
 
@@ -782,6 +782,83 @@ def test_files_that_share_a_module_name_keep_their_own_names(tmp_path: Path) -> 
     assert lines(edge(module, "calls", "py:shop.run~shop.py", "py:shop.helper~shop.py")) == [5]
 
 
+def test_every_view_uses_or_accepts_the_suffix(tmp_path: Path) -> None:
+    """shop.py next to shop/ subclasses the package's Cart: the class anatomy keeps both classes
+    apart with the call graph's ids, and every view accepts the call graph's id as symbol."""
+    (tmp_path / "shop").mkdir()
+    (tmp_path / "shop" / "__init__.py").write_text(
+        "class Cart:\n    def __init__(self):\n        self.items = []\n\n"
+        "    def total(self):\n        return len(self.items)\n"
+    )
+    (tmp_path / "shop.py").write_text(
+        "from shop import Cart as RealCart\n\n\nclass Cart(RealCart):\n"
+        "    def total(self):\n        self.items = []\n        return super().total() + helper()\n"
+        "\n\ndef helper():\n    return 1\n"
+    )
+    workspace: Any = {"root": str(tmp_path), "files": files_of(tmp_path)}
+    source: Any = {"file": str(tmp_path / "shop.py")}
+    anatomy = class_anatomy.analyze(
+        {"source": source, "workspace": workspace, "symbol": "py:shop.Cart~shop.py"},
+        support.analysis_job("python/classAnatomy"),
+    )
+    node_ids = [item["id"] for item in anatomy["nodes"]]
+    assert len(node_ids) == len(set(node_ids))
+    assert anatomy["focus"] == "py:shop.Cart~shop.py"
+    assert {"py:shop.Cart~shop.py", "py:shop.Cart", "py:shop.Cart.items~shop.py"} <= set(node_ids)
+    assert props(anatomy, "py:shop.Cart~shop.py")["mro"] == [
+        "py:shop.Cart~shop.py",
+        "py:shop.Cart",
+        "py:builtins.object",
+    ]
+    assert props(anatomy, "py:shop.Cart")["context"] is True
+    assert edge(anatomy, "inherits", "py:shop.Cart~shop.py", "py:shop.Cart")
+    assert edge(anatomy, "overrides", "py:shop.Cart.total~shop.py", "py:shop.Cart.total")
+    assert edge(anatomy, "calls", "py:shop.Cart.total~shop.py", "py:shop.Cart.total")
+    assert all(item["source"] != item["target"] for item in anatomy["edges"])
+    # The same ids in the call graph, and the call graph's ids as symbols of the other views.
+    calls = graph(tmp_path, "shop.py", symbol="py:shop.Cart.total~shop.py")
+    assert calls["focus"] == "py:shop.Cart.total~shop.py"
+    assert {"py:shop.Cart.total~shop.py", "py:shop.helper~shop.py"} <= ids(calls)
+    focused = class_anatomy.analyze(
+        {"source": source, "workspace": workspace, "symbol": "py:shop.Cart.total~shop.py"},
+        support.analysis_job("python/classAnatomy"),
+    )
+    assert focused["focus"] == "py:shop.Cart.total~shop.py"
+    plain = class_anatomy.analyze(
+        {"source": source, "workspace": workspace, "symbol": "py:shop.Cart.total"},
+        support.analysis_job("python/classAnatomy"),
+    )
+    assert plain["focus"] == "py:shop.Cart.total~shop.py"
+    flow = control_flow.analyze(
+        {
+            "source": source,
+            "workspace": {"root": str(tmp_path)},
+            "symbol": "py:shop.helper~shop.py",
+        },
+        support.analysis_job("python/controlFlow"),
+    )
+    assert flow["diagnostics"] == []
+    assert flow["focus"] == "py:shop.helper@entry"
+
+
+def test_a_deleted_file_has_an_empty_graph_in_every_view(tmp_path: Path) -> None:
+    (tmp_path / "m.py").write_text("def f():\n    return 1\n")
+    source: Any = {"file": str(tmp_path / "m.py"), "text": None}
+    workspace: Any = {"root": str(tmp_path), "files": [str(tmp_path / "m.py")]}
+    documents = [
+        graph(tmp_path, "m.py", source=source, symbol="py:m.f"),
+        class_anatomy.analyze(
+            {"source": source, "workspace": workspace, "symbol": "py:m.f"},
+            support.analysis_job("python/classAnatomy"),
+        ),
+        control_flow.analyze(
+            {"source": source, "workspace": {"root": str(tmp_path)}, "symbol": "py:m.f"},
+            support.analysis_job("python/controlFlow"),
+        ),
+    ]
+    assert [(d["nodes"], d["diagnostics"]) for d in documents] == [([], [])] * 3
+
+
 def test_only_the_suffix_of_the_source_file_names_its_functions(tmp_path: Path) -> None:
     (tmp_path / "shop").mkdir()
     (tmp_path / "shop" / "__init__.py").write_text("def helper():\n    return 1\n")
@@ -801,14 +878,14 @@ def test_only_the_suffix_of_the_source_file_names_its_functions(tmp_path: Path) 
 
 
 def test_the_suffix_is_the_path_relative_to_the_folder(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert call_graph._relative(str(Path("/w", "a", "b.py")), "/w") == "a/b.py"
-    assert call_graph._relative("/w/b.py", None) == "/w/b.py"
+    assert modules.relative_path(str(Path("/w", "a", "b.py")), "/w") == "a/b.py"
+    assert modules.relative_path("/w/b.py", None) == "/w/b.py"
 
     def other_drive(path: str, start: str) -> str:
         raise ValueError(path, start)
 
     monkeypatch.setattr(os.path, "relpath", other_drive)
-    assert call_graph._relative("/w/b.py", "/w") == "/w/b.py"
+    assert modules.relative_path("/w/b.py", "/w") == "/w/b.py"
 
 
 def test_the_graph_is_cut_at_the_cap(graph_schema: dict[str, Any]) -> None:

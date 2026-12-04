@@ -50,7 +50,6 @@ the exception classes last.
 from __future__ import annotations
 
 import ast
-import os
 from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
@@ -64,6 +63,7 @@ from hearback_engine.python_analysis.modules import (
     Resolver,
     Unresolved,
     external_group,
+    relative_path,
     top_level,
 )
 from hearback_engine.python_analysis.side_effects import Effects, rule_set
@@ -314,7 +314,7 @@ class _CallGraph:
         file = module.file
         if file not in self._tags:
             reachable = self.resolver.modules.reachable(file)
-            self._tags[file] = None if reachable else _relative(file, self.workspace.root)
+            self._tags[file] = None if reachable else relative_path(file, self.workspace.root)
         return self._tags[file]
 
     def _full(self) -> bool:
@@ -683,12 +683,3 @@ def _local_value(name: str) -> Unresolved:
 def _range_key(where: Range) -> tuple[int, int, int, int]:
     start, end = where["start"], where["end"]
     return start["line"], start["character"], end["line"], end["character"]
-
-
-def _relative(path: str, root: str | None) -> str:
-    """``path`` relative to the workspace folder, with forward slashes."""
-    try:
-        relative = path if root is None else os.path.relpath(path, root)
-    except ValueError:  # another drive on Windows
-        relative = path
-    return relative.replace(os.sep, "/")

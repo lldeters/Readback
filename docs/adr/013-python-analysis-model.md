@@ -513,6 +513,16 @@ Integration of milestone 3, to be reported to the owner for confirmation:
 - A chain of names and attributes with more than 64 parts is no dotted name: it resolves like any
   other expression whose value is unknown. Resolving such a chain resolved every prefix of it,
   which cost the square of its length (12 s for 4,000 parts in one function).
+- The `~<path>` suffix of the call graph's ids (above) applies to the class anatomy too: the
+  nodes of a file that imports cannot reach (its classes, members, attributes and nested
+  functions, and the placeholders and ids in props that name them) carry it, so `shop.py` that
+  subclasses the package's `Cart` gets a card `py:shop.Cart~shop.py` beside the context card
+  `py:shop.Cart` instead of a class that inherits from itself. Context cards come from the files
+  that imports reach and never carry it. A control flow draws one function, so its ids keep the
+  plain symbol id. Every analysis accepts a `symbol` with the source file's suffix, and the class
+  anatomy and the call graph also accept the plain id of the source file's symbol.
+- A deleted source file (`source.text` null without a base) gives an empty control flow without a
+  diagnostic, as the class anatomy and the call graph do, instead of `symbol-not-found`.
 
 ## Consequences
 

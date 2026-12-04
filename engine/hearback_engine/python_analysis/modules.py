@@ -335,6 +335,22 @@ def top_level(module: str) -> str:
     return module.partition(".")[0]
 
 
+def relative_path(path: str, root: str | None) -> str:
+    """``path`` relative to the workspace folder, with forward slashes."""
+    try:
+        relative = path if root is None else os.path.relpath(path, root)
+    except ValueError:  # another drive on Windows
+        relative = path
+    return relative.replace(os.sep, "/")
+
+
+def strip_suffix(symbol: str, path: str, root: str | None) -> str:
+    """``symbol`` without the ``~<path relative to root>`` that the ids of a file get when
+    imports cannot reach it (ADR 013), so that every view accepts the ids of another."""
+    suffix = f"~{relative_path(path, root)}"
+    return symbol.removesuffix(suffix) if symbol.endswith(suffix) else symbol
+
+
 def external_group(module: str) -> ExternalGroup:
     """stdlib for the standard library (sys.stdlib_module_names, sys.builtin_module_names),
     otherwise thirdParty."""
