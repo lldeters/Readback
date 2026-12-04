@@ -423,6 +423,33 @@ describe('theme.css', () => {
     }
   });
 
+  // Measured in Chromium with the Light Modern and Dark Modern colors: the muted color on the
+  // find match and active option backgrounds, and the warning and information colors as 11 px
+  // text on a light canvas, fell below 4.5:1 (3.1:1 to 4.4:1).
+  it('keeps small text at 4.5:1 on the backgrounds of matches, the active option and cycle marks', () => {
+    for (const text of ['.class-card__detail', '.class-card__note']) {
+      expect(declaration(`.class-card__row.is-search-match ${text}`, 'color')).toBe(
+        'var(--vscode-editor-foreground, inherit)',
+      );
+    }
+    expect(declaration(".search__option[aria-selected='true'] .search__kind", 'color')).toBe(
+      'inherit',
+    );
+    expect(declaration('.elk-edge__cycle-mark', 'color')).toBe(
+      'var(--vscode-editor-foreground, CanvasText)',
+    );
+    // The mark keeps the cycle's color in its outline and its icon.
+    expect(declaration('.elk-edge__cycle-mark', 'outline')).toBe(
+      '1px solid var(--hearback-cycle-color)',
+    );
+    expect(declaration('.elk-edge__cycle-mark .icon--cycle', 'color')).toBe(
+      'var(--hearback-cycle-color)',
+    );
+    expect(declaration(':root', '--hearback-badge-foreground')).toBe(
+      'var(--vscode-foreground, currentColor)',
+    );
+  });
+
   it('tells the node at the cursor, the search matches and the selection apart by line style', () => {
     expect(declaration('.react-flow__node.is-highlighted', 'outline')).toMatch(/^2px solid /);
     expect(declaration('.react-flow__node.is-search-match', 'outline')).toMatch(/^2px dashed/);

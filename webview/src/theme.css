@@ -61,9 +61,10 @@
 
   /*
    * Badges describe the code and never judge it (P1-088): neutral colors only, the same for
-   * complexity and side effects.
+   * complexity and side effects. Their text takes the foreground color: the muted one fell below
+   * 4.5:1 on the badge background (4.2:1 in Light Modern, 3.1:1 on a search match in Dark Modern).
    */
-  --hearback-badge-foreground: var(--vscode-descriptionForeground, currentColor);
+  --hearback-badge-foreground: var(--vscode-foreground, currentColor);
   --hearback-badge-background: var(--vscode-keybindingLabel-background, rgba(128, 128, 128, 0.17));
   --hearback-badge-border-color: var(--hearback-card-border-color);
 }
@@ -1097,7 +1098,9 @@ span.graph-box__count {
   box-sizing: border-box;
   height: 16px;
   padding: 0 4px;
-  color: var(--hearback-cycle-color);
+  /* The number in the text color: the warning and information colors are below 4.5:1 for small
+     text on a light canvas (3.1:1 and 3.6:1); the outline and the icon keep the cycle's color. */
+  color: var(--vscode-editor-foreground, CanvasText);
   background-color: var(--xy-edge-label-background-color);
   border-radius: 8px;
   outline: 1px solid var(--hearback-cycle-color);
@@ -1113,6 +1116,10 @@ span.graph-box__count {
 .icon--cycle {
   width: 12px;
   height: 12px;
+}
+
+.elk-edge__cycle-mark .icon--cycle {
+  color: var(--hearback-cycle-color);
 }
 
 /*
@@ -1713,6 +1720,11 @@ span.graph-box__count {
   color: var(--hearback-muted-color);
 }
 
+/* On the active option's background the muted color falls below 4.5:1 (4.0:1 in Light Modern). */
+.search__option[aria-selected='true'] .search__kind {
+  color: inherit;
+}
+
 /* The filters (P1-105, P1-106, P1-109). */
 .filter-menu {
   position: relative;
@@ -1828,6 +1840,12 @@ span.graph-box__count {
   outline: 1px dashed
     var(--vscode-editor-findMatchHighlightBorder, var(--vscode-editor-findMatchBorder, #f38518));
   outline-offset: -1px;
+}
+
+/* On the find match background the muted details fall below 4.5:1 (3.1:1 in Light Modern). */
+.class-card__row.is-search-match .class-card__detail,
+.class-card__row.is-search-match .class-card__note {
+  color: var(--vscode-editor-foreground, inherit);
 }
 
 /*
