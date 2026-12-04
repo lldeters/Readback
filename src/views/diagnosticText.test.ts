@@ -72,6 +72,7 @@ const UNRESOLVED_ARGS: { readonly [C in UnresolvedReasonCode]: UnresolvedArgsByC
   'undefined-name': { name: 'retry', module: 'shop.util' },
   'computed-import': {},
   'module-not-found': { module: '.missing' },
+  'module-unavailable': { module: 'shop.big', name: 'helper' },
   'computed-class': {},
 };
 

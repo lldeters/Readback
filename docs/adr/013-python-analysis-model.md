@@ -352,7 +352,7 @@ function or method over `hops` levels across the workspace files. It never impor
   the whole call, `handlers[key]()` a `subscript-call`, a call of a parameter, a variable, an
   attribute's value or any other computed callee (`make()()`, a lambda) a `local-value`, and
   names that do not resolve keep their reason (`undefined-name`, `module-not-found`,
-  `never-assigned`, `external-base`).
+  `module-unavailable`, `never-assigned`, `external-base`).
 - **Exceptions:** every function node carries the class anatomy's props (`function_props()`,
   without `selfUnused`, which needs the whole class) and draws `raises` edges for
   `FunctionProps.raises` and for the raises its handlers surely catch (`handled`), and `catches`

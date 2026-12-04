@@ -73,6 +73,7 @@
   "The module {module} does not define {name}.": "Das Modul {module} definiert {name} nicht.",
   "The module name is computed at run time.": "Der Modulname wird zur Laufzeit berechnet.",
   "No workspace file provides the module {module}.": "Keine Datei im Arbeitsbereich stellt das Modul {module} bereit.",
+  "The module {module} could not be read or parsed, so {name} cannot be resolved.": "Das Modul {module} konnte nicht gelesen oder geparst werden, daher lässt sich {name} nicht auflösen.",
   "The class depends on a value computed at run time.": "Die Klasse hängt von einem zur Laufzeit berechneten Wert ab.",
   "Python {0}": "Python {0}",
   "Python (inside the workspace)": "Python (im Arbeitsbereich)",

@@ -23,9 +23,9 @@ node: ``obj.method()`` on a receiver of unknown type is type-resolution-off when
 options.useJedi) is off and unknown-receiver-type when it found nothing, ``getattr(...)()`` is a
 dynamic-call, ``handlers[key]()`` a subscript-call, and the call of a variable, a parameter, an
 attribute's value or any other computed callee a local-value; names that do not resolve keep
-their reason (undefined-name, module-not-found, never-assigned, external-base). Step 3 itself is
-WP07's: until then this module never imports Jedi, and useJedi true leaves those calls
-unknown-receiver-type.
+their reason (undefined-name, module-not-found, module-unavailable, never-assigned,
+external-base). Step 3 itself is WP07's: until then this module never imports Jedi, and useJedi
+true leaves those calls unknown-receiver-type.
 
 Every function and method of the document carries the props of the class anatomy (signature,
 parameters, metrics, side effects, exceptions, builtinCalls, dynamicSelfAccess; not selfUnused,

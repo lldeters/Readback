@@ -179,7 +179,7 @@
     },
     "UnresolvedReasonCode": {
       "title": "UnresolvedReasonCode",
-      "description": "Why a target could not be resolved; the UI localizes by code and args (UnresolvedArgsByCode) and falls back to Node.reason. dynamic-call: a call through getattr or a similar dynamic lookup. subscript-call: a call of a subscript result, such as handlers[kind](). local-value: a call of a local variable or parameter of unknown value. unknown-receiver-type: the type of the receiver of obj.method() is unknown. type-resolution-off: obj.method() needs type-aware resolution (hearback.engine.useJedi), which is off. type-resolution-skipped: type-aware resolution is on but did not examine the call, because Jedi's time budget ran out (jedi-budget-exceeded) or Jedi failed (jedi-unavailable). external-base: the lookup reached a base class outside the workspace. never-assigned: the attribute is never assigned in the class hierarchy. undefined-name: no scope, import or builtin defines the name, or the workspace module it is imported from does not define it. computed-import: the imported module name is computed at run time. module-not-found: no workspace file provides the imported module, e.g. a relative import of a missing file. computed-class: a base class or an exception class depends on a run-time value, e.g. class A(make_base()), raise make_error() or except self.retryable.",
+      "description": "Why a target could not be resolved; the UI localizes by code and args (UnresolvedArgsByCode) and falls back to Node.reason. dynamic-call: a call through getattr or a similar dynamic lookup. subscript-call: a call of a subscript result, such as handlers[kind](). local-value: a call of a local variable or parameter of unknown value. unknown-receiver-type: the type of the receiver of obj.method() is unknown. type-resolution-off: obj.method() needs type-aware resolution (hearback.engine.useJedi), which is off. type-resolution-skipped: type-aware resolution is on but did not examine the call, because Jedi's time budget ran out (jedi-budget-exceeded) or Jedi failed (jedi-unavailable). external-base: the lookup reached a base class outside the workspace. never-assigned: the attribute is never assigned in the class hierarchy. undefined-name: no scope, import or builtin defines the name, or the workspace module it is imported from does not define it. computed-import: the imported module name is computed at run time. module-not-found: no workspace file provides the imported module, e.g. a relative import of a missing file. module-unavailable: the workspace module that the lookup needs could not be read (file-too-large, file-unreadable) or parsed, so what it defines is unknown. computed-class: a base class or an exception class depends on a run-time value, e.g. class A(make_base()), raise make_error() or except self.retryable.",
       "type": "string",
       "enum": [
         "dynamic-call",
@@ -193,6 +193,7 @@
         "undefined-name",
         "computed-import",
         "module-not-found",
+        "module-unavailable",
         "computed-class"
       ]
     },
@@ -741,7 +742,8 @@
         { "$ref": "#/$defs/ExternalBaseArgs" },
         { "$ref": "#/$defs/NeverAssignedArgs" },
         { "$ref": "#/$defs/UndefinedNameArgs" },
-        { "$ref": "#/$defs/ModuleNotFoundArgs" }
+        { "$ref": "#/$defs/ModuleNotFoundArgs" },
+        { "$ref": "#/$defs/ModuleUnavailableArgs" }
       ]
     },
     "UnresolvedArgsByCode": {
@@ -761,6 +763,7 @@
         "undefined-name",
         "computed-import",
         "module-not-found",
+        "module-unavailable",
         "computed-class"
       ],
       "properties": {
@@ -775,6 +778,7 @@
         "undefined-name": { "$ref": "#/$defs/UndefinedNameArgs" },
         "computed-import": { "$ref": "#/$defs/NoArgs" },
         "module-not-found": { "$ref": "#/$defs/ModuleNotFoundArgs" },
+        "module-unavailable": { "$ref": "#/$defs/ModuleUnavailableArgs" },
         "computed-class": { "$ref": "#/$defs/NoArgs" }
       }
     },
@@ -1208,6 +1212,25 @@
       "properties": {
         "module": {
           "description": "The module as written, e.g. .missing or shop.missing.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ModuleUnavailableArgs": {
+      "title": "ModuleUnavailableArgs",
+      "description": "Args of module-unavailable.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["module", "name"],
+      "properties": {
+        "module": {
+          "description": "The dotted name of the workspace module whose text the engine could not read or parse, e.g. shop.big.",
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "description": "The name that was looked up: one the module may define, or a member of a class from it.",
           "type": "string",
           "minLength": 1
         }
@@ -2029,6 +2052,13 @@
               "then": {
                 "required": ["args"],
                 "properties": { "args": { "$ref": "#/$defs/ModuleNotFoundArgs" } }
+              }
+            },
+            {
+              "if": { "properties": { "reasonCode": { "enum": ["module-unavailable"] } } },
+              "then": {
+                "required": ["args"],
+                "properties": { "args": { "$ref": "#/$defs/ModuleUnavailableArgs" } }
               }
             }
           ]

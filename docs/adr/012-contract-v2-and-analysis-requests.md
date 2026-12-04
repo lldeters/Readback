@@ -70,7 +70,7 @@ property, and each `anyOf` alternative declares its property again (`true`) for 
   `files-capped` are the host's own codes: the engine never emits them, and the host adds them to
   its results. `Diagnostic.file` names the file of a diagnostic about a whole file, such as
   `file-too-large` in `IndexResult.diagnostics`.
-- `UnresolvedReasonCode` (12 codes, `type-resolution-skipped`, `undefined-name`,
+- `UnresolvedReasonCode` (13 codes, `type-resolution-skipped`, `undefined-name`,
   `module-not-found` and `computed-class` among them). An unresolved node requires `reason`, the
   English fallback, and `props.reasonCode`.
 - `ChangeSummary` (`file`, `module`, `baseRevision`, `symbols`, `hunks`, `diagnostics`, `meta`),
@@ -332,6 +332,19 @@ reading the file (`RulesFileProblem`: `notFound`, `notRegular`, `tooLarge`, `not
 `accessDenied`, `needsFolder`, `readFailed`) keep their localized `detail` and no `reason`; the two
 sets are disjoint, so a reason always names one problem (`test/repo/l10nCodes.test.ts`). The host's
 `diagnosticText.ts` shows the localized reason in place of the detail; the webview's table follows
+with its other tables.
+
+**The reason `module-unavailable`**, added by the engine's fix round of milestone 3 and to be
+reported to the owner for confirmation. A workspace module that the engine has no syntax tree for
+(a withheld document, a file above the limit, an unreadable file or one with a syntax error) used
+to define nothing: a name imported from it became `undefined-name` ("does not define"), a claim the
+engine cannot make, and a base class from it an `external-base`, although the module is part of
+the workspace. `module-unavailable` (`ModuleUnavailableArgs`: `module`, the module's dotted name,
+and `name`, the name looked up) now marks every lookup that such a module may answer: a name
+imported from it, a member of a class from it, and a name that only a star import of it may bind.
+The target is inferred, because the module may define the name. A submodule of a package whose
+`__init__.py` has no tree still resolves to its own file, inferred, because the package may bind
+the name itself. The host's `diagnosticText.ts` localizes the reason; the webview's table follows
 with its other tables.
 
 ## Consequences

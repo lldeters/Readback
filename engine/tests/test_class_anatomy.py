@@ -726,7 +726,10 @@ def test_a_withheld_document_is_analyzed_like_a_saved_file_above_the_limit(
     withheld = [{"file": str(base), "size": size}]
     assert analyzed(str(user), withheld=withheld) == saved
     placeholder = props(saved, "unresolved:py:pkg.user.User/Base")
-    assert placeholder["reasonCode"] == "undefined-name"
+    assert (placeholder["reasonCode"], placeholder["args"]) == (
+        "module-unavailable",
+        {"module": "pkg.base", "name": "Base"},
+    )
     # Left out of the files, the module would not exist.
     dropped = analyzed(str(user), [path for path in paths if path != str(base)])
     assert props(dropped, "unresolved:py:pkg.user.User/Base")["reasonCode"] == "module-not-found"

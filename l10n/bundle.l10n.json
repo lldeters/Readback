@@ -73,6 +73,7 @@
   "The module {module} does not define {name}.": "The module {module} does not define {name}.",
   "The module name is computed at run time.": "The module name is computed at run time.",
   "No workspace file provides the module {module}.": "No workspace file provides the module {module}.",
+  "The module {module} could not be read or parsed, so {name} cannot be resolved.": "The module {module} could not be read or parsed, so {name} cannot be resolved.",
   "The class depends on a value computed at run time.": "The class depends on a value computed at run time.",
   "Python {0}": "Python {0}",
   "Python (inside the workspace)": "Python (inside the workspace)",

@@ -50,7 +50,7 @@ import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 from hearback_engine.graph import (
     Confidence,
@@ -85,8 +85,10 @@ from hearback_engine.python_analysis.symbols import (
     scope_names,
     unresolved_id,
 )
+from hearback_engine.workspace import FileProblem
 
 if TYPE_CHECKING:
+    from hearback_engine.graph import Diagnostic, ModuleUnavailableArgs
     from hearback_engine.python_analysis.source import ParsedSource
     from hearback_engine.workspace import Workspace
 
@@ -737,6 +739,14 @@ def _not_found(written: str) -> Target:
     return unresolved("module-not-found", {"module": written}, text, written)
 
 
+def _unavailable(module: str, name: str) -> Target:
+    """``name`` looked up in the workspace module ``module``, whose text the engine could not read
+    or parse: it may define the name, so the lookup is inferred, not a certain undefined-name."""
+    text = f"The module {module} could not be read or parsed, so {name} cannot be resolved."
+    found = unresolved("module-unavailable", {"module": module, "name": name}, text, name)
+    return replace(found, name=f"{module}.{name}", confidence="inferred")
+
+
 def _value(name: str) -> Target:
     text = f"{name} is a variable of unknown value."
     return Target("value", name, reason=Unresolved("local-value", {"name": name}, text))
@@ -813,6 +823,11 @@ class Mro:
 
 
 def _external_base(ref: ClassRef, name: str) -> Target:
+    """``name`` looked up in a base class that the workspace does not define. A base from a
+    workspace module without a text is not outside the workspace: its module is unavailable."""
+    if ref.reason is not None and ref.reason.code == "module-unavailable":
+        args = cast("ModuleUnavailableArgs", ref.reason.args)
+        return _unavailable(args["module"], name)
     text = f"The lookup of {name} reached the base class {ref.name} outside the workspace."
     return unresolved("external-base", {"base": ref.name, "name": name}, text, name)
 
@@ -900,6 +915,19 @@ class Resolver:
             root = self.modules.roots.root
             self._loaded[path] = None if source is None else Module(name, source, root=root)
         return self._loaded[path]
+
+    def file_problems(self, *, besides: str | None = None) -> list[Diagnostic]:
+        """file-too-large or file-unreadable for each workspace file that the request loaded
+        without a text, withheld documents included, sorted by path; ``besides`` (the request's
+        source file, which reports its own problems) is left out."""
+        found: list[Diagnostic] = []
+        for path in sorted(self._loaded):
+            module = self._loaded[path]
+            if path == besides or module is None:
+                continue
+            if isinstance(module.source.problem, FileProblem):
+                found.extend(module.source.diagnostics())
+        return found
 
     def module(self, name: str) -> Module | None:
         """The workspace module ``name``, loaded."""
@@ -1342,16 +1370,22 @@ class Resolver:
 
     def _module_member(self, base: Target, name: str, depth: int) -> Target:
         """``<module>.<name>``, as ``from module import name`` finds it: a name the module binds,
-        otherwise its submodule."""
+        otherwise its submodule. A module without a text (too large, unreadable, or not
+        parsed) may bind any name: its submodule is only inferred, and any other name is
+        module-unavailable."""
+        unread = False
         if base.kind == "module" and base.module is not None:
             found = self._global(base.module, name, depth)
             if found is not None:
                 return found.weaker(base.confidence)
+            unread = base.module.source.tree is None
         elif base.kind != "package":
             return self.member(base, name)
         submodule = f"{base.name}.{name}"
         if base.kind == "package" or submodule in self.modules or self.modules.namespace(submodule):
-            return self.resolve_module(submodule).weaker(base.confidence)
+            return self.resolve_module(submodule).weaker("inferred" if unread else base.confidence)
+        if unread:
+            return _unavailable(base.name, name)
         return _undefined(name, base.name)
 
     def _global(self, module: Module, name: str, depth: int) -> Target | None:
@@ -1405,9 +1439,9 @@ class Resolver:
     def _external_star(
         self, module: Module, name: str, *, before: tuple[int, int] | None = None
     ) -> Target | None:
-        """A name that a star import from outside the workspace may bind (inferred); the last
-        such import (before ``before``, when given) wins. Builtins come first, because the
-        exported names are unknown."""
+        """A name that a star import from outside the workspace, or from a workspace module
+        without a text, may bind (inferred); the last such import (before ``before``, when
+        given) wins. Builtins come first, because the exported names are unknown."""
         for star in reversed(module.imports.stars(module.tree)):
             if before is not None and _start(star.statement) >= before:
                 continue
@@ -1415,6 +1449,8 @@ class Resolver:
                 target = self.resolve_module(star.module, written=star.written)
                 if target.kind == "external":
                     return self.member(target, name).weaker("inferred")
+                if target.module is not None and target.module.source.tree is None:
+                    return _unavailable(target.name, name)
         return None
 
     def _symbol(self, module: Module, symbol: Symbol) -> Target:

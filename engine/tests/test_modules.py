@@ -699,14 +699,21 @@ def test_a_withheld_module_stays_a_workspace_module(tmp_path: Path) -> None:
     assert summary(resolve(found, "use", "big")) == ("module", "py:pkg.big", "certain")
     big = loaded(found, "pkg.big")
     assert big.source.problem == FileProblem("file-too-large", size=2_000_000)
-    # Names in it resolve as in the saved file above the limit, whose text the engine lacks too.
-    assert reason(resolve(found, "use", "helpers.saved")) == (
-        "undefined-name",
-        {"name": "saved", "module": "helpers"},
-    )
-    assert reason(resolve(found, "use", "huge.saved")) == (
-        "undefined-name",
-        {"name": "saved", "module": "huge"},
+    # Names in it resolve as in the saved file above the limit, whose text the engine lacks too:
+    # the module may define them (inferred), it does not surely lack them.
+    for name in ("helpers", "huge"):
+        target = resolve(found, "use", f"{name}.saved")
+        assert (target.confidence, reason(target)) == (
+            "inferred",
+            ("module-unavailable", {"module": name, "name": "saved"}),
+        )
+    assert [d["file"] for d in found.file_problems()] == [
+        str(tmp_path / "helpers.py"),
+        str(tmp_path / "huge.py"),
+        str(tmp_path / "pkg" / "big.py"),
+    ]
+    assert found.file_problems(besides=str(tmp_path / "huge.py"))[1]["file"] == str(
+        tmp_path / "pkg" / "big.py"
     )
     # Left out of the files, both would resolve as if their files did not exist.
     kept = [path for path in paths if path not in sizes]
@@ -1355,20 +1362,43 @@ def test_a_deleted_module_is_not_loaded() -> None:
 
 
 def test_a_module_with_a_syntax_error_defines_nothing() -> None:
-    workspace = Workspace(
-        SourceCache(),
-        root="/w",
-        files=["/w/use.py", "/w/broken.py"],
-        texts={"/w/use.py": "from broken import f\n", "/w/broken.py": "def f(:\n"},
-    )
+    """Its symbols and imports are empty, and a name looked up in it is module-unavailable: the
+    text may define it. Its syntax error is no file problem of the requests that use it."""
+    texts: dict[str, str | None] = {
+        "/w/use.py": (
+            "import broken.sub\nfrom broken import f\nfrom broken import *\n"
+            "from broken import Base\nclass C(Base):\n    def run(self):\n"
+            "        return self.go()\n"
+        ),
+        "/w/broken/__init__.py": "def f(:\n",
+        "/w/broken/sub.py": "",
+    }
+    workspace = Workspace(SourceCache(), root="/w", files=sorted(texts), texts=texts)
     found = Resolver.of(workspace)
     assert reason(resolve(found, "use", "f")) == (
-        "undefined-name",
-        {"name": "f", "module": "broken"},
+        "module-unavailable",
+        {"module": "broken", "name": "f"},
+    )
+    # Its submodule is still found, but the package may bind the name: inferred.
+    assert summary(resolve(found, "use", "broken.sub")) == ("module", "py:broken.sub", "inferred")
+    # A star import from it may bind any name but the builtins.
+    use = loaded(found, "use")
+    assert reason(found.resolve_name(use, use.symbols.module, "g")) == (
+        "module-unavailable",
+        {"module": "broken", "name": "g"},
+    )
+    assert found.resolve_name(use, use.symbols.module, "print").kind == "builtin"
+    # A lookup along the MRO stops at a base from it, which is no class outside the workspace.
+    cls = use.symbols.get("py:use.C")
+    assert cls is not None
+    assert reason(found.receiver_member(use, cls, "go")) == (
+        "module-unavailable",
+        {"module": "broken", "name": "go"},
     )
     broken = loaded(found, "broken")
     assert [s.id for s in broken.symbols] == ["py:broken"]
     assert broken.imports.bindings == ()
+    assert found.file_problems() == []
 
 
 def test_a_name_in_all_that_the_module_does_not_define(tmp_path: Path) -> None:

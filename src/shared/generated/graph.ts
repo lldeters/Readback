@@ -166,7 +166,7 @@ export type AccessorKind = 'get' | 'set' | 'delete';
  */
 export type ExternalGroup = 'stdlib' | 'thirdParty';
 /**
- * Why a target could not be resolved; the UI localizes by code and args (UnresolvedArgsByCode) and falls back to Node.reason. dynamic-call: a call through getattr or a similar dynamic lookup. subscript-call: a call of a subscript result, such as handlers[kind](). local-value: a call of a local variable or parameter of unknown value. unknown-receiver-type: the type of the receiver of obj.method() is unknown. type-resolution-off: obj.method() needs type-aware resolution (hearback.engine.useJedi), which is off. type-resolution-skipped: type-aware resolution is on but did not examine the call, because Jedi's time budget ran out (jedi-budget-exceeded) or Jedi failed (jedi-unavailable). external-base: the lookup reached a base class outside the workspace. never-assigned: the attribute is never assigned in the class hierarchy. undefined-name: no scope, import or builtin defines the name, or the workspace module it is imported from does not define it. computed-import: the imported module name is computed at run time. module-not-found: no workspace file provides the imported module, e.g. a relative import of a missing file. computed-class: a base class or an exception class depends on a run-time value, e.g. class A(make_base()), raise make_error() or except self.retryable.
+ * Why a target could not be resolved; the UI localizes by code and args (UnresolvedArgsByCode) and falls back to Node.reason. dynamic-call: a call through getattr or a similar dynamic lookup. subscript-call: a call of a subscript result, such as handlers[kind](). local-value: a call of a local variable or parameter of unknown value. unknown-receiver-type: the type of the receiver of obj.method() is unknown. type-resolution-off: obj.method() needs type-aware resolution (hearback.engine.useJedi), which is off. type-resolution-skipped: type-aware resolution is on but did not examine the call, because Jedi's time budget ran out (jedi-budget-exceeded) or Jedi failed (jedi-unavailable). external-base: the lookup reached a base class outside the workspace. never-assigned: the attribute is never assigned in the class hierarchy. undefined-name: no scope, import or builtin defines the name, or the workspace module it is imported from does not define it. computed-import: the imported module name is computed at run time. module-not-found: no workspace file provides the imported module, e.g. a relative import of a missing file. module-unavailable: the workspace module that the lookup needs could not be read (file-too-large, file-unreadable) or parsed, so what it defines is unknown. computed-class: a base class or an exception class depends on a run-time value, e.g. class A(make_base()), raise make_error() or except self.retryable.
  *
  * This interface was referenced by `GraphDocument`'s JSON-Schema
  * via the `definition` "UnresolvedReasonCode".
@@ -183,6 +183,7 @@ export type UnresolvedReasonCode =
   | 'undefined-name'
   | 'computed-import'
   | 'module-not-found'
+  | 'module-unavailable'
   | 'computed-class';
 /**
  * The args of any unresolved reason; the reason code decides which def applies (UnresolvedArgsByCode).
@@ -198,7 +199,8 @@ export type UnresolvedArgs =
   | ExternalBaseArgs
   | NeverAssignedArgs
   | UndefinedNameArgs
-  | ModuleNotFoundArgs;
+  | ModuleNotFoundArgs
+  | ModuleUnavailableArgs;
 /**
  * Who wrote the change (filled from agent hooks, phase 4).
  *
@@ -945,6 +947,22 @@ export interface ModuleNotFoundArgs {
   module: string;
 }
 /**
+ * Args of module-unavailable.
+ *
+ * This interface was referenced by `GraphDocument`'s JSON-Schema
+ * via the `definition` "ModuleUnavailableArgs".
+ */
+export interface ModuleUnavailableArgs {
+  /**
+   * The dotted name of the workspace module whose text the engine could not read or parse, e.g. shop.big.
+   */
+  module: string;
+  /**
+   * The name that was looked up: one the module may define, or a member of a class from it.
+   */
+  name: string;
+}
+/**
  * What kind of change a node saw, next to its change status, so that later phases can treat some changes as understood without changing the rule for 'modified'.
  *
  * This interface was referenced by `GraphDocument`'s JSON-Schema
@@ -1424,6 +1442,7 @@ export interface UnresolvedArgsByCode {
   'undefined-name': UndefinedNameArgs;
   'computed-import': NoArgs;
   'module-not-found': ModuleNotFoundArgs;
+  'module-unavailable': ModuleUnavailableArgs;
   'computed-class': NoArgs;
 }
 /**

@@ -146,6 +146,7 @@ UnresolvedReasonCode = Literal[
     "undefined-name",
     "computed-import",
     "module-not-found",
+    "module-unavailable",
     "computed-class",
 ]
 
@@ -367,6 +368,11 @@ class ModuleNotFoundArgs(TypedDict):
     module: str
 
 
+class ModuleUnavailableArgs(TypedDict):
+    module: str
+    name: str
+
+
 # Codes contain dashes, hence the functional syntax.
 DiagnosticArgsByCode = TypedDict(
     "DiagnosticArgsByCode",
@@ -428,6 +434,7 @@ UnresolvedArgsByCode = TypedDict(
         "undefined-name": UndefinedNameArgs,
         "computed-import": NoArgs,
         "module-not-found": ModuleNotFoundArgs,
+        "module-unavailable": ModuleUnavailableArgs,
         "computed-class": NoArgs,
     },
 )
@@ -442,6 +449,7 @@ UnresolvedArgs = (
     | NeverAssignedArgs
     | UndefinedNameArgs
     | ModuleNotFoundArgs
+    | ModuleUnavailableArgs
 )
 
 # --- Node props -------------------------------------------------------------------------------

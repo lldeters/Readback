@@ -269,6 +269,11 @@ const UNRESOLVED_REASONS: Texts<UnresolvedArgsByCode> = {
   'computed-import': () => vscode.l10n.t('The module name is computed at run time.'),
   'module-not-found': ({ module }) =>
     vscode.l10n.t('No workspace file provides the module {module}.', { module }),
+  'module-unavailable': ({ module, name }) =>
+    vscode.l10n.t(
+      'The module {module} could not be read or parsed, so {name} cannot be resolved.',
+      { module, name },
+    ),
   'computed-class': () => vscode.l10n.t('The class depends on a value computed at run time.'),
 };
 
