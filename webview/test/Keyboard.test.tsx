@@ -191,9 +191,11 @@ describe('the keyboard model of the canvas', () => {
     // From the package box into its modules, measured between the centers.
     expect(neighborOf(boxes, 'shop', 'ArrowRight')).toBe('shop.pricing');
     expect(neighborOf(boxes, 'shop', 'ArrowDown')).toBe('shop.audit');
-    // From a module out to the box around it.
+    // From a module out to the box around it, also where nothing else lies ahead.
     expect(neighborOf(boxes, 'shop.pricing', 'ArrowLeft')).toBe('shop');
     expect(neighborOf(boxes, 'shop.audit', 'ArrowLeft')).toBe('shop');
+    expect(neighborOf(boxes, 'shop.models', 'ArrowUp')).toBe('shop');
+    expect(neighborOf(boxes, 'ujson', 'ArrowRight')).toBeUndefined();
     // Other boxes keep the edge rule, inside the package box and beyond it.
     expect(neighborOf(boxes, 'shop.pricing', 'ArrowRight')).toBe('shop.models');
     expect(neighborOf(boxes, 'shop.models', 'ArrowRight')).toBe('ujson');
@@ -215,11 +217,24 @@ describe('the keyboard model of the canvas', () => {
         fireEvent.keyDown(start, { key });
         return (document.activeElement as HTMLElement | null)?.dataset.id;
       });
-    const ring = ['py:ring.a', 'py:ring.b', 'py:ring.c'];
-    expect(movesFrom('py:ring').some((target) => ring.includes(target ?? ''))).toBe(true);
-    for (const id of ring) {
-      expect(movesFrom(id), id).toContain('py:ring');
+    const packages = {
+      'py:ring': ['py:ring.a', 'py:ring.b', 'py:ring.c'],
+      'py:plugins': ['py:plugins.loader', 'py:plugins.csv_export'],
+      'py:shop': ['py:shop.audit', 'py:shop.models', 'py:shop.orders', 'py:shop.pricing'],
+    };
+    for (const [box, modules] of Object.entries(packages)) {
+      expect(
+        movesFrom(box).some((target) => modules.includes(target ?? '')),
+        box,
+      ).toBe(true);
+      // A module whose box lies ahead of none of its keys, behind other boxes, reaches it
+      // through another module (shop.models, shop.orders).
+      expect(
+        modules.filter((id) => movesFrom(id).includes(box)),
+        box,
+      ).not.toEqual([]);
     }
+    expect(movesFrom('py:plugins.loader')).toContain('py:plugins');
   });
 
   it('leaves the focus mode with Escape (P1-115)', async () => {

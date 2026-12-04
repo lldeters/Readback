@@ -69,7 +69,8 @@ function enclosing(box: PlacedBox, byId: ReadonlyMap<string, PlacedBox>): Set<st
  * a closer one off to the side. A box that encloses the start box, or that the start box encloses
  * (a package box and its modules), lies beyond no edge of it, so it counts when its center lies
  * ahead of the start box's center, measured between the centers: the keys move into a package box
- * and out to it again. Without such a box the focus stays.
+ * and out to it again. Without a box ahead the focus moves to the box around the start box, if
+ * any, else it stays.
  */
 export function neighborOf(
   boxes: readonly PlacedBox[],
@@ -119,7 +120,9 @@ export function neighborOf(
       best = { id: box.id, score };
     }
   }
-  return best?.id;
+  return (
+    best?.id ?? (start.parent !== undefined && byId.has(start.parent) ? start.parent : undefined)
+  );
 }
 
 export interface KeyboardModelOptions {
