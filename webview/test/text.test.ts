@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   MAX_REPORTED_LENGTH,
   describeError,
   escapeBidi,
   hasBidiControl,
+  relativePath,
   truncate,
 } from '../src/text';
+import { countText } from '../src/l10n/diagnostics';
 
 describe('truncate', () => {
   it('keeps short text', () => {
@@ -64,5 +66,39 @@ describe('escapeBidi', () => {
     );
     expect(escapeBidi('مرحبا x')).toBe('مرحبا x');
     expect(hasBidiControl('plain')).toBe(false);
+  });
+});
+
+describe('relativePath', () => {
+  it('names a file of the workspace folder relative to it', () => {
+    expect(relativePath('/work/pkg/a.py', '/work')).toBe('pkg/a.py');
+    expect(relativePath('/work/pkg/a.py', '/work/')).toBe('pkg/a.py');
+    // Not a folder of its own name's prefix, and case matters on POSIX.
+    expect(relativePath('/workshop/a.py', '/work')).toBe('/workshop/a.py');
+    expect(relativePath('/Work/a.py', '/work')).toBe('/Work/a.py');
+    expect(relativePath('/work', '/work')).toBe('/work');
+    // No folder: the whole path.
+    expect(relativePath('/tmp/a.py', '')).toBe('/tmp/a.py');
+  });
+
+  it('compares Windows paths without case and with either separator', () => {
+    expect(relativePath('C:\\Work\\pkg\\a.py', 'c:\\work')).toBe('pkg\\a.py');
+    expect(relativePath('c:/work/pkg/a.py', 'C:\\Work\\')).toBe('pkg/a.py');
+    expect(relativePath('D:\\work\\a.py', 'C:\\work')).toBe('D:\\work\\a.py');
+    expect(relativePath('\\\\server\\share\\a.py', '\\\\Server\\Share')).toBe('a.py');
+  });
+});
+
+describe('countText', () => {
+  afterEach(() => {
+    document.documentElement.lang = '';
+  });
+
+  it("groups digits in the page's language, in English without one", () => {
+    expect(countText(2_000_000)).toBe('2,000,000');
+    document.documentElement.lang = 'de';
+    expect(countText(2_000_000)).toBe('2.000.000');
+    document.documentElement.lang = 'not a language tag';
+    expect(countText(1_048_576)).toBe('1048576');
   });
 });

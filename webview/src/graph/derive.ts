@@ -17,7 +17,7 @@ import { collapseGroups, hidingGroups } from './collapse';
 import { CONFIDENCE_RANK, DocumentIndex, changeOf } from './documentIndex';
 import { changedNeighborhood, filterEdges, filterNodes } from './filters';
 import { focusNeighborhood, withAncestors } from './focus';
-import { inheritedMembers, type InheritedMember } from './inherited';
+import { inheritedCounts, inheritedMembers, type InheritedMember } from './inherited';
 
 export interface DeriveInput {
   readonly document: GraphDocument;
@@ -70,6 +70,11 @@ export interface DerivedGraph {
   readonly index: DocumentIndex;
   /** The filters the graph was derived with (the toggles show them). */
   readonly filters: ViewFilters;
+  /**
+   * k of the focus mode and of the changed-nodes filter (hopsOf()); the call graph's hop control
+   * shows it and asks the host for a call graph with as many levels (WP22).
+   */
+  readonly hops: number;
   /** The nodes to draw, in document order: everything visible outside collapsed groups. */
   readonly nodes: readonly Node[];
   readonly edges: readonly DerivedEdge[];
@@ -81,8 +86,9 @@ export interface DerivedGraph {
    */
   readonly collapsed: ReadonlyMap<string, number>;
   /**
-   * The inherited rows of every visible class in the views with class cards (inherited.ts); a
-   * drawn card that is not collapsed lists them.
+   * The inherited rows of the drawn class cards that are not collapsed, in the views with class
+   * cards (inherited.ts). The size policy counts the rows of every visible class, but only these
+   * cards list them.
    */
   readonly inherited: ReadonlyMap<string, readonly InheritedMember[]>;
   /** The groups the size policy collapsed. */
@@ -131,13 +137,12 @@ export function deriveGraph(input: DeriveInput): DerivedGraph {
     edges = filterEdges(edges, input.filters, visible);
   }
 
-  const inherited = inheritedMembers(index, visible);
   const attached = attachedPlaceholders(index, visible, edges);
   const collapse = collapseGroups(index, visible, {
     maxNodes: input.maxNodes,
     choices: input.collapsed,
     keepOpen: pinned,
-    extraRows: new Map([...inherited].map(([id, rows]) => [id, rows.length])),
+    extraRows: inheritedCounts(index, visible),
     attached,
   });
   const shownAs = new Map<string, string>();
@@ -155,11 +160,18 @@ export function deriveGraph(input: DeriveInput): DerivedGraph {
     shownAs.set(node.id, shownBy);
   }
   const nodes = index.nodes.filter((node) => shownAs.get(node.id) === node.id);
+  // Only the open cards list their inherited rows.
+  const inherited = inheritedMembers(
+    index,
+    nodes.filter((node) => !collapse.collapsed.has(node.id)).map((node) => node.id),
+    visible,
+  );
 
   return {
     view: index.view,
     index,
     filters: input.filters,
+    hops: input.hops,
     nodes,
     edges: mergeEdges(edges, shownAs, new Set(index.nodes.map((node) => node.id))),
     shownAs,
@@ -228,7 +240,7 @@ function intersect(a: ReadonlySet<string>, b: ReadonlySet<string>): Set<string> 
 }
 
 /** The merged change status: the one all merged edges share, else modified. */
-function mergedChange(edges: readonly Edge[]): ChangeStatus | undefined {
+export function mergedChange(edges: readonly Edge[]): ChangeStatus | undefined {
   const changes = new Set(
     edges.map((edge) => changeOf(edge)).filter((change) => change !== undefined),
   );

@@ -86,6 +86,28 @@ describe('isWebviewToHostMessage', () => {
       cached: false,
       longTasks: Array.from({ length: MAX_LONG_TASKS }, () => 51),
     },
+    {
+      type: 'viewState',
+      filters: {
+        showPrivate: false,
+        showDunder: true,
+        hiddenEdgeKinds: ['reads'],
+        minConfidence: 'certain',
+        changedOnly: false,
+      },
+      viewport: null,
+    },
+    {
+      type: 'viewState',
+      filters: {
+        showPrivate: false,
+        showDunder: true,
+        hiddenEdgeKinds: ['reads'],
+        minConfidence: 'certain',
+        changedOnly: false,
+      },
+      viewport: { x: -3.5, y: 40, zoom: 0.1 },
+    },
   ];
 
   it.each(valid.map((message) => [message.type, message] as const))(
@@ -115,6 +137,38 @@ describe('isWebviewToHostMessage', () => {
     ['openNode', { type: 'openNode', nodeId: 'a', focusEditor: false, range: {} }],
     ['layoutDone', { type: 'layoutDone', layoutMs: 1, cached: false, graph: {} }],
     ['exportFile', { type: 'exportFile', format: 'svg', suggestedName: 'g', data: '', path: '/' }],
+    [
+      'viewState',
+      {
+        type: 'viewState',
+        filters: {
+          showPrivate: false,
+          showDunder: true,
+          hiddenEdgeKinds: ['reads'],
+          minConfidence: 'certain',
+          changedOnly: false,
+        },
+        viewport: null,
+        focus: 'a',
+      },
+    ],
+    [
+      'viewState filters',
+      {
+        type: 'viewState',
+        filters: {
+          ...{
+            showPrivate: false,
+            showDunder: true,
+            hiddenEdgeKinds: ['reads'],
+            minConfidence: 'certain',
+            changedOnly: false,
+          },
+          nested: true,
+        },
+        viewport: null,
+      },
+    ],
     ['a forged prototype', JSON.parse('{"type":"ready","__proto__":{"x":1}}') as unknown],
   ])('rejects a %s message with an unknown key', (_name, message) => {
     expect(isWebviewToHostMessage(message)).toBe(false);
@@ -129,6 +183,51 @@ describe('isWebviewToHostMessage', () => {
     [
       'an oversized export name',
       { type: 'exportFile', format: 'svg', suggestedName: TOO_LONG, data: '' },
+    ],
+    [
+      'a view state with an unknown edge kind',
+      {
+        type: 'viewState',
+        filters: {
+          ...{
+            showPrivate: false,
+            showDunder: true,
+            hiddenEdgeKinds: ['reads'],
+            minConfidence: 'certain',
+            changedOnly: false,
+          },
+          hiddenEdgeKinds: ['teleports'],
+        },
+        viewport: null,
+      },
+    ],
+    [
+      'a view state with a zoom of 0',
+      {
+        type: 'viewState',
+        filters: {
+          showPrivate: false,
+          showDunder: true,
+          hiddenEdgeKinds: ['reads'],
+          minConfidence: 'certain',
+          changedOnly: false,
+        },
+        viewport: { x: 0, y: 0, zoom: 0 },
+      },
+    ],
+    [
+      'a view state with an infinite pan',
+      {
+        type: 'viewState',
+        filters: {
+          showPrivate: false,
+          showDunder: true,
+          hiddenEdgeKinds: ['reads'],
+          minConfidence: 'certain',
+          changedOnly: false,
+        },
+        viewport: { x: Infinity, y: 0, zoom: 1 },
+      },
     ],
     [
       'too many long tasks',
@@ -273,6 +372,20 @@ describe('isHostToWebviewMessage', () => {
     { type: 'exportDone', format: 'svg', outcome: 'cancelled' },
     { type: 'exportDone', format: 'json', outcome: 'failed' },
     { type: 'test', action: { kind: 'clickNode', nodeId: 'py:m.A', focusEditor: false } },
+    {
+      type: 'test',
+      action: {
+        kind: 'setFilters',
+        filters: {
+          showPrivate: false,
+          showDunder: true,
+          hiddenEdgeKinds: ['reads'],
+          minConfidence: 'certain',
+          changedOnly: false,
+        },
+      },
+    },
+    { type: 'test', action: { kind: 'setViewport', viewport: { x: 1, y: 2, zoom: 1.5 } } },
   ];
 
   it.each(valid.map((message) => [message.type, message] as const))(
@@ -322,6 +435,21 @@ describe('isHostToWebviewMessage', () => {
     [
       'a test click without focusEditor',
       { type: 'test', action: { kind: 'clickNode', nodeId: 'a' } },
+    ],
+    [
+      'test filters with a missing field',
+      { type: 'test', action: { kind: 'setFilters', filters: { showPrivate: true } } },
+    ],
+    [
+      'a test viewport with a negative zoom',
+      { type: 'test', action: { kind: 'setViewport', viewport: { x: 1, y: 2, zoom: -1 } } },
+    ],
+    [
+      'a test viewport with an extra key',
+      {
+        type: 'test',
+        action: { kind: 'setViewport', viewport: { x: 1, y: 2, zoom: 1 }, animate: true },
+      },
     ],
   ])('rejects %s', (_name, message) => {
     expect(isHostToWebviewMessage(message)).toBe(false);

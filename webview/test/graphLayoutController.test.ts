@@ -9,9 +9,12 @@ import {
 import type { WebviewToHostMessage } from '../../src/shared/webviewProtocol';
 import { estimateTextWidth } from '../src/graph/measure';
 import {
+  ENGINE_EDGE_FACTOR,
+  ENGINE_NODE_FACTOR,
   GraphLayoutController,
   afterNextPaint,
   buildGraph,
+  isUnparsed,
   type BuiltGraph,
   type GraphLayoutSnapshot,
 } from '../src/layout/graphLayoutController';
@@ -40,7 +43,7 @@ function brief(snapshot: GraphLayoutSnapshot | undefined): unknown {
   if (snapshot === undefined || snapshot.status === 'empty' || snapshot.status === 'failed') {
     return snapshot;
   }
-  const { derived: _derived, input, ...rest } = snapshot;
+  const { derived: _derived, input, fitKey: _fitKey, ...rest } = snapshot;
   return { ...rest, input: input.graph };
 }
 
@@ -210,6 +213,36 @@ describe('GraphLayoutController', () => {
     ]);
   });
 
+  it("marks a timeout of a graph above the fast variant's limits as too large", async () => {
+    const nodes = Array.from({ length: 101 }, (_, index) => ({
+      id: `py:m.f${String(index)}`,
+      kind: 'function' as const,
+      label: `f${String(index)}`,
+    }));
+    const large: GraphDocument = { ...DOCUMENT, nodes, edges: [], focus: 'py:m.f0' };
+    const { controller, reports, snapshots, pending } = setup();
+    controller.show(graphMessage(large), 0);
+    pending[0]?.resolve({
+      status: 'failed',
+      reason: 'timeout',
+      message: 'The layout did not finish within 10000 ms.',
+    });
+    await settle();
+    expect(snapshots.at(-1)).toEqual({ status: 'failed', document: large, reason: 'tooLarge' });
+    expect(reports).toEqual([
+      { type: 'error', message: 'The layout failed: The layout did not finish within 10000 ms.' },
+    ]);
+  });
+
+  it('marks a timeout of a document the engine cut as too large', async () => {
+    const cut: GraphDocument = { ...DOCUMENT, meta: { ...DOCUMENT.meta, truncated: true } };
+    const { controller, snapshots, pending } = setup();
+    controller.show(graphMessage(cut), 0);
+    pending[0]?.resolve({ status: 'failed', reason: 'timeout', message: 'timeout' });
+    await settle();
+    expect(snapshots.at(-1)).toEqual({ status: 'failed', document: cut, reason: 'tooLarge' });
+  });
+
   it('marks a graph too large for ELK and reports it', async () => {
     const { controller, reports, snapshots, pending } = setup();
     controller.show(graphMessage(), 0);
@@ -223,6 +256,112 @@ describe('GraphLayoutController', () => {
     expect(reports).toEqual([
       { type: 'error', message: 'The layout failed: RangeError: Maximum call stack size exceeded' },
     ]);
+  });
+
+  it('suggests a lower maxNodes when the engine would cut the document at the lowest one', async () => {
+    // At hearback.graph.maxNodes 50 the engine keeps at most 500 nodes and 2,000 edges.
+    expect([ENGINE_NODE_FACTOR, ENGINE_EDGE_FACTOR]).toEqual([10, 4]);
+    const nodes = Array.from({ length: 501 }, (_, index) => ({
+      id: `py:m.f${String(index)}`,
+      kind: 'function' as const,
+      label: `f${String(index)}`,
+    }));
+    const wide: GraphDocument = { ...DOCUMENT, nodes, edges: [], focus: 'py:m.f0' };
+    const timeout = {
+      status: 'failed',
+      reason: 'timeout',
+      message: 'The layout did not finish within 10000 ms.',
+    } as const;
+    const { controller, snapshots, pending } = setup();
+    controller.show(graphMessage(wide), 0);
+    pending[0]?.resolve(timeout);
+    await settle();
+    expect(snapshots.at(-1)).toEqual({
+      status: 'failed',
+      document: wide,
+      reason: 'tooLarge',
+      lowerMaxNodes: true,
+    });
+    // At the lowest setting already, nothing lower can help.
+    controller.updateSettings({ maxNodes: 50, defaultHops: 2 }, 0);
+    pending[1]?.resolve(timeout);
+    await settle();
+    expect(snapshots.at(-1)).toEqual({ status: 'failed', document: wide, reason: 'tooLarge' });
+  });
+
+  it('suggests a lower maxNodes when the size policy would close more groups', async () => {
+    // Twelve classes of eight methods: open at maxNodes 300, mostly closed at 50.
+    const nodes = Array.from({ length: 12 }, (_, card) => {
+      const id = `py:m.C${String(card)}`;
+      return [
+        { id, kind: 'class' as const, label: `C${String(card)}` },
+        ...Array.from({ length: 8 }, (_, row) => ({
+          id: `${id}.m${String(row)}`,
+          kind: 'method' as const,
+          label: `m${String(row)}`,
+          parent: id,
+        })),
+      ];
+    }).flat();
+    const cards: GraphDocument = {
+      ...DOCUMENT,
+      view: 'classAnatomy',
+      nodes,
+      edges: [],
+      focus: 'py:m.C0',
+    };
+    const { controller, snapshots, pending } = setup();
+    controller.show(graphMessage(cards), 0);
+    pending[0]?.resolve({ status: 'failed', reason: 'tooLarge', message: 'RangeError' });
+    await settle();
+    expect(snapshots.at(-1)).toEqual({
+      status: 'failed',
+      document: cards,
+      reason: 'tooLarge',
+      lowerMaxNodes: true,
+    });
+  });
+
+  it('suggests no lower maxNodes when it would not make the graph smaller', async () => {
+    // A control flow of a few hundred nodes has no groups, and the engine keeps it whole even at
+    // the lowest maxNodes: a lower setting changes nothing.
+    const nodes = Array.from({ length: 304 }, (_, index) => ({
+      id: `py:m.f@body/${String(index)}`,
+      kind: 'block' as const,
+      label: `y = ${String(index)}`,
+    }));
+    const edges = nodes.slice(1).map((node, index) => ({
+      id: `e:flow:${nodes[index]?.id ?? ''}->${node.id}`,
+      kind: 'flow' as const,
+      source: nodes[index]?.id ?? '',
+      target: node.id,
+      confidence: 'certain' as const,
+    }));
+    const flow: GraphDocument = { ...DOCUMENT, view: 'controlFlow', nodes, edges };
+    delete (flow as { focus?: string }).focus;
+    const { controller, snapshots, pending } = setup();
+    controller.show(graphMessage(flow), 0);
+    pending[0]?.resolve({ status: 'failed', reason: 'timeout', message: 'timeout' });
+    await settle();
+    expect(snapshots.at(-1)).toEqual({ status: 'failed', document: flow, reason: 'tooLarge' });
+  });
+
+  it("uses the factors of the engine's cap", async () => {
+    // engine/hearback_engine/graph.py: node_cap() is _CAP_FACTOR × maxNodes, the edge budget
+    // EDGE_FACTOR × the node cap. webview/ is compiled without Node types: an untyped import.
+    const specifier = 'node:fs/promises';
+    const fs = (await import(/* @vite-ignore */ specifier)) as {
+      readFile(path: URL, encoding: 'utf8'): Promise<string>;
+    };
+    const base = import.meta.url;
+    const source = await fs.readFile(
+      new URL('../../engine/hearback_engine/graph.py', base),
+      'utf8',
+    );
+    const constant = (name: string) =>
+      Number(new RegExp(`^${name}: Final = (\\d+)$`, 'm').exec(source)?.[1]);
+    expect(constant('_CAP_FACTOR')).toBe(ENGINE_NODE_FACTOR);
+    expect(constant('EDGE_FACTOR')).toBe(ENGINE_EDGE_FACTOR);
   });
 
   it('leaves the report of a failed worker to the worker client', async () => {
@@ -314,6 +453,90 @@ describe('GraphLayoutController', () => {
     expect(client.prewarm).toHaveBeenCalledOnce();
     expect(client.layout).not.toHaveBeenCalled();
     expect(snapshots).toEqual([]);
+  });
+
+  it('keeps the last graph under a newer document of its target that did not parse (P1-025)', async () => {
+    const { controller, client, snapshots, pending } = setup();
+    controller.show(graphMessage(), 0);
+    pending[0]?.resolve({ status: 'done', graph: fakeLayout(inputOf()), layoutMs: 1 });
+    await settle();
+    const broken: GraphDocument = {
+      ...DOCUMENT,
+      nodes: [],
+      edges: [],
+      diagnostics: [
+        { severity: 'error', code: 'syntax-error', message: 'x', args: { detail: 'x' } },
+      ],
+    };
+    expect(isUnparsed(broken)).toBe(true);
+    controller.show(graphMessage(broken), 0);
+    const kept = snapshots.at(-1);
+    expect(kept?.status === 'done' && kept.document).toBe(DOCUMENT);
+    expect(kept?.status === 'done' && kept.broken).toBe(broken);
+    expect(client.layout).toHaveBeenCalledOnce();
+    // Laid out again (other filters), the graph keeps the error until a document parses.
+    controller.updateViewState({ hops: 3 });
+    expect(snapshots.at(-1)).toMatchObject({ broken });
+    controller.show(graphMessage(), 0);
+    const fixed = snapshots.at(-1);
+    expect(fixed?.status === 'done' || fixed?.status === 'pending').toBe(true);
+    expect(fixed !== undefined && 'broken' in fixed).toBe(false);
+  });
+
+  it('shows a document that did not parse for another target, or as the first one', () => {
+    const { controller, snapshots, pending } = setup();
+    const broken: GraphDocument = {
+      ...DOCUMENT,
+      nodes: [],
+      diagnostics: [{ severity: 'warning', code: 'newer-syntax', message: 'x' }],
+    };
+    controller.show(graphMessage(broken), 0);
+    expect(snapshots.at(-1)?.status).toBe('pending');
+    expect(pending).toHaveLength(1);
+    expect(isUnparsed({ ...broken, nodes: DOCUMENT.nodes })).toBe(false);
+    expect(isUnparsed({ ...broken, diagnostics: [] })).toBe(false);
+  });
+
+  it('lays out again only for view state that the layout depends on', () => {
+    const { controller, client } = setup();
+    const changes: ViewState[] = [];
+    controller.subscribeViewState(() => changes.push(controller.getViewState()));
+    controller.show(graphMessage(), 0);
+    expect(client.layout).toHaveBeenCalledOnce();
+    controller.updateViewState({ viewport: { x: 1, y: 2, zoom: 1 } });
+    controller.updateViewState({ showDetails: false });
+    expect(client.layout).toHaveBeenCalledOnce();
+    controller.updateViewState({ nested: true });
+    expect(client.layout).toHaveBeenCalledTimes(2);
+    expect(changes.map((state) => state.showDetails)).toEqual([true, true, false, false]);
+    expect(controller.getViewState().viewport).toEqual({ x: 1, y: 2, zoom: 1 });
+  });
+
+  it('keys a layout by what it was laid out for, not by the analysis', () => {
+    const context = {
+      document: DOCUMENT,
+      anchor: 'py:m.f',
+      settings: DEFAULT_WEBVIEW_SETTINGS,
+      state: DEFAULT_VIEW_STATE,
+      target: targetKey('/work', 'py:m.f'),
+    };
+    const key = buildGraph(context, estimateTextWidth).fitKey;
+    const again = {
+      ...context,
+      document: { ...DOCUMENT, meta: { ...DOCUMENT.meta, durationMs: 9 } },
+    };
+    expect(buildGraph(again, estimateTextWidth).fitKey).toBe(key);
+    const filtered = {
+      ...context,
+      state: {
+        ...DEFAULT_VIEW_STATE,
+        filters: { ...DEFAULT_VIEW_STATE.filters, showPrivate: false },
+      },
+    };
+    expect(buildGraph(filtered, estimateTextWidth).fitKey).not.toBe(key);
+    expect(
+      buildGraph({ ...context, target: targetKey('/other', 'py:m.f') }, estimateTextWidth).fitKey,
+    ).not.toBe(key);
   });
 
   it('stops notifying an unsubscribed listener', () => {

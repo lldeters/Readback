@@ -1,0 +1,120 @@
+// The legend of the details pane (WP23, P1-108): every kind of node and edge the shown graph has is
+// listed, with the line styles of its confidences, its change statuses and its import cycles, in
+// English and German; nothing the graph does not show.
+import { render, screen, within } from '@testing-library/react';
+import * as l10n from '@vscode/l10n';
+import { afterEach, describe, expect, it } from 'vitest';
+import german from '../../l10n/bundle.l10n.de.json';
+import type { GraphDocument } from '../../src/shared/generated/graph';
+import { Legend, legendContent } from '../src/components/Legend';
+import { confidenceText, cycleKindText, edgeKindText, nodeKindText } from '../src/graph/aria';
+import { laidOut } from './anatomy';
+import {
+  anatomyDocument,
+  callGraphSnapshot,
+  controlFlowSnapshot,
+  id,
+  moduleGraphSnapshot,
+} from './graph/fixtures';
+
+afterEach(() => {
+  l10n.config({ contents: {} });
+});
+
+async function renderLegend(document: GraphDocument) {
+  const snapshot = await laidOut(document);
+  return render(<Legend content={legendContent(snapshot.derived, snapshot.input.edges)} />);
+}
+
+function entries(name: string): string[] {
+  return within(screen.getByRole('list', { name }))
+    .getAllByRole('listitem')
+    .map((item) => item.textContent);
+}
+
+const DOCUMENTS: readonly (readonly [string, () => GraphDocument])[] = [
+  ['the class anatomy', anatomyDocument],
+  ['the call graph', () => callGraphSnapshot('retryingGet')],
+  ['the control flow', () => controlFlowSnapshot('retry')],
+  ['the module graph', () => moduleGraphSnapshot('workspace')],
+];
+
+describe('the legend', () => {
+  it.each(DOCUMENTS)('lists every kind of node and edge of %s (P1-108)', async (_name, make) => {
+    const document = make();
+    await renderLegend(document);
+    const nodeKinds = new Set(document.nodes.map((node) => node.kind));
+    const edgeKinds = new Set(document.edges.map((edge) => edge.kind));
+    expect(new Set(entries('Kinds of nodes'))).toEqual(
+      new Set([...nodeKinds].map((kind) => nodeKindText(kind))),
+    );
+    expect(new Set(entries('Kinds of edges'))).toEqual(
+      new Set([...edgeKinds].map((kind) => edgeKindText(kind))),
+    );
+    // Each confidence the edges have, with its line style.
+    const confidences = new Set(document.edges.map((edge) => edge.confidence));
+    const styles = entries('Line styles').filter((text) => text !== 'exception');
+    expect(new Set(styles)).toEqual(new Set([...confidences].map((c) => confidenceText(c))));
+    for (const confidence of confidences) {
+      expect(
+        screen
+          .getByRole('list', { name: 'Line styles' })
+          .querySelector(`.legend__line--${confidence}`),
+      ).not.toBeNull();
+    }
+  });
+
+  it('lists the kinds of edges without a sample line, since they are drawn alike', async () => {
+    await renderLegend(callGraphSnapshot('placeOrder'));
+    const kinds = screen.getByRole('list', { name: 'Kinds of edges' });
+    expect(entries('Kinds of edges').length).toBeGreaterThan(1);
+    expect(kinds.querySelector('svg')).toBeNull();
+    expect(
+      screen.getByText(
+        'Edges of every kind are drawn alike; the details pane names the kind of each edge.',
+      ),
+    ).toBeDefined();
+  });
+
+  it('lists the kinds of import cycles with their marker', async () => {
+    await renderLegend(moduleGraphSnapshot('workspace'));
+    expect(entries('Import cycles')).toEqual([cycleKindText('hard'), cycleKindText('soft')]);
+    const list = screen.getByRole('list', { name: 'Import cycles' });
+    for (const kind of ['hard', 'soft']) {
+      expect(list.querySelector(`.elk-edge__cycle--${kind}`)).not.toBeNull();
+      expect(list.querySelector(`.elk-edge__cycle-mark--${kind} svg.icon--cycle`)).not.toBeNull();
+    }
+  });
+
+  it('names the exception edges of the control flow', async () => {
+    await renderLegend(controlFlowSnapshot('retry'));
+    expect(entries('Line styles')).toContain('exception');
+  });
+
+  it('lists the change statuses of a compared graph, and nothing a plain one lacks', async () => {
+    const document = anatomyDocument();
+    await renderLegend(document);
+    expect(screen.queryByRole('list', { name: 'Changes' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Import cycles' })).toBeNull();
+    document.nodes = document.nodes.map((node) =>
+      node.id === id('RetryingClient._send')
+        ? { ...node, change: 'added' }
+        : node.id === id('RetryingClient.get')
+          ? { ...node, change: 'deleted' }
+          : node,
+    );
+    await renderLegend(document);
+    expect(entries('Changes')).toEqual(['+added', '−deleted']);
+  });
+
+  it('speaks German', async () => {
+    l10n.config({ contents: german });
+    await renderLegend(moduleGraphSnapshot('workspace'));
+    expect(screen.getByRole('heading', { name: german.Legend })).toBeDefined();
+    expect(entries(german['Kinds of nodes'])).toContain(german.Module);
+    expect(entries(german['Import cycles'])).toEqual([
+      german['Import cycle'],
+      german['Import cycle through deferred or type-only imports'],
+    ]);
+  });
+});

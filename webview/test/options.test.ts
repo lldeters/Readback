@@ -77,6 +77,21 @@ describe('layout options', () => {
     expect(layoutOptionsFor('callGraph', CHEAP)).not.toHaveProperty('elk.layered.thoroughness');
   });
 
+  it('keeps the model order in the default variant only', () => {
+    // A wide layer or long edges in the model order took seconds in the fast variant
+    // (callerStar600, elifChain150, match300 and subclasses300 in the perf gate).
+    for (const view of ['classAnatomy', 'stateMatrix', 'callGraph', 'controlFlow'] as const) {
+      expect(layoutOptionsFor(view, CHEAP), view).toMatchObject({
+        'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
+      });
+    }
+    for (const view of VIEWS) {
+      expect(layoutOptionsFor(view, EXPENSIVE), view).not.toHaveProperty(
+        'elk.layered.considerModelOrder.strategy',
+      );
+    }
+  });
+
   it('nests package boxes with ELK routing between them, up to 100 boxes', () => {
     expect(MAX_NESTED_BOXES).toBe(100);
     expect(NESTED_LAYOUT_OPTIONS).toEqual({

@@ -75,3 +75,26 @@ export function escapeBidi(text: string): string {
       `⟨U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}⟩`,
   );
 }
+
+/** Windows paths: a drive letter or a UNC prefix. */
+const WINDOWS_PATH = /^(?:[a-zA-Z]:[\\/]|\\\\)/;
+
+/**
+ * A file's path relative to the workspace folder `root`, with the file's own separators, or the
+ * whole path when the file lies outside it (or `root` is empty: no folder). Windows paths compare
+ * without regard to case and separators, as their file systems do.
+ */
+export function relativePath(file: string, root: string): string {
+  const folder = root.replace(/[\\/]+$/, '');
+  if (root === '' || file.length <= folder.length + 1) {
+    return file;
+  }
+  const windows = WINDOWS_PATH.test(root);
+  const head = file.slice(0, folder.length);
+  const separator = file.charAt(folder.length);
+  const inside = windows
+    ? head.replaceAll('\\', '/').toLowerCase() === folder.replaceAll('\\', '/').toLowerCase() &&
+      (separator === '/' || separator === '\\')
+    : head === folder && separator === '/';
+  return inside ? file.slice(folder.length + 1) : file;
+}

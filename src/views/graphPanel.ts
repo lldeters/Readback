@@ -5,6 +5,7 @@ import {
   DEFAULT_WEBVIEW_SETTINGS,
   EMPTY_GRAPH_MESSAGE,
   isGraphDocument,
+  isHostToWebviewMessage,
   type GraphPanelState,
   type HostToWebviewMessage,
   type SetGraphMessage,
@@ -28,6 +29,16 @@ export const GRAPH_PANEL_STATE_COMMAND = 'hearback._test.graphPanelState';
  * test without the engine, for example a layout benchmark document.
  */
 export const SHOW_DOCUMENT_COMMAND = 'hearback._test.showDocument';
+/**
+ * Not contributed: the Ctrl+F (Cmd+F) keybinding of the graph panel runs it (D14). It moves the
+ * keyboard focus into the page's search.
+ */
+export const FOCUS_GRAPH_SEARCH_COMMAND = 'hearback.focusGraphSearch';
+/**
+ * Not contributed, and registered only in ExtensionMode.Test: sends a test action to the page
+ * (clickNode, setFilters, setViewport); returns whether a page was there to receive it.
+ */
+export const WEBVIEW_ACTION_COMMAND = 'hearback._test.webviewAction';
 
 /** Registers the graph panel commands. Disposing the result also closes an open panel. */
 export function registerGraphPanel(
@@ -41,12 +52,18 @@ export function registerGraphPanel(
       panel.show();
     }),
     vscode.commands.registerCommand(GRAPH_PANEL_STATE_COMMAND, () => panel.state),
+    vscode.commands.registerCommand(FOCUS_GRAPH_SEARCH_COMMAND, () => {
+      panel.focusSearch();
+    }),
   ];
   if (testMode) {
     registrations.push(
       vscode.commands.registerCommand(SHOW_DOCUMENT_COMMAND, (document: unknown) => {
         panel.showDocument(document);
       }),
+      vscode.commands.registerCommand(WEBVIEW_ACTION_COMMAND, (action: unknown) =>
+        panel.testAction(action),
+      ),
     );
   }
   return vscode.Disposable.from(...registrations, panel);
@@ -62,6 +79,8 @@ class GraphPanel implements vscode.Disposable {
   private recorded: GraphPanelState = CLOSED_PANEL_STATE;
   /** What the page shows; a (re)loaded page receives it in reply to 'ready'. */
   private graph: SetGraphMessage = EMPTY_GRAPH_MESSAGE;
+  /** The search was asked for while the page was loading: focus it once the page is ready. */
+  private focusSearchWhenReady = false;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -140,6 +159,36 @@ class GraphPanel implements vscode.Disposable {
     }
   }
 
+  /**
+   * Moves the keyboard focus into the page's search (hearback.focusGraphSearch): the panel takes
+   * the focus, and the page focuses its search field, at once or once a hidden panel's new page
+   * has loaded.
+   */
+  focusSearch(): void {
+    if (!this.current) {
+      return;
+    }
+    this.current.panel.reveal(undefined, false);
+    if (this.recorded.ready) {
+      this.post(this.current.panel.webview, { type: 'focusSearch' });
+    } else {
+      this.focusSearchWhenReady = true;
+    }
+  }
+
+  /** Test hook: sends a test action to a page that is ready; returns whether it was sent. */
+  testAction(action: unknown): boolean {
+    const message: unknown = { type: 'test', action };
+    if (!isHostToWebviewMessage(message)) {
+      throw new Error(`${WEBVIEW_ACTION_COMMAND} needs a test action of the webview protocol.`);
+    }
+    if (!this.current || !this.recorded.ready) {
+      return false;
+    }
+    this.post(this.current.panel.webview, message);
+    return true;
+  }
+
   dispose(): void {
     const current = this.current;
     this.closed();
@@ -152,6 +201,10 @@ class GraphPanel implements vscode.Disposable {
     write(this.log, outcome.log);
     if (outcome.reply) {
       this.post(webview, outcome.reply);
+    }
+    if (this.focusSearchWhenReady && this.recorded.ready) {
+      this.focusSearchWhenReady = false;
+      this.post(webview, { type: 'focusSearch' });
     }
   }
 
@@ -179,6 +232,7 @@ class GraphPanel implements vscode.Disposable {
     this.current = undefined;
     this.recorded = CLOSED_PANEL_STATE;
     this.graph = EMPTY_GRAPH_MESSAGE;
+    this.focusSearchWhenReady = false;
     this.log.info('Graph view closed.');
   }
 }

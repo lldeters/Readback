@@ -150,6 +150,28 @@ describe('handleWebviewMessage', () => {
     });
   });
 
+  it('records the view state a page in test mode reports, and forgets it with the page', () => {
+    const filters = {
+      showPrivate: true,
+      showDunder: false,
+      hiddenEdgeKinds: ['calls'],
+      minConfidence: 'inferred',
+      changedOnly: false,
+    } as const;
+    const ready = handleWebviewMessage(openedPanelState(), { type: 'ready' }).state;
+    const reported = handleWebviewMessage(ready, {
+      type: 'viewState',
+      filters,
+      viewport: { x: 1, y: 2, zoom: 0.5 },
+    });
+    expect(reported.reply).toBeUndefined();
+    expect(reported.log.level).toBe('debug');
+    expect(reported.state.viewState).toEqual({ filters, viewport: { x: 1, y: 2, zoom: 0.5 } });
+    // A hidden panel's page is gone, and so is what it reported; a reloaded page starts over.
+    expect(hiddenPanelState(reported.state).viewState).toBeUndefined();
+    expect(handleWebviewMessage(reported.state, { type: 'ready' }).state.viewState).toBeUndefined();
+  });
+
   it('records a working layout worker', () => {
     const outcome = handleWebviewMessage(readyState(), { type: 'workerReady', roundTripMs: 12.6 });
     expect(outcome.state).toMatchObject({ workerReady: true, workerRoundTripMs: 12.6 });

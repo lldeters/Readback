@@ -30,6 +30,20 @@ import {
 } from '../../../src/shared/localized';
 import { escapeBidi } from '../text';
 
+/**
+ * A count in the digits and grouping of the page's language (the host sets <html lang> to VS Code's
+ * display language), English when the page names none.
+ */
+export function countText(value: number): string {
+  const lang = typeof document === 'undefined' ? '' : document.documentElement.lang;
+  try {
+    return new Intl.NumberFormat(lang === '' ? 'en' : lang).format(value);
+  } catch {
+    // A language tag that Intl does not accept.
+    return String(value);
+  }
+}
+
 /** The syntax features of newer-syntax; the names keep Python's keywords and the PEP numbers. */
 const NEWER_SYNTAX_FEATURES: Readonly<Record<NewerSyntaxFeature, () => string>> = {
   'except-star': () => l10n.t('except* (PEP 654)'),
@@ -166,9 +180,10 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
           limit: numberArg(limit, 'limit'),
         }),
   'file-too-large': ({ size, limit }) =>
+    // Byte counts in the display language's digit grouping: 2,000,000, in German 2.000.000.
     l10n.t('The file has {size} bytes, more than the limit of {limit} bytes, and was skipped.', {
-      size: numberArg(size, 'size'),
-      limit: numberArg(limit, 'limit'),
+      size: countText(numberArg(size, 'size')),
+      limit: countText(numberArg(limit, 'limit')),
     }),
   'file-unreadable': ({ reason }) =>
     l10n.t('The file could not be read: {reason}.', {

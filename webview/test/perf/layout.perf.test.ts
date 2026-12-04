@@ -2,9 +2,10 @@
 // inside the worker stays at or under 1.3 s with the shipped options. It gates on Linux and reports
 // elsewhere, with warm-ups and up to three rounds; the random port graph is reported only. Run it
 // with `npm run test:perf`; it is not part of test:unit, and CI does not run it yet (the perf job
-// on ubuntu-latest comes with WP27). The corpora come from scripts/gen-perf-graphs.mjs; two more
-// are built here from documents in the shape of python/controlFlow's output (WP08) through the
-// real view builder, since their cost depends on what the builder makes of the engine's edges.
+// on ubuntu-latest comes with WP27). The corpora come from scripts/gen-perf-graphs.mjs; six more
+// are built here from documents in the shape of python/controlFlow's, python/callGraph's and
+// python/classAnatomy's output (WP08, WP06, WP04) through the real view builder, since their cost
+// depends on what the builder makes of the engine's edges and on the options it picks.
 import ELK from 'elkjs/lib/elk.bundled.js';
 import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
 import { describe, expect, it } from 'vitest';
@@ -49,8 +50,8 @@ class FlowDocument {
     return `${this.function_}@${path}`;
   }
 
-  node(path: string, kind: Node['kind'], label: string): string {
-    this.nodes.push({ id: this.at(path), kind, label });
+  node(path: string, kind: Node['kind'], label: string, props?: Node['props']): string {
+    this.nodes.push({ id: this.at(path), kind, label, ...(props === undefined ? {} : { props }) });
     return this.at(path);
   }
 
@@ -164,7 +165,191 @@ function tryChainFlow(count: number): GraphDocument {
   return flow.document();
 }
 
-/** The ELK input the control-flow builder makes of a document. */
+const ONE_STATEMENT = { statements: 1 } as const;
+
+/**
+ * An if/elif chain as python/controlFlow returns it for `if x == 0: … elif x == 1: … else: …`
+ * followed by `return y`: a chain of `branches` conditions, each with a block beside it, and every
+ * block falling through to the one return. The edges from the blocks to the return span the
+ * chain's layers, and ELK's model order made 150 branches take 16.6 s (ADR 018).
+ */
+function elifChain(branches: number): GraphDocument {
+  const flow = new FlowDocument('py:perf.f');
+  const entry = flow.node('entry', 'entry', 'def f(x)');
+  const blocks: string[] = [];
+  let previous = entry;
+  let branch: Record<string, unknown> = {};
+  for (let i = 0; i < branches; i++) {
+    const path = i === 0 ? 'body/0' : `body/0/elif${String(i)}`;
+    const condition = flow.node(path, 'condition', `${i === 0 ? 'if' : 'elif'} x == ${String(i)}`);
+    flow.flow(previous, condition, branch);
+    const then = flow.node(`${path}/body/0`, 'block', `y = ${String(i)}`, ONE_STATEMENT);
+    flow.flow(condition, then, { branch: 'true' });
+    blocks.push(then);
+    previous = condition;
+    branch = { branch: 'false' };
+  }
+  const orElse = flow.node(
+    `body/0/elif${String(branches - 1)}/orelse/0`,
+    'block',
+    'y = -1',
+    ONE_STATEMENT,
+  );
+  flow.flow(previous, orElse, branch);
+  blocks.push(orElse);
+  const done = flow.node('body/1', 'return', 'return y');
+  for (const block of blocks) {
+    flow.flow(block, done);
+  }
+  flow.flow(done, flow.node('exit', 'exit', 'exit'));
+  return flow.document();
+}
+
+/**
+ * A match statement as python/controlFlow returns it for `match x: case 0: … case _: …` followed
+ * by `return y`: `cases` literal cases and the wildcard, each with a block, all falling through to
+ * the return. ELK's model order made 300 cases take 1.7 s and 600 take 9 s (ADR 018).
+ */
+function matchFlow(cases: number): GraphDocument {
+  const flow = new FlowDocument('py:perf.f');
+  const entry = flow.node('entry', 'entry', 'def f(x)');
+  const match = flow.node('body/0', 'match', 'match x');
+  flow.flow(entry, match);
+  const blocks: string[] = [];
+  for (let i = 0; i <= cases; i++) {
+    const pattern = i === cases ? '_' : String(i);
+    const path = `body/0/case${String(i)}`;
+    const node = flow.node(path, 'case', `case ${pattern}`);
+    flow.flow(match, node, { branch: 'case', text: pattern });
+    const block = flow.node(
+      `${path}/0`,
+      'block',
+      `y = ${i === cases ? '-1' : String(i)}`,
+      ONE_STATEMENT,
+    );
+    flow.flow(node, block);
+    blocks.push(block);
+  }
+  const done = flow.node('body/1', 'return', 'return y');
+  for (const block of blocks) {
+    flow.flow(block, done);
+  }
+  flow.flow(done, flow.node('exit', 'exit', 'exit'));
+  return flow.document();
+}
+
+/** The props python/classAnatomy gives `def m(self): return 0`. */
+function methodProps(selfUnused: boolean): Node['props'] {
+  return {
+    signature: '(self)',
+    parameters: [{ name: 'self', kind: 'positionalOrKeyword' }],
+    async: false,
+    decorators: [],
+    visibility: 'public',
+    methodKind: 'instance',
+    group: 'public',
+    abstract: false,
+    metrics: { complexity: 1, nesting: 0, lines: 2, sloc: 2, parameters: 0 },
+    sideEffects: [],
+    sideEffectsComplete: true,
+    raises: [],
+    catches: [],
+    builtinCalls: [],
+    dynamicSelfAccess: false,
+    selfUnused,
+  };
+}
+
+/**
+ * A module with a class Base and `count` subclasses of it, each overriding Base.m, as
+ * python/classAnatomy returns it: one layer of `count` cards below Base, with an inherits edge from
+ * each card and an overrides edge from each of their rows. ELK's model order made 150 subclasses
+ * take 1.5 s and 300 take 7.2 s (ADR 018).
+ */
+function subclassAnatomy(count: number): GraphDocument {
+  const nodes: Node[] = [];
+  const edges: Edge[] = [];
+  const addClass = (name: string, bases: string[], selfUnused: boolean) => {
+    const id = `py:perf.${name}`;
+    const mro = [id, ...(bases.length > 0 ? ['py:perf.Base'] : []), 'py:builtins.object'];
+    nodes.push(
+      {
+        id,
+        kind: 'class',
+        label: name,
+        props: {
+          bases,
+          decorators: [],
+          mro,
+          components: [],
+          matrix: { rows: [`${id}.m`], columns: [], cells: [] },
+        },
+      },
+      { id: `${id}.m`, kind: 'method', label: 'm', parent: id, props: methodProps(selfUnused) },
+    );
+    return id;
+  };
+  const base = addClass('Base', [], true);
+  for (let i = 0; i < count; i++) {
+    const id = addClass(`C${String(i)}`, ['Base'], false);
+    edges.push(
+      {
+        id: `e:inherits:${id}->${base}`,
+        kind: 'inherits',
+        source: id,
+        target: base,
+        confidence: 'certain',
+      },
+      {
+        id: `e:overrides:${id}.m->${base}.m`,
+        kind: 'overrides',
+        source: `${id}.m`,
+        target: `${base}.m`,
+        confidence: 'certain',
+      },
+    );
+  }
+  return {
+    schemaVersion: 2,
+    view: 'classAnatomy',
+    nodes,
+    edges,
+    diagnostics: [],
+    meta: { engineVersion: '0.0.1', durationMs: 0 },
+  };
+}
+
+/**
+ * The callers of one widely used function, as python/callGraph returns them: one layer of
+ * `callers` boxes. ELK's model order made such a layer take 31 s for 600 callers (ADR 018).
+ */
+function callerStar(callers: number): GraphDocument {
+  const focus = 'py:util.log';
+  const nodes: Node[] = [{ id: focus, kind: 'function', label: 'log' }];
+  const edges: Edge[] = [];
+  for (let i = 0; i < callers; i++) {
+    const id = `py:mod${String(i % 40)}.caller_${String(i)}`;
+    nodes.push({ id, kind: 'function', label: `caller_${String(i)}` });
+    edges.push({
+      id: `e:calls:${id}->${focus}`,
+      kind: 'calls',
+      source: id,
+      target: focus,
+      confidence: 'certain',
+    });
+  }
+  return {
+    schemaVersion: 2,
+    view: 'callGraph',
+    focus,
+    nodes,
+    edges,
+    diagnostics: [],
+    meta: { engineVersion: '0.0.1', durationMs: 0 },
+  };
+}
+
+/** The ELK input the view's builder makes of a document. */
 function builtCorpus(name: string, description: string, document: GraphDocument): Corpus {
   const derived = deriveGraph({
     document,
@@ -174,7 +359,7 @@ function builtCorpus(name: string, description: string, document: GraphDocument)
     maxNodes: 300,
   });
   const { graph } = buildLayoutInput(derived, estimateTextWidth);
-  return { name, view: 'controlFlow', gate: true, description, graph };
+  return { name, view: document.view, gate: true, description, graph };
 }
 
 const BUILT: Readonly<Record<string, () => Corpus>> = {
@@ -182,6 +367,15 @@ const BUILT: Readonly<Record<string, () => Corpus>> = {
     builtCorpus('retryFlow25', 'a retry loop with 25 branches (WP08)', retryFlow(25)),
   tryChain60: () =>
     builtCorpus('tryChain60', '60 try/except/finally statements (WP08)', tryChainFlow(60)),
+  callerStar600: () =>
+    builtCorpus('callerStar600', '600 callers of one function (WP06)', callerStar(600)),
+  elifChain150: () =>
+    builtCorpus('elifChain150', 'an if/elif chain of 150 branches (WP08)', elifChain(150)),
+  match300: () => builtCorpus('match300', 'a match statement of 300 cases (WP08)', matchFlow(300)),
+  subclasses150: () =>
+    builtCorpus('subclasses150', '150 subclasses of one class (WP04)', subclassAnatomy(150)),
+  subclasses300: () =>
+    builtCorpus('subclasses300', '300 subclasses of one class (WP04)', subclassAnatomy(300)),
 };
 
 async function loadCorpus(name: string): Promise<Corpus> {
@@ -352,6 +546,50 @@ describe('perf corpora', () => {
     expect(exits).toHaveLength(60);
   });
 
+  it('callerStar600: one layer of 600 callers, flat, in the fast variant', async () => {
+    const { graph, view } = await loadCorpus('callerStar600');
+    expect(view).toBe('callGraph');
+    expect(graph.children).toHaveLength(601);
+    expect(graph.children?.every((child) => child.children === undefined)).toBe(true);
+    const edges = (graph.edges ?? []).map(endsOf);
+    expect(edges).toHaveLength(600);
+    expect(new Set(edges.map(([, target]) => target))).toEqual(new Set(['py:util.log']));
+    expect(layoutVariantFor(estimateLayoutCost(graph))).toBe('fast');
+  });
+
+  it('elifChain150, match300, subclasses150 and subclasses300: wide or long, in the fast variant', async () => {
+    const chain = await loadCorpus('elifChain150');
+    expect(chain.view).toBe('controlFlow');
+    // 150 conditions, 151 blocks, the entry and the return; the exit only the return reaches.
+    expect(chain.graph.children).toHaveLength(303);
+    const intoReturn = (chain.graph.edges ?? []).filter(
+      (edge) => edge.targets[0] === 'py:perf.f@body/1',
+    );
+    expect(intoReturn).toHaveLength(151);
+    const match = await loadCorpus('match300');
+    expect(match.graph.children).toHaveLength(605);
+    expect(
+      (match.graph.edges ?? []).filter((edge) => edge.sources[0] === 'py:perf.f@body/0'),
+    ).toHaveLength(301);
+    const classes = await loadCorpus('subclasses150');
+    expect(classes.view).toBe('classAnatomy');
+    // The size policy closes two of the 151 cards (302 members against a maxNodes of 300).
+    expect(classes.graph.children).toHaveLength(151);
+    const inherits = (classes.graph.edges ?? []).filter((edge) =>
+      edge.id.startsWith('e:inherits:'),
+    );
+    expect(inherits).toHaveLength(150);
+    expect(new Set(inherits.map((edge) => edge.targets[0]))).toEqual(new Set(['py:perf.Base']));
+    // Above the size policy's 300 members, every card but the focused one's would close; the
+    // document has no focus, so all 301 cards close and the layer keeps its width.
+    const closed = await loadCorpus('subclasses300');
+    expect(closed.graph.children).toHaveLength(301);
+    expect(estimateLayoutCost(closed.graph).ports).toBe(0);
+    for (const corpus of [chain, match, classes, closed]) {
+      expect(layoutVariantFor(estimateLayoutCost(corpus.graph)), corpus.name).toBe('fast');
+    }
+  });
+
   it('randomPorts300: 30 cards and 400 random row edges, reported only', async () => {
     const corpus = await loadCorpus('randomPorts300');
     expect(corpus.gate).toBe(false);
@@ -366,6 +604,11 @@ describe.each([
   'controlFlow300',
   'retryFlow25',
   'tryChain60',
+  'callerStar600',
+  'elifChain150',
+  'match300',
+  'subclasses150',
+  'subclasses300',
   'randomPorts300',
 ])('layout of %s', (name) => {
   it('stays within the gate in the worker', async () => {

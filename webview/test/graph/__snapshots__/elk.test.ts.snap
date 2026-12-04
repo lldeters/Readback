@@ -1254,7 +1254,7 @@ exports[`module graph > nests package boxes on request up to MAX_NESTED_BOXES bo
     {
       "height": 36,
       "id": "py:json",
-      "width": 80,
+      "width": 96,
       "x": 451,
       "y": 52,
     },
@@ -1335,7 +1335,7 @@ exports[`module graph > nests package boxes on request up to MAX_NESTED_BOXES bo
   ],
   "height": 116,
   "id": "#root",
-  "width": 543,
+  "width": 559,
   "x": 0,
   "y": 0,
 }

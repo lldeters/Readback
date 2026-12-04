@@ -2,12 +2,58 @@
 // retrying_client.py (engine/tests/snapshots/test_class_anatomy), so the tests read what the
 // engine really returns; the other views are small hand-written documents of the schema.
 import type { Edge, GraphDocument, Node, ViewKind } from '../../../src/shared/generated/graph';
+import placeOrder from '../../../engine/tests/snapshots/test_call_graph/place_order_both_2.json';
+import retryingGet from '../../../engine/tests/snapshots/test_call_graph/retrying_client_get_both_2.json';
 import cases from '../../../engine/tests/snapshots/test_class_anatomy/anatomy_cases.json';
 import anatomy from '../../../engine/tests/snapshots/test_class_anatomy/retrying_client.json';
+import classify from '../../../engine/tests/snapshots/test_control_flow/classify.json';
+import dispatch from '../../../engine/tests/snapshots/test_control_flow/dispatch.json';
+import retry from '../../../engine/tests/snapshots/test_control_flow/gateway-_request_with_retry.json';
+import guarded from '../../../engine/tests/snapshots/test_control_flow/guarded.json';
+import locked from '../../../engine/tests/snapshots/test_control_flow/locked.json';
+import release from '../../../engine/tests/snapshots/test_control_flow/release.json';
+import retryingModules from '../../../engine/tests/snapshots/test_module_graph/retrying_client.json';
+import modules from '../../../engine/tests/snapshots/test_module_graph/ws_modgraph.json';
 
 /** A fresh copy of python/classAnatomy for retrying_client.py, focused on RetryingClient.get. */
 export function anatomyDocument(): GraphDocument {
   return structuredClone(anatomy) as unknown as GraphDocument;
+}
+
+/**
+ * python/callGraph in both directions with k = 2 (engine/tests/snapshots/test_call_graph):
+ * placeOrder for shop/orders.py's place_order (an unresolved client.post with type-aware
+ * resolution off, the external package json, raises edges to ValueError), retryingGet for
+ * RetryingClient.get of retrying_client.py.
+ */
+export function callGraphSnapshot(name: 'placeOrder' | 'retryingGet'): GraphDocument {
+  const snapshots = { placeOrder, retryingGet };
+  return structuredClone(snapshots[name]) as unknown as GraphDocument;
+}
+
+/**
+ * python/controlFlow of the cfg_cases.py fixture (engine/tests/snapshots/test_control_flow):
+ * classify (if, elif, else), dispatch (match), retry (Gateway._request_with_retry: a loop around
+ * a try with a handler and a raise), guarded (try, except, finally), locked (with), release (a
+ * loop with continue, break and finally).
+ */
+export function controlFlowSnapshot(
+  name: 'classify' | 'dispatch' | 'retry' | 'guarded' | 'locked' | 'release',
+): GraphDocument {
+  const snapshots = { classify, dispatch, retry, guarded, locked, release };
+  return structuredClone(snapshots[name]) as unknown as GraphDocument;
+}
+
+/**
+ * python/moduleGraph (engine/tests/snapshots/test_module_graph): workspace for the ws_modgraph
+ * fixture, focused on app.py (the shop package with a type-only import and a soft cycle through a
+ * deferred import, the namespace package ring with the hard cycle ring.a → ring.b → ring.c →
+ * ring.a, plugins with a dynamic, a computed and a missing import, and the external packages
+ * json, os, requests, typing, ujson and importlib), retryingClient for retrying_client.py alone.
+ */
+export function moduleGraphSnapshot(name: 'workspace' | 'retryingClient'): GraphDocument {
+  const snapshots = { workspace: modules, retryingClient: retryingModules };
+  return structuredClone(snapshots[name]) as unknown as GraphDocument;
 }
 
 /** python/classAnatomy for anatomy_cases.py: nested functions and classes, MROs, context cards. */

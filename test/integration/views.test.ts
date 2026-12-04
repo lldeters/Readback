@@ -1,40 +1,74 @@
-// The views of the graph panel in the real webview (WP21): documents of the class anatomy and the
-// state matrix reach layoutDone in the real blob worker, with no CSP violations and no page or
-// React Flow errors while the page renders them. The documents are the engine's snapshots of the
-// class anatomy fixtures, so the page gets what the engine really returns. What the cards, rows,
-// badges and details pane show is checked by the webview's unit tests (ClassCard, StateMatrix,
-// MroPanel, ClassAnatomyView); showing the views through the engine (Hearback: Show Class Anatomy)
-// follows with WP16's commands.
+// The views of the graph panel in the real webview (WP21, WP22): documents of the class anatomy,
+// the state matrix, the call graph, the control flow and the module graph reach layoutDone in the
+// real blob worker, with no CSP violations and no page or React Flow errors while the page renders
+// them; every view of the panel does so on the engine's fixture (WP22). The documents are the
+// engine's snapshots of its fixtures, so the page gets what the engine really returns. What the
+// cards, rows, boxes, edges and labels show, the change markers of compared documents included, is
+// checked by the webview's unit tests (ClassCard, StateMatrix, MroPanel, ClassAnatomyView,
+// CallGraphView, ControlFlowView, ModuleGraphView); showing the views through the engine (Hearback:
+// Show Class Anatomy and the others), and P1-025's "types an error and sees the banner", follow
+// with WP16's commands.
 import * as assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { GraphDocument, ViewKind } from '../../src/shared/generated/graph';
-import type { GraphPanelState } from '../../src/shared/webviewProtocol';
+import type { GraphPanelState, PanelView } from '../../src/shared/webviewProtocol';
 import { command, extension, waitFor } from './helpers';
 
 let documents = 0;
 
 /**
- * An engine snapshot of engine/tests/snapshots/test_class_anatomy, shown as `view`, with one node of
- * its own so that no layout cache of an earlier test can answer it.
+ * An engine snapshot of engine/tests/snapshots/<folder> (test_class_anatomy unless given), shown as
+ * `view`, with one node of its own so that no layout cache of an earlier test can answer it.
  */
-function snapshot(name: string, view: ViewKind = 'classAnatomy'): GraphDocument {
+function snapshot(
+  name: string,
+  view: ViewKind = 'classAnatomy',
+  folder = 'test_class_anatomy',
+): GraphDocument {
   const file = path.join(
     extension().extensionPath,
     'engine',
     'tests',
     'snapshots',
-    'test_class_anatomy',
+    folder,
     `${name}.json`,
   );
   const document = JSON.parse(readFileSync(file, 'utf8')) as GraphDocument;
   documents += 1;
   const id = `py:views_test.f${String(documents)}_${String(Date.now())}`;
+  // A node of a kind the view draws anyway: a module in the module graph, else a function.
+  const kind = view === 'moduleGraph' ? 'module' : 'function';
   return {
     ...document,
     view,
-    nodes: [...document.nodes, { id, kind: 'function', label: id }],
+    nodes: [...document.nodes, { id, kind, label: id }],
   };
+}
+
+/** A copy of a document with the change status of some nodes and edges set, by id. */
+function compared(
+  document: GraphDocument,
+  changes: Readonly<Record<string, 'added' | 'modified' | 'deleted'>>,
+): GraphDocument {
+  return {
+    ...document,
+    nodes: document.nodes.map((node) => {
+      const change = changes[node.id];
+      return change === undefined ? node : { ...node, change };
+    }),
+    edges: document.edges.map((edge) => {
+      const change = changes[edge.id];
+      return change === undefined ? edge : { ...edge, change };
+    }),
+  };
+}
+
+/** Asserts that the last layout came from the worker and the page reported no problem. */
+function assertCleanLayout(state: GraphPanelState): void {
+  assert.strictEqual(state.lastLayout?.cached, false);
+  assert.deepStrictEqual(state.cspViolations, []);
+  assert.deepStrictEqual(state.errors, []);
 }
 
 async function panelState(): Promise<GraphPanelState> {
@@ -81,7 +115,7 @@ suite('Graph views', function () {
     assert.deepStrictEqual(state.errors, []);
   });
 
-  test('draws change markers, ghosts included', async () => {
+  test('lays out a compared class anatomy, ghosts included, without errors', async () => {
     const document = snapshot('retrying_client');
     const marked = {
       ...document,
@@ -106,5 +140,88 @@ suite('Graph views', function () {
     assert.strictEqual(state.lastLayout?.cached, false);
     assert.deepStrictEqual(state.cspViolations, []);
     assert.deepStrictEqual(state.errors, []);
+  });
+
+  test('lays out call graphs: an unresolved target with its reason, external packages', async () => {
+    for (const name of ['place_order_both_2', 'retrying_client_get_both_2']) {
+      assertCleanLayout(await show(snapshot(name, 'callGraph', 'test_call_graph')));
+    }
+  });
+
+  test('lays out control flows: decisions, loops, handlers, finally, with and match', async () => {
+    for (const name of [
+      'classify',
+      'gateway-_request_with_retry',
+      'guarded',
+      'locked',
+      'dispatch',
+    ]) {
+      assertCleanLayout(await show(snapshot(name, 'controlFlow', 'test_control_flow')));
+    }
+  });
+
+  test('lays out module graphs: packages, namespace packages, cycles and external packages', async () => {
+    for (const name of ['ws_modgraph', 'retrying_client']) {
+      assertCleanLayout(await show(snapshot(name, 'moduleGraph', 'test_module_graph')));
+    }
+  });
+
+  // WP22: every view of the panel reaches layoutDone on the fixture retrying_client.py (the
+  // control flow on its counterpart in cfg_cases.py, Gateway._request_with_retry) with zero CSP
+  // violations. The record type makes a new panel view fail to compile until it is added here.
+  test('lays out every view of the panel on the fixture without CSP violations', async () => {
+    const views: Readonly<Record<PanelView, GraphDocument>> = {
+      classAnatomy: snapshot('retrying_client'),
+      stateMatrix: snapshot('retrying_client', 'stateMatrix'),
+      callGraph: snapshot('retrying_client_get_both_2', 'callGraph', 'test_call_graph'),
+      controlFlow: snapshot('gateway-_request_with_retry', 'controlFlow', 'test_control_flow'),
+      moduleGraph: snapshot('retrying_client', 'moduleGraph', 'test_module_graph'),
+    };
+    for (const [view, document] of Object.entries(views)) {
+      assert.strictEqual(document.view, view);
+      assertCleanLayout(await show(document));
+    }
+  });
+
+  test('lays out compared call graphs and control flows without errors', async () => {
+    const calls = snapshot('place_order_both_2', 'callGraph', 'test_call_graph');
+    assertCleanLayout(
+      await show(
+        compared(calls, {
+          'py:shop.pricing.total': 'added',
+          'py:shop.pricing.validate': 'modified',
+          'py:shop.client.Client.__init__': 'deleted',
+          'e:calls:py:shop.orders.place_order->py:shop.pricing.total': 'added',
+          'e:calls:py:shop.orders.place_order->py:shop.pricing.validate': 'modified',
+          'e:calls:py:shop.orders.place_order->py:shop.client.Client.__init__': 'deleted',
+        }),
+      ),
+    );
+    const flow = snapshot('classify', 'controlFlow', 'test_control_flow');
+    assertCleanLayout(
+      await show(
+        compared(flow, {
+          'py:cfg_cases.classify@body/0': 'modified',
+          'py:cfg_cases.classify@body/0/body/0': 'added',
+          'e:flow:py:cfg_cases.classify@body/0->py:cfg_cases.classify@body/0/body/0': 'added',
+        }),
+      ),
+    );
+  });
+
+  test('lays out a compared module graph, the edges of a cycle included, without errors', async () => {
+    const modules = snapshot('ws_modgraph', 'moduleGraph', 'test_module_graph');
+    assertCleanLayout(
+      await show(
+        compared(modules, {
+          'py:shop.pricing': 'modified',
+          'py:shop.audit': 'added',
+          'py:requests': 'deleted',
+          'e:imports:py:shop.pricing->py:ujson': 'modified',
+          'e:imports:py:shop.audit->py:shop.orders': 'added',
+          'e:imports:py:app->py:requests': 'deleted',
+        }),
+      ),
+    );
   });
 });

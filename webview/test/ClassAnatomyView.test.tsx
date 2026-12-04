@@ -1,14 +1,14 @@
-// The class anatomy page (WP21): a toggle per edge kind (P1-061), the details pane with the MRO
-// and the state matrix of the chosen class, the state matrix view, and the last layout staying on
-// screen while the next one is computed.
+// The class anatomy page (WP21): a toggle per edge kind (P1-061) and the last layout staying on
+// screen while the next one is computed. The details pane with the MRO and the state matrix is
+// DetailsPanel's (DetailsPanel.test.tsx).
 import { fireEvent, screen, within } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
 import german from '../../l10n/bundle.l10n.de.json';
 import type { EdgeKind } from '../../src/shared/generated/graph';
 import { CLASS_ANATOMY_EDGE_KINDS } from '../src/views/ClassAnatomyView';
-import { flowNode, laidOut, renderAnatomy } from './anatomy';
-import { anatomyCasesDocument, anatomyDocument, id } from './graph/fixtures';
+import { laidOut, renderAnatomy } from './anatomy';
+import { anatomyDocument } from './graph/fixtures';
 
 afterEach(() => {
   l10n.config({ contents: {} });
@@ -81,68 +81,6 @@ describe('ClassAnatomyView', () => {
     });
   });
 
-  it('shows the details of the class the view was opened for', async () => {
-    renderAnatomy(await laidOut(anatomyDocument()));
-    const pane = screen.getByRole('complementary', { name: 'Class details' });
-    const picker = within(pane).getByRole('combobox', { name: 'Class' });
-    expect((picker as HTMLSelectElement).value).toBe(id('RetryingClient'));
-    expect(
-      within(pane).getByRole('table', { name: 'Attribute accesses of RetryingClient' }),
-    ).toBeDefined();
-    const headings = within(pane)
-      .getAllByRole('heading')
-      .map((heading) => heading.textContent);
-    expect(headings).toEqual(['Method resolution order', 'State matrix']);
-  });
-
-  it('shows the details of the class the user picks or clicks', async () => {
-    const page = renderAnatomy(await laidOut(anatomyDocument()));
-    const pane = screen.getByRole('complementary', { name: 'Class details' });
-    const picker = within(pane).getByRole('combobox', { name: 'Class' });
-    fireEvent.change(picker, { target: { value: id('BaseClient') } });
-    expect(
-      within(pane)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual(['BaseClientthis class', 'objectoutside the workspace']);
-
-    // A click on a row of RetryingClient chooses its class.
-    const card = flowNode(page.container, id('RetryingClient'));
-    fireEvent.click(card);
-    expect((picker as HTMLSelectElement).value).toBe(id('RetryingClient'));
-  });
-
-  it('puts the state matrix first in the state matrix view', async () => {
-    const document = { ...anatomyDocument(), view: 'stateMatrix' as const };
-    const page = renderAnatomy(await laidOut(document));
-    expect(page.container.querySelector('.class-anatomy--matrix')).not.toBeNull();
-    const pane = screen.getByRole('complementary', { name: 'Class details' });
-    const headings = within(pane)
-      .getAllByRole('heading')
-      .map((heading) => heading.textContent);
-    expect(headings).toEqual(['State matrix', 'Method resolution order']);
-  });
-
-  it('shows the hint for a class of independent parts in the pane', async () => {
-    const document = { ...anatomyCasesDocument(), focus: 'py:anatomy_cases.Halves.push_left' };
-    renderAnatomy(await laidOut(document));
-    const pane = screen.getByRole('complementary', { name: 'Class details' });
-    expect(within(pane).getByText('This class consists of 2 independent parts.')).toBeDefined();
-  });
-
-  it('closes and opens the details pane', async () => {
-    renderAnatomy(await laidOut(anatomyDocument()));
-    const button = screen.getByRole('button', { name: 'Class details' });
-    const pane = screen.getByRole('complementary', { name: 'Class details' });
-    expect(button.getAttribute('aria-controls')).toBe(pane.id);
-    expect(button.getAttribute('aria-expanded')).toBe('true');
-    fireEvent.click(button);
-    expect(button.getAttribute('aria-expanded')).toBe('false');
-    expect(pane.hidden).toBe(true);
-    fireEvent.click(button);
-    expect(pane.hidden).toBe(false);
-  });
-
   it('keeps the last layout on screen while the next one is computed', async () => {
     const done = await laidOut(anatomyDocument());
     const page = renderAnatomy(done);
@@ -152,10 +90,9 @@ describe('ClassAnatomyView', () => {
     expect(page.container.querySelectorAll('.react-flow__node')).toHaveLength(3);
   });
 
-  it('labels the toggles and the pane in German', async () => {
+  it('labels the toggles in German', async () => {
     l10n.config({ contents: german });
     renderAnatomy(await laidOut(anatomyDocument()));
     expect(screen.getByRole('group', { name: german['Edge kinds'] })).toBeDefined();
-    expect(screen.getByRole('complementary', { name: german['Class details'] })).toBeDefined();
   });
 });

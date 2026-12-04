@@ -85,6 +85,14 @@
         "category": "Hearback"
       }
     ],
+    "keybindings": [
+      {
+        "command": "hearback.focusGraphSearch",
+        "key": "ctrl+f",
+        "mac": "cmd+f",
+        "when": "activeWebviewPanelId == 'hearback.graph' && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !inputFocus && !terminalFocus"
+      }
+    ],
     "configuration": {
       "title": "Hearback",
       "properties": {

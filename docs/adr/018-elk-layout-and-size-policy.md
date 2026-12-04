@@ -99,8 +99,9 @@ page reports it to the host like its own.
 placement; NETWORK_SIMPLEX node placement is never used, while layering keeps ELK's default,
 network simplex, which the measured times include. Per view: class anatomy `UP`, call graph
 `RIGHT`, control flow `DOWN` with `DEPTH_FIRST` cycle breaking, module graph `RIGHT`; class
-anatomy, call graph and control flow keep the input's model order (`NODES_AND_EDGES`), which the
-builders make deterministic. No self-loop option is set: an edge between two rows of a class card
+anatomy, state matrix, call graph and control flow keep the input's model order
+(`NODES_AND_EDGES`), which the builders make deterministic, in the default variant only (fix
+rounds of milestone 4, below). No self-loop option is set: an edge between two rows of a class card
 runs between their fixed ports. The fast variant (`layered.thoroughness` 1, greedy switch `OFF`)
 applies when an estimate counts more than 100 boxes, 150 ports or 300 edges at any level of the
 hierarchy. Nested package boxes use `INCLUDE_CHILDREN` with `ROOT` coordinates and are only built
@@ -129,7 +130,8 @@ more, in network simplex layering, so a control flow at the cap can still overfl
 the decisions step of milestone 4, below). The other views stay below the limit as long as
 maxNodes does, which goes up to 5,000. The worker therefore answers a RangeError with the reason
 `tooLarge`; the page shows a localized "too large to lay out" state that suggests a lower
-`hearback.graph.maxNodes`, reports the error to the log, and keeps the worker. The VS Code gate
+`hearback.graph.maxNodes` (since the second fix round of milestone 4 only where that makes the
+graph smaller, below), reports the error to the log, and keeps the worker. The VS Code gate
 (WP27) lays out a document of the largest size, since only a real worker shows the limit.
 
 **Graph model (`webview/src/graph/`, WP20).** Pure functions from the document and the UI state
@@ -194,8 +196,9 @@ reject unknown types, unknown keys and oversized values.
 
 **View state (`webview/src/state/viewState.ts`).** The page keeps the view, the target key (root,
 node id), filters, hops, focus, collapse choices and viewport, plus a cache of finished layouts, in
-`setState`, at most every 500 ms and when idle; a page that is hidden saves at once (`pagehide`,
-`visibilitychange`). A layout is cached under a hash of its ELK input including the options, and the
+`setState`, at most every 500 ms: a change of the view state as soon as that interval allows, a new
+layout when the page is idle as well (fix round of milestone 4, below); a page that is hidden also
+tries to save at once (`pagehide`, `visibilitychange`), which does not reach VS Code 1.149. A layout is cached under a hash of its ELK input including the options, and the
 whole cache stays under 512 KB of JSON: the least recently used layouts go first, and one that
 alone is larger is not cached. Adding a layout serializes it and every kept layout once:
 rejecting a 1.9 MB layout (5,000 nodes) next to 45 cached ones took 308 ms while shorter and
@@ -204,7 +207,7 @@ and serializes it only after a layout, so a viewport change does not serialize t
 the page. VS Code's `setState` still runs `JSON.stringify` on the whole state with every call and
 posts the text to the workbench (`pre/index.html` of VS Code 1.105), so every save copies the cache
 string with its quotes escaped: with three 300-node layouts cached (419,000 characters), a save
-stringifies 496,000 characters, 1.2 ms in Node, at most every 500 ms and when the page is idle. If
+stringifies 496,000 characters, 1.2 ms in Node, at most every 500 ms. If
 the measurements in VS Code of the toolbar package (WP23) show a cost, the cache leaves the
 viewport saves, for example to the host or to a less frequent save. For another target the focus,
 collapse choices and viewport start over, while filters and hops stay. The hops are stored only
@@ -459,6 +462,371 @@ reported to the owner for confirmation:
   laid out in 1.5 s. Such functions are rare, the page shows the "too large to lay out" state for
   them, and a cap of about 2,500 nodes would keep them within the limit; the cap stays at the
   owner's 3,000 until the owner decides otherwise.
+
+**Refinements of the call graph and control flow views (WP22, first half)**, to be reported to the
+owner for confirmation:
+
+- `App.tsx` shows the call graph (`CallGraphView`) and the control flow (`ControlFlowView`) on pages
+  of their own, beside the class anatomy; the module graph follows with the second half of WP22,
+  the SQL views with Phase 2, and keep the empty canvas until then. The pages share
+  `views/graphView.ts`: the props, the last layout that stays on screen while the next one is
+  computed, and the expand action of summary boxes. The plan's file list of WP22 leaves out
+  `App.tsx`, `theme.css`, `graph/aria.ts`, `graph/toReactFlow.ts`, the two builders, the icons and
+  the l10n bundles, which change as well; `graph/edgeLabels.ts` and `views/graphView.ts` are new.
+- ElkEdge keeps ELK's own end points. The plan has them "snapped to the handles", but the boxes sit
+  exactly where ELK placed them, so its start and end points already lie on their borders, spread
+  along a side where several edges meet it, while snapping them to a box's one handle (at the
+  middle of a side) would bend the route; only the rows of class cards have a handle per port, and
+  there the two coincide by construction.
+- The change status of an edge keeps its color and wider stroke and gains a line style: a band of
+  6 px beside the line, in the change color at 35 % opacity (60 % in high contrast), solid for
+  added, dotted for modified and dashed for deleted, the line styles of the box frames. The line
+  itself keeps the dash pattern of its confidence, so neither hides the other. Each change status
+  has an arrowhead marker of its own in its color; the markers do not use `context-stroke`, which
+  the webview's oldest Chromium (138, VS Code 1.105) was not checked for.
+- Exception edges of the control flow (`elk-edge--exceptional`) are dashed in the pattern of
+  inferred edges; the engine marks every one of them inferred anyway.
+- Branch labels: `toReactFlow()` places every label of a layout (`placeLabels()` in
+  `graph/edgeLabels.ts`) on its route, 20 px after the start (halfway along a shorter route), and
+  moves a label in steps of 8 px along its route while it would overlap one placed before it, as
+  long as it stays clear of the arrowhead; where no place is clear it keeps the first one (three
+  parallel edges of 48 px, the layer spacing, can still overlap). Widths are estimated from the UI
+  font, which errs on the wide side. The labels are HTML in React Flow's `EdgeLabelRenderer`,
+  positioned through the CSSOM (no change to the Content Security Policy), at most 160 px wide with
+  an ellipsis and the full text as their tooltip, and hidden from screen readers, since the edge's
+  aria label already names the branch.
+- Plain, summary and control-flow boxes get their two handles as `node.handles` (`boxHandles()`),
+  like the cards: React Flow draws an edge only between handles it knows, which otherwise come from
+  measuring the DOM after the first render. Plain and summary boxes take edges on the left and give
+  them on the right, control-flow boxes take them at the top and give them at the bottom.
+- Control-flow shapes (`FlowNode`): a decision (condition, match, case) is a hexagon with pointed
+  ends of half its height, drawn in SVG behind its text; a loop a box with rounded corners and a
+  loop icon; entry, exits, returns, raises, breaks and continues are terminals with round ends;
+  handlers and finally blocks boxes with a shield icon; everything else, `with` included (owner
+  decision of 2026-12-04), a plain box. The room the builder gives each shape beside its text
+  (`FLOW_SHAPE_SIZES`) is the padding and icon of `theme.css`, which `theme.test.ts` checks.
+- The exits show their localized name ("Exit", "Exceptional exit") in the UI font instead of the
+  engine's English label, in the box and as its whole aria label; the builder measures that text.
+- A compared control flow: the box of a changed node grows by the change symbol's slot, a
+  decision shows its status on the hexagon (2 px, dotted for modified, dashed for deleted), and
+  `FlowNodeProps.removedLines` shows as a note ("2 lines removed") in the box and its aria label.
+  An unreachable node is drawn in the muted text color.
+- Call graph: an unresolved target shows its localized reason below its label (P1-073), wrapped at
+  spaces by the builder into at most three 18 px lines of the UI font (`callGraphBox()`), the last
+  one ending in an ellipsis; its box grows by those lines and stays at most 360 px wide. The plan
+  asks this of the call graph, so the class anatomy's unresolved placeholders keep their reason in
+  the tooltip and the aria label. External packages get a package icon and list the names behind
+  them in their tooltip; exception classes outside the workspace get the class icon. Expanding
+  external packages stays with the module graph (second half of WP22).
+- The hop control ("Call levels", 1 to 10) is one control for the view's k: the user's choice is
+  `ViewState.hops`, which is also the k of the focus mode and of the changed-nodes filter, and the
+  page asks the host for the call graph of the panel target (else of `GraphDocument.focus`) with
+  that k (`requestView{view: 'callGraph', nodeId, hops}`). `Meta` carries no hops, so the control
+  shows `hopsOf(state, settings)`, which `DerivedGraph.hops` now carries; the panel controller
+  (WP16) has to request the call graph with the same rule. Until then the host logs `requestView`
+  and does not act on it.
+- "Compare with language server" is a button that sends `compareWithLanguageServer`; the host
+  answers it with WP24.
+
+**Refinements of the module graph view (WP22, second half)**, to be reported to the owner for
+confirmation:
+
+- `App.tsx` shows the module graph on a page of its own (`ModuleGraphView`); only the SQL views
+  keep the empty canvas until Phase 2. Its boxes are `ModuleNode`: a module shows a page icon, the
+  `__init__.py` of a package a folder, a namespace package a dashed folder, an external package an
+  archive box. Their aria labels add "the package's `__init__.py`", "namespace package" and an
+  external package's group ("standard library", "third party"), which its tooltip shows too.
+  Unresolved imports (`module-not-found`, `computed-import`) are plain boxes that show their
+  localized reason below the label, wrapped like the call graph's (`callGraphBox()`): the plan
+  asks this of the call graph, but a placeholder such as `importlib.import_module(f"...")` says
+  nothing without it, and the module graph has few of them.
+- External packages are collapsed, one box each (P1-083). A disclosure button after the label
+  (a chevron with `aria-expanded`) lists the names behind the package's edges, at most 20 and then
+  a localized "N more", and hides them again: expanding sets the package's collapse choice to
+  false, hiding it to true (the new `collapse` of the graph actions, beside `expand`). The plan
+  names expanding only. The builder leaves 20 px for the button in the title line
+  (`TOGGLE_WIDTH`) and measures the "N more" note; a package without names has no button. The call
+  graph's external packages keep their names in the tooltip, since the plan asks for expanding in
+  the module graph only.
+- The cycle marker (P1-082) is a symbol and a line style. The line style is a double line: the
+  edge runs between two rails, a stroke of 7 px (10 px in high contrast) whose middle 4 px (5 px)
+  the canvas color covers, in the color of the cycle's diagnostic, the warning color for a hard
+  cycle and the information color for a soft one, solid for a hard cycle and dashed for a soft
+  one. The line between the rails keeps the dash pattern of its confidence, and the change band
+  lies over the rails, so neither hides the other; the rails stop where the arrowhead begins. The
+  symbol is a mark near the middle of the route: a cycle icon and the cycle's number
+  (`ImportCycle.index` + 1), with the tooltip "Import cycle N" and hidden from screen readers, since
+  the edge's aria label ends in "part of import cycle N" (or "... through deferred or type-only
+  imports"). The marks are placed together with the branch labels (`placeLabelsInOrder()`, which
+  starts a mark at the middle of its route and moves it back and forth); where the only places
+  would cover marks with the same number, as for the two edges of a two-module cycle between
+  adjacent boxes, one mark stands for both. An edge that stands for several imports (into a
+  collapsed package) shows a hard cycle before a soft one, else the first.
+- The legend of the marker is a list in the top-left corner, for the kinds of cycle among the
+  drawn edges, hard before soft ("Import cycle", "Import cycle through deferred or type-only
+  imports"), each with a sample drawn with the edges' own classes. Its entries sit in one line
+  where they fit, inside the room the fitted view leaves above the graph. WP23's legend can take
+  the entries over (`CycleLegendEntry`).
+- The flags of an import (`ImportEdgeProps.flags`) join the edge's aria label ("only for type
+  checking", "inside a function", "conditional", "lazy", "star import", "dynamic"); an edge that
+  stands for several imports names the flags they all share. They are not drawn: the details pane
+  (WP23) can show them.
+- A summary box says what expanding shows: the modules of a package, the statements of a block of
+  the control flow, the members of anything else ("Show the members of with lock" became "Show the
+  statements of with lock").
+- Nested package boxes stay a builder option without a control (`LayoutInputOptions.nested`, up to
+  100 boxes). A package that contains boxes is a frame with its name in the room `PACKAGE_PADDING`
+  leaves on top, without fill. React Flow raises the edges of boxes inside a frame above the edge
+  labels (`zIndexMode` basic), so where frames exist the labels go up to the same level
+  (`.react-flow:has(.module-box--container)`); a flat graph keeps React Flow's order.
+- `toReactFlow()` gives every node its laid-out size as `measured` too. React Flow takes a
+  controlled node's size from `measured` only, and its ResizeObserver reports only boxes whose size
+  changed, so after a new layout (expanding a package, a class card, another k) the view was fitted
+  to the boxes that changed size and zoomed in on them. This applies to every view.
+- `test/integration/views.test.ts` lays out the module graph snapshots, a compared copy, and every
+  panel view on the fixture `retrying_client.py` (the control flow on `Gateway._request_with_retry`
+  of `cfg_cases.py`, since the engine keeps no control-flow snapshot of `retrying_client.py`), in
+  the real webview with zero CSP violations. The documents are the engine's snapshots shown through
+  `hearback._test.showDocument`; showing the views through the engine follows with WP16's commands.
+
+**Refinements of the interaction layer (WP23)**, to be reported to the owner for confirmation:
+
+- Files beyond the plan's list for WP23: the hidden `hearback.focusGraphSearch` command and the
+  test hook in `src/views/graphPanel.ts` and `graphPanelState.ts`; the test-only messages in
+  `src/shared/webviewProtocol.ts`; and in the webview `state/viewState.ts`,
+  `layout/graphLayoutController.ts`, `testHooks.ts`, `theme.css`, the views, `graph/derive.ts`,
+  `graph/inherited.ts`, `graph/aria.ts`, `graph/toReactFlow.ts`, `ClassCard.tsx`,
+  `CycleLegend.tsx` and the l10n bundles.
+- Selection: the plan names `useNodesState`, which seeds its state once and would need every new
+  layout passed through `setNodes` during render. The canvas keeps its nodes controlled by props
+  instead: the page holds the selection (a node id, also of a card's row), and the canvas gives
+  each laid-out node `selected`, its `tabIndex` and a localized `aria-roledescription` (React
+  Flow's "node" and "edge" are English, P1-116) through `domAttributes`, copying only the nodes
+  whose decoration changed. React Flow never changes the selection by itself either way.
+  `nodesFocusable` is on and `edgesFocusable` off, as planned.
+- Keyboard (P1-115): React Flow's own keyboard handling is off (`disableKeyboardA11y`: it selects
+  on Enter, and unselects and blurs on Escape), and so are its selection, pan and delete keys and
+  its focus autopan. One box is in the tab order: the selected one, else the one the view was
+  opened for, else the first. The plan's "arrow keys to neighbors" move to the nearest box in the
+  key's direction (beyond the focused box's edge, and into and out of package boxes, since the fix
+  rounds, below), with the distance
+  across the direction counted twice, rather than to graph neighbors, so they work the same in every view and over
+  collapsed groups; Home and End go to the first and the last box. Enter opens the node in the
+  editor and leaves the focus in the graph, Shift+Enter moves the focus to the editor, Space
+  selects, Escape leaves the focus mode. A click selects and opens without moving the focus, a
+  double-click opens and moves it (zooming on double-click is off). A box that is not entirely in
+  view is centered first, without animation under reduced motion (`vscode-reduce-motion` or the
+  media query). Above 300 boxes (`onlyRenderVisibleElements`) the focus waits up to 30 frames for
+  the box to be rendered; the fix rounds (below) keep such a graph in the tab order.
+- Search (P1-104): the APG combobox with `aria-activedescendant` and a list of at most 20 matches;
+  the canvas highlights all of them, and the list marks the matched part, as text. Enter moves to
+  the active match, or the first: the groups that hide it expand, the view centers it and the
+  keyboard focus moves to its box. A match hidden by a filter or the focus mode is announced
+  instead. Escape closes the list; a second one clears the search and returns the focus to the
+  canvas. '/' outside fields and Ctrl+F (Cmd+F) inside the page focus the field as well. VS Code
+  forwards every key of the page to the workbench, so Ctrl+F inside the page also runs
+  `hearback.focusGraphSearch`; focusing is idempotent.
+- Keybinding (D14): the when clause is the plan's, with another reason. VS Code's webview Find
+  binding (`contrib/webviewPanel/browser/webviewCommands.ts`, release/1.105) excludes only
+  `editorFocus` and needs `webviewFindWidgetEnabled`, which this panel never sets. The guards are
+  needed because `activeWebviewPanelId` stays set while the focus is in the sidebar, the panel, the
+  auxiliary bar or a terminal, and extension keybindings outrank the built-in ones. The command
+  reveals the panel with the focus (`reveal(undefined, false)`) and posts `focusSearch`, at once or
+  once a hidden panel's new page is ready.
+- Toolbar (D14): back and forward (`navigate`); the view switcher (`requestView` for the node the
+  view was opened for, with the shown k for the call graph); the search; the filter menu; the focus
+  mode, which starts from the selected node, with a hop control shown while the focus mode or the
+  changes filter applies (the call graph keeps the k control of WP22); "Package boxes" in the module
+  graph (the nested builder option, up to 100 boxes); and a toggle of the details pane. The class
+  anatomy keeps its edge-kind toggles beside the filter menu's.
+- Filters (P1-105, P1-106, P1-109): one menu with private and dunder members, the document's edge
+  kinds, the lowest confidence ("All edges", "Certain and inferred edges", "Certain edges only")
+  and the changes with their neighbors within k hops, which only a compared document offers. The
+  button shows how many filters differ from the defaults.
+- Details pane, beside the canvas (under it below 600 px): the selected node, else the one the view
+  was opened for, with its kind, change, signature, a "Show in editor" button, its side effects in
+  their rules' localized texts with the engine's detail, the exceptions it raises and catches, "May
+  raise more" when `sideEffectsComplete` is false, its diagnostics, its drawn members (a collapsed
+  one expands from there) and its edges as buttons that move to the other end, with the import
+  flags of the module graph. The class views add the MRO and the state matrix, which move here
+  from WP21's pane. The legend (P1-108) closes the pane: the kinds of the drawn nodes and edges, the
+  confidences and the exception edges, the change statuses and the kinds of import cycle, each only
+  when the graph shows it, with samples in the graph's own classes (the kinds of edges without one
+  since the fix round, below). It replaces WP22's cycle legend in the module graph's corner.
+- Banners (spec 5.5): the host's failure banner (`setBanner`, announced as an alert unless the
+  analysis was cancelled) with Retry or Restart Engine and Select Interpreter…; the indexing
+  progress (`setBusy.progress`); the size warning, which counts members in the card views; and the
+  document's diagnostics that concern the whole view, at most three and then "Show N more messages":
+  a syntax error with "Go to the Error" (`openDiagnostic`), newer syntax with Select Interpreter…,
+  a syntax error in the base, Git or the base unavailable, partial changes, a cut graph (with the
+  edge budget), capped, too large or unreadable files, a missing symbol, Jedi unavailable or over
+  its budget and an invalid rules file. The diagnostics of single nodes show in the details pane
+  (as banners when the document lacks the node, since the fix round, below).
+- P1-025 on the page's side: the engine answers a file it cannot parse with a document without
+  nodes that carries the syntax error. When such a document (no nodes, `syntax-error` or
+  `newer-syntax`) arrives for the view and target the page shows, the page keeps the last graph and
+  shows the banner over it; the first document of a target shows it over the empty canvas.
+- Viewport (P1-117): saved with the view state when a move ends, and restored by a new page for
+  its first graph. A new layout is fitted into the view only when what it was laid out for changes
+  (`fitKey`: target, view, anchor, filters, hops, focus, collapse choices, package boxes, maxNodes),
+  so a new analysis of the same target keeps the viewport. The view state gains `nested` (package
+  boxes) and `showDetails`; changing the viewport or the details pane lays nothing out again.
+- The `setState` cost in VS Code, which this record left to WP23: with a temporary timer around
+  `setState` in the page, in VS Code 1.149 (stable) under xvfb, saves of 173,000 to 520,000
+  characters (one to three cached layouts) took 1.1 to 3.2 ms, at most every 500 ms. The layout
+  cache stays in `setState`.
+- The save at hiding does not reach VS Code: hidden behind an editor right after a change, the new
+  page (VS Code 1.149) had neither the filters nor the viewport of that change. A change made
+  within 1.5 s before the panel is hidden (the 500 ms interval and the 1 s idle timeout) is
+  therefore lost; `viewState.test.ts` waits 3 s before hiding. Saving changes of the view state
+  sooner than the layout cache would narrow that window; the fix round (below) does so.
+- Live regions: one polite status for the layout ("N nodes and M edges shown") and one for
+  announcements (the number of matches, the focus mode turned on or off, a hidden match).
+- A layout that reaches the 10 s timeout gives the `tooLarge` state, which suggests a lower
+  `hearback.graph.maxNodes` (since the second fix round only where that makes the graph smaller,
+  below), when its graph is above the fast variant's limits or the engine cut the
+  document (`meta.truncated`); other timeouts stay generic failures.
+- Inherited rows are listed only for the open cards that are drawn; the size policy counts the
+  others without making row objects.
+- Test hooks (D19): in test mode only, the page reports its filters and viewport (the viewport its
+  canvas shows, since the fix round, below) after it loaded and after every change (`viewState`, page to host), the panel keeps them in
+  `GraphPanelState.viewState`, and `hearback._test.webviewAction` (registered only in
+  ExtensionMode.Test) takes `setFilters` and `setViewport` besides `clickNode`.
+  `test/integration/viewState.test.ts` sets both, hides the panel behind an editor and finds both
+  again in the new page.
+- High contrast and forced colors (P1-044, P1-098): forced colors (Windows High Contrast) force the
+  colors of HTML but not the strokes and fills of SVG, so edges, arrowheads, rails, flow shapes and
+  legend samples take `CanvasText` and `Canvas`, changed edges included. Forced colors also drop
+  every `box-shadow`, so the selected box gets a 2 px `Highlight` outline and the focused one a
+  2 px ring outside it; pressed toolbar buttons and the active search option keep `Highlight`. In
+  VS Code's High Contrast themes a node's focus ring is 2 px, and a deleted edge keeps full
+  opacity. An automated check in Chromium 158 (Playwright, enforced CSP, stub host) lays out the
+  four views in Dark and Light High Contrast (the body classes with the themes' colors) and under
+  forced colors over both and over a dark theme. It asserts at least 3:1 for frames, edges,
+  arrowheads, rails, legend samples, focus rings and selection outlines, and 4.5:1 for text (3:1
+  for the change symbols; disabled buttons are exempt), distinct dash patterns, a cue besides
+  color for every change, and a 2 px focus ring that real Tab presses reach. It found the gaps
+  above. The check runs outside the repository, because playwright-core is approved for README
+  screenshots only; the manual check in VS Code's two High Contrast themes stays with the owner.
+
+**Refinements of the webview fix rounds of milestone 4**, to be reported to the owner for
+confirmation (the second round corrected the first bullet and added to the tab order and the arrow
+keys):
+
+- ELK's model order (`NODES_AND_EDGES`) applies in the default variant only (at most 100 boxes,
+  150 ports and 300 edges, where a layer has at most 100 boxes), in every view that sets it: the
+  call graph since the first round, the class anatomy, the state matrix and the control flow since
+  the second. In the fast variant it made a wide layer, or edges that span many layers, take
+  seconds. In Node, through the real builders, with the model order against without it:
+  - 150, 300 and 600 callers of one function: 0.9 s, 4.1 s and 31 s, against 0.1 to 0.3 s;
+  - an if/elif chain of 100, 150 and 300 branches (203, 303 and 603 boxes): 3.8 s, 16.6 s and
+    about 250 s, against 0.5 s, 1.0 s and 4.3 to 5.3 s;
+  - a match statement of 300, 600 and 1,400 cases (605, 1,205 and 2,805 boxes): 1.7 to 2.0 s, 9 to
+    10 s and 144 s, against 0.25 s, 0.7 s and 2.4 s;
+  - 150 and 300 subclasses of one class: 1.1 to 1.5 s and 7.2 s, against 0.1 and 0.2 s.
+
+  ELK's other model-order settings were as slow (`PREFER_NODES`, `PREFER_EDGES` and
+  `forceNodeModelOrder`: 16.7 to 18.1 s for the chain of 150 branches, 8.9 to 9.5 s for 600
+  cases). In Chromium, on the real page, every star of more than about 450 callers and the chain
+  of 150 branches ended in the `tooLarge` state, and 600 cases took 7.4 s. Without the model order
+  in the fast variant, Chromium lays out the chains of 100, 150 and 300 branches in 0.8 s, 1.25 s
+  and 3.9 s, 300, 600 and 1,400 cases in 0.55 s, 0.9 s and 2.8 s, 150 and 300 subclasses in
+  0.4 s, and 2,999 callers (the engine's cap) in 2.8 s. In the default variant the model order
+  stays cheap: a chain of 48 branches (99 boxes), the longest there, takes about 0.4 s. The perf
+  gate (P1-131) gains `callerStar600`, `elifChain150`, `match300`, `subclasses150` and
+  `subclasses300`, built through the real builders from documents in the engine's shape (the
+  chain, the cases and the classes compared with the engine's own output); their medians are
+  about 0.2 s, 1.0 to 1.1 s, 0.2 s, 0.1 s and 0.2 s. `subclasses300` guards the class anatomy,
+  since 150 subclasses took only 1.0 to 1.5 s with the model order. **For the owner:** in the fast
+  variant the order of the boxes within a layer follows ELK's crossing minimization instead of the
+  source order, so in a large class anatomy or control flow the subclasses, the cases or the
+  branches need not stand in the order of the code (the branch labels still name them). This
+  changes the layout decided under D12.
+
+- **For the owner:** the fast variant does not make every engine result one that ELK can lay out,
+  the premise of D-M3-1. An if/elif chain costs time that grows with the square of its length,
+  because the edges from its blocks to the statement after it span the chain's layers: 600
+  branches (1,203 boxes, far below the control flow's cap of 3,000 nodes) took 17 to 18.5 s in Node
+  and reached the 10 s timeout in Chromium. The `tooLarge` state therefore suggests a lower
+  `hearback.graph.maxNodes` only where that makes the graph smaller: when the document has more
+  nodes or edges than the engine keeps at the lowest setting (500 nodes and 2,000 edges at
+  maxNodes 50; `ENGINE_NODE_FACTOR` and `ENGINE_EDGE_FACTOR` in `graphLayoutController.ts`, which a
+  unit test compares with the engine's `_CAP_FACTOR` and `EDGE_FACTOR`), or when the size policy
+  closes more groups at that setting (the page derives and builds the graph again with maxNodes 50
+  and compares the boxes, ports and edges). Otherwise it says only that the graph is too large.
+  The chain of 600 branches gets the suggestion: at maxNodes 50 the engine keeps 500 nodes, which
+  lay out in about 3 s. Options: accept this (recommended: such chains are rare, and the state
+  names the remedy), or lower the control flow's cap below 3,000 nodes, which would also cut
+  large control flows that lay out well (1,400 cases in 2.8 s).
+- The control flow's merged edge for the implicit exceptions of a try body takes the merged change
+  status of the edges it stands for, by the generic merge's rule (P1-046): an added `except` clause
+  has an added edge into it.
+- Diagnostics: one of a node-level code (`self-unused`, `attribute-outside-init`, `mro-conflict`,
+  `duplicate-definition`, `import-cycle`) shows as a banner when it names no node of the shown
+  document, such as the module graph's import cycles (with their module walk) or a duplicate
+  definition whose node a result left out; a broken document's diagnostics are all banners. A
+  banner about a file (`Diagnostic.file`, else `range.file`) other than the file of the node the
+  view was opened for starts with that file's path relative to the workspace folder
+  (`ViewTarget.root`; Windows paths compare without case), bidi controls escaped ("pkg/a.py: …").
+  `file-too-large` groups its byte counts in the page's language (`<html lang>`, VS Code's display
+  language). "Show N more messages" applies to the document it was chosen for.
+- Tab order (P1-115): the buttons inside boxes (an external package's names, a summary's count, a
+  collapsed card's members, the +N badges) leave the tab order (`tabindex="-1"`) and stay
+  clickable; the details pane lists the names and offers the same expand button. Above 300 boxes,
+  while the box in the tab order lies outside the view and React Flow does not render it, a
+  stand-in ("Graph canvas") takes its place in the tab order and, when focused, moves to that box,
+  centering it, and hands the focus on to it; without it Tab skipped the graph. Since the second
+  round the stand-in asks for the focus only (`focusBox`), as Tab onto a rendered box does, and
+  selects nothing; and the canvas hands the focus on only while it is still where the request came
+  from (`FocusRequest.from`) or nowhere (the stand-in leaves the page once its box is rendered).
+  With motion the centering takes 200 ms, and a user who pressed Tab again in that time landed on
+  "Zoom in" and was then pulled back onto the graph, which also changed the selection and the
+  details pane. The check applies to every focus request (arrow keys, search, details pane).
+- Arrow keys: a box counts in the key's direction only when it lies wholly beyond the focused box's
+  edge (1 px of tolerance), measured edge to edge; without one the focus stays. Measured between
+  centers, Left and Right moved within a column of boxes of different widths, and Left from the
+  last column of a call graph never reached the caller. Since the second round two exceptions
+  apply to package boxes, which enclose their modules, so that with the edge rule alone no key
+  entered a package box or left a module for it: a box that encloses the focused box, or that the
+  focused box encloses, counts when its center lies ahead of the focused box's center, measured
+  between the centers; and where no box lies ahead, the key moves to the box around the focused
+  one. In the nested module graph of `ws_modgraph`, checked in Chromium, every package box reaches
+  one of its modules, every box stays reachable (21 of 21), and a module whose package box lies
+  ahead of none of its keys, such as `shop.models`, reaches it through another module.
+- The viewport keeper waits for React Flow's pan and zoom instance and repeats its step (the saved
+  viewport or the fit) for a new instance: in React's StrictMode, which the development bundle
+  uses (F5, the integration tests), the instance was replaced and a cached layout on a new canvas
+  sat at the origin at zoom 1 while the page reported the saved viewport. The test-mode
+  `viewState` report names the viewport the canvas shows instead of the saved copy, so
+  `viewState.test.ts` fails when the canvas does not restore it (checked with the old keeper).
+- The view's builder names the nodes it leaves out (`LayoutInput.omitted`: the control flow's
+  exits that only returns and raises reach). The live region's count, the legend and the search
+  skip them, and a move to one is announced ("Exit is not drawn in this view."). A drawn exit is
+  listed in the search under its localized name.
+- The legend lists the kinds of edges without a sample line, with the note that edges of every
+  kind are drawn alike and the details pane names the kind of each edge: the canvas styles edges
+  by confidence and change only, as the plan says, and the identical samples suggested more.
+- Text contrast in the default themes (measured in Chromium with Light Modern and Dark Modern
+  colors): the muted details of a search-matched card row, the kind of the active search option,
+  the numbers of the cycle marks (in the warning and information colors) and the card badges fell
+  below 4.5:1 (3.1:1 to 4.4:1). They take the text colors (`--vscode-editor-foreground`,
+  `--vscode-foreground`); the cycle mark keeps its color in the outline and the icon. The change
+  symbols stay at 3:1 or more, as graphical symbols.
+- View state (P1-117): a change of the view state (filters, hops, focus, collapse choices,
+  viewport, package boxes, details pane) is saved as soon as the 500 ms interval allows, without
+  waiting for idle time; only a new layout waits for idle time as well. This changes the accepted
+  save rule of this record ("at most every 500 ms and when idle; a page that is hidden saves at
+  once"), whose save at hiding does not reach VS Code 1.149, so a change made within about 1.5 s
+  before hiding was lost. Every save stringifies the cache string as well, 1.1 to 3.2 ms in VS Code
+  1.149 for the largest caches, at most every 500 ms while the user changes the view.
+  `viewState.test.ts` waits 1 s before hiding instead of 3 s; in this environment the webview's
+  idle callbacks run promptly, so the unit tests of the store guard the rule.
+- "Package boxes" is disabled and not pressed above 100 boxes, where the builder keeps the module
+  graph flat, and its tooltip says so.
+- The integration tests of compared documents are named for what they check (they lay out without
+  errors); the change markers are checked by the unit tests. P1-025's integration part ("types an
+  error and sees the banner") needs the commands that drive the engine into the panel and follows
+  with WP16; the page's side is covered by `Banner.test.tsx`.
 
 ## Consequences
 

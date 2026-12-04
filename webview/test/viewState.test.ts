@@ -85,23 +85,22 @@ describe('ViewStateStore', () => {
     expect(views.layout('any')).toBeUndefined();
   });
 
-  it('saves when idle, at most every 500 ms, and restores in a new page', () => {
+  it('saves a choice at most every 500 ms without waiting for idle time, and restores it', () => {
     const { host, scheduler, store: views } = store();
     views.select('classAnatomy', TARGET);
     views.update({ viewport: { x: 10, y: -20, zoom: 0.75 } });
     expect(host.savedStates).toHaveLength(0);
-    // The first save waits only for idle time.
+    // The first save waits for nothing but the timer.
     scheduler.advance(0);
-    scheduler.idle();
     expect(host.savedStates).toHaveLength(1);
 
     views.update({ viewport: { x: 11, y: -20, zoom: 0.75 } });
     views.update({ viewport: { x: 12, y: -20, zoom: 0.75 } });
     scheduler.advance(SAVE_INTERVAL_MS - 1);
-    scheduler.idle();
     expect(host.savedStates).toHaveLength(1);
+    // The save at hiding does not reach VS Code 1.149, so a choice does not wait for idle time.
     scheduler.advance(1);
-    expect(host.savedStates).toHaveLength(1);
+    expect(host.savedStates).toHaveLength(2);
     scheduler.idle();
     expect(host.savedStates).toHaveLength(2);
 
@@ -112,6 +111,26 @@ describe('ViewStateStore', () => {
       target: TARGET,
       viewport: { x: 12, y: -20, zoom: 0.75 },
     });
+  });
+
+  it('saves a new layout when the page is idle, and a choice made meanwhile without waiting', () => {
+    const { host, scheduler, store: views } = store();
+    views.putLayout('k1', layout('a'));
+    scheduler.advance(0);
+    expect(host.savedStates).toHaveLength(0);
+    scheduler.idle();
+    expect(host.savedStates).toHaveLength(1);
+
+    views.putLayout('k2', layout('b'));
+    scheduler.advance(SAVE_INTERVAL_MS);
+    expect(host.savedStates).toHaveLength(1);
+    // A choice does not wait for the idle time the layout's save waits for, and takes it along.
+    views.update({ hops: 3 });
+    scheduler.advance(0);
+    expect(host.savedStates).toHaveLength(2);
+    expect(savedLayouts(host).map((entry) => entry.key)).toEqual(['k2', 'k1']);
+    scheduler.idle();
+    expect(host.savedStates).toHaveLength(2);
   });
 
   it('keeps the state for the same view and target', () => {
@@ -361,6 +380,8 @@ describe('sanitizeViewState', () => {
         focus: 7,
         collapsed: { a: true, b: 'yes', c: false },
         viewport: { x: 1, y: 2, zoom: 0 },
+        nested: true,
+        showDetails: 'no',
       }),
     ).toEqual({
       view: 'callGraph',
@@ -377,6 +398,9 @@ describe('sanitizeViewState', () => {
       focus: undefined,
       collapsed: { a: true, c: false },
       viewport: undefined,
+      nested: true,
+      // The details pane is open unless the user closed it.
+      showDetails: true,
     });
     expect(sanitizeViewState({ hops: 10 }).hops).toBe(10);
     expect(sanitizeViewState({ hops: 0 }).hops).toBeUndefined();

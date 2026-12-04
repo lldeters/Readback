@@ -1,12 +1,17 @@
-// Localized names for screen readers (P1-116): every node kind, edge kind, change status and
-// control-flow branch, and the aria labels of nodes and edges that toReactFlow.ts puts on the
-// React Flow nodes and edges. The texts are read when a label is made, after l10n.config().
+// Localized names for screen readers (P1-116): every node kind, edge kind, change status,
+// control-flow branch, external group, import flag and import cycle, and the aria labels of nodes
+// and edges that toReactFlow.ts puts on the React Flow nodes and edges. The texts are read when a
+// label is made, after l10n.config().
 import * as l10n from '@vscode/l10n';
 import type {
   ChangeStatus,
   Confidence,
+  CycleKind,
   EdgeKind,
+  ExternalGroup,
   FlowBranch,
+  ImportCycle,
+  ImportFlag,
   Node,
   NodeKind,
 } from '../../../src/shared/generated/graph';
@@ -114,12 +119,54 @@ const FLOW_BRANCHES: Readonly<Record<FlowBranch, () => string>> = {
   back: () => l10n.t('back to the loop'),
 };
 
+/** The groups of external packages (ExternalProps.group). */
+const EXTERNAL_GROUPS: Readonly<Record<ExternalGroup, () => string>> = {
+  stdlib: () => l10n.t('standard library'),
+  thirdParty: () => l10n.t('third party'),
+};
+
+/** The flags of an import edge (ImportEdgeProps.flags), in the schema's order. */
+const IMPORT_FLAGS: Readonly<Record<ImportFlag, () => string>> = {
+  typeOnly: () => l10n.t('only for type checking'),
+  deferred: () => l10n.t('inside a function'),
+  conditional: () => l10n.t('conditional'),
+  lazy: () => l10n.t('lazy'),
+  star: () => l10n.t('star import'),
+  dynamic: () => l10n.t('dynamic'),
+};
+
+/** The kinds of import cycles, as the legend names them. */
+const CYCLE_KINDS: Readonly<Record<CycleKind, () => string>> = {
+  hard: () => l10n.t('Import cycle'),
+  soft: () => l10n.t('Import cycle through deferred or type-only imports'),
+};
+
+/** The tooltip of a cycle's mark on its edges, with the cycle's number (ImportCycle.index + 1). */
+const CYCLE_TITLES: Readonly<Record<CycleKind, (number: string) => string>> = {
+  hard: (number) => l10n.t('Import cycle {number}', { number }),
+  soft: (number) =>
+    l10n.t('Import cycle {number} through deferred or type-only imports', { number }),
+};
+
+/** That an edge belongs to an import cycle, with the cycle's number (ImportCycle.index + 1). */
+const CYCLE_MEMBERSHIPS: Readonly<Record<CycleKind, (number: string) => string>> = {
+  hard: (number) => l10n.t('part of import cycle {number}', { number }),
+  soft: (number) =>
+    l10n.t('part of import cycle {number} through deferred or type-only imports', { number }),
+};
+
 function lookup<Key extends string>(
   table: Readonly<Record<Key, () => string>>,
   key: string,
 ): string | undefined {
   return Object.hasOwn(table, key) ? table[key as Key]() : undefined;
 }
+
+/** Every node kind, in the schema's order (the legend lists them so). */
+export const NODE_KIND_ORDER = Object.keys(NODE_KINDS) as readonly NodeKind[];
+
+/** Every edge kind, in the schema's order. */
+export const EDGE_KIND_ORDER = Object.keys(EDGE_KINDS) as readonly EdgeKind[];
 
 /** The name of a node kind; the kind itself for one this page does not know. */
 export function nodeKindText(kind: string): string {
@@ -150,6 +197,61 @@ export function flowBranchText(branch: string): string {
   return lookup(FLOW_BRANCHES, branch) ?? branch;
 }
 
+export function externalGroupText(group: string): string {
+  return lookup(EXTERNAL_GROUPS, group) ?? group;
+}
+
+/** Whether a value is an import flag; the order of IMPORT_FLAG_ORDER is the schema's. */
+export function isImportFlag(value: unknown): value is ImportFlag {
+  return typeof value === 'string' && Object.hasOwn(IMPORT_FLAGS, value);
+}
+
+/** Every import flag in the schema's order. */
+export const IMPORT_FLAG_ORDER = Object.keys(IMPORT_FLAGS) as readonly ImportFlag[];
+
+export function importFlagText(flag: string): string {
+  return lookup(IMPORT_FLAGS, flag) ?? flag;
+}
+
+/** Whether a value is an import cycle the page can show: a kind it knows and a valid number. */
+export function isImportCycle(value: unknown): value is ImportCycle {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const { index, kind } = value as Record<string, unknown>;
+  return (
+    typeof index === 'number' &&
+    Number.isSafeInteger(index) &&
+    index >= 0 &&
+    typeof kind === 'string' &&
+    Object.hasOwn(CYCLE_KINDS, kind)
+  );
+}
+
+/** The name of a kind of import cycle, as the legend shows it. */
+export function cycleKindText(kind: string): string {
+  return lookup(CYCLE_KINDS, kind) ?? kind;
+}
+
+/** The number a cycle shows on its edges: its index counted from 1. */
+export function cycleNumber(cycle: ImportCycle): string {
+  return String(cycle.index + 1);
+}
+
+/** The tooltip of the cycle's mark, e.g. "Import cycle 1". */
+export function cycleTitleText(cycle: ImportCycle): string {
+  return Object.hasOwn(CYCLE_TITLES, cycle.kind)
+    ? CYCLE_TITLES[cycle.kind](cycleNumber(cycle))
+    : cycleNumber(cycle);
+}
+
+/** That an edge belongs to the cycle, e.g. "part of import cycle 1". */
+export function cycleMembershipText(cycle: ImportCycle): string {
+  return Object.hasOwn(CYCLE_MEMBERSHIPS, cycle.kind)
+    ? CYCLE_MEMBERSHIPS[cycle.kind](cycleNumber(cycle))
+    : cycleNumber(cycle);
+}
+
 /** The label of a control-flow edge: its branch, its source fragment, or both. */
 export function flowEdgeLabel(branch: string | undefined, text: string | undefined): string {
   if (branch === undefined) {
@@ -158,6 +260,53 @@ export function flowEdgeLabel(branch: string | undefined, text: string | undefin
   return text === undefined
     ? flowBranchText(branch)
     : l10n.t('{branch}: {text}', { branch: flowBranchText(branch), text });
+}
+
+/** The kinds of control-flow nodes, whose props are FlowNodeProps. */
+export const FLOW_NODE_KINDS = [
+  'entry',
+  'exit',
+  'block',
+  'condition',
+  'loop',
+  'try',
+  'handler',
+  'finally',
+  'with',
+  'match',
+  'case',
+  'return',
+  'raise',
+  'break',
+  'continue',
+] as const satisfies readonly NodeKind[];
+
+/**
+ * The text a node shows: its label, except for the exits of a control flow, whose labels the engine
+ * writes in English ('exit', 'exceptional exit'); they show their localized name.
+ */
+export function nodeText(node: Node): string {
+  if (hasKind(node, 'exit')) {
+    return propsOf(node)?.exceptional === true ? l10n.t('Exceptional exit') : l10n.t('Exit');
+  }
+  return node.label;
+}
+
+/**
+ * A control-flow node of a compared document: the note on the base lines deleted at its place
+ * (FlowNodeProps.removedLines), or undefined.
+ */
+export function removedLinesText(node: Node): string | undefined {
+  if (!hasKind(node, ...FLOW_NODE_KINDS)) {
+    return undefined;
+  }
+  const removed = propsOf(node)?.removedLines;
+  if (typeof removed !== 'number' || !Number.isSafeInteger(removed) || removed < 1) {
+    return undefined;
+  }
+  return removed === 1
+    ? l10n.t('1 line removed')
+    : l10n.t('{count} lines removed', { count: String(removed) });
 }
 
 function hiddenText(count: number): string {
@@ -186,7 +335,12 @@ export interface NodeLabelExtras {
  * hides, e.g. "Class RetryingClient, modified, 10 hidden nodes".
  */
 export function nodeAriaLabel(node: Node, extras: NodeLabelExtras = {}): string {
-  const parts = [l10n.t('{kind} {name}', { kind: nodeKindText(node.kind), name: node.label })];
+  // An exit's localized name says what it is; "Exit exit" would only repeat it.
+  const parts = [
+    hasKind(node, 'exit')
+      ? nodeText(node)
+      : l10n.t('{kind} {name}', { kind: nodeKindText(node.kind), name: node.label }),
+  ];
   const change = changeOf(node);
   if (change !== undefined && change !== 'unchanged') {
     parts.push(changeText(change));
@@ -197,35 +351,32 @@ export function nodeAriaLabel(node: Node, extras: NodeLabelExtras = {}): string 
   if (hasKind(node, 'class') && propsOf(node)?.context === true) {
     parts.push(l10n.t('defined in another file'));
   }
+  if (hasKind(node, 'module') && propsOf(node)?.packageInit === true) {
+    parts.push(l10n.t("the package's __init__.py"));
+  }
+  if (hasKind(node, 'package') && propsOf(node)?.namespace === true) {
+    parts.push(l10n.t('namespace package'));
+  }
+  if (hasKind(node, 'external')) {
+    const group = propsOf(node)?.group;
+    if (typeof group === 'string' && Object.hasOwn(EXTERNAL_GROUPS, group)) {
+      parts.push(externalGroupText(group));
+    }
+  }
   if (hasKind(node, 'unresolved')) {
     parts.push(unresolvedReasonText(node));
   }
-  if (
-    hasKind(
-      node,
-      'entry',
-      'exit',
-      'block',
-      'condition',
-      'loop',
-      'try',
-      'handler',
-      'finally',
-      'with',
-      'match',
-      'case',
-      'return',
-      'raise',
-      'break',
-      'continue',
-    )
-  ) {
+  if (hasKind(node, ...FLOW_NODE_KINDS)) {
     const props = propsOf(node);
     if (props?.unreachable === true) {
       parts.push(l10n.t('unreachable'));
     }
     if (props?.earlyExit === true) {
       parts.push(l10n.t('early exit'));
+    }
+    const removed = removedLinesText(node);
+    if (removed !== undefined) {
+      parts.push(removed);
     }
   }
   if (extras.hidden !== undefined) {
@@ -242,23 +393,33 @@ export interface EdgeLabelFacts {
   readonly count: number;
   /** Control flow: the localized branch label, if any. */
   readonly branch?: string;
+  /** Module graph: the flags of the imports behind the edge. */
+  readonly importFlags?: readonly string[];
+  /** Module graph: the import cycle the edge belongs to. */
+  readonly cycle?: ImportCycle;
 }
 
 /**
- * The aria label of an edge: the relation between the two names, then the branch, a confidence
- * below certain, the change status and the number of merged edges, e.g. "get calls _send,
- * inferred, added".
+ * The aria label of an edge: the relation between the two names, then the branch or the import
+ * flags, a confidence below certain, the change status, the import cycle and the number of merged
+ * edges, e.g. "get calls _send, inferred, added" or "ring.c imports ring.a, part of import cycle 1".
  */
 export function edgeAriaLabel(source: string, target: string, facts: EdgeLabelFacts): string {
   const parts = [edgeSentence(facts.kind, source, target)];
   if (facts.branch !== undefined && facts.branch !== '') {
     parts.push(facts.branch);
   }
+  for (const flag of facts.importFlags ?? []) {
+    parts.push(importFlagText(flag));
+  }
   if (facts.confidence !== 'certain') {
     parts.push(confidenceText(facts.confidence));
   }
   if (facts.change !== undefined && facts.change !== 'unchanged') {
     parts.push(changeText(facts.change));
+  }
+  if (facts.cycle !== undefined) {
+    parts.push(cycleMembershipText(facts.cycle));
   }
   if (facts.count > 1) {
     parts.push(l10n.t('{count} edges', { count: String(facts.count) }));

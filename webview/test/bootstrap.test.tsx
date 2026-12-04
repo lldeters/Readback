@@ -70,7 +70,7 @@ describe('bootstrap', () => {
   it('renders the graph view and reports ready, starting no worker before a graph', async () => {
     preparePage(bootData());
     await start();
-    expect(screen.getByRole('status').textContent).toContain('No graph to show yet.');
+    expect(screen.getByText('No graph to show yet.').closest('[role="status"]')).not.toBeNull();
     // StrictMode mounts effects twice in development builds, so 'ready' may come twice.
     expect(new Set(host.types())).toEqual(new Set(['ready']));
     expect(starter.workers).toHaveLength(0);

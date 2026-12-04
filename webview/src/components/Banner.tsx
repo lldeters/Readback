@@ -1,0 +1,308 @@
+// The banners above the canvas (WP23, spec 5.5): the host's failure banner (engine unavailable or
+// crashed with Retry, a timeout, P1-023, P1-024), the indexing progress, the diagnostics about the
+// whole document (a syntax error with a button to its position, P1-025; newer syntax with Select
+// Interpreter…; Git unavailable with its reason; a cut-off graph; files left out) and the
+// large-graph warning (P1-110). The last graph stays visible below them. Banners are status
+// messages; only the failure of an analysis the user waits for is an alert. A diagnostic about
+// another file than the shown one names that file, relative to the workspace folder.
+import * as l10n from '@vscode/l10n';
+import { useState } from 'react';
+import type { Diagnostic, DiagnosticCode, Severity } from '../../../src/shared/generated/graph';
+import type { FailureBanner } from '../../../src/shared/webviewProtocol';
+import type { GraphSize } from '../graph/derive';
+import { diagnosticText } from '../l10n/diagnostics';
+import { escapeBidi, relativePath } from '../text';
+
+/**
+ * Diagnostics of these codes belong to a node and show in its details pane when they name a node
+ * of the document; without one (an import cycle, or a node a result left out) they are banners
+ * too. The others concern the whole view.
+ */
+const DOCUMENT_CODES: Readonly<Record<DiagnosticCode, boolean>> = {
+  'syntax-error': true,
+  'newer-syntax': true,
+  'base-syntax-error': true,
+  'self-unused': false,
+  'attribute-outside-init': false,
+  'mro-conflict': false,
+  'duplicate-definition': false,
+  'import-cycle': false,
+  'rules-file-invalid': true,
+  'graph-truncated': true,
+  'file-too-large': true,
+  'file-unreadable': true,
+  'symbol-not-found': true,
+  'jedi-unavailable': true,
+  'jedi-budget-exceeded': true,
+  'changes-partial': true,
+  'git-unavailable': true,
+  'base-unavailable': true,
+  'files-capped': true,
+};
+
+/** At most this many diagnostic banners show at once; a button shows the others. */
+export const MAX_DIAGNOSTIC_BANNERS = 3;
+
+export type BannerTone = 'error' | 'warning' | 'info';
+
+export interface BannerAction {
+  readonly label: string;
+  readonly run: () => void;
+}
+
+export interface BannerModel {
+  readonly key: string;
+  readonly tone: BannerTone;
+  readonly text: string;
+  readonly actions: readonly BannerAction[];
+  /** The failure of an analysis: announced at once (role alert). */
+  readonly urgent?: boolean;
+}
+
+/** What the banners can ask the host. */
+export interface BannerHandlers {
+  readonly retry: () => void;
+  readonly selectInterpreter: () => void;
+  /** Reveals the position of the shown document's diagnostic with this index. */
+  readonly openDiagnostic: (index: number) => void;
+}
+
+const TONES: Readonly<Record<Severity, BannerTone>> = {
+  error: 'error',
+  warning: 'warning',
+  information: 'info',
+  hint: 'info',
+};
+
+/** The localized text of the host's failure banner, by kind. */
+function failureText(banner: FailureBanner): string {
+  switch (banner.kind) {
+    case 'noInterpreter':
+      return l10n.t(
+        'Hearback needs Python {0} or newer, but no suitable interpreter was found.',
+        '3.10',
+      );
+    case 'crashed':
+      return l10n.t('The Hearback engine stopped during the analysis.');
+    case 'crashLoop':
+      return l10n.t('The Hearback engine crashed repeatedly. Automatic restarts are paused.');
+    case 'timeout':
+      return l10n.t('The Hearback analysis did not finish in time.');
+    case 'engineError':
+      return l10n.t('The Hearback analysis failed. See the Hearback log for details.');
+    case 'cancelled':
+      return l10n.t('The Hearback analysis was cancelled.');
+  }
+}
+
+/** The host's failure banner: its text, Retry or Restart Engine, and Select Interpreter…. */
+export function failureBanner(banner: FailureBanner, handlers: BannerHandlers): BannerModel {
+  const actions: BannerAction[] = [];
+  if (banner.selectInterpreter) {
+    actions.push({ label: l10n.t('Select Interpreter…'), run: handlers.selectInterpreter });
+  }
+  actions.push({
+    label: banner.retry === 'restartEngine' ? l10n.t('Restart Engine') : l10n.t('Retry'),
+    run: handlers.retry,
+  });
+  return {
+    key: `failure:${banner.kind}`,
+    tone: banner.kind === 'cancelled' ? 'info' : 'error',
+    text: failureText(banner),
+    actions,
+    urgent: banner.kind !== 'cancelled',
+  };
+}
+
+/** The indexing progress (setBusy.progress). */
+export function progressBanner(progress: { readonly done: number; readonly total: number }) {
+  return {
+    key: 'progress',
+    tone: 'info',
+    text: l10n.t('Indexing the workspace: {done} of {total} files', {
+      done: String(progress.done),
+      total: String(progress.total),
+    }),
+    actions: [],
+  } satisfies BannerModel;
+}
+
+/** Where the diagnostics of a document are shown. */
+export interface DiagnosticPlace {
+  /** Whether the shown document has the node: its diagnostics show in the details pane. */
+  readonly hasNode: (nodeId: string) => boolean;
+  /** The workspace folder of the panel target (ViewTarget.root); empty outside every folder. */
+  readonly root: string;
+  /** The file of the node the view was opened for, whose diagnostics need no file name. */
+  readonly shownFile: string | undefined;
+}
+
+/** Whether a diagnostic belongs to a banner rather than to a node's details. */
+function isDocumentLevel(diagnostic: Diagnostic, place: DiagnosticPlace): boolean {
+  if (typeof diagnostic.code !== 'string' || !Object.hasOwn(DOCUMENT_CODES, diagnostic.code)) {
+    return false;
+  }
+  return (
+    DOCUMENT_CODES[diagnostic.code] ||
+    typeof diagnostic.nodeId !== 'string' ||
+    !place.hasNode(diagnostic.nodeId)
+  );
+}
+
+/** The file a diagnostic concerns: the whole file's, else its range's. */
+function fileOf(diagnostic: Diagnostic): string | undefined {
+  if (typeof diagnostic.file === 'string' && diagnostic.file !== '') {
+    return diagnostic.file;
+  }
+  const file: unknown = (diagnostic.range as { readonly file?: unknown } | undefined)?.file;
+  return typeof file === 'string' && file !== '' ? file : undefined;
+}
+
+/**
+ * The diagnostics of a document that concern the whole view, or a node it does not have, with
+ * their actions.
+ */
+export function diagnosticBanners(
+  diagnostics: readonly unknown[],
+  handlers: BannerHandlers,
+  place: DiagnosticPlace,
+): BannerModel[] {
+  const banners: BannerModel[] = [];
+  diagnostics.forEach((value, position) => {
+    if (typeof value !== 'object' || value === null) {
+      return;
+    }
+    const diagnostic = value as Diagnostic;
+    if (!isDocumentLevel(diagnostic, place)) {
+      return;
+    }
+    const actions: BannerAction[] = [];
+    if (diagnostic.code === 'syntax-error' && diagnostic.range !== undefined) {
+      actions.push({
+        label: l10n.t('Go to the Error'),
+        run: () => {
+          handlers.openDiagnostic(position);
+        },
+      });
+    }
+    if (diagnostic.code === 'newer-syntax') {
+      actions.push({ label: l10n.t('Select Interpreter…'), run: handlers.selectInterpreter });
+    }
+    const file = fileOf(diagnostic);
+    const text = diagnosticText(diagnostic);
+    banners.push({
+      key: `diagnostic:${String(position)}`,
+      tone: Object.hasOwn(TONES, diagnostic.severity) ? TONES[diagnostic.severity] : 'info',
+      text:
+        file === undefined || file === place.shownFile
+          ? text
+          : l10n.t('{file}: {message}', {
+              file: escapeBidi(relativePath(file, place.root)),
+              message: text,
+            }),
+      actions,
+    });
+  });
+  return banners;
+}
+
+/**
+ * The large-graph warning (P1-110): how much of the graph is shown, counting member rows in the
+ * views with class cards, or that collapsing could not get below hearback.graph.maxNodes.
+ */
+export function sizeBanner(size: GraphSize, cards: boolean): BannerModel | undefined {
+  if (!size.warning) {
+    return undefined;
+  }
+  const values = {
+    shown: String(size.shown),
+    total: String(size.total),
+    maxNodes: String(size.maxNodes),
+  };
+  let text: string;
+  if (size.shown > size.maxNodes) {
+    text = l10n.t(
+      'The graph shows {shown} nodes, more than hearback.graph.maxNodes ({maxNodes}), because it has too few groups to collapse.',
+      values,
+    );
+  } else if (cards) {
+    text = l10n.t(
+      'Showing {shown} of {total} classes and members: large classes are collapsed (hearback.graph.maxNodes: {maxNodes}). Expand a class to see its members.',
+      values,
+    );
+  } else {
+    text = l10n.t(
+      'Showing {shown} of {total} nodes: large groups are collapsed (hearback.graph.maxNodes: {maxNodes}). Expand a group to see what it contains.',
+      values,
+    );
+  }
+  return { key: 'size', tone: 'info', text, actions: [] };
+}
+
+function BannerView({ banner }: { readonly banner: BannerModel }) {
+  return (
+    <div
+      className={`banner banner--${banner.tone}`}
+      role={banner.urgent === true ? 'alert' : 'status'}
+    >
+      <span className="banner__text">{banner.text}</span>
+      {banner.actions.length === 0 ? null : (
+        <span className="banner__actions">
+          {banner.actions.map((action) => (
+            <button
+              key={action.label}
+              type="button"
+              className="banner__button"
+              onClick={action.run}
+            >
+              {action.label}
+            </button>
+          ))}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export interface BannerListProps {
+  /** The host's failure, the progress and the size warning, shown first. */
+  readonly banners: readonly BannerModel[];
+  /** The document's diagnostic banners: the first MAX_DIAGNOSTIC_BANNERS, then a button. */
+  readonly diagnostics: readonly BannerModel[];
+  /**
+   * The document the diagnostics come from: 'Show N more messages' applies to it only, and the
+   * next document starts with the first MAX_DIAGNOSTIC_BANNERS again.
+   */
+  readonly source: object | undefined;
+}
+
+export function BannerList({ banners, diagnostics, source }: BannerListProps) {
+  // The document whose diagnostics the user asked to see in full.
+  const [allOf, setAllOf] = useState<object | undefined>();
+  const all = allOf !== undefined && allOf === source;
+  const shown = all ? diagnostics : diagnostics.slice(0, MAX_DIAGNOSTIC_BANNERS);
+  const more = diagnostics.length - shown.length;
+  if (banners.length === 0 && diagnostics.length === 0) {
+    return null;
+  }
+  return (
+    <div className="banners">
+      {[...banners, ...shown].map((banner) => (
+        <BannerView key={banner.key} banner={banner} />
+      ))}
+      {more > 0 ? (
+        <button
+          type="button"
+          className="banner__more"
+          onClick={() => {
+            setAllOf(source);
+          }}
+        >
+          {more === 1
+            ? l10n.t('Show 1 more message')
+            : l10n.t('Show {count} more messages', { count: String(more) })}
+        </button>
+      ) : null}
+    </div>
+  );
+}

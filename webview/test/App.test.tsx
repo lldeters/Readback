@@ -1,25 +1,12 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GraphDocument } from '../../src/shared/generated/graph';
-import {
-  EMPTY_GRAPH_MESSAGE,
-  isWebviewToHostMessage,
-  type WebviewBootData,
-} from '../../src/shared/webviewProtocol';
-import { App } from '../src/App';
-import { GraphLayoutController, afterNextPaint } from '../src/layout/graphLayoutController';
-import { LayoutClient } from '../src/layout/layoutClient';
-import { ViewStateStore } from '../src/state/viewState';
-import { MAX_REPORTED_LENGTH, truncate } from '../src/text';
-import {
-  DOCUMENT,
-  FakeHost,
-  bootData,
-  fakeWorkerStarter,
-  graphMessage,
-  postFromHost,
-} from './fakes';
+import { EMPTY_GRAPH_MESSAGE, isWebviewToHostMessage } from '../../src/shared/webviewProtocol';
+import { MAX_REPORTED_LENGTH } from '../src/text';
+import { renderApp } from './app';
+import { DOCUMENT, bootData, fakeWorkerStarter, graphMessage, postFromHost } from './fakes';
+import { controlFlowSnapshot, moduleGraphSnapshot } from './graph/fixtures';
 
 const EMPTY_TITLE = 'No graph to show yet.';
 const EMPTY_DETAIL = 'Hearback visualizations will appear here.';
@@ -33,36 +20,9 @@ const EMPTY_DOCUMENT: GraphDocument = {
   meta: { engineVersion: '0.0.1', durationMs: 0 },
 };
 
-/** Renders the app with the layout pipeline that bootstrap assembles, on a fake worker. */
-function renderApp(
-  options: {
-    boot?: WebviewBootData;
-    starter?: ReturnType<typeof fakeWorkerStarter>;
-  } = {},
-) {
-  const host = new FakeHost();
-  const starter = options.starter ?? fakeWorkerStarter();
-  const client = new LayoutClient({
-    startWorker: starter,
-    onWorkerReady: (roundTripMs) => {
-      host.postMessage({ type: 'workerReady', roundTripMs });
-    },
-    onWorkerError: (message) => {
-      host.postMessage({ type: 'workerError', message: truncate(message) });
-    },
-  });
-  const layout = new GraphLayoutController({
-    client,
-    store: new ViewStateStore(host),
-    report: (message) => {
-      host.postMessage(message);
-    },
-    now: () => performance.now(),
-    afterNextPaint,
-    longTasksSince: () => undefined,
-  });
-  const view = render(<App host={host} boot={options.boot ?? bootData()} layout={layout} />);
-  return { host, starter, client, layout, ...view };
+/** The empty state, a status message; the page's live regions are status messages too. */
+function emptyState(): HTMLElement | null {
+  return screen.queryByText(EMPTY_TITLE)?.closest<HTMLElement>('[role="status"]') ?? null;
 }
 
 afterEach(() => {
@@ -199,10 +159,10 @@ describe('App', () => {
         });
       }
     });
+    // Two functions: a lower hearback.graph.maxNodes would not make the graph smaller.
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toBe(
-        'Dieser Graph ist zu groß für die Layoutberechnung.' +
-          'Lower the setting hearback.graph.maxNodes to show a smaller part of it.',
+        'Dieser Graph ist zu groß für die Layoutberechnung.',
       );
     });
     expect(host.ofType('error')).toEqual([
@@ -210,11 +170,79 @@ describe('App', () => {
     ]);
   });
 
+  it('suggests a lower maxNodes for a graph too large for ELK when that makes it smaller', async () => {
+    const { starter } = renderApp({ starter: fakeWorkerStarter({ autoAnswer: false }) });
+    // More nodes than the engine keeps at the lowest hearback.graph.maxNodes (500).
+    const nodes = Array.from({ length: 501 }, (_, index) => ({
+      id: `py:m.f${String(index)}`,
+      kind: 'function' as const,
+      label: `f${String(index)}`,
+    }));
+    act(() => {
+      postFromHost(graphMessage({ ...DOCUMENT, nodes, edges: [], focus: 'py:m.f0' }));
+    });
+    await waitFor(() => {
+      expect(starter.workers[0]?.last('layout')).toBeDefined();
+    });
+    const worker = starter.workers[0];
+    const request = worker?.last('layout');
+    act(() => {
+      if (worker && request) {
+        worker.answer(request, {
+          type: 'failed',
+          id: request.id,
+          message: 'RangeError: Maximum call stack size exceeded',
+          reason: 'tooLarge',
+        });
+      }
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe(
+        'This graph is too large to lay out.' +
+          'Lower the setting hearback.graph.maxNodes to show a smaller part of it.',
+      );
+    });
+  });
+
+  it('enters a large graph through the stand-in without selecting or taking the focus back', async () => {
+    // Above 300 boxes React Flow renders only those in view; the fake layout puts them in a row,
+    // so the first box, the one in the tab order, starts out of view (P1-115).
+    const nodes = Array.from({ length: 400 }, (_, index) => ({
+      id: `py:m.f${String(index)}`,
+      kind: 'function' as const,
+      label: `f${String(index)}`,
+    }));
+    const { container, host } = renderApp();
+    act(() => {
+      postFromHost(graphMessage({ ...DOCUMENT, nodes, edges: [], focus: 'py:m.f0' }));
+    });
+    await waitFor(() => {
+      expect(host.ofType('layoutDone')).toHaveLength(1);
+    });
+    const stop = await waitFor(() => {
+      const found = container.querySelector<HTMLElement>('.graph-canvas__tab-stop');
+      expect(found).not.toBeNull();
+      return found;
+    });
+    const zoomIn = screen.getByRole('button', { name: 'Zoom in' });
+    // Tab onto the stand-in and on to the next control before the canvas brought the box in.
+    act(() => {
+      stop?.focus();
+      zoomIn.focus();
+    });
+    await waitFor(() => {
+      expect(container.querySelector('.react-flow__node[data-id="py:m.f0"]')).not.toBeNull();
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(document.activeElement).toBe(zoomIn);
+    // Entering selects nothing, as Tab onto a rendered box does not.
+    expect(container.querySelector('.react-flow__node.selected')).toBeNull();
+  });
+
   it('shows the empty state over an accessible canvas', () => {
     renderApp();
     expect(screen.getByRole('main')).toBeTruthy();
-    const status = screen.getByRole('status');
-    expect(status.textContent).toBe(`${EMPTY_TITLE}${EMPTY_DETAIL}`);
+    expect(emptyState()?.textContent).toBe(`${EMPTY_TITLE}${EMPTY_DETAIL}`);
     expect(screen.getByRole('application', { name: 'Graph canvas' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Graph controls' })).toBeTruthy();
   });
@@ -250,11 +278,11 @@ describe('App', () => {
     act(() => {
       postFromHost(graphMessage(EMPTY_DOCUMENT));
     });
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(emptyState()).toBeNull();
     act(() => {
       postFromHost(EMPTY_GRAPH_MESSAGE);
     });
-    expect(screen.getByRole('status')).toBeTruthy();
+    expect(emptyState()).not.toBeNull();
   });
 
   it('ignores messages that are not from the host protocol', () => {
@@ -264,7 +292,7 @@ describe('App', () => {
       postFromHost({ type: 'somethingElse' });
       postFromHost('setGraph');
     });
-    expect(screen.getByRole('status')).toBeTruthy();
+    expect(emptyState()).not.toBeNull();
     expect(starter.workers).toHaveLength(0);
   });
 
@@ -279,7 +307,63 @@ describe('App', () => {
       postFromHost({ type: 'exportDone', format: 'svg', outcome: 'saved' });
     });
     expect(host.types()).toEqual(['ready']);
-    expect(screen.getByRole('status')).toBeTruthy();
+    expect(emptyState()).not.toBeNull();
+  });
+
+  it('shows the call graph, the control flow and the module graph on pages of their own (WP22)', async () => {
+    const { host, container } = renderApp();
+    act(() => {
+      postFromHost(graphMessage());
+    });
+    await waitFor(() => {
+      expect(host.ofType('layoutDone')).toHaveLength(1);
+    });
+    // The call graph's hop control and comparison reach the host as valid requests.
+    fireEvent.change(screen.getByRole('combobox', { name: 'Call levels' }), {
+      target: { value: '4' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Compare with language server' }));
+    expect(host.ofType('requestView')).toEqual([
+      { type: 'requestView', view: 'callGraph', nodeId: 'py:m.f', hops: 4 },
+    ]);
+    expect(host.ofType('compareWithLanguageServer')).toEqual([
+      { type: 'compareWithLanguageServer' },
+    ]);
+    for (const message of [
+      ...host.ofType('requestView'),
+      ...host.ofType('compareWithLanguageServer'),
+    ]) {
+      expect(isWebviewToHostMessage(message)).toBe(true);
+    }
+    // The choice is the view's k from now on.
+    await waitFor(() => {
+      expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Call levels' }).value).toBe(
+        '4',
+      );
+    });
+
+    const flow = controlFlowSnapshot('classify');
+    act(() => {
+      postFromHost(graphMessage(flow));
+    });
+    await waitFor(() => {
+      expect(container.querySelectorAll('.flow-box')).toHaveLength(flow.nodes.length - 1);
+    });
+    expect(screen.queryByRole('combobox', { name: 'Call levels' })).toBeNull();
+
+    const modules = moduleGraphSnapshot('workspace');
+    act(() => {
+      postFromHost(graphMessage(modules));
+    });
+    await waitFor(() => {
+      expect(container.querySelectorAll('.module-box')).toHaveLength(
+        modules.nodes.filter((node) => node.kind !== 'unresolved').length,
+      );
+    });
+    expect(container.querySelectorAll('.flow-box')).toHaveLength(0);
+    // The legend of the details pane explains the cycle marker.
+    expect(screen.getByRole('list', { name: 'Import cycles' })).toBeTruthy();
+    expect(host.ofType('error')).toEqual([]);
   });
 
   it('clicks a node for the tests only in test mode, and only a node it shows', async () => {
