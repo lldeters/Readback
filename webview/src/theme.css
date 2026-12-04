@@ -1284,6 +1284,8 @@ span.graph-box__count {
   text-underline-offset: 2px;
   overflow-wrap: anywhere;
   unicode-bidi: isolate;
+  /* A button is an inline block: top-aligned, the list's bullet stays on its first line. */
+  vertical-align: top;
   cursor: pointer;
 }
 
@@ -1872,8 +1874,10 @@ body.vscode-high-contrast-light .react-flow__controls-button:focus-visible {
   outline-offset: -2px;
 }
 
+/* The node rule above outranks the one for every element; the node's focus ring is 2 px too. */
 body.vscode-high-contrast .react-flow__node.selectable:focus-visible,
 body.vscode-high-contrast-light .react-flow__node.selectable:focus-visible {
+  outline: 2px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder, Highlight));
   outline-offset: 2px;
 }
 
@@ -1917,6 +1921,12 @@ body.vscode-high-contrast-light .react-flow__node.selected > .flow-box {
 body.vscode-high-contrast .elk-edge__change,
 body.vscode-high-contrast-light .elk-edge__change {
   stroke-opacity: 0.6;
+}
+
+/* A deleted edge keeps full contrast; its color and its dashed band tell it apart. */
+body.vscode-high-contrast .react-flow__edge-path.elk-edge.change--deleted,
+body.vscode-high-contrast-light .react-flow__edge-path.elk-edge.change--deleted {
+  opacity: 1;
 }
 
 /* High contrast: wider rails around the wider line of a cycle's edge. */
@@ -2024,8 +2034,33 @@ body.vscode-high-contrast-light .class-card__row.is-search-match {
     stroke: CanvasText;
   }
 
+  /* Changed edges too: the band beside the line keeps the status's line style. */
+  .react-flow__edge-path.elk-edge.change--added,
+  .react-flow__edge-path.elk-edge.change--modified,
+  .react-flow__edge-path.elk-edge.change--deleted {
+    stroke: CanvasText;
+    opacity: 1;
+  }
+
   .react-flow__edge.selected .react-flow__edge-path.elk-edge {
     stroke: Highlight;
+  }
+
+  /*
+   * Forced colors drop every box-shadow, which draws the selection elsewhere: the selected box
+   * gets an inset outline in the system's highlight, the focused one a ring outside it.
+   */
+  .react-flow__node.selected > .class-card,
+  .react-flow__node.selected > .graph-box,
+  .react-flow__node.selected > .flow-box,
+  .react-flow__node.selected > .module-box--container {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .react-flow__node.selectable:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
   }
 
   .elk-edge__cycle-gap {

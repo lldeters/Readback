@@ -396,6 +396,31 @@ describe('theme.css', () => {
       expect(forced(selector, 'forced-color-adjust')).toBe('none');
       expect(forced(selector, 'background-color')).toBe('Highlight');
     }
+    // A changed edge's color rule outranks the plain .elk-edge rule, so it has its own.
+    for (const status of ['added', 'modified', 'deleted']) {
+      expect(forced(`.react-flow__edge-path.elk-edge.change--${status}`, 'stroke')).toBe(
+        'CanvasText',
+      );
+    }
+    // Forced colors drop box-shadow, which draws the selection: an outline takes its place.
+    for (const box of ['.class-card', '.graph-box', '.flow-box', '.module-box--container']) {
+      expect(forced(`.react-flow__node.selected > ${box}`, 'outline')).toBe('2px solid Highlight');
+    }
+    expect(forced('.react-flow__node.selectable:focus-visible', 'outline')).toBe(
+      '2px solid Highlight',
+    );
+  });
+
+  it('keeps the focus ring of a node and a deleted edge visible in high contrast themes', () => {
+    for (const body of HIGH_CONTRAST) {
+      // `.react-flow__node.selectable:focus-visible` outranks `${body} :focus-visible`.
+      expect(declaration(`${body} .react-flow__node.selectable:focus-visible`, 'outline')).toMatch(
+        /^2px solid var\(--vscode-contrastActiveBorder/,
+      );
+      expect(
+        declaration(`${body} .react-flow__edge-path.elk-edge.change--deleted`, 'opacity'),
+      ).toBe('1');
+    }
   });
 
   it('tells the node at the cursor, the search matches and the selection apart by line style', () => {
