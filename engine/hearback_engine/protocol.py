@@ -100,7 +100,7 @@ class _SourceFileRequired(TypedDict):
 
 class SourceFile(_SourceFileRequired, total=False):
     # The text of a dirty document, or None for a file deleted in the working tree; without it the
-    # engine reads the file itself.
+    # engine reads the file itself, unless workspace.withheld lists it.
     text: str | None
 
 
@@ -118,6 +118,13 @@ class BaseVersion(_BaseVersionRequired, total=False):
 class FileOverlay(TypedDict):
     file: str
     text: str
+
+
+class WithheldFile(TypedDict):
+    # A dirty document in files whose text the host withholds: larger than the engine reads.
+    file: str
+    # The size of its text in UTF-8 bytes, which file-too-large reports.
+    size: int
 
 
 class FileBase(TypedDict):
@@ -147,6 +154,8 @@ class _WorkspaceFilesRequired(TypedDict):
 
 class WorkspaceFiles(_WorkspaceFilesRequired, total=False):
     overlays: list[FileOverlay]
+    # Workspace modules whose text the engine never reads: it reports file-too-large for them.
+    withheld: list[WithheldFile]
     # Set when the request compares; required with bases or omittedBases.
     baseRevision: str
     bases: list[FileBase]
@@ -269,6 +278,9 @@ class Method:
     INITIALIZE = "engine/initialize"
     PING = "engine/ping"
     SHUTDOWN = "engine/shutdown"
+    CLASS_ANATOMY = "python/classAnatomy"
+    CALL_GRAPH = "python/callGraph"
+    INDEX_FILES = "python/indexFiles"
     EXIT = "engine/exit"
     SET_LOG_LEVEL = "engine/setLogLevel"
     # Handled by the JSON-RPC layer itself, so it is not listed in Capabilities.methods.

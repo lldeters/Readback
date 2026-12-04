@@ -29,6 +29,15 @@ interpreter's builtin modules, and the standard library before workspace directo
 ``__init__.py`` of its names (namespace portions lose to regular modules); everything else outside
 the workspace is external and collapses into one node per top-level package. The engine never
 imports any of it.
+
+Classes: the bases of a class resolve like names in the scope of its class statement, with the
+bindings of that scope that come before the statement (Python binds the class's name after it
+evaluates the bases, so ``class Base(Base)`` names the earlier Base), and its method resolution
+order is C3 over them, as CPython computes it. Classes outside the workspace
+and bases that cannot be resolved enter C3 with object as their only base. Duplicate bases, a cycle
+and an inconsistent order end the MRO early with an English error like CPython's. A lookup along
+the MRO (inherited_member(), receiver_member()) stops at the first class outside the workspace or
+unresolved base it reaches: external-base, because that class may define the name.
 """
 
 from __future__ import annotations
@@ -41,7 +50,7 @@ import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 from hearback_engine.graph import (
     Confidence,
@@ -63,17 +72,23 @@ from hearback_engine.python_analysis.symbols import (
     Symbol,
     SymbolTable,
     attribute_id,
+    attribute_owner,
+    binds_before,
     blocks,
     dotted,
     dotted_id,
     enter,
+    expression_text,
     hides_class_scopes,
     inner_names,
     module_id,
     scope_names,
+    unresolved_id,
 )
+from hearback_engine.workspace import FileProblem
 
 if TYPE_CHECKING:
+    from hearback_engine.graph import Diagnostic, ModuleUnavailableArgs
     from hearback_engine.python_analysis.source import ParsedSource
     from hearback_engine.workspace import Workspace
 
@@ -724,17 +739,151 @@ def _not_found(written: str) -> Target:
     return unresolved("module-not-found", {"module": written}, text, written)
 
 
+def _unavailable(module: str, name: str) -> Target:
+    """``name`` looked up in the workspace module ``module``, whose text the engine could not read
+    or parse: it may define the name, so the lookup is inferred, not a certain undefined-name."""
+    text = f"The module {module} could not be read or parsed, so {name} cannot be resolved."
+    found = unresolved("module-unavailable", {"module": module, "name": name}, text, name)
+    return replace(found, name=f"{module}.{name}", confidence="inferred")
+
+
 def _value(name: str) -> Target:
     text = f"{name} is a variable of unknown value."
     return Target("value", name, reason=Unresolved("local-value", {"name": name}, text))
+
+
+# --- Classes ------------------------------------------------------------------------------------
+
+# What every class inherits from object: a lookup that reaches object finds these names.
+OBJECT_ATTRIBUTES: Final = frozenset(dir(object))
+COMPUTED_CLASS: Final = Unresolved(
+    "computed-class", {}, "The class depends on a value computed at run time."
+)
+ClassRefKind = Literal["workspace", "external", "unresolved"]
+
+
+@dataclass(frozen=True, slots=True)
+class ClassRef:
+    """A class in the bases or the method resolution order of a class: a workspace class
+    (``symbol``, ``module``), a class outside the workspace (``group``), or a base that cannot be
+    resolved (``reason``).
+
+    ``id`` is the node id: the class's own id, ``py:<dotted name>`` (py:builtins.object), or the
+    id of the unresolved node ``unresolved:<class id>/<expression>``, which ClassProps.mro lists
+    and the class's inherits edge targets.
+    """
+
+    id: str
+    # The dotted name (shop.models.Base, builtins.object, abc.ABC), or the expression of a base
+    # that cannot be resolved.
+    name: str
+    symbol: Symbol | None = None
+    module: Module | None = None
+    group: ExternalGroup | None = None
+    reason: Unresolved | None = None
+    confidence: FactConfidence = "certain"
+
+    @property
+    def kind(self) -> ClassRefKind:
+        if self.symbol is not None:
+            return "workspace"
+        return "unresolved" if self.reason is not None else "external"
+
+    @property
+    def short_name(self) -> str:
+        """The name CPython prints for the class: ``Base``, ``ABC``, or the base expression."""
+        if self.symbol is not None:
+            return self.symbol.name
+        return self.name if self.reason is not None else self.name.rpartition(".")[2]
+
+
+OBJECT: Final = ClassRef(dotted_id("builtins.object"), "builtins.object", group="stdlib")
+
+
+@dataclass(frozen=True, slots=True)
+class Base:
+    """One base of a class statement: its expression and the class it names."""
+
+    expression: ast.expr
+    ref: ClassRef
+
+
+@dataclass(frozen=True, slots=True)
+class Mro:
+    """The method resolution order of a class (C3), starting with the class itself. ``error`` is
+    set when no consistent order exists; the order then ends where the error stopped it."""
+
+    classes: tuple[ClassRef, ...]
+    error: str | None = None
+
+    @property
+    def workspace(self) -> list[Symbol]:
+        """The workspace classes of the order, in order."""
+        return [ref.symbol for ref in self.classes if ref.symbol is not None]
+
+
+def _external_base(ref: ClassRef, name: str) -> Target:
+    """``name`` looked up in a base class that the workspace does not define. A base from a
+    workspace module without a text is not outside the workspace: its module is unavailable."""
+    if ref.reason is not None and ref.reason.code == "module-unavailable":
+        args = cast("ModuleUnavailableArgs", ref.reason.args)
+        return _unavailable(args["module"], name)
+    text = f"The lookup of {name} reached the base class {ref.name} outside the workspace."
+    return unresolved("external-base", {"base": ref.name, "name": name}, text, name)
+
+
+def never_assigned(name: str) -> Target:
+    """``self.<name>`` that no class along the MRO defines or assigns."""
+    text = f"The attribute {name} is never assigned in the class hierarchy."
+    return unresolved("never-assigned", {"attribute": name}, text, name)
+
+
+def mangled(name: str) -> bool:
+    """``__name`` without trailing underscores, which Python mangles to ``_<Class>__name`` inside a
+    class body, so that only the class itself sees it."""
+    return name.startswith("__") and not name.endswith("__")
+
+
+def _c3_merge(sequences: Sequence[Sequence[ClassRef]]) -> tuple[list[ClassRef], str | None]:
+    """C3's merge of the bases' orders and the list of bases; on a conflict, what was merged so far
+    and CPython's message. Linear in the length of the sequences times their number: each
+    sequence keeps the index of its head, and ``tails`` counts where each class still waits
+    behind a head."""
+    pending = [sequence for sequence in sequences if sequence]
+    starts = [0] * len(pending)
+    tails: dict[str, int] = {}
+    for sequence in pending:
+        for ref in sequence[1:]:
+            tails[ref.id] = tails.get(ref.id, 0) + 1
+    merged: list[ClassRef] = []
+    while True:
+        heads = [
+            (index, sequence[starts[index]])
+            for index, sequence in enumerate(pending)
+            if starts[index] < len(sequence)
+        ]
+        if not heads:
+            return merged, None
+        candidate = next((ref for _, ref in heads if not tails.get(ref.id)), None)
+        if candidate is None:
+            names = ", ".join(dict.fromkeys(ref.short_name for _, ref in heads))
+            return merged, (
+                f"Cannot create a consistent method resolution order (MRO) for bases {names}"
+            )
+        merged.append(candidate)
+        for index, ref in heads:
+            if ref.id == candidate.id:
+                starts[index] += 1
+                if starts[index] < len(pending[index]):
+                    tails[pending[index][starts[index]].id] -= 1
 
 
 class Resolver:
     """Resolves names to targets across the workspace modules of one request (spec 6.1.3 steps
     1 and 2). It loads the modules it needs through ``load`` and keeps them for the request.
 
-    Class members: member() looks into the class's own body; inherited_member() is the hook for
-    the lookup along the MRO, which the class anatomy adds (WP04), and finds nothing here.
+    Class members: member() looks into the class's own body, inherited_member() along the rest of
+    its MRO; receiver_member() resolves ``self.x``, ``cls.x`` and ``super().x``.
     """
 
     def __init__(self, modules: ModuleMap, load: Callable[[str], ParsedSource | None]) -> None:
@@ -745,6 +894,11 @@ class Resolver:
         self._active: set[tuple[str, str]] = set()
         # Lookups cut short by a cycle or by the depth limit; their results are not kept.
         self._cuts = 0
+        self._bases: dict[tuple[str, str], tuple[Base, ...]] = {}
+        self._mros: dict[tuple[str, str], Mro] = {}
+        # The classes whose MRO is being computed, innermost last, and those found in a cycle.
+        self._linearizing: list[tuple[str, str]] = []
+        self._cyclic: set[tuple[str, str]] = set()
 
     @classmethod
     def of(cls, workspace: Workspace) -> Resolver:
@@ -761,6 +915,19 @@ class Resolver:
             root = self.modules.roots.root
             self._loaded[path] = None if source is None else Module(name, source, root=root)
         return self._loaded[path]
+
+    def file_problems(self, *, besides: str | None = None) -> list[Diagnostic]:
+        """file-too-large or file-unreadable for each workspace file that the request loaded
+        without a text, withheld documents included, sorted by path; ``besides`` (the request's
+        source file, which reports its own problems) is left out."""
+        found: list[Diagnostic] = []
+        for path in sorted(self._loaded):
+            module = self._loaded[path]
+            if path == besides or module is None:
+                continue
+            if isinstance(module.source.problem, FileProblem):
+                found.extend(module.source.diagnostics())
+        return found
 
     def module(self, name: str) -> Module | None:
         """The workspace module ``name``, loaded."""
@@ -896,10 +1063,257 @@ class Resolver:
         return unresolved("undefined-name", {"name": attribute}, text, f"{target.name}.{attribute}")
 
     def inherited_member(self, target: Target, attribute: str) -> Target | None:
-        """A member that the class ``target`` inherits; the lookup along the MRO comes with the
-        class anatomy (WP04)."""
-        del target, attribute
+        """A member that the class ``target`` inherits: the first class after it along its MRO
+        that defines ``attribute`` in its body, as ``Class.attribute`` finds it. None when no
+        class defines it; external-base when the lookup reaches a class outside the workspace
+        or a base that cannot be resolved first."""
+        cls, module = target.symbol, target.module
+        if cls is None or module is None or cls.kind != "class":
+            return None
+        mro = self.mro(module, cls)
+        found = self._type_lookup(mro, attribute, 1)
+        return None if found is None else found.weaker(target.confidence)
+
+    # -- classes ----------------------------------------------------------------------------
+
+    def class_ref(self, module: Module, cls: Symbol) -> ClassRef:
+        """The workspace class ``cls`` of ``module`` as a ClassRef."""
+        return ClassRef(cls.id, f"{module.name.name}.{cls.qualname}", symbol=cls, module=module)
+
+    def bases(self, module: Module, cls: Symbol) -> tuple[Base, ...]:
+        """The bases of the class ``cls`` in the order written, resolved in the scope of its class
+        statement (a generic class's bases see its type parameters). ``Base[T]`` names ``Base``;
+        a starred base or any other expression is computed at run time."""
+        key = (module.file, cls.id)
+        found = self._bases.get(key)
+        if found is None:
+            node = cls.node
+            expressions = node.bases if isinstance(node, ast.ClassDef) else []
+            found = self._bases[key] = tuple(
+                Base(expression, self._base(module, cls, expression)) for expression in expressions
+            )
+        return found
+
+    def mro(self, module: Module, cls: Symbol) -> Mro:
+        """The method resolution order of the class ``cls`` (C3).
+
+        The MROs of the workspace bases come first, depth first along an explicit stack, so an
+        inheritance chain of any length never reaches the recursion limit."""
+        key = (module.file, cls.id)
+        found = self._mros.get(key)
+        if found is not None:
+            return found
+        if key in self._linearizing:
+            # A cycle: every class from the first visit of this one on is part of it.
+            self._cyclic.update(self._linearizing[self._linearizing.index(key) :])
+            return Mro((self.class_ref(module, cls),), f"The bases of {cls.name} form a cycle")
+        depth = len(self._linearizing)
+        path = [(module, cls)]
+        self._linearizing.append(key)
+        try:
+            while path:
+                current, symbol = path[-1]
+                base = self._pending_base(current, symbol)
+                if base is not None:
+                    path.append(base)
+                    self._linearizing.append((base[0].file, base[1].id))
+                    continue
+                self._mros[(current.file, symbol.id)] = self._linearized(current, symbol)
+                path.pop()
+                self._linearizing.pop()
+        finally:
+            del self._linearizing[depth:]
+        return self._mros[key]
+
+    def _pending_base(self, module: Module, cls: Symbol) -> tuple[Module, Symbol] | None:
+        """A workspace base of ``cls`` whose MRO is still unknown and that is not part of a
+        cycle through the classes being linearized; such a cycle marks its classes."""
+        for base in self.bases(module, cls):
+            ref = base.ref
+            if ref.symbol is None or ref.module is None:
+                continue
+            key = (ref.module.file, ref.symbol.id)
+            if key in self._mros:
+                continue
+            if key in self._linearizing:
+                self._cyclic.update(self._linearizing[self._linearizing.index(key) :])
+                continue
+            return ref.module, ref.symbol
         return None
+
+    def _linearized(self, module: Module, cls: Symbol) -> Mro:
+        """The MRO of ``cls`` once the MROs of its workspace bases are known."""
+        own = self.class_ref(module, cls)
+        if (module.file, cls.id) in self._cyclic:
+            return Mro((own,), f"The bases of {cls.name} form a cycle")
+        return self._linearize(module, cls, own)
+
+    def receiver_member(
+        self, module: Module, cls: Symbol, name: str, *, after: Symbol | None = None
+    ) -> Target:
+        """``self.<name>`` or ``cls.<name>`` in a method of the class ``cls``, or with ``after``
+        ``super().<name>``, which looks only at the classes after ``after`` along the MRO.
+
+        As at run time: a property (a data descriptor) of the first class that defines the name
+        wins; otherwise an attribute that a class along the MRO assigns through the receiver
+        (super() does not see those), whose owner is the first class that assigns it; otherwise
+        the first definition in a class body. A name that Python mangles (``__x``) belongs to
+        ``cls`` alone. The lookup ends at a class outside the workspace or an unresolved base
+        (external-base); a name that no class defines or assigns is never-assigned.
+        """
+        mro = self.mro(module, cls)
+        start = 0
+        if after is not None:
+            ids = [ref.id for ref in mro.classes]
+            start = ids.index(after.id) + 1 if after.id in ids else len(ids)
+        classes = mro.classes
+        if mangled(name):
+            classes = classes[:1] if start == 0 else ()
+        found = self._type_lookup(Mro(classes, mro.error), name, start)
+        if found is not None and found.kind == "symbol" and _is_property(found.symbol):
+            return found
+        if start == 0:
+            owner = attribute_owner(Mro(classes).workspace, name)
+            if owner is not None:
+                return self._attribute(self._module_of(classes, owner), owner, name)
+        return never_assigned(name) if found is None else found
+
+    def _type_lookup(self, mro: Mro, name: str, start: int) -> Target | None:
+        """The first definition of ``name`` in a class body along ``mro`` from index ``start``:
+        a member, a class attribute (whose owner follows the whole MRO), or what object has.
+        External-base when a class outside the workspace or an unresolved base comes first."""
+        for ref in mro.classes[start:]:
+            if ref.symbol is not None and ref.module is not None:
+                member = ref.symbol.child(name)
+                if member is not None:
+                    return self._symbol(ref.module, member).weaker(ref.confidence)
+                node = ref.symbol.node
+                if isinstance(node, ast.ClassDef) and ref.module.names(node).local(name):
+                    owner = attribute_owner(mro.workspace, name) or ref.symbol
+                    module = self._module_of(mro.classes, owner)
+                    return self._attribute(module, owner, name).weaker(ref.confidence)
+                continue
+            if ref.id == OBJECT.id:
+                if name in OBJECT_ATTRIBUTES:
+                    return Target("builtin", f"builtins.object.{name}", id=OBJECT.id)
+                return None
+            return _external_base(ref, name)
+        return None
+
+    @staticmethod
+    def _module_of(classes: Sequence[ClassRef], cls: Symbol) -> Module:
+        return next(ref.module for ref in classes if ref.symbol is cls and ref.module is not None)
+
+    def _base(self, module: Module, cls: Symbol, expression: ast.expr) -> ClassRef:
+        node, scope = cls.node, cls.parent
+        text = expression_text(expression, module.source.lines)
+        named = expression.value if isinstance(expression, ast.Subscript) else expression
+        target = None
+        if scope is not None and not isinstance(expression, ast.Starred):
+            inner: tuple[InnerScope, ...] = ()
+            if isinstance(node, ast.ClassDef) and getattr(node, "type_params", None):
+                inner = (node,)
+            target = self._before_class(module, cls, named, inner)
+            if target is None:
+                target = self.resolve_expression(
+                    module, scope, named, node=cls.enclosing, inner=inner
+                )
+        if target is not None:
+            found, origin = target.symbol, target.module
+            if target.kind == "symbol" and found is not None and found.kind == "class" and origin:
+                return replace(self.class_ref(origin, found), confidence=target.confidence)
+            if target.kind in ("builtin", "external"):
+                return ClassRef(
+                    dotted_id(target.name),
+                    target.name,
+                    group=target.group or "stdlib",
+                    confidence=target.confidence,
+                )
+        reason = COMPUTED_CLASS
+        if target is not None and target.kind in ("unresolved", "value") and target.reason:
+            reason = target.reason
+        return ClassRef(unresolved_id(cls.id, text), text, reason=reason)
+
+    def _before_class(
+        self, module: Module, cls: Symbol, expression: ast.expr, inner: Sequence[InnerScope]
+    ) -> Target | None:
+        """A base ``expression`` (a name or ``a.b``) whose first name the scope of the class
+        statement binds, as the statement evaluates it: Python evaluates the bases before it
+        binds the class's name, so the binding that is live before the statement counts, not the
+        last one in source order. ``from b import Base`` then ``class Base(Base)`` names b.Base,
+        and ``class A`` then ``class A(A)`` the first A (#1). None for other expressions and for
+        names that scope does not bind, which resolve as usual."""
+        name = dotted(expression)
+        if name is None:
+            return None
+        first, *rest = name.split(".")
+        if any(first in module.inner_names(scope) for scope in inner):
+            return None  # a type parameter of a generic class
+        target = self._live_before(module, cls, first)
+        if target is None:
+            return None
+        for attribute in rest:
+            target = self.member(target, attribute)
+        return target
+
+    def _live_before(self, module: Module, cls: Symbol, name: str) -> Target | None:
+        """``name`` just before the class statement of ``cls``, when the statement's scope binds
+        it. Without a binding before the statement, a function's local is undefined (unbound at
+        run time); module and class bodies go on to the module's names and the builtins."""
+        scope, node = cls.parent, cls.enclosing
+        if scope is None or node is None or not module.names(node).local(name):
+            return None
+        before = _start(cls.node)
+        if scope.kind == "module":
+            found = self._find_global(module, name, 0, before=before)
+        else:
+            found = self._binding(module, scope, node, name, 0, before=before)
+            if found is None and binds_before(node, name, before):
+                found = self._attribute(module, scope, name) if scope.kind == "class" else None
+                found = found or _value(name)
+        if found is not None:
+            return found
+        if scope.kind not in ("module", "class"):
+            return _undefined(name)
+        if scope.kind == "class":
+            found = self._global(module, name, 0)
+            if found is not None:
+                return found
+        if name in BUILTIN_NAMES:
+            return Target("builtin", f"builtins.{name}", id=dotted_id(f"builtins.{name}"))
+        before_stars = before if scope.kind == "module" else None
+        return self._external_star(module, name, before=before_stars) or _undefined(name)
+
+    def _linearize(self, module: Module, cls: Symbol, own: ClassRef) -> Mro:
+        refs = [base.ref for base in self.bases(module, cls)]
+        if not refs:
+            return Mro((own, OBJECT))
+        seen: set[str] = set()
+        for ref in refs:
+            if ref.id in seen:
+                return Mro((own,), f"duplicate base class {ref.short_name}")
+            seen.add(ref.id)
+        sequences: list[list[ClassRef]] = []
+        for ref in refs:
+            if ref.symbol is not None and ref.module is not None:
+                classes = self.mro(ref.module, ref.symbol).classes
+            elif ref.id == OBJECT.id:
+                classes = (OBJECT,)
+            else:
+                classes = (ref, OBJECT)
+            if ref.confidence == "inferred":  # a base that is only inferred, and its bases
+                classes = tuple(replace(c, confidence="inferred") for c in classes)
+            sequences.append(list(classes))
+        if len(sequences) == 1:  # one base: C3 merges its order and [base] into its order
+            return Mro((own, *sequences[0]))
+        merged, error = _c3_merge([*sequences, refs])
+        # A class reached through a certain base is certain, whatever path C3 took it from.
+        certain = {c.id for sequence in sequences for c in sequence if c.confidence == "certain"}
+        merged = [
+            replace(c, confidence="certain") if c.confidence != "certain" and c.id in certain else c
+            for c in merged
+        ]
+        return Mro((own, *merged), error)
 
     # -- helpers ----------------------------------------------------------------------------
 
@@ -912,15 +1326,26 @@ class Resolver:
             return self._attribute(module, symbol, name)
         return _value(name)
 
-    def _binding(
-        self, module: Module, symbol: Symbol, node: ScopeNode, name: str, depth: int
+    def _binding(  # noqa: PLR0913 - before narrows the lookup to one position
+        self,
+        module: Module,
+        symbol: Symbol,
+        node: ScopeNode,
+        name: str,
+        depth: int,
+        *,
+        before: tuple[int, int] | None = None,
     ) -> Target | None:
         """A definition or an import of ``name`` in the scope ``node``, whichever comes last in
-        source order. Alternative imports, whose last one sits in a branch that may not run
+        source order; with ``before`` (line, column), the last one that starts before it.
+        Alternative imports, whose last one sits in a branch that may not run
         (ImportBinding.guarded, in any scope), resolve to the first one that names workspace
         code, otherwise to the first one that resolves, and are inferred."""
         definition = symbol.child(name, enclosing=node)
         imports = module.imports.named(node, name)
+        if before is not None:
+            definition = _child_before(symbol, node, name, before)
+            imports = [binding for binding in imports if _start(binding.statement) < before]
         if definition is not None and (
             not imports or _start(definition.node) > _start(imports[-1].statement)
         ):
@@ -945,22 +1370,30 @@ class Resolver:
 
     def _module_member(self, base: Target, name: str, depth: int) -> Target:
         """``<module>.<name>``, as ``from module import name`` finds it: a name the module binds,
-        otherwise its submodule."""
+        otherwise its submodule. A module without a text (too large, unreadable, or not
+        parsed) may bind any name: its submodule is only inferred, and any other name is
+        module-unavailable."""
+        unread = False
         if base.kind == "module" and base.module is not None:
             found = self._global(base.module, name, depth)
             if found is not None:
                 return found.weaker(base.confidence)
+            unread = base.module.source.tree is None
         elif base.kind != "package":
             return self.member(base, name)
         submodule = f"{base.name}.{name}"
         if base.kind == "package" or submodule in self.modules or self.modules.namespace(submodule):
-            return self.resolve_module(submodule).weaker(base.confidence)
+            return self.resolve_module(submodule).weaker("inferred" if unread else base.confidence)
+        if unread:
+            return _unavailable(base.name, name)
         return _undefined(name, base.name)
 
     def _global(self, module: Module, name: str, depth: int) -> Target | None:
         """``name`` in the namespace of ``module``: its definitions, imports and variables, and
         the names its star imports bind from workspace modules; None if it binds no such name."""
-        key = (module.name.name, name)
+        # By file: a file that imports cannot reach shares its module name with the one they
+        # reach (shop.py next to shop/__init__.py), but not its names.
+        key = (module.file, name)
         if key in self._globals:
             return self._globals[key]
         if depth > MAX_REEXPORT_DEPTH or key in self._active:
@@ -976,15 +1409,25 @@ class Resolver:
             self._globals[key] = found
         return found
 
-    def _find_global(self, module: Module, name: str, depth: int) -> Target | None:
+    def _find_global(
+        self, module: Module, name: str, depth: int, *, before: tuple[int, int] | None = None
+    ) -> Target | None:
+        """``name`` in the namespace of ``module``; with ``before`` (line, column), as the code
+        at that position sees it: only bindings that start before it count (never cached)."""
         tree = module.tree
-        found = self._binding(module, module.symbols.module, tree, name, depth)
+        found = self._binding(module, module.symbols.module, tree, name, depth, before=before)
         if found is not None:
             return found
-        if module.names(tree).local(name) or name in MODULE_GLOBALS:
+        if before is None:
+            bound = module.names(tree).local(name)
+        else:
+            bound = binds_before(tree, name, before)
+        if bound or name in MODULE_GLOBALS:
             return _value(f"{module.name.name}.{name}")
         for star in reversed(module.imports.stars(tree)):
             if star.module is None or not self.modules.owns(star.module):
+                continue
+            if before is not None and _start(star.statement) >= before:
                 continue
             source = self.module(star.module)
             if source is not None and name in source.exports():
@@ -993,14 +1436,21 @@ class Resolver:
                     return inner.weaker("inferred")
         return None
 
-    def _external_star(self, module: Module, name: str) -> Target | None:
-        """A name that a star import from outside the workspace may bind (inferred); the last
-        such import wins. Builtins come first, because the exported names are unknown."""
+    def _external_star(
+        self, module: Module, name: str, *, before: tuple[int, int] | None = None
+    ) -> Target | None:
+        """A name that a star import from outside the workspace, or from a workspace module
+        without a text, may bind (inferred); the last such import (before ``before``, when
+        given) wins. Builtins come first, because the exported names are unknown."""
         for star in reversed(module.imports.stars(module.tree)):
+            if before is not None and _start(star.statement) >= before:
+                continue
             if star.module is not None:
                 target = self.resolve_module(star.module, written=star.written)
                 if target.kind == "external":
                     return self.member(target, name).weaker("inferred")
+                if target.module is not None and target.module.source.tree is None:
+                    return _unavailable(target.name, name)
         return None
 
     def _symbol(self, module: Module, symbol: Symbol) -> Target:
@@ -1022,8 +1472,24 @@ class Resolver:
         )
 
 
+def _is_property(symbol: Symbol | None) -> bool:
+    return symbol is not None and symbol.kind == "property"
+
+
 def _type_parameters(node: ScopeNode) -> set[str]:
     return {getattr(p, "name", "") for p in getattr(node, "type_params", ())}
+
+
+def _child_before(
+    symbol: Symbol, node: ScopeNode, name: str, before: tuple[int, int]
+) -> Symbol | None:
+    """The last definition of ``name`` in the part ``node`` of ``symbol`` that starts before
+    ``before``."""
+    found = None
+    for child in symbol.children:
+        if child.name == name and child.enclosing is node and _start(child.node) < before:
+            found = child
+    return found
 
 
 def _start(node: ast.stmt | ScopeNode) -> tuple[int, int]:

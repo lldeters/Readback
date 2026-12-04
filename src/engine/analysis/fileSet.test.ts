@@ -189,20 +189,20 @@ describe('payload limits', () => {
         { file: '/ws/c.py', text: 'éééééé' },
       ],
       omitted: [],
-      tooLarge: [],
+      withheld: [],
     });
     // As JSON, "x = 1\n" takes 9 bytes and the six 'é' 14: they do not fit into the 3 left.
     expect(overlaysFor(files, dirty, { platform: 'linux', budget: 12 })).toEqual({
       overlays: [{ file: '/ws/a.py', text: 'x = 1\n' }],
       omitted: ['/ws/c.py'],
-      tooLarge: [],
+      withheld: [],
     });
     expect(
       overlaysFor(['C:\\ws\\a.py'], [{ file: 'c:\\ws\\A.py', text: 'y' }], { platform: 'win32' }),
-    ).toEqual({ overlays: [{ file: 'C:\\ws\\a.py', text: 'y' }], omitted: [], tooLarge: [] });
+    ).toEqual({ overlays: [{ file: 'C:\\ws\\a.py', text: 'y' }], omitted: [], withheld: [] });
   });
 
-  it('never sends a dirty document above the engine limit, nor charges it', () => {
+  it('withholds a dirty document above the engine limit without charging it', () => {
     const huge = 'h'.repeat(ENGINE_FILE_LIMIT + 1);
     expect(
       overlaysFor(
@@ -216,7 +216,7 @@ describe('payload limits', () => {
     ).toEqual({
       overlays: [{ file: '/ws/small.py', text: 'ok' }],
       omitted: [],
-      tooLarge: [{ file: '/ws/huge.py', size: ENGINE_FILE_LIMIT + 1 }],
+      withheld: [{ file: '/ws/huge.py', size: ENGINE_FILE_LIMIT + 1 }],
     });
   });
 
@@ -249,7 +249,6 @@ describe('payload limits', () => {
     expect(workspaceFiles(fileSet, [], undefined, 'linux')).toEqual({
       workspace: { root, files: ['/ws/a.py', '/ws/b.py'] },
       omittedOverlays: [],
-      diagnostics: [],
     });
     const huge = 'q'.repeat(ENGINE_FILE_LIMIT + 1);
     const result = workspaceFiles(
@@ -278,32 +277,77 @@ describe('payload limits', () => {
     ).toEqual({ root, files: ['/ws/a.py', '/ws/b.py'], baseRevision: 'abc123' });
   });
 
-  it('leaves a dirty document above the engine limit out, with its base', () => {
-    const fileSet = selectPythonFiles(root, ['/ws/a.py', '/ws/big.py', '/ws/c.py'], {
+  it('withholds a dirty document above the engine limit and omits its base', () => {
+    const fileSet = selectPythonFiles(root, ['/ws/a.py', '/ws/big.py', '/ws/c.py', '/ws/d.py'], {
       platform: 'linux',
     });
-    const size = ENGINE_FILE_LIMIT + 3;
+    // Two bytes per character in UTF-8: the size counts bytes, not characters.
+    const text = 'é'.repeat(ENGINE_FILE_LIMIT / 2 + 2);
+    const size = ENGINE_FILE_LIMIT + 4;
+    const dirty = [
+      { file: '/ws/a.py', text: 'new' },
+      { file: '/ws/big.py', text },
+    ];
     const result = workspaceFiles(
       fileSet,
-      [{ file: '/ws/big.py', text: 'b'.repeat(size) }],
+      dirty,
       {
         baseRevision: 'abc123',
-        bases: [{ file: '/ws/big.py', base: { revision: 'abc123', text: 'old' } }],
-        omittedBases: ['/ws/big.py', '/ws/c.py'],
+        bases: [
+          { file: '/ws/a.py', base: { revision: 'abc123', text: 'old' } },
+          { file: '/ws/big.py', base: { revision: 'abc123', text: 'old' } },
+        ],
+        omittedBases: ['/ws/c.py'],
       },
       'linux',
     );
-    // A base without its file would read as a deleted file, so it goes too.
+    // The document stays a workspace file, without an overlay and without a host diagnostic: the
+    // engine reports file-too-large for it, as for a saved file above the limit. Its base would
+    // compare a text the engine does not have, so the file gets no change status.
     expect(result).toEqual({
       workspace: {
         root,
-        files: ['/ws/a.py', '/ws/c.py'],
+        files: ['/ws/a.py', '/ws/big.py', '/ws/c.py', '/ws/d.py'],
+        overlays: [{ file: '/ws/a.py', text: 'new' }],
+        withheld: [{ file: '/ws/big.py', size }],
         baseRevision: 'abc123',
-        omittedBases: ['/ws/c.py'],
+        bases: [{ file: '/ws/a.py', base: { revision: 'abc123', text: 'old' } }],
+        omittedBases: ['/ws/c.py', '/ws/big.py'],
       },
       omittedOverlays: [],
-      diagnostics: [fileTooLargeDiagnostic('/ws/big.py', size)],
     });
+    expect(workspaceFiles(fileSet, dirty, undefined, 'linux').workspace).toEqual({
+      root,
+      files: ['/ws/a.py', '/ws/big.py', '/ws/c.py', '/ws/d.py'],
+      overlays: [{ file: '/ws/a.py', text: 'new' }],
+      withheld: [{ file: '/ws/big.py', size }],
+    });
+  });
+
+  it('omits the base of a withheld document as files spell it', () => {
+    const fileSet = selectPythonFiles('C:\\ws', ['C:\\ws\\Big.py', 'C:\\ws\\small.py'], {
+      platform: 'win32',
+    });
+    const size = ENGINE_FILE_LIMIT + 1;
+    const { workspace } = workspaceFiles(
+      fileSet,
+      [{ file: 'c:\\ws\\big.py', text: 'x'.repeat(size) }],
+      {
+        baseRevision: 'abc123',
+        bases: [
+          { file: 'C:\\WS\\BIG.PY', base: { revision: 'abc123', text: 'old' } },
+          { file: 'C:\\ws\\small.py', base: { revision: 'abc123', text: 'old' } },
+        ],
+      },
+      'win32',
+    );
+    expect(workspace.withheld).toEqual([{ file: 'C:\\ws\\Big.py', size }]);
+    expect(workspace.bases?.map(({ file }) => file)).toEqual(['C:\\ws\\small.py']);
+    expect(workspace.omittedBases).toEqual(['C:\\ws\\Big.py']);
+  });
+
+  it('describes a document left out of an index batch as the engine would', () => {
+    const size = ENGINE_FILE_LIMIT + 3;
     expect(fileTooLargeDiagnostic('/ws/big.py', size)).toEqual({
       severity: 'error',
       code: 'file-too-large',

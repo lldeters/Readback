@@ -22,6 +22,9 @@ export const Methods = {
   initialize: 'engine/initialize',
   ping: 'engine/ping',
   shutdown: 'engine/shutdown',
+  classAnatomy: 'python/classAnatomy',
+  callGraph: 'python/callGraph',
+  indexFiles: 'python/indexFiles',
   exit: 'engine/exit',
   setLogLevel: 'engine/setLogLevel',
 } as const;

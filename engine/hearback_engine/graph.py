@@ -17,9 +17,16 @@ diagnostics and unresolved reasons are typed per code in the same way (Diagnosti
 UnresolvedArgsByCode), because the localized texts of host and webview interpolate them.
 """
 
-from typing import Literal, TypedDict
+from collections.abc import Sequence
+from typing import Final, Literal, TypedDict
 
 from . import ENGINE_VERSION
+
+# hearback.graph.maxNodes when a request leaves it out, and the most nodes a result may have: the
+# engine cuts a graph at 10 x maxNodes, at most MAX_RESULT_NODES (ADR 018).
+DEFAULT_MAX_NODES: Final = 300
+MAX_RESULT_NODES: Final = 10_000
+_CAP_FACTOR: Final = 10
 
 # --- Enumerations -----------------------------------------------------------------------------
 
@@ -139,6 +146,7 @@ UnresolvedReasonCode = Literal[
     "undefined-name",
     "computed-import",
     "module-not-found",
+    "module-unavailable",
     "computed-class",
 ]
 
@@ -194,6 +202,7 @@ NewerSyntaxFeature = Literal[
     "comprehension-unpacking",
 ]
 UnreadableReason = Literal["notRegular", "notFound", "accessDenied", "decodeFailed", "readFailed"]
+RulesFileInvalidReason = Literal["invalidJson", "schemaViolation", "duplicateRule", "unknownRule"]
 GitUnavailableReason = Literal[
     "untrusted", "extensionDisabled", "gitDisabled", "gitMissing", "noRepository", "notOpened"
 ]
@@ -269,6 +278,8 @@ class _RulesFileInvalidArgsRequired(TypedDict):
 
 
 class RulesFileInvalidArgs(_RulesFileInvalidArgsRequired, total=False):
+    # Set by the engine; the host's problems with reading the file have none.
+    reason: RulesFileInvalidReason
     rule: int
 
 
@@ -357,6 +368,11 @@ class ModuleNotFoundArgs(TypedDict):
     module: str
 
 
+class ModuleUnavailableArgs(TypedDict):
+    module: str
+    name: str
+
+
 # Codes contain dashes, hence the functional syntax.
 DiagnosticArgsByCode = TypedDict(
     "DiagnosticArgsByCode",
@@ -418,6 +434,7 @@ UnresolvedArgsByCode = TypedDict(
         "undefined-name": UndefinedNameArgs,
         "computed-import": NoArgs,
         "module-not-found": ModuleNotFoundArgs,
+        "module-unavailable": ModuleUnavailableArgs,
         "computed-class": NoArgs,
     },
 )
@@ -432,6 +449,7 @@ UnresolvedArgs = (
     | NeverAssignedArgs
     | UndefinedNameArgs
     | ModuleNotFoundArgs
+    | ModuleUnavailableArgs
 )
 
 # --- Node props -------------------------------------------------------------------------------
@@ -925,3 +943,61 @@ def empty_document(view: ViewKind, *, duration_ms: float = 0.0) -> GraphDocument
         "diagnostics": [],
         "meta": meta(duration_ms=duration_ms),
     }
+
+
+# --- The safety cap ---------------------------------------------------------------------------
+
+
+def node_cap(max_nodes: int | None) -> int:
+    """The most nodes a result may have for ``hearback.graph.maxNodes`` (ADR 018)."""
+    limit = DEFAULT_MAX_NODES if max_nodes is None else max_nodes
+    return min(_CAP_FACTOR * limit, MAX_RESULT_NODES)
+
+
+def truncate(document: GraphDocument, limit: int, *, keep: Sequence[str] = ()) -> set[str]:
+    """Cut ``document`` to at most ``limit`` nodes, set meta.truncated and add graph-truncated;
+    return the ids of the nodes it removed (empty when the document fits).
+
+    The nodes in ``keep`` stay first, then the others in document order; a node stays only with
+    its parent, so the containment stays whole. Edges and nodeIds of diagnostics that refer to a
+    removed node go with it. Props that list node ids are the caller's to clean up.
+    """
+    nodes = document["nodes"]
+    if len(nodes) <= limit:
+        return set()
+    parents = {node["id"]: node.get("parent") for node in nodes}
+    kept: set[str] = set()
+
+    def admit(node_id: str) -> None:
+        chain: list[str] = []
+        current: str | None = node_id
+        while current is not None and current not in kept and current in parents:
+            chain.append(current)
+            current = parents[current]
+        if len(kept) + len(chain) <= limit:
+            kept.update(chain)
+
+    for node_id in (*keep, *parents):
+        if len(kept) >= limit:
+            break
+        admit(node_id)
+    removed = set(parents) - kept
+    document["nodes"] = [node for node in nodes if node["id"] in kept]
+    document["edges"] = [
+        edge for edge in document["edges"] if edge["source"] in kept and edge["target"] in kept
+    ]
+    for diagnostic in document["diagnostics"]:
+        if diagnostic.get("nodeId") in removed:
+            del diagnostic["nodeId"]
+    if document.get("focus") in removed:
+        del document["focus"]
+    document["meta"]["truncated"] = True
+    document["diagnostics"].append(
+        {
+            "severity": "warning",
+            "code": "graph-truncated",
+            "message": f"The graph was cut off at {limit} nodes.",
+            "args": {"limit": limit},
+        }
+    )
+    return removed

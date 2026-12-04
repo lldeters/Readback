@@ -1,4 +1,5 @@
 // Manifest rules from the spec: lazy activation, restricted mode, remote placement, naming.
+import { Ajv2020 } from 'ajv/dist/2020';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_ANALYSIS_SETTINGS,
@@ -20,7 +21,7 @@ import {
   MIN_HOPS,
   MIN_MAX_NODES,
 } from '../../src/shared/webviewProtocol';
-import { asRecord, readJson } from './helpers';
+import { asRecord, readJson, readText } from './helpers';
 
 const manifest = asRecord(readJson('package.json'));
 const contributes = asRecord(manifest.contributes);
@@ -200,6 +201,73 @@ describe('package.json', () => {
     for (const name of ['main^', 'a:b', 'what?', 'fix*', 'x[1]', 'a\\b', 'grün', ' main']) {
       expect(pattern.test(name), name).toBe(false);
     }
+  });
+
+  it('validates side-effect rules files with the shipped schema (P1-086, D15)', () => {
+    expect(contributes.jsonValidation).toEqual([
+      {
+        fileMatch: ['hearback-rules.json', '*.hearback-rules.json'],
+        url: './shared/side-effect-rules.schema.json',
+      },
+    ]);
+    // The VSIX carries the schema and the engine's built-in rules (vsce includes what an allow
+    // pattern matches).
+    const ignore = readText('.vscodeignore').split(/\r?\n/);
+    expect(ignore).toContain('!shared/side-effect-rules.schema.json');
+    expect(ignore).toContain('!engine/hearback_engine/**/*.json');
+  });
+
+  it('ships a rules schema that editors can apply and the built-in rules match', () => {
+    const schema = asRecord(readJson('shared/side-effect-rules.schema.json'));
+    expect(schema.$schema).toBe('https://json-schema.org/draft/2020-12/schema');
+    expect(schema.$id).toBe(
+      'https://github.com/lldeters/Readback/blob/main/shared/side-effect-rules.schema.json',
+    );
+    // ECMA-262 patterns, as editors apply them; strict mode rejects unknown keywords. The rule's
+    // anyOf requires keys that its properties define, which strictRequired cannot see.
+    const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false });
+    const validate = ajv.compile(schema);
+    const builtin = readJson('engine/hearback_engine/python_analysis/side_effects.default.json');
+    expect(validate(builtin), JSON.stringify(validate.errors)).toBe(true);
+    const valid = {
+      version: 1,
+      rules: [
+        {
+          id: 'network.internal-client',
+          category: 'network',
+          calls: ['mycompany.http.send', 'mycompany.rpc.*'],
+          methods: ['send'],
+          receiverNames: ['client'],
+          confidence: 'inferred',
+          description: 'Calls the internal HTTP client.',
+        },
+      ],
+      disable: ['output.print'],
+    };
+    expect(validate(valid)).toBe(true);
+    const rule = valid.rules[0] ?? {};
+    for (const invalid of [
+      { ...valid, version: 2 },
+      { ...valid, extra: true },
+      { version: 1 },
+      { ...valid, rules: [{ ...rule, id: 'a\n' }] },
+      { ...valid, rules: [{ ...rule, calls: ['a.*.b'] }] },
+      { ...valid, rules: [{ ...rule, category: 'io' }] },
+      { ...valid, rules: [{ id: 'x', category: 'file', description: 'd' }] },
+      {
+        ...valid,
+        rules: [
+          { id: 'x', category: 'file', calls: ['a'], receiverNames: ['b'], description: 'd' },
+        ],
+      },
+      { ...valid, disable: ['-x'] },
+    ]) {
+      expect(validate(invalid), JSON.stringify(invalid)).toBe(false);
+    }
+    // The categories are the graph schema's.
+    const defs = asRecord(schema.$defs);
+    const graphDefs = asRecord(asRecord(readJson('shared/graph-schema.json')).$defs);
+    expect(asRecord(defs.Category).enum).toEqual(asRecord(graphDefs.SideEffectCategory).enum);
   });
 
   it('does not hard-depend on other extensions (spec 2.5)', () => {

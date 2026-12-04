@@ -160,7 +160,16 @@
           "markdownDescription": "%config.sideEffects.rulesFile.markdownDescription%"
         }
       }
-    }
+    },
+    "jsonValidation": [
+      {
+        "fileMatch": [
+          "hearback-rules.json",
+          "*.hearback-rules.json"
+        ],
+        "url": "./shared/side-effect-rules.schema.json"
+      }
+    ]
   },
   "scripts": {
     "build": "npm run typecheck && node esbuild.mjs",

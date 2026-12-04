@@ -1,0 +1,797 @@
+{
+  "diagnostics": [],
+  "edges": [
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 27,
+            "line": 10
+          },
+          "file": "<fixtures>/python/ws_calls/shop/orders.py",
+          "start": {
+            "character": 4,
+            "line": 10
+          }
+        }
+      ],
+      "id": "e:calls:py:shop.orders.place_order->py:shop.pricing.validate",
+      "kind": "calls",
+      "source": "py:shop.orders.place_order",
+      "target": "py:shop.pricing.validate"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 31,
+            "line": 11
+          },
+          "file": "<fixtures>/python/ws_calls/shop/orders.py",
+          "start": {
+            "character": 13,
+            "line": 11
+          }
+        }
+      ],
+      "id": "e:calls:py:shop.orders.place_order->py:shop.pricing.total",
+      "kind": "calls",
+      "source": "py:shop.orders.place_order",
+      "target": "py:shop.pricing.total"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 28,
+            "line": 12
+          },
+          "file": "<fixtures>/python/ws_calls/shop/orders.py",
+          "start": {
+            "character": 13,
+            "line": 12
+          }
+        }
+      ],
+      "id": "e:calls:py:shop.orders.place_order->py:shop.client.Client.__init__",
+      "kind": "calls",
+      "source": "py:shop.orders.place_order",
+      "target": "py:shop.client.Client.__init__"
+    },
+    {
+      "confidence": "unresolved",
+      "evidence": [
+        {
+          "end": {
+            "character": 46,
+            "line": 13
+          },
+          "file": "<fixtures>/python/ws_calls/shop/orders.py",
+          "start": {
+            "character": 4,
+            "line": 13
+          }
+        }
+      ],
+      "id": "e:calls:py:shop.orders.place_order->unresolved:py:shop.orders.place_order/client.post",
+      "kind": "calls",
+      "source": "py:shop.orders.place_order",
+      "target": "unresolved:py:shop.orders.place_order/client.post"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 41,
+            "line": 14
+          },
+          "file": "<fixtures>/python/ws_calls/shop/orders.py",
+          "start": {
+            "character": 11,
+            "line": 14
+          }
+        }
+      ],
+      "id": "e:calls:py:shop.orders.place_order->py:json",
+      "kind": "calls",
+      "source": "py:shop.orders.place_order",
+      "target": "py:json"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 32,
+            "line": 6
+          },
+          "file": "<fixtures>/python/ws_calls/shop/pricing.py",
+          "start": {
+            "character": 17,
+            "line": 6
+          }
+        }
+      ],
+      "id": "e:calls:py:shop.pricing.total->py:shop.pricing.subtotal",
+      "kind": "calls",
+      "source": "py:shop.pricing.total",
+      "target": "py:shop.pricing.subtotal"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 32,
+            "line": 6
+          },
+          "file": "<fixtures>/python/ws_calls/app.py",
+          "start": {
+            "character": 11,
+            "line": 6
+          }
+        }
+      ],
+      "id": "e:calls:py:app.main->py:shop.orders.place_order",
+      "kind": "calls",
+      "source": "py:app.main",
+      "target": "py:shop.orders.place_order"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 25,
+            "line": 10
+          },
+          "file": "<fixtures>/python/ws_calls/app.py",
+          "start": {
+            "character": 11,
+            "line": 10
+          }
+        }
+      ],
+      "id": "e:calls:py:app.run->py:app.main",
+      "kind": "calls",
+      "source": "py:app.run",
+      "target": "py:app.main"
+    },
+    {
+      "confidence": "inferred",
+      "evidence": [
+        {
+          "end": {
+            "character": 27,
+            "line": 10
+          },
+          "file": "<fixtures>/python/ws_calls/shop/orders.py",
+          "start": {
+            "character": 4,
+            "line": 10
+          }
+        }
+      ],
+      "id": "e:raises:py:shop.orders.place_order->py:builtins.ValueError",
+      "kind": "raises",
+      "props": {
+        "via": [
+          "py:shop.pricing.validate"
+        ]
+      },
+      "source": "py:shop.orders.place_order",
+      "target": "py:builtins.ValueError"
+    },
+    {
+      "confidence": "certain",
+      "evidence": [
+        {
+          "end": {
+            "character": 36,
+            "line": 19
+          },
+          "file": "<fixtures>/python/ws_calls/shop/pricing.py",
+          "start": {
+            "character": 8,
+            "line": 19
+          }
+        }
+      ],
+      "id": "e:raises:py:shop.pricing.validate->py:builtins.ValueError",
+      "kind": "raises",
+      "source": "py:shop.pricing.validate",
+      "target": "py:builtins.ValueError"
+    },
+    {
+      "confidence": "inferred",
+      "evidence": [
+        {
+          "end": {
+            "character": 32,
+            "line": 6
+          },
+          "file": "<fixtures>/python/ws_calls/app.py",
+          "start": {
+            "character": 11,
+            "line": 6
+          }
+        }
+      ],
+      "id": "e:raises:py:app.main->py:builtins.ValueError",
+      "kind": "raises",
+      "props": {
+        "via": [
+          "py:shop.orders.place_order",
+          "py:shop.pricing.validate"
+        ]
+      },
+      "source": "py:app.main",
+      "target": "py:builtins.ValueError"
+    },
+    {
+      "confidence": "inferred",
+      "evidence": [
+        {
+          "end": {
+            "character": 25,
+            "line": 10
+          },
+          "file": "<fixtures>/python/ws_calls/app.py",
+          "start": {
+            "character": 11,
+            "line": 10
+          }
+        }
+      ],
+      "id": "e:raises:py:app.run->py:builtins.ValueError",
+      "kind": "raises",
+      "props": {
+        "via": [
+          "py:app.main",
+          "py:shop.orders.place_order",
+          "py:shop.pricing.validate"
+        ]
+      },
+      "source": "py:app.run",
+      "target": "py:builtins.ValueError"
+    }
+  ],
+  "focus": "py:shop.orders.place_order",
+  "meta": {
+    "durationMs": 0,
+    "engineVersion": "<engine>"
+  },
+  "nodes": [
+    {
+      "id": "py:shop.orders.place_order",
+      "kind": "function",
+      "label": "place_order",
+      "props": {
+        "async": false,
+        "builtinCalls": [],
+        "catches": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "metrics": {
+          "complexity": 1,
+          "lines": 6,
+          "nesting": 0,
+          "parameters": 2,
+          "sloc": 6
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "items"
+          },
+          {
+            "kind": "positionalOrKeyword",
+            "name": "session"
+          }
+        ],
+        "raises": [
+          {
+            "confidence": "inferred",
+            "evidence": [
+              {
+                "end": {
+                  "character": 27,
+                  "line": 10
+                },
+                "file": "<fixtures>/python/ws_calls/shop/orders.py",
+                "start": {
+                  "character": 4,
+                  "line": 10
+                }
+              }
+            ],
+            "target": "py:builtins.ValueError",
+            "type": "ValueError",
+            "via": [
+              "py:shop.pricing.validate"
+            ]
+          }
+        ],
+        "sideEffects": [
+          {
+            "category": "network",
+            "confidence": "inferred",
+            "description": "Sends an HTTP request through a client or session.",
+            "detail": "client.post",
+            "evidence": [
+              {
+                "end": {
+                  "character": 46,
+                  "line": 13
+                },
+                "file": "<fixtures>/python/ws_calls/shop/orders.py",
+                "start": {
+                  "character": 4,
+                  "line": 13
+                }
+              }
+            ],
+            "rule": "network.http-verbs"
+          }
+        ],
+        "sideEffectsComplete": false,
+        "signature": "(items, session)",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 41,
+          "line": 14
+        },
+        "file": "<fixtures>/python/ws_calls/shop/orders.py",
+        "start": {
+          "character": 0,
+          "line": 9
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 15,
+          "line": 9
+        },
+        "file": "<fixtures>/python/ws_calls/shop/orders.py",
+        "start": {
+          "character": 4,
+          "line": 9
+        }
+      }
+    },
+    {
+      "id": "py:shop.pricing.validate",
+      "kind": "function",
+      "label": "validate",
+      "props": {
+        "async": false,
+        "builtinCalls": [
+          "ValueError"
+        ],
+        "catches": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "metrics": {
+          "complexity": 2,
+          "lines": 3,
+          "nesting": 1,
+          "parameters": 1,
+          "sloc": 3
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "items"
+          }
+        ],
+        "raises": [
+          {
+            "confidence": "certain",
+            "evidence": [
+              {
+                "end": {
+                  "character": 36,
+                  "line": 19
+                },
+                "file": "<fixtures>/python/ws_calls/shop/pricing.py",
+                "start": {
+                  "character": 8,
+                  "line": 19
+                }
+              }
+            ],
+            "target": "py:builtins.ValueError",
+            "type": "ValueError"
+          }
+        ],
+        "sideEffects": [],
+        "sideEffectsComplete": true,
+        "signature": "(items)",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 36,
+          "line": 19
+        },
+        "file": "<fixtures>/python/ws_calls/shop/pricing.py",
+        "start": {
+          "character": 0,
+          "line": 17
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 17
+        },
+        "file": "<fixtures>/python/ws_calls/shop/pricing.py",
+        "start": {
+          "character": 4,
+          "line": 17
+        }
+      }
+    },
+    {
+      "id": "py:shop.pricing.total",
+      "kind": "function",
+      "label": "total",
+      "props": {
+        "async": false,
+        "builtinCalls": [
+          "round"
+        ],
+        "catches": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 1,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "items"
+          }
+        ],
+        "raises": [],
+        "sideEffects": [],
+        "sideEffectsComplete": true,
+        "signature": "(items)",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 53,
+          "line": 6
+        },
+        "file": "<fixtures>/python/ws_calls/shop/pricing.py",
+        "start": {
+          "character": 0,
+          "line": 5
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 9,
+          "line": 5
+        },
+        "file": "<fixtures>/python/ws_calls/shop/pricing.py",
+        "start": {
+          "character": 4,
+          "line": 5
+        }
+      }
+    },
+    {
+      "id": "py:shop.client.Client.__init__",
+      "kind": "method",
+      "label": "Client.__init__",
+      "props": {
+        "abstract": false,
+        "async": false,
+        "builtinCalls": [],
+        "catches": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "group": "dunder",
+        "methodKind": "instance",
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 1,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "self"
+          },
+          {
+            "kind": "positionalOrKeyword",
+            "name": "session"
+          }
+        ],
+        "raises": [],
+        "sideEffects": [],
+        "sideEffectsComplete": true,
+        "signature": "(self, session)",
+        "visibility": "dunder"
+      },
+      "range": {
+        "end": {
+          "character": 30,
+          "line": 7
+        },
+        "file": "<fixtures>/python/ws_calls/shop/client.py",
+        "start": {
+          "character": 4,
+          "line": 6
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 6
+        },
+        "file": "<fixtures>/python/ws_calls/shop/client.py",
+        "start": {
+          "character": 8,
+          "line": 6
+        }
+      }
+    },
+    {
+      "id": "unresolved:py:shop.orders.place_order/client.post",
+      "kind": "unresolved",
+      "label": "client.post",
+      "props": {
+        "args": {
+          "method": "post",
+          "receiver": "client"
+        },
+        "expression": "client.post",
+        "reasonCode": "type-resolution-off"
+      },
+      "reason": "client.post() needs type-aware resolution, which is turned off (hearback.engine.useJedi)."
+    },
+    {
+      "id": "py:json",
+      "kind": "external",
+      "label": "json",
+      "props": {
+        "group": "stdlib",
+        "names": [
+          "json.dumps"
+        ],
+        "package": "json"
+      }
+    },
+    {
+      "id": "py:shop.pricing.subtotal",
+      "kind": "function",
+      "label": "subtotal",
+      "props": {
+        "async": false,
+        "builtinCalls": [
+          "sum"
+        ],
+        "catches": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "metrics": {
+          "complexity": 2,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 1,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "items"
+          }
+        ],
+        "raises": [],
+        "sideEffects": [],
+        "sideEffectsComplete": true,
+        "signature": "(items)",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 46,
+          "line": 10
+        },
+        "file": "<fixtures>/python/ws_calls/shop/pricing.py",
+        "start": {
+          "character": 0,
+          "line": 9
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 9
+        },
+        "file": "<fixtures>/python/ws_calls/shop/pricing.py",
+        "start": {
+          "character": 4,
+          "line": 9
+        }
+      }
+    },
+    {
+      "id": "py:app.main",
+      "kind": "function",
+      "label": "main",
+      "props": {
+        "async": false,
+        "builtinCalls": [],
+        "catches": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 2,
+          "sloc": 2
+        },
+        "parameters": [
+          {
+            "kind": "positionalOrKeyword",
+            "name": "items"
+          },
+          {
+            "kind": "positionalOrKeyword",
+            "name": "session"
+          }
+        ],
+        "raises": [
+          {
+            "confidence": "inferred",
+            "evidence": [
+              {
+                "end": {
+                  "character": 32,
+                  "line": 6
+                },
+                "file": "<fixtures>/python/ws_calls/app.py",
+                "start": {
+                  "character": 11,
+                  "line": 6
+                }
+              }
+            ],
+            "target": "py:builtins.ValueError",
+            "type": "ValueError",
+            "via": [
+              "py:shop.orders.place_order",
+              "py:shop.pricing.validate"
+            ]
+          }
+        ],
+        "sideEffects": [],
+        "sideEffectsComplete": false,
+        "signature": "(items, session)",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 32,
+          "line": 6
+        },
+        "file": "<fixtures>/python/ws_calls/app.py",
+        "start": {
+          "character": 0,
+          "line": 5
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 8,
+          "line": 5
+        },
+        "file": "<fixtures>/python/ws_calls/app.py",
+        "start": {
+          "character": 4,
+          "line": 5
+        }
+      }
+    },
+    {
+      "id": "py:app.run",
+      "kind": "function",
+      "label": "run",
+      "props": {
+        "async": false,
+        "builtinCalls": [],
+        "catches": [],
+        "decorators": [],
+        "dynamicSelfAccess": false,
+        "metrics": {
+          "complexity": 1,
+          "lines": 2,
+          "nesting": 0,
+          "parameters": 0,
+          "sloc": 2
+        },
+        "parameters": [],
+        "raises": [
+          {
+            "confidence": "inferred",
+            "evidence": [
+              {
+                "end": {
+                  "character": 25,
+                  "line": 10
+                },
+                "file": "<fixtures>/python/ws_calls/app.py",
+                "start": {
+                  "character": 11,
+                  "line": 10
+                }
+              }
+            ],
+            "target": "py:builtins.ValueError",
+            "type": "ValueError",
+            "via": [
+              "py:app.main",
+              "py:shop.orders.place_order",
+              "py:shop.pricing.validate"
+            ]
+          }
+        ],
+        "sideEffects": [],
+        "sideEffectsComplete": false,
+        "signature": "()",
+        "visibility": "public"
+      },
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 10
+        },
+        "file": "<fixtures>/python/ws_calls/app.py",
+        "start": {
+          "character": 0,
+          "line": 9
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 7,
+          "line": 9
+        },
+        "file": "<fixtures>/python/ws_calls/app.py",
+        "start": {
+          "character": 4,
+          "line": 9
+        }
+      }
+    },
+    {
+      "id": "py:builtins.ValueError",
+      "kind": "external",
+      "label": "ValueError",
+      "props": {
+        "group": "stdlib",
+        "package": "builtins",
+        "symbol": "builtins.ValueError"
+      }
+    }
+  ],
+  "schemaVersion": 2,
+  "view": "callGraph"
+}

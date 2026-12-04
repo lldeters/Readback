@@ -21,6 +21,7 @@ the only exception. [`docs/architecture.md`](../architecture.md) describes the r
 | [011](011-workspace-interpreter-confirmation.md) | Confirming workspace interpreters from the Python extension | Accepted                                                              |
 | [012](012-contract-v2-and-analysis-requests.md)  | Contract v2: graph schema, protocol, analysis requests      | Accepted                                                              |
 | [013](013-python-analysis-model.md)              | Python analysis model: ids, module names, resolution        | Accepted                                                              |
+| [014](014-side-effect-rules.md)                  | Side-effect rules and exceptions                            | Accepted                                                              |
 | [018](018-elk-layout-and-size-policy.md)         | ELK packaging, layout worker and graph size policy          | Accepted                                                              |
 
 New records use the next number and this outline:

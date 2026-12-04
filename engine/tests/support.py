@@ -20,6 +20,8 @@ from typing import Any, Final, cast
 from jsonschema import Draft202012Validator
 
 from hearback_engine import PROTOCOL_VERSION
+from hearback_engine.analysis import Job, Session
+from hearback_engine.rpc import CancelToken, RequestContext
 from hearback_engine.server import Engine
 
 ENGINE_DIR: Final = Path(__file__).resolve().parent.parent
@@ -237,6 +239,8 @@ _SYMBOL: Final = "py:retrying_client.RetryingClient.get"
 _SOURCE: Final = {"file": "/w/retrying_client.py", "text": "class A:\n    pass\n"}
 _BASE: Final = {"revision": _REVISION, "file": "/w/old_client.py", "text": "class A:\n    x = 1\n"}
 _OVERLAY: Final = {"file": "/w/b.py", "text": "import a\n"}
+# A dirty document above the engine's limit: in files, without an overlay, its base omitted.
+_WITHHELD: Final = {"file": "/w/a.py", "size": 2_000_000}
 _FILE_BASE: Final = {"file": "/w/b.py", "base": {"revision": _REVISION, "text": None}}
 _RULES: Final = {"path": "/w/hearback-rules.json", "text": '{"version": 1, "rules": []}'}
 _OPTIONS: Final = {"useJedi": False, "maxNodes": 300, "sideEffectRules": _RULES}
@@ -245,6 +249,7 @@ _FILES: Final = {
     "root": "/w",
     "files": ["/w/a.py", "/w/b.py"],
     "overlays": [_OVERLAY],
+    "withheld": [_WITHHELD],
     "baseRevision": _REVISION,
     "bases": [_FILE_BASE],
     "omittedBases": ["/w/a.py"],
@@ -257,6 +262,7 @@ PARAMS_EXAMPLES: Final[dict[str, JsonObject]] = {
     "SourceFile": _SOURCE,
     "BaseVersion": _BASE,
     "FileOverlay": _OVERLAY,
+    "WithheldFile": _WITHHELD,
     "FileBase": _FILE_BASE,
     "RulesSource": _RULES,
     "AnalysisOptions": _OPTIONS,
@@ -304,6 +310,23 @@ PARAMS_EXAMPLES: Final[dict[str, JsonObject]] = {
         "options": _OPTIONS,
     },
 }
+
+
+# --- Analyses ---------------------------------------------------------------------------------
+
+
+class AnalysisSettings:
+    """What the analyses read from engine/initialize, for a Job outside the engine."""
+
+    workspace_trusted = True
+    locale: str | None = None
+    storage_directory: str | None = None
+
+
+def analysis_job(method: str, token: CancelToken | None = None) -> Job:
+    """A Job for calling an analysis directly, without the engine around it."""
+    context = RequestContext(1, method, token or CancelToken())
+    return Job(context, Session(AnalysisSettings()))
 
 
 # --- Processes --------------------------------------------------------------------------------

@@ -23,7 +23,7 @@ from hearback_engine.python_analysis.modules import (
     SourceRoots,
     Target,
 )
-from hearback_engine.workspace import Workspace
+from hearback_engine.workspace import MAX_FILE_BYTES, FileProblem, Workspace
 
 PYTHON = support.FIXTURES_DIR / "python"
 SRC_LAYOUT = PYTHON / "ws_src_layout"
@@ -677,6 +677,54 @@ def test_a_missing_workspace_module_is_not_found(tmp_path: Path) -> None:
     )
 
 
+def test_a_withheld_module_stays_a_workspace_module(tmp_path: Path) -> None:
+    """A dirty document above the engine's limit (WorkspaceFiles.withheld) resolves like a saved
+    file above it: a workspace module without a text, not an external node or module-not-found
+    as if its file did not exist (ADR 012)."""
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    # The saved versions, which the engine never reads for a withheld document.
+    (tmp_path / "pkg" / "big.py").write_text("def saved():\n    pass\n", encoding="utf-8")
+    (tmp_path / "helpers.py").write_text("def saved():\n    pass\n", encoding="utf-8")
+    (tmp_path / "huge.py").write_bytes(b"#" * (MAX_FILE_BYTES + 1))
+    (tmp_path / "use.py").write_text(
+        "import helpers\nimport huge\nfrom pkg import big\n", encoding="utf-8"
+    )
+    paths = files(tmp_path)
+    sizes = {str(tmp_path / "helpers.py"): 2_000_000, str(tmp_path / "pkg" / "big.py"): 2_000_000}
+    found = Resolver.of(Workspace(SourceCache(), root=str(tmp_path), files=paths, withheld=sizes))
+    assert found.modules.file("helpers") == str(tmp_path / "helpers.py")
+    for name in ("helpers", "huge", "pkg.big"):
+        assert summary(found.resolve_module(name)) == ("module", f"py:{name}", "certain")
+    assert summary(resolve(found, "use", "big")) == ("module", "py:pkg.big", "certain")
+    big = loaded(found, "pkg.big")
+    assert big.source.problem == FileProblem("file-too-large", size=2_000_000)
+    # Names in it resolve as in the saved file above the limit, whose text the engine lacks too:
+    # the module may define them (inferred), it does not surely lack them.
+    for name in ("helpers", "huge"):
+        target = resolve(found, "use", f"{name}.saved")
+        assert (target.confidence, reason(target)) == (
+            "inferred",
+            ("module-unavailable", {"module": name, "name": "saved"}),
+        )
+    assert [d["file"] for d in found.file_problems()] == [
+        str(tmp_path / "helpers.py"),
+        str(tmp_path / "huge.py"),
+        str(tmp_path / "pkg" / "big.py"),
+    ]
+    assert found.file_problems(besides=str(tmp_path / "huge.py"))[1]["file"] == str(
+        tmp_path / "pkg" / "big.py"
+    )
+    # Left out of the files, both would resolve as if their files did not exist.
+    kept = [path for path in paths if path not in sizes]
+    dropped = Resolver.of(Workspace(SourceCache(), root=str(tmp_path), files=kept))
+    assert dropped.resolve_module("helpers").kind == "external"
+    assert reason(dropped.resolve_module("pkg.big")) == (
+        "module-not-found",
+        {"module": "pkg.big"},
+    )
+
+
 # --- Targets outside the workspace ------------------------------------------------------------
 
 
@@ -1032,8 +1080,11 @@ def test_class_members_in_the_class_body() -> None:
     limit = at(found, module, "py:m", "C.limit")
     assert (limit.kind, limit.id, limit.name) == ("attribute", "py:m.C.limit", "m.C.limit")
     assert reason(at(found, module, "py:m", "C.missing")) == ("undefined-name", {"name": "missing"})
-    # Inherited members need the MRO, which the class anatomy adds (WP04).
-    assert at(found, module, "py:m", "D.run").kind == "unresolved"
+    # Inherited members follow the MRO.
+    assert at(found, module, "py:m", "D.run").id == "py:m.C.run"
+    assert at(found, module, "py:m", "D.limit").id == "py:m.C.limit"
+    assert reason(at(found, module, "py:m", "D.missing")) == ("undefined-name", {"name": "missing"})
+    assert at(found, module, "py:m", "D.__init__").kind == "builtin"
     assert at(found, module, "py:m", "C.run.__name__").kind == "value"
 
 
@@ -1058,6 +1109,249 @@ def test_the_inherited_member_hook() -> None:
     found = Inheriting(ModuleMap.of(workspace), workspace.load)
     module = loaded(found, "m")
     assert at(found, module, "py:m", "D.run").id == "py:m.C.run"
+
+
+# --- The MRO (P1-062) -------------------------------------------------------------------------
+
+
+def mro_of(text: str, cls: str) -> modules.Mro:
+    found, module = single(text)
+    symbol = module.symbols.get(f"py:m.{cls}")
+    assert symbol is not None, cls
+    return found.mro(module, symbol)
+
+
+def ids(mro: modules.Mro) -> list[str]:
+    return [ref.id for ref in mro.classes]
+
+
+def test_the_mro_of_a_diamond_is_c3() -> None:
+    text = "class A: pass\nclass B(A): pass\nclass C(A): pass\nclass D(B, C): pass\n"
+    mro = mro_of(text, "D")
+    assert ids(mro) == ["py:m.D", "py:m.B", "py:m.C", "py:m.A", "py:builtins.object"]
+    assert mro.error is None
+    assert ids(mro_of(text, "A")) == ["py:m.A", "py:builtins.object"]
+
+
+def test_an_inconsistent_mro_stops_with_cpythons_message() -> None:
+    mro = mro_of("class X: pass\nclass Y(X): pass\nclass Z(X, Y): pass\n", "Z")
+    assert ids(mro) == ["py:m.Z"]
+    assert mro.error == "Cannot create a consistent method resolution order (MRO) for bases X, Y"
+    duplicate = mro_of("class X: pass\nclass W(X, X): pass\n", "W")
+    assert (ids(duplicate), duplicate.error) == (["py:m.W"], "duplicate base class X")
+
+
+def test_a_cycle_of_bases_ends_the_mro() -> None:
+    # Only modules that import each other can build a cycle: one module's later class is not yet
+    # bound when an earlier class statement evaluates its bases.
+    texts: dict[str, str | None] = {
+        "/w/p.py": "from q import Q\nclass P(Q): pass\n",
+        "/w/q.py": "from p import P\nclass Q(P): pass\n",
+    }
+    workspace = Workspace(SourceCache(), root="/w", files=sorted(texts), texts=texts)
+    found = Resolver.of(workspace)
+    for name in ("P", "Q"):
+        module = loaded(found, name.lower())
+        symbol = module.symbols.get(f"py:{name.lower()}.{name}")
+        assert symbol is not None
+        mro = found.mro(module, symbol)
+        assert (ids(mro), mro.error) == (
+            [f"py:{name.lower()}.{name}"],
+            f"The bases of {name} form a cycle",
+        )
+
+
+def test_a_base_resolves_to_the_binding_before_the_class_statement() -> None:
+    # Python evaluates the bases before it binds the class's name.
+    texts: dict[str, str | None] = {
+        "/w/a.py": "from b import Base\nclass Base(Base):\n    pass\n",
+        "/w/b.py": "class Base:\n    pass\n",
+    }
+    workspace = Workspace(SourceCache(), root="/w", files=sorted(texts), texts=texts)
+    found = Resolver.of(workspace)
+    module = loaded(found, "a")
+    symbol = module.symbols.get("py:a.Base")
+    assert symbol is not None
+    mro = found.mro(module, symbol)
+    assert (ids(mro), mro.error) == (["py:a.Base", "py:b.Base", "py:builtins.object"], None)
+    # A redefinition names the definition before it (#1), at module level and in a function.
+    found, module = single(
+        "class A: pass\nclass A(A): pass\n"
+        "def make():\n    class L: pass\n    class L(L): pass\n    return L\n"
+    )
+    for scope, name in (("py:m", "A"), ("py:m.make", "L")):
+        symbol = module.symbols.get(f"{scope}.{name}")
+        assert symbol is not None
+        assert ids(found.mro(module, symbol))[:2] == [f"{scope}.{name}", f"{scope}.{name}#1"]
+    # A class statement before every binding of the name does not see the later ones: a builtin,
+    # a value assigned before it, an attribute of an enclosing class body, or nothing.
+    found, module = single(
+        "class Exception(Exception): pass\n"
+        "class Early(Late): pass\n"
+        "class Late: pass\n"
+        "Made = make()\n"
+        "class Made(Made): pass\n"
+        "class Outer:\n    Inner = object\n    class Inner(Inner): pass\n"
+        "def build():\n    class Local(Local): pass\n    class Local: pass\n"
+    )
+    bases = {
+        name: found.bases(module, symbol)[0].ref
+        for name in ("Exception", "Early", "Made", "Outer.Inner", "build.Local#1")
+        if (symbol := module.symbols.get(f"py:m.{name}")) is not None
+    }
+    assert {name: (ref.id, ref.reason and ref.reason.code) for name, ref in bases.items()} == {
+        "Exception": ("py:builtins.Exception", None),
+        "Early": ("unresolved:py:m.Early/Late", "undefined-name"),
+        "Made": ("unresolved:py:m.Made/Made", "local-value"),
+        "Outer.Inner": ("unresolved:py:m.Outer.Inner/Inner", "computed-class"),
+        "build.Local#1": ("unresolved:py:m.build.Local#1/Local", "undefined-name"),
+    }
+
+
+def test_a_base_sees_only_the_star_imports_before_its_class_statement() -> None:
+    texts: dict[str, str | None] = {
+        "/w/a.py": (
+            "from c import *\nclass A(Base): pass\nfrom b import *\nBase = 1\n"
+            "class E(Thing): pass\nfrom json import *\nThing = 1\n"
+        ),
+        "/w/b.py": "class Base: pass\n",
+        "/w/c.py": "class Base: pass\n",
+    }
+    workspace = Workspace(SourceCache(), root="/w", files=sorted(texts), texts=texts)
+    found = Resolver.of(workspace)
+    module = loaded(found, "a")
+    refs = {
+        name: found.bases(module, symbol)[0].ref
+        for name in ("A", "E")
+        if (symbol := module.symbols.get(f"py:a.{name}")) is not None
+    }
+    assert {name: (ref.id, ref.confidence) for name, ref in refs.items()} == {
+        "A": ("py:c.Base", "inferred"),
+        "E": ("unresolved:py:a.E/Thing", "certain"),
+    }
+    reason = refs["E"].reason
+    assert reason is not None and reason.code == "undefined-name"
+    # A base that is only inferred makes the rest of the MRO inferred.
+    symbol = module.symbols.get("py:a.A")
+    assert symbol is not None
+    mro = found.mro(module, symbol)
+    assert [(ref.id, ref.confidence) for ref in mro.classes] == [
+        ("py:a.A", "certain"),
+        ("py:c.Base", "inferred"),
+        ("py:builtins.object", "inferred"),
+    ]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="type parameters need Python 3.12")
+def test_a_type_parameter_named_like_a_class_hides_it_from_the_bases() -> None:
+    found, module = single(
+        "class Base: pass\nclass Box[Base](Base): pass\nclass Bag[T](Base[T]): pass\n"
+    )
+    refs = {
+        name: found.bases(module, symbol)[0].ref
+        for name in ("Box", "Bag")
+        if (symbol := module.symbols.get(f"py:m.{name}")) is not None
+    }
+    assert {name: ref.id for name, ref in refs.items()} == {
+        "Box": "unresolved:py:m.Box/Base",
+        "Bag": "py:m.Base",
+    }
+
+
+def test_bases_outside_the_workspace_and_unresolved_bases() -> None:
+    found, module = single(
+        "import json\nclass E(json.JSONEncoder): pass\nclass U(make_base()): pass\n"
+        "class G(list[int], object): pass\n"
+    )
+    external = module.symbols.get("py:m.E")
+    computed = module.symbols.get("py:m.U")
+    generic = module.symbols.get("py:m.G")
+    assert external is not None and computed is not None and generic is not None
+    assert ids(found.mro(module, external)) == [
+        "py:m.E",
+        "py:json.JSONEncoder",
+        "py:builtins.object",
+    ]
+    (base,) = found.bases(module, computed)
+    assert (base.ref.kind, base.ref.id, base.ref.name) == (
+        "unresolved",
+        "unresolved:py:m.U/make_base()",
+        "make_base()",
+    )
+    assert base.ref.reason is not None and base.ref.reason.code == "computed-class"
+    assert ids(found.mro(module, computed)) == [
+        "py:m.U",
+        "unresolved:py:m.U/make_base()",
+        "py:builtins.object",
+    ]
+    assert ids(found.mro(module, generic)) == [
+        "py:m.G",
+        "py:builtins.list",
+        "py:builtins.object",
+    ]
+
+
+def member(found: Resolver, module: modules.Module, cls: str, name: str, **kw: Any) -> Target:
+    symbol = module.symbols.get(f"py:m.{cls}")
+    assert symbol is not None, cls
+    return found.receiver_member(module, symbol, name, **kw)
+
+
+def test_receiver_members_follow_the_mro() -> None:
+    found, module = single(
+        textwrap.dedent(
+            """\
+            import json
+            class Base:
+                limit = 1
+                def __init__(self):
+                    self.session = None
+                    self.__secret = 1
+                def run(self): pass
+                @property
+                def value(self): return 1
+            class Child(Base):
+                def __init__(self):
+                    super().__init__()
+                    self.value = 2
+                    self.run = None
+                def go(self): pass
+            class Leaf(json.JSONEncoder):
+                def __init__(self):
+                    self.mine = 1
+            """
+        )
+    )
+    assert summary(member(found, module, "Child", "session")) == (
+        "attribute",
+        "py:m.Base.session",
+        "certain",
+    )
+    # A property is a data descriptor: it wins over the instance attribute.
+    assert member(found, module, "Child", "value").id == "py:m.Base.value"
+    # An instance attribute wins over a method; its owner is the first class that assigns it.
+    assert member(found, module, "Child", "run").id == "py:m.Child.run"
+    assert member(found, module, "Child", "run", after=module.symbols.get("py:m.Child")).id == (
+        "py:m.Base.run"
+    )
+    assert member(found, module, "Child", "limit").id == "py:m.Base.limit"
+    assert member(found, module, "Child", "go").id == "py:m.Child.go"
+    assert member(found, module, "Child", "__class__").kind == "builtin"
+    # Mangled names belong to the class that writes them.
+    assert member(found, module, "Base", "__secret").id == "py:m.Base.__secret"
+    assert reason(member(found, module, "Child", "__secret")) == (
+        "never-assigned",
+        {"attribute": "__secret"},
+    )
+    assert reason(member(found, module, "Child", "missing")) == (
+        "never-assigned",
+        {"attribute": "missing"},
+    )
+    assert member(found, module, "Leaf", "mine").id == "py:m.Leaf.mine"
+    assert reason(member(found, module, "Leaf", "indent")) == (
+        "external-base",
+        {"base": "json.JSONEncoder", "name": "indent"},
+    )
 
 
 # --- Placeholders and modules that cannot be read ---------------------------------------------
@@ -1118,20 +1412,43 @@ def test_a_deleted_module_is_not_loaded() -> None:
 
 
 def test_a_module_with_a_syntax_error_defines_nothing() -> None:
-    workspace = Workspace(
-        SourceCache(),
-        root="/w",
-        files=["/w/use.py", "/w/broken.py"],
-        texts={"/w/use.py": "from broken import f\n", "/w/broken.py": "def f(:\n"},
-    )
+    """Its symbols and imports are empty, and a name looked up in it is module-unavailable: the
+    text may define it. Its syntax error is no file problem of the requests that use it."""
+    texts: dict[str, str | None] = {
+        "/w/use.py": (
+            "import broken.sub\nfrom broken import f\nfrom broken import *\n"
+            "from broken import Base\nclass C(Base):\n    def run(self):\n"
+            "        return self.go()\n"
+        ),
+        "/w/broken/__init__.py": "def f(:\n",
+        "/w/broken/sub.py": "",
+    }
+    workspace = Workspace(SourceCache(), root="/w", files=sorted(texts), texts=texts)
     found = Resolver.of(workspace)
     assert reason(resolve(found, "use", "f")) == (
-        "undefined-name",
-        {"name": "f", "module": "broken"},
+        "module-unavailable",
+        {"module": "broken", "name": "f"},
+    )
+    # Its submodule is still found, but the package may bind the name: inferred.
+    assert summary(resolve(found, "use", "broken.sub")) == ("module", "py:broken.sub", "inferred")
+    # A star import from it may bind any name but the builtins.
+    use = loaded(found, "use")
+    assert reason(found.resolve_name(use, use.symbols.module, "g")) == (
+        "module-unavailable",
+        {"module": "broken", "name": "g"},
+    )
+    assert found.resolve_name(use, use.symbols.module, "print").kind == "builtin"
+    # A lookup along the MRO stops at a base from it, which is no class outside the workspace.
+    cls = use.symbols.get("py:use.C")
+    assert cls is not None
+    assert reason(found.receiver_member(use, cls, "go")) == (
+        "module-unavailable",
+        {"module": "broken", "name": "go"},
     )
     broken = loaded(found, "broken")
     assert [s.id for s in broken.symbols] == ["py:broken"]
     assert broken.imports.bindings == ()
+    assert found.file_problems() == []
 
 
 def test_a_name_in_all_that_the_module_does_not_define(tmp_path: Path) -> None:

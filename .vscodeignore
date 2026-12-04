@@ -14,6 +14,9 @@
 !dist/webview/elkjs/LICENSE.md
 !engine/run_engine.py
 !engine/hearback_engine/**/*.py
+# The built-in side-effect rules, and the schema of rules files for jsonValidation (ADR 014).
+!engine/hearback_engine/**/*.json
+!shared/side-effect-rules.schema.json
 !engine/vendor/**
 !README.md
 !CHANGELOG.md

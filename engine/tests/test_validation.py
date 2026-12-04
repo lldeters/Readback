@@ -2,7 +2,8 @@
 
 For the analysis requests, every check runs on a complete valid example (support.PARAMS_EXAMPLES)
 and on every single mutation of it: a key removed, an unknown key added, a value replaced by a
-value of another type or outside a bound, recursively. The schema decides which are valid.
+value of another type or outside a bound, recursively. The schema decides which are valid, together
+with the rules of WorkspaceFiles.withheld that it cannot state (withheld_rules_hold()).
 """
 
 from __future__ import annotations
@@ -67,6 +68,7 @@ CHECKS: Final[dict[str, Check]] = {
     "SourceFile": lambda value: validation.source_file(value, "params"),
     "BaseVersion": lambda value: validation.base_version(value, "params"),
     "FileOverlay": lambda value: validation.file_overlay(value, "params"),
+    "WithheldFile": lambda value: validation.withheld_file(value, "params"),
     "FileBase": lambda value: validation.file_base(value, "params"),
     "RulesSource": lambda value: validation.rules_source(value, "params"),
     "AnalysisOptions": lambda value: validation.analysis_options(value, "params"),
@@ -80,6 +82,8 @@ CHECKS: Final[dict[str, Check]] = {
     "IndexFilesParams": validation.index_files_params,
     "DiffCompareParams": validation.diff_compare_params,
 }
+# The defs whose workspace is WorkspaceFiles, with its rules for withheld documents.
+WITH_WORKSPACE_FILES: Final = ("ClassAnatomyParams", "CallGraphParams", "ModuleGraphParams")
 REQUEST_PARAMS: Final = (
     "ClassAnatomyParams",
     "CallGraphParams",
@@ -141,12 +145,29 @@ def mutations(value: object) -> Iterator[object]:
                 yield [replacement, *value[1:]]
 
 
+def withheld_rules_hold(name: str, case: Any) -> bool:
+    """The rules of WorkspaceFiles.withheld beyond the schema, for a ``case`` the schema accepts:
+    a withheld document is one of the files and has no overlay."""
+    workspace = case if name == "WorkspaceFiles" else None
+    if name in WITH_WORKSPACE_FILES:
+        workspace = case.get("workspace")
+    if workspace is None:
+        return True
+    files = set(workspace["files"])
+    overlays = {overlay["file"] for overlay in workspace.get("overlays", [])}
+    return all(
+        entry["file"] in files and entry["file"] not in overlays
+        for entry in workspace.get("withheld", [])
+    )
+
+
 def disagreements(protocol_schema: JsonObject, name: str, cases: Iterator[object]) -> list[str]:
     schema = support.validator(protocol_schema, name)
     found = []
     for case in cases:
-        if accepted(CHECKS[name], case) is not schema.is_valid(case):
-            found.append(f"{name}: schema says {schema.is_valid(case)} for {case!r}")
+        valid = schema.is_valid(case) and withheld_rules_hold(name, case)
+        if accepted(CHECKS[name], case) is not valid:
+            found.append(f"{name}: schema and withheld rules say {valid} for {case!r}")
     return found
 
 
@@ -330,6 +351,7 @@ def test_class_anatomy_needs_no_target(protocol_schema: JsonObject) -> None:
     [
         ("WorkspaceFiles", "files", validation.MAX_WORKSPACE_FILES),
         ("WorkspaceFiles", "overlays", validation.MAX_WORKSPACE_FILES),
+        ("WorkspaceFiles", "withheld", validation.MAX_WORKSPACE_FILES),
         ("WorkspaceFiles", "bases", validation.MAX_WORKSPACE_FILES),
         ("WorkspaceFiles", "omittedBases", validation.MAX_WORKSPACE_FILES),
         ("WorkspaceBatch", "files", validation.MAX_BATCH_FILES),
@@ -358,6 +380,45 @@ def test_workspace_bases_need_the_base_revision(protocol_schema: JsonObject, key
     assert not accepted(CHECKS["WorkspaceFiles"], only)
     # A base revision alone compares without any changed file: everything is unchanged.
     assert accepted(CHECKS["WorkspaceFiles"], compared)
+
+
+@pytest.mark.parametrize(
+    ("change", "detail"),
+    [
+        ({"files": ["/w/b.py"]}, "params.withheld[0].file must be one of params.files"),
+        (
+            {"overlays": [{"file": "/w/a.py", "text": "x = 1\n"}]},
+            "params.withheld[0].file must not have an entry in params.overlays",
+        ),
+        (
+            {"withheld": [{"file": "/w/a.py", "size": 1}, {"file": "/W/A.py", "size": 1}]},
+            "params.withheld[1].file must be one of params.files",
+        ),
+    ],
+)
+def test_withheld_documents_are_files_without_an_overlay(
+    protocol_schema: JsonObject, change: JsonObject, detail: str
+) -> None:
+    # The schema cannot state these rules; the engine rejects the params with a precise detail.
+    params = {**support.PARAMS_EXAMPLES["WorkspaceFiles"], **change}
+    assert support.validator(protocol_schema, "WorkspaceFiles").is_valid(params)
+    with pytest.raises(rpc.RpcError) as caught:
+        validation.workspace_files(params, "params")
+    assert caught.value.code == -32602
+    assert caught.value.detail == detail
+
+
+def test_a_request_checks_the_withheld_documents_of_its_workspace() -> None:
+    example = support.PARAMS_EXAMPLES["ClassAnatomyParams"]
+    workspace = {**example["workspace"], "files": ["/w/b.py"]}
+    with pytest.raises(rpc.RpcError) as caught:
+        validation.class_anatomy_params({**example, "workspace": workspace})
+    assert caught.value.detail == (
+        "params.workspace.withheld[0].file must be one of params.workspace.files"
+    )
+    # Withheld documents need no comparison, and a size of 1 byte is enough for the schema.
+    plain = {"root": "/w", "files": ["/w/a.py"], "withheld": [{"file": "/w/a.py", "size": 1}]}
+    assert validation.workspace_files(plain, "params") == plain
 
 
 def test_scopes_have_the_workspace_limit(protocol_schema: JsonObject) -> None:

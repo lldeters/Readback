@@ -212,7 +212,8 @@ The analysis requests are defined in the schema: `python/classAnatomy`, `python/
 `IndexResult` and `diff/compare` a `ChangeSummary`. Each one arrives with the package that
 implements its engine handler; until then the engine answers it with -32601, and
 `capabilities.methods` lists the methods it implements. The requests are stateless: the host sends
-the file list and the texts of dirty documents, and the engine reads every other file itself.
+the file list and the texts of dirty documents (only the size of one above the engine's 1 MiB
+limit), and the engine reads every other file itself.
 Analysis problems are diagnostics in the result, never JSON-RPC errors. The SQL requests come with
 Phase 2.
 
@@ -407,8 +408,9 @@ English is the base language and German is complete (spec sections 0 and 8).
   contain all JavaScript, so `node_modules` is not shipped. vsce first runs `vscode:prepublish`:
   `scripts/clean.mjs pycache`, `vendor:check`, `build:prod` (which deletes `dist/` first),
   `notices:check`. `.vscodeignore` is an allowlist (the manifest and its translations, the German
-  runtime bundle, the bundles, `engine/run_engine.py`, the `.py` files of `engine/hearback_engine/`,
-  `engine/vendor/`, README, CHANGELOG, LICENSE and the notices). vsce includes a file as soon as any
+  runtime bundle, the bundles, `engine/run_engine.py`, the `.py` and `.json` files of
+  `engine/hearback_engine/`, `engine/vendor/`, the side-effect rules schema for `jsonValidation`,
+  README, CHANGELOG, LICENSE and the notices). vsce includes a file as soon as any
   `!` pattern matches, so exclusions after an allow pattern have no effect; the clean steps make sure
   no source maps or Python bytecode exist when packaging, and CI rejects a VSIX that contains them.
   A pattern that is too narrow drops files silently, so CI also unpacks the VSIX, checks that every

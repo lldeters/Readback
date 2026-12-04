@@ -54,7 +54,13 @@ bytes and decodes them in their PEP 263 encoding (`tokenize.detect_encoding`). F
 to the texts the host sends as well, measured in UTF-8 bytes. The engine never writes.
 
 A request's `Workspace` takes the source file's text first, then the overlays of dirty documents,
-then the disk. A null `SourceFile.text` marks a file deleted in the working tree.
+then the disk. A null `SourceFile.text` marks a file deleted in the working tree. A dirty document
+above the limit is withheld (`WorkspaceFiles.withheld`,
+[ADR 012](012-contract-v2-and-analysis-requests.md)): it stays in `Workspace.paths` and loads as
+`file-too-large` with the host's size, without opening the file, as a saved file above the limit
+does. A view reports the problem of each other workspace file whose text it needed, once per file
+with `Diagnostic.file`, and resolves the names that such a module may define as
+`module-unavailable`.
 
 ### Parsing
 
@@ -208,9 +214,11 @@ Spec 6.1.3 exactly (D05). The engine never imports or runs any code it resolves.
    analyses find their call sites with it, so they cannot miss a scope. It counts a nested
    definition's decorators, defaults, bases and keywords for the enclosing scope, as Python
    evaluates them there, leaves out annotations, and lets the bases and keywords of a generic
-   class see its type parameters (PEP 695).
-   Receivers and `super()` resolve along the C3 MRO, which the class anatomy adds through
-   `Resolver.inherited_member()`.
+   class see its type parameters (PEP 695). A base sees only the bindings of its class
+   statement's scope that come before the statement, because Python evaluates the bases before
+   it binds the class's name: `class Base(Base)` after `from b import Base` names `b.Base`.
+   Receivers and `super()` resolve along the C3 MRO (`Resolver.mro()`, `receiver_member()`), and
+   so does `Class.name` for a member the class inherits (`inherited_member()`).
 2. **Workspace imports: certain.** Aliases, from-imports of names and of submodules, and
    re-export chains up to depth 10; `from p import x` takes a name that `p` binds first and the
    submodule `p.x` otherwise, as Python does. Imports under `TYPE_CHECKING` resolve certain. Star
@@ -267,6 +275,105 @@ call sites, which the call graph and the module graph read:
   The engine resolves imports only against that set, with the request's source file and overlays,
   so an excluded directory lies outside the workspace for the engine as well.
 
+### Class anatomy
+
+`python/classAnatomy` (`python_analysis/class_anatomy.py`) returns every class of the file, in
+source order: a class with its attributes (in the order of their first assignment), then its
+methods and properties, and the functions nested in a method as children of that method. A class
+nested in a class has the outer class as parent; a class defined in a function has none. Workspace
+classes of other files along the MROs follow as context cards (`ClassProps.context`) with only the
+members and attributes that the file's classes use, override or show as inherited, then the
+unresolved placeholders. It never imports Jedi.
+
+- **Facts** (`facts.py`) come from one walk over a function's code. The receiver is the first
+  parameter of an instance or class method, whatever its name; nested functions and lambdas see it
+  unless they rebind it. Writes, reads plus writes and mutations follow the plan's access kinds;
+  reading or assigning a property is a call of the property. A mutation is certain when the
+  attribute's container type is known from its annotation or initializer and the operation
+  changes that type, inferred when the type is unknown, and a read when the known type has no such
+  mutating method (`list.update()`).
+- **Edges** go only between nodes of the document: `inherits`, `overrides` (to the member it
+  hides along the MRO), `calls`, `reads`, `writes` and `mutates`, one per kind, source and target,
+  with the evidence of every site, the confidence of the surest site and the props of the first.
+  Calls of module functions, the standard library and third-party code are not drawn (D05);
+  builtins go into `FunctionProps.builtinCalls`. A receiver member that nothing assigns along the
+  MRO is `never-assigned`, one that a base outside the workspace may define `external-base`,
+  `getattr(self, name)()` a `dynamic-call`, and calling an attribute's value a `local-value`
+  placeholder, without parent.
+- **Attributes** take `class` scope when the class body assigns a value, a class method assigns
+  them through its receiver or they are annotated `ClassVar`; a bare annotation in the class body
+  (a dataclass field) and a receiver assignment make an instance attribute. An instance attribute
+  is outside the initializers when the class body does not declare it and no initializer of the
+  class or of a workspace class along its MRO, nor a method they call through the receiver
+  (transitively), assigns it.
+- **selfUnused** marks an instance method that does not use its receiver, except dunders, abstract
+  methods, stubs (a docstring, `...`, `pass` or `raise NotImplementedError`) and methods whose name
+  a base along the MRO defines or a base outside the workspace may define.
+- **Components** (LCOM4-like, `metrics.components()`) join the methods and properties that use the
+  receiver through the attributes they access and the members they call; initializers, static and
+  class methods, members that do not use the receiver and members with dynamic self access stay
+  out.
+- **The state matrix** (`state_matrix.py`) has the class's methods and properties as rows and its
+  own attributes, then the inherited attributes it accesses, as columns; a nested function counts
+  for its method, an accessor for its property, and a mutation as W.
+- **Metrics** count like radon (McCabe decisions, `elif` at the nesting of its `if`), `lines` from
+  the first decorator to the end, `sloc` the lines with tokens, and the parameters without the
+  receiver.
+- **Focus:** the class or method that `symbol` names, a symbol inside a member focusing its class or
+  method; else the innermost class or method at `position`; else none. An unknown symbol gets
+  `symbol-not-found` and leaves the decision to the position.
+- **Size:** `graph.truncate()` cuts the document at `graph.node_cap()` (10 × `maxNodes`, at most
+  10,000; [ADR 018](018-elk-layout-and-size-policy.md)), keeping the focused card first and every
+  node with its parents, and removes the cut ids from the matrices and components.
+
+### Call graph
+
+`python/callGraph` (`python_analysis/call_graph.py`) shows the callers and callees of one
+function or method over `hops` levels across the workspace files. It never imports Jedi.
+
+- **Focus:** the function or method that `symbol` names (a symbol inside one, such as a nested
+  class, focuses it), else the innermost one at `position`. Without one the document is empty and
+  carries `symbol-not-found`: with `args.symbol` for an unknown symbol, with a range at the
+  position for a position outside every function.
+- **outgoing** reads the calls of the focus and, hop by hop, of the workspace functions they lead
+  to; the resolver parses the files they reach on demand. **incoming** asks the reverse index
+  over the summaries of the workspace index (`workspace_index.Callers`) for the functions whose
+  code calls a name the function can be called by (its name, the aliases imports give it, and for
+  an `__init__` its class and the subclasses that inherit it), builds the summaries the index
+  lacks, checking for cancellation before each file, and resolves only the calls of those
+  candidates. **both** is the union. The functions of the last hop are leaves: their own calls
+  are not drawn.
+- **Targets:** a workspace function or method gets a `calls` edge to its node, a workspace class
+  one to the `__init__` that runs (along its MRO), or to the class node when no workspace class
+  defines one. A name from the standard library or a third-party package leads to the one node of
+  its top-level package (`py:json`), whose `ExternalProps.names` lists the dotted names behind its
+  edges. Builtins and the methods of literals have no edge; `FunctionProps.builtinCalls` lists the
+  builtins called by name, as in the class anatomy. Every other call leads to an unresolved node
+  for its expression: `obj.method()` on a receiver of unknown type is `type-resolution-off` with
+  `useJedi` false and `unknown-receiver-type` otherwise, `getattr(...)()` is a `dynamic-call` for
+  the whole call, `handlers[key]()` a `subscript-call`, a call of a parameter, a variable, an
+  attribute's value or any other computed callee (`make()()`, a lambda) a `local-value`, and
+  names that do not resolve keep their reason (`undefined-name`, `module-not-found`,
+  `module-unavailable`, `never-assigned`, `external-base`).
+- **Exceptions:** every function node carries the class anatomy's props (`function_props()`,
+  without `selfUnused`, which needs the whole class) and draws `raises` edges for
+  `FunctionProps.raises` and for the raises its handlers surely catch (`handled`), and `catches`
+  edges, to the workspace class's node, an external node per class (`py:builtins.TimeoutError`,
+  `ExternalProps.symbol`) or an unresolved node. An unresolved class that a callee raises points at
+  the placeholder beside the function that raises it (the last id of `via`).
+- **Ids:** a file that imports cannot reach (`ModuleMap.reachable()`) shares its symbol ids with
+  the file they reach, so the ids of its nodes get the suffix `~<path>`, the path relative to the
+  workspace folder (`py:shop.helper~shop.py`); `symbol` may carry the suffix of the source file.
+  Ids in props (`ExceptionInfo.target`, `via`) stay symbol ids.
+- **Parents:** a node's parent is the node of the definition around it (the class of a method, the
+  function around a nested function) when the document has that node for its own sake; the call
+  graph adds no container nodes.
+- **Order and size:** nodes come in the order the hops find them, the exception classes last.
+  `graph.truncate()` cuts the document at `graph.node_cap()`, keeping the focus, and the hops stop
+  once the document exceeds the cap.
+- **Diagnostics:** those of the source file's parse and its duplicate definitions (with `nodeId`
+  when the document has the node), `rules-file-invalid`, `symbol-not-found` and `graph-truncated`.
+
 ### Refinements of the approved plan
 
 Reported to the owner:
@@ -306,6 +413,81 @@ Reported to the owner:
 - The integration of milestone 2 replaced the feature names as keys with the codes of
   `NewerSyntaxFeature` ([ADR 012](012-contract-v2-and-analysis-requests.md)): the schema closes the
   set, both sides check it, and rewording an English name no longer changes the contract.
+
+Class anatomy (milestone 3), to be reported to the owner for confirmation:
+
+- `engine/tests/fixtures/python/retrying_client.py` was reconstructed from the plan's facts P1-134
+  to P1-156 and the shared examples, because spec 11.1 is not in the repository; every fact holds
+  with zero-based lines. The fixture ends with a newline, so its module range ends at line 40,
+  character 0; the fixture package (WP11) regenerates the change-summary example, whose module
+  range ends with its last class, from the snapshots.
+- selfUnused also leaves out methods whose name a base outside the workspace may define, beyond
+  the plan's overrides of workspace bases: the engine cannot see whether they override.
+- Components leave out every member that does not use the receiver, not only self-unused ones (an
+  override that ignores self would otherwise be a part of its own); constructors are the
+  initializers of attribute-outside-init.
+- `attribute-outside-init` counts the initializers and class bodies of every workspace class
+  along the MRO: an attribute that a base's `__init__` assigns or a base's body declares is not
+  outside init in a subclass that assigns it again in another method, as pylint's
+  attribute-defined-outside-init counts the parents.
+- A bare class-body annotation is an instance attribute (PEP 526, dataclass fields), although the
+  schema's `AttributeScope` describes `class` as declared in the class body; an annotation with a
+  value is a class attribute with a default, as `max_retries` in the fixture.
+- An annotation without a value through the receiver (`self.conn: Connection` in a method)
+  declares the attribute and assigns nothing, as at run time: no `writes` edge, no entry in
+  `AttributeProps.assignments`, no matrix cell, and no assignment in an initializer for
+  `attribute-outside-init`, which an attribute that is only declared never gets. A subscript
+  target without a value (`self.items[0]: int`) reads the attribute.
+- Focus: a symbol of an attribute or a nested function focuses its class or method, a position
+  outside every class focuses nothing without a diagnostic, and an unknown symbol gets
+  `symbol-not-found` (warning) while the position still decides.
+- Context cards show only what the file's classes use, override or inherit, and carry no matrix
+  and no components. Bases outside the workspace get no node and no `inherits` edge; they appear in
+  `bases` and `mro` only.
+- Reading or assigning a property is a `calls` edge to the property node, a mutation through a
+  method that the known type lacks a read, and edges of one kind between two nodes merge.
+- Severities: `mro-conflict` error, `self-unused` and `attribute-outside-init` information,
+  `symbol-not-found` and `graph-truncated` warning.
+- A base resolves to the binding that is live before its class statement when that statement's
+  scope binds its first name, not to the last binding in source order as other names do:
+  `class Base(Base)` after `from b import Base` inherits from `b.Base`, a redefinition
+  `class A(A)` from the `A` before it (`#1`), and a base defined only after the class is
+  `undefined-name` (`local-value` after an assignment), as at run time. A cycle of bases
+  therefore needs modules that import each other.
+- `sideEffects`, `sideEffectsComplete`, `raises` and `catches` are on every method and nested
+  function of the document, context cards included, and not on properties
+  ([ADR 014](014-side-effect-rules.md)). `base` (ghost symbols) comes with the change detection
+  (WP10); until then the class anatomy leaves it out.
+
+Call graph and workspace index (milestone 3), to be reported to the owner for confirmation:
+
+- A summary keeps, per function, its distinct calls as (form, called name) in the order of their
+  first occurrence, not every call site with its position: the reverse index only narrows the
+  candidates, whose calls the call graph then resolves from the parse. A summary is valid for its
+  text's digest, its module name and the engine version, because adding an `__init__.py` above a
+  file renames its module and changes its ids. A file that cannot be read has no summary, and one
+  with a syntax error a summary without definitions that keeps its diagnostic.
+- The functions of the last hop are leaves, and the edges among the nodes of one hop are drawn
+  only where a function of an earlier hop makes the call, so the graph shows exactly the hops it
+  followed.
+- A call of a workspace class without a workspace `__init__` leads to the class node, also when
+  the class is an exception (`raise Failure(...)`), because it runs no workspace code but shows
+  what the function builds.
+- A call of a computed callee other than a subscript or `getattr`, such as `make()()` or a lambda,
+  and of an attribute's value is `local-value` with the callee's text as `name`, as the class
+  anatomy names attribute values. `cls()` in a class method is a `local-value` too: step 1 resolves
+  receivers only in attribute access.
+- With `useJedi` true (the default) a call that needs type-aware resolution is
+  `unknown-receiver-type` until step 3 arrives (WP07).
+- Module-level code, class bodies and property accessors are not part of the call graph: their
+  calls have no source node, a symbol of a class or property finds no function, and a property
+  read is no call here.
+- The `~<path>` suffix for files that imports cannot reach, the parents of nodes whose container
+  is in the document for its own sake, an external exception node labelled with its short name
+  for Python's own classes and its dotted name otherwise, and function nodes labelled with their
+  qualified name (`Client._send`).
+- `base` and the ghost symbols of a deleted function come with the change detection (WP10); until
+  then the call graph leaves `base`, `workspace.baseRevision`, `bases` and `omittedBases` aside.
 
 ## Consequences
 

@@ -17,12 +17,21 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Generic, Protocol, TypeVar
 
-from . import graph
+from . import graph, validation
 from .graph import ChangeSummary, GraphDocument, IndexResult, Meta
+from .protocol import Method
 
 if TYPE_CHECKING:
     from .cache import SourceCache
-    from .protocol import FileOverlay, SourceFile
+    from .protocol import (
+        CallGraphParams,
+        ClassAnatomyParams,
+        FileOverlay,
+        IndexFilesParams,
+        SourceFile,
+        WithheldFile,
+    )
+    from .python_analysis.workspace_index import WorkspaceIndex
     from .rpc import MethodTable, RequestContext, RequestHandler
     from .workspace import Workspace
 
@@ -60,6 +69,7 @@ class Session:
     def __init__(self, settings: Settings, *, sources: SourceCache | None = None) -> None:
         self.settings = settings
         self._sources = sources
+        self._index: WorkspaceIndex | None = None
 
     @property
     def sources(self) -> SourceCache:
@@ -69,6 +79,17 @@ class Session:
 
             self._sources = SourceCache()
         return self._sources
+
+    @property
+    def index(self) -> WorkspaceIndex:
+        """The workspace index (python/indexFiles); the first request that needs it creates it."""
+        if self._index is None:
+            from .python_analysis.workspace_index import (  # noqa: PLC0415 - loaded on first use
+                WorkspaceIndex,
+            )
+
+            self._index = WorkspaceIndex(self.sources)
+        return self._index
 
 
 class Job:
@@ -89,6 +110,10 @@ class Job:
     @property
     def sources(self) -> SourceCache:
         return self.session.sources
+
+    @property
+    def index(self) -> WorkspaceIndex:
+        return self.session.index
 
     def checkpoint(self) -> None:
         """Stop with RequestCancelledError, answered with -32800, if the host cancelled."""
@@ -115,25 +140,28 @@ class Job:
         root: str | None = None,
         files: Sequence[str] = (),
         overlays: Iterable[FileOverlay] = (),
+        withheld: Iterable[WithheldFile] = (),
     ) -> Workspace:
-        """The files of this request, the host's texts first (ADR 012)."""
+        """The files of this request, the host's texts first (ADR 012). Pass every part of
+        WorkspaceFiles: a withheld document left out would be read from disk."""
         from .workspace import Workspace  # noqa: PLC0415 - analysis code loads on first use
 
-        return Workspace.of(self.sources, source=source, root=root, files=files, overlays=overlays)
+        return Workspace.of(
+            self.sources,
+            source=source,
+            root=root,
+            files=files,
+            overlays=overlays,
+            withheld=withheld,
+        )
 
 
 @dataclass(frozen=True)
 class Analysis(Generic[P, R]):
     """One analysis request: its method, the check of its params and the loader of its code.
 
-    ``load`` imports the analysis module and returns its entry point, for example (WP04):
-
-        def _class_anatomy() -> Callable[[ClassAnatomyParams, Job], GraphDocument]:
-            from .python_analysis import class_anatomy  # loaded on the first request
-
-            return class_anatomy.analyze
-
-        Analysis(Method.CLASS_ANATOMY, validation.class_anatomy_params, _class_anatomy)
+    ``load`` imports the analysis module and returns its entry point; _class_anatomy() below is
+    an example.
     """
 
     method: str
@@ -141,8 +169,30 @@ class Analysis(Generic[P, R]):
     load: Callable[[], Callable[[P, Job], R]]
 
 
+def _class_anatomy() -> Callable[[ClassAnatomyParams, Job], GraphDocument]:
+    from .python_analysis import class_anatomy  # noqa: PLC0415 - loaded on the first request
+
+    return class_anatomy.analyze
+
+
+def _call_graph() -> Callable[[CallGraphParams, Job], GraphDocument]:
+    from .python_analysis import call_graph  # noqa: PLC0415 - loaded on the first request
+
+    return call_graph.analyze
+
+
+def _index_files() -> Callable[[IndexFilesParams, Job], IndexResult]:
+    from .python_analysis import workspace_index  # noqa: PLC0415 - loaded on the first request
+
+    return workspace_index.analyze
+
+
 # One entry per implemented analysis request, in the order of ORDER.
-ANALYSES: Final[tuple[Analysis[Any, Any], ...]] = ()
+ANALYSES: Final[tuple[Analysis[Any, Any], ...]] = (
+    Analysis(Method.CLASS_ANATOMY, validation.class_anatomy_params, _class_anatomy),
+    Analysis(Method.CALL_GRAPH, validation.call_graph_params, _call_graph),
+    Analysis(Method.INDEX_FILES, validation.index_files_params, _index_files),
+)
 
 
 def register(

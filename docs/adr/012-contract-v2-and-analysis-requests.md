@@ -70,7 +70,7 @@ property, and each `anyOf` alternative declares its property again (`true`) for 
   `files-capped` are the host's own codes: the engine never emits them, and the host adds them to
   its results. `Diagnostic.file` names the file of a diagnostic about a whole file, such as
   `file-too-large` in `IndexResult.diagnostics`.
-- `UnresolvedReasonCode` (12 codes, `type-resolution-skipped`, `undefined-name`,
+- `UnresolvedReasonCode` (13 codes, `type-resolution-skipped`, `undefined-name`,
   `module-not-found` and `computed-class` among them). An unresolved node requires `reason`, the
   English fallback, and `props.reasonCode`.
 - `ChangeSummary` (`file`, `module`, `baseRevision`, `symbols`, `hunks`, `diagnostics`, `meta`),
@@ -258,11 +258,10 @@ reported to the owner:
   engine slot. A newer request of the same key supersedes it together with the queued or in-flight
   request, and cancelling the request or its owner cancels its token.
 - The payload budgets (16 MiB of overlays, 16 MiB of bases) count texts as JSON strings with their
-  escapes. A text above the engine's 1 MiB limit is never sent or charged: a dirty document leaves
-  the request together with its base and gets a host `file-too-large`, a base is omitted
-  (`changes-partial`). The client refuses params above 48 MiB of JSON before sending them, as an
-  `engineError` with `failure.tooLarge`, because a message above the engine's 64 MiB limit stops
-  the engine.
+  escapes. A text above the engine's 1 MiB limit is never sent or charged: a dirty document is
+  withheld (`WorkspaceFiles.withheld`, below), a base is omitted (`changes-partial`). The client
+  refuses params above 48 MiB of JSON before sending them, as an `engineError` with
+  `failure.tooLarge`, because a message above the engine's 64 MiB limit stops the engine.
 - The file set skips `build`, `dist`, `env` and `venv` only when they are not regular packages
   (without an `__init__.py`). `findFiles` gets `FIND_EXCLUDE` as a string, which keeps
   `files.exclude`, and a search that reaches its limit of 100,000 results marks the set
@@ -292,15 +291,72 @@ contract v2 and to be reported to the owner for confirmation. The two host-only 
   `mainBranch`, `candidates`) and rejects the others. The host shortens the values before they go
   into the args (`shownValue()`), so no reader has to. The texts of `base-unavailable` replace the
   Changes tree's own texts in `src/changes/changeText.ts`, which now uses the diagnostic tables.
-- Open until the first handlers resolve imports (WP04, WP06): a dirty document above the engine's
-  limit leaves `files`, and with it the module map that the engine builds from `Workspace.paths`
-  ([ADR 013](013-python-analysis-model.md)), while a saved file above the limit stays a workspace
-  module and gets the engine's `file-too-large`. An import of such a dirty module would resolve as
-  if its file did not exist: at the top level to an external node (third-party, or the standard
-  library module of its name), inside a regular package to `module-not-found`, next to the host's
-  `file-too-large`. Recommended: a list of withheld paths in `WorkspaceFiles`, schema first, which
-  the engine keeps in the module map without reading the files. The alternative accepts the
-  difference and pins it with a test of the module graph (WP09).
+
+**Withheld documents**, decided after the integration of milestone 2 and confirmed by the owner on
+2026-12-03. Until then a dirty document above the engine's 1 MiB limit left `files`, and with it
+the module map that the engine builds from `Workspace.paths`
+([ADR 013](013-python-analysis-model.md)), while a saved file above the limit stayed a workspace
+module and got the engine's `file-too-large`. An import of such a dirty module resolved as if its
+file did not exist: at the top level to an external node, inside a regular package to
+`module-not-found`. Both cases now behave the same, which amends "the engine reads every other file
+itself" above:
+
+- `WorkspaceFiles.withheld` (at most 5,000) lists the dirty documents among `files` whose text the
+  host withholds because it is larger than the engine reads, each a closed `WithheldFile` with
+  `file` and `size`, the text's size in UTF-8 bytes (at least 1). A withheld file must be in
+  `files` and must not have an overlay; the engine's validator rejects other params with -32602 and
+  a detail that names the entry, a rule the schema cannot state. For the source file,
+  `source.text` takes precedence over `withheld`, as it does over the overlays.
+- The engine keeps a withheld file in `Workspace.paths`, so `ModuleMap` keeps its module and an
+  import of it resolves to the workspace file. Loading it gives the problem of a saved file above
+  the limit, `file-too-large` with the host's size, without opening the file or reading its saved
+  version, so every view reports it wherever it reports that problem for a saved file.
+- The host's `workspaceFiles()` keeps such a document in `files`, lists it in `withheld`, sends no
+  overlay for it and moves its base, if the comparison has one, to `omittedBases`: the engine
+  cannot compare a text it does not have, so the file gets no change status and the result carries
+  `changes-partial`. The host no longer reports its own `file-too-large` for it. Index batches
+  (`WorkspaceBatch`) have no `withheld`: the workspace indexer still leaves such a document out of
+  its batches with a host `file-too-large`, because the index keeps per-file summaries and builds
+  no module map.
+- `python/controlFlow` and `diff/compare` take a `WorkspaceRoot` without `files`, so they cannot
+  withhold their source document (added by the engine's fix round of milestone 3, to be reported to
+  the owner for confirmation): without `source.text` the engine would analyze the saved version,
+  and the host never sends a text above the limit. For a dirty source above `ENGINE_FILE_LIMIT` the
+  host sends neither request and reports `fileTooLargeDiagnostic()` itself, as the workspace
+  indexer does for its batches.
+- Not taken: accepting the difference and pinning it with a test of the module graph.
+
+**The reasons of `rules-file-invalid`**, added by the side-effect package (milestone 3) and to be
+reported to the owner for confirmation. The engine's `args.detail` is English, so the UI could not
+localize why it rejected the rules file. `RulesFileInvalidArgs.reason` (optional) names the
+problem with the file's contents from the closed enum `RulesFileInvalidReason`: `invalidJson`,
+`schemaViolation` (with `rule` when one rule is at fault), `duplicateRule` (with `rule`) and
+`unknownRule` (`disable` names no built-in rule; [ADR 014](014-side-effect-rules.md)). The engine
+sets it on every `rules-file-invalid` it reports, and `detail` keeps the English text that says
+where in the file the problem lies, for the log and as the fallback. The host's own problems with
+reading the file (`RulesFileProblem`: `notFound`, `notRegular`, `tooLarge`, `notUtf8`,
+`accessDenied`, `needsFolder`, `readFailed`) keep their localized `detail` and no `reason`; the two
+sets are disjoint, so a reason always names one problem (`test/repo/l10nCodes.test.ts`). The host's
+`diagnosticText.ts` shows the localized reason in place of the detail; the webview's table follows
+with its other tables.
+
+**The reason `module-unavailable`**, added by the engine's fix round of milestone 3 and to be
+reported to the owner for confirmation. A workspace module that the engine has no syntax tree for
+(a withheld document, a file above the limit, an unreadable file or one with a syntax error) used
+to define nothing: a name imported from it became `undefined-name` ("does not define"), a claim the
+engine cannot make, and a base class from it an `external-base`, although the module is part of
+the workspace. `module-unavailable` (`ModuleUnavailableArgs`: `module`, the module's dotted name,
+and `name`, the name looked up) now marks every lookup that such a module may answer: a name
+imported from it, a member of a class from it, and a name that only a star import of it may bind.
+The target is inferred, because the module may define the name. A submodule of a package whose
+`__init__.py` has no tree still resolves to its own file, inferred, because the package may bind
+the name itself. The views also report why: the class anatomy and the call graph add, after the
+source file's own diagnostics, one `file-too-large` or `file-unreadable` with `Diagnostic.file` for
+each other workspace file whose text they needed, sorted by path, as "every view reports it" under
+"Withheld documents" requires: a module whose names they resolved and, in the call graph, each file
+that the search for callers could not look into. A syntax error in another module stays a problem
+of that module's own views. The host's `diagnosticText.ts` localizes the reason; the webview's
+table follows with its other tables.
 
 ## Consequences
 

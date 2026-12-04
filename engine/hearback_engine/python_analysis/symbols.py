@@ -403,11 +403,18 @@ def assigned_names(cls: Symbol) -> frozenset[str]:
         names = set(bound_names(node.body)) if isinstance(node, ast.ClassDef) else set()
         for member in cls.children:
             if member.kind in ("method", "property"):
-                for function in member.nodes:
-                    if isinstance(function, FUNCTION_TYPES):
-                        names.update(_receiver_writes(member, function))
+                names.update(receiver_writes(member))
         cls._assigned = frozenset(names)
     return cls._assigned
+
+
+def receiver_writes(member: Symbol) -> frozenset[str]:
+    """The attributes a method or property assigns through its receiver, in any of its parts."""
+    names: set[str] = set()
+    for function in member.nodes:
+        if isinstance(function, FUNCTION_TYPES):
+            names.update(_receiver_writes(member, function))
+    return frozenset(names)
 
 
 def receiver(member: Symbol, function: FunctionNode) -> str | None:
@@ -510,6 +517,26 @@ def bound_names(body: Iterable[ast.stmt]) -> Iterator[str]:
         else:
             yield from _bound_by(item)
             stack.extend(ast.iter_child_nodes(item))
+
+
+def binds_before(node: ScopeNode, name: str, before: tuple[int, int]) -> bool:
+    """Code of the scope of ``node`` that starts before ``before`` (line, column) binds ``name``
+    other than by a definition: an assignment or deletion, a loop, with, except or match target,
+    an assignment expression or an import. Nested scopes are left out, as in scope_names()."""
+    stack: list[ast.AST] = list(node.body)
+    while stack:
+        item = stack.pop()
+        if isinstance(item, (*DEFINITION_TYPES, ast.Lambda)):
+            continue
+        if isinstance(item, COMPREHENSION_TYPES):
+            names = set(_walrus_targets(item))
+        else:
+            names = set(_bound_by(item))
+            stack.extend(ast.iter_child_nodes(item))
+        start = (getattr(item, "lineno", 0), getattr(item, "col_offset", 0))
+        if name in names and start < before:
+            return True
+    return False
 
 
 def _bound_by(item: ast.AST) -> Iterator[str]:

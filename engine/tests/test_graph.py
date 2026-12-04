@@ -87,3 +87,69 @@ def test_empty_document() -> None:
     first["nodes"].append(graph.unresolved_node("u", "x", "y", {"reasonCode": "dynamic-call"}))
     assert second["nodes"] == []
     assert first["meta"] is not second["meta"]
+
+
+@pytest.mark.parametrize(
+    ("max_nodes", "cap"), [(None, 3000), (50, 500), (300, 3000), (1000, 10_000), (5000, 10_000)]
+)
+def test_the_node_cap(max_nodes: int | None, cap: int) -> None:
+    assert graph.node_cap(max_nodes) == cap
+
+
+def tree_document() -> graph.GraphDocument:
+    """a > a1 > a11, b > b1, c; edges a1->b1 and c->a; a diagnostic on b1; focus on b1."""
+    document = graph.empty_document("classAnatomy")
+    parents = {"a": None, "a1": "a", "a11": "a1", "b": None, "b1": "b", "c": None}
+    for node_id, parent in parents.items():
+        node: graph.Node = {"id": node_id, "kind": "class", "label": node_id}
+        if parent is not None:
+            node["parent"] = parent
+        document["nodes"].append(node)
+    document["edges"] = [
+        {"id": "e1", "kind": "calls", "source": "a1", "target": "b1", "confidence": "certain"},
+        {"id": "e2", "kind": "calls", "source": "c", "target": "a", "confidence": "certain"},
+    ]
+    document["diagnostics"] = [
+        {"severity": "information", "code": "self-unused", "message": "m", "nodeId": "b1"}
+    ]
+    document["focus"] = "b1"
+    return document
+
+
+def test_truncate_keeps_documents_that_fit() -> None:
+    document = tree_document()
+    assert graph.truncate(document, 6) == set()
+    assert len(document["nodes"]) == 6
+    assert "truncated" not in document["meta"]
+
+
+def test_truncate_keeps_the_given_nodes_first_with_their_ancestors() -> None:
+    document = tree_document()
+    assert graph.truncate(document, 3, keep=["b1"]) == {"a1", "a11", "c"}
+    assert [node["id"] for node in document["nodes"]] == ["a", "b", "b1"]
+    assert document["edges"] == []
+    assert document["focus"] == "b1"
+    assert document["diagnostics"][0]["nodeId"] == "b1"
+    assert document["meta"]["truncated"] is True
+    assert document["diagnostics"][-1] == {
+        "severity": "warning",
+        "code": "graph-truncated",
+        "message": "The graph was cut off at 3 nodes.",
+        "args": {"limit": 3},
+    }
+
+
+def test_truncate_drops_references_to_removed_nodes() -> None:
+    document = tree_document()
+    assert graph.truncate(document, 4) == {"b1", "c"}
+    assert [node["id"] for node in document["nodes"]] == ["a", "a1", "a11", "b"]
+    assert document["edges"] == []
+    assert "nodeId" not in document["diagnostics"][0]
+    assert "focus" not in document
+
+
+def test_a_node_stays_only_with_its_parents() -> None:
+    document = tree_document()
+    # a11 needs a1 and a, which do not fit; the document order fills the cap instead.
+    assert graph.truncate(document, 2, keep=["a11"]) == {"a11", "b", "b1", "c"}
+    assert [node["id"] for node in document["nodes"]] == ["a", "a1"]

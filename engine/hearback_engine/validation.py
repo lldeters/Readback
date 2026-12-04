@@ -30,6 +30,7 @@ from .protocol import (
     SourceFile,
     SourceLanguage,
     TextPosition,
+    WithheldFile,
     WorkspaceBatch,
     WorkspaceFiles,
     WorkspaceRoot,
@@ -258,6 +259,14 @@ def file_overlay(value: object, where: str) -> FileOverlay:
     }
 
 
+def withheld_file(value: object, where: str) -> WithheldFile:
+    item = _object(value, where, ("file", "size"), ())
+    return {
+        "file": _string(item["file"], f"{where}.file"),
+        "size": _integer(item["size"], f"{where}.size"),
+    }
+
+
 def file_base(value: object, where: str) -> FileBase:
     item = _object(value, where, ("file", "base"), ())
     return {
@@ -297,7 +306,10 @@ def workspace_root(value: object, where: str) -> WorkspaceRoot:
 
 def workspace_files(value: object, where: str) -> WorkspaceFiles:
     item = _object(
-        value, where, ("root", "files"), ("overlays", "baseRevision", "bases", "omittedBases")
+        value,
+        where,
+        ("root", "files"),
+        ("overlays", "withheld", "baseRevision", "bases", "omittedBases"),
     )
     # The schema's dependentRequired: bases and omittedBases only come with a base revision.
     for key in ("bases", "omittedBases"):
@@ -311,6 +323,10 @@ def workspace_files(value: object, where: str) -> WorkspaceFiles:
         result["overlays"] = _array(
             item["overlays"], f"{where}.overlays", file_overlay, max_items=MAX_WORKSPACE_FILES
         )
+    if "withheld" in item:
+        result["withheld"] = _array(
+            item["withheld"], f"{where}.withheld", withheld_file, max_items=MAX_WORKSPACE_FILES
+        )
     if "baseRevision" in item:
         result["baseRevision"] = _string(item["baseRevision"], f"{where}.baseRevision")
     if "bases" in item:
@@ -321,6 +337,7 @@ def workspace_files(value: object, where: str) -> WorkspaceFiles:
         result["omittedBases"] = _array(
             item["omittedBases"], f"{where}.omittedBases", _string, max_items=MAX_WORKSPACE_FILES
         )
+    _check_withheld(result, where)
     return result
 
 
@@ -338,6 +355,19 @@ def workspace_batch(value: object, where: str) -> WorkspaceBatch:
 
 
 # --- Helpers ----------------------------------------------------------------------------------
+
+
+def _check_withheld(workspace: WorkspaceFiles, where: str) -> None:
+    """A withheld document is one of the files, and the host sends no text for it (ADR 012)."""
+    files = set(workspace["files"])
+    overlays = {overlay["file"] for overlay in workspace.get("overlays", ())}
+    for index, entry in enumerate(workspace.get("withheld", ())):
+        if entry["file"] not in files:
+            raise invalid_params(f"{where}.withheld[{index}].file must be one of {where}.files")
+        if entry["file"] in overlays:
+            raise invalid_params(
+                f"{where}.withheld[{index}].file must not have an entry in {where}.overlays"
+            )
 
 
 def _require_target(request: dict[str, object]) -> None:

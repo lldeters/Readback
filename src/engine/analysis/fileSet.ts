@@ -3,9 +3,16 @@
 // and of the 64 MiB message limit. vscode-free; editorAdapters.ts finds the candidates.
 //
 // A text goes to the engine only if the engine can use it: at most ENGINE_FILE_LIMIT bytes in
-// UTF-8. The budgets count what is sent, the texts as JSON strings with their escapes.
+// UTF-8. A larger dirty document is withheld: the engine learns its size, keeps it as a workspace
+// module and reports file-too-large for it, as for a saved file above the limit. The budgets count
+// what is sent, the texts as JSON strings with their escapes.
 import path from 'node:path';
-import type { FileBase, FileOverlay, WorkspaceFiles } from '../../shared/generated/engineProtocol';
+import type {
+  FileBase,
+  FileOverlay,
+  WithheldFile,
+  WorkspaceFiles,
+} from '../../shared/generated/engineProtocol';
 import type { Diagnostic } from '../../shared/generated/graph';
 
 /** Files per workspace folder (WorkspaceFiles.files); a banner tells when a folder has more. */
@@ -214,7 +221,12 @@ export function jsonStringBytes(text: string): number {
   return bytes;
 }
 
-/** What the engine itself reports for a text above ENGINE_FILE_LIMIT, for a host-side skip. */
+/**
+ * What the engine itself reports for a text above ENGINE_FILE_LIMIT, for a dirty document the host
+ * leaves out of a request that cannot withhold it: an index batch (WorkspaceBatch), or the source
+ * of python/controlFlow or diff/compare, whose WorkspaceRoot has no withheld; the host sends
+ * neither request for such a source (ADR 012).
+ */
 export function fileTooLargeDiagnostic(file: string, size: number): Diagnostic {
   return {
     severity: 'error',
@@ -229,8 +241,11 @@ export interface OverlaySelection {
   readonly overlays: FileOverlay[];
   /** Dirty documents beyond the budget: the engine reads their saved version. */
   readonly omitted: string[];
-  /** Dirty documents above ENGINE_FILE_LIMIT, which the engine would refuse: not sent. */
-  readonly tooLarge: { readonly file: string; readonly size: number }[];
+  /**
+   * Dirty documents above ENGINE_FILE_LIMIT, which the engine would refuse: their text is not sent,
+   * only their size in UTF-8 bytes (WorkspaceFiles.withheld).
+   */
+  readonly withheld: WithheldFile[];
 }
 
 /** Overlays for the dirty documents among files, within budget bytes of JSON in file order. */
@@ -244,7 +259,7 @@ export function overlaysFor(
   const texts = new Map(dirty.map((document) => [pathKey(document.file, platform), document.text]));
   const overlays: FileOverlay[] = [];
   const omitted: string[] = [];
-  const tooLarge: { file: string; size: number }[] = [];
+  const withheld: WithheldFile[] = [];
   for (const file of files) {
     const text = texts.get(pathKey(file, platform));
     if (text === undefined) {
@@ -252,7 +267,7 @@ export function overlaysFor(
     }
     const size = utf8Length(text);
     if (size > ENGINE_FILE_LIMIT) {
-      tooLarge.push({ file, size });
+      withheld.push({ file, size });
       continue;
     }
     const bytes = jsonStringBytes(text);
@@ -263,7 +278,7 @@ export function overlaysFor(
       omitted.push(file);
     }
   }
-  return { overlays, omitted, tooLarge };
+  return { overlays, omitted, withheld };
 }
 
 /**
@@ -307,10 +322,12 @@ export interface Comparison {
 
 /**
  * WorkspaceFiles for a request: the folder's files, overlays for its dirty documents and, when the
- * request compares, the bases within MAX_BASE_BYTES. A dirty document above ENGINE_FILE_LIMIT
- * leaves the files, with its base, and gets a host file-too-large diagnostic instead: the engine
- * would refuse its text, and its saved version on disk is not what the editor shows. It thereby
- * leaves the engine's module map as well, unlike a saved file above the limit (open in ADR 012).
+ * request compares, the bases within MAX_BASE_BYTES (ADR 012). A dirty document above
+ * ENGINE_FILE_LIMIT stays in the files and is withheld: the engine would refuse its text, and its
+ * saved version on disk is not what the editor shows, so the engine gets its size, keeps it as a
+ * workspace module and reports file-too-large for it, as for a saved file above the limit. Its
+ * base moves to omittedBases, because the engine cannot compare a text it does not have: the file
+ * gets no change status, and the result carries changes-partial.
  */
 export function workspaceFiles(
   fileSet: FileSet,
@@ -320,24 +337,33 @@ export function workspaceFiles(
 ): {
   readonly workspace: WorkspaceFiles;
   readonly omittedOverlays: readonly string[];
-  /** Problems the host found, such as file-too-large for a dirty document. */
-  readonly diagnostics: readonly Diagnostic[];
 } {
   const {
     overlays,
     omitted: omittedOverlays,
-    tooLarge,
+    withheld,
   } = overlaysFor(fileSet.files, dirty, { platform });
-  const skipped = new Set(tooLarge.map(({ file }) => pathKey(file, platform)));
-  const kept = (file: string) => !skipped.has(pathKey(file, platform));
   const workspace: WorkspaceFiles = {
     root: fileSet.root,
-    files: fileSet.files.filter(kept),
+    files: [...fileSet.files],
     ...(overlays.length > 0 ? { overlays } : {}),
+    ...(withheld.length > 0 ? { withheld } : {}),
   };
   if (comparison) {
-    const { bases, omitted: capped } = capBases(comparison.bases.filter(({ file }) => kept(file)));
-    const omitted = [...(comparison.omittedBases ?? []).filter(kept), ...capped].slice(
+    // Spelled as in files, which the engine compares exactly.
+    const spelled = new Map(withheld.map(({ file }) => [pathKey(file, platform), file]));
+    const sendable: FileBase[] = [];
+    const moved: string[] = [];
+    for (const entry of comparison.bases) {
+      const file = spelled.get(pathKey(entry.file, platform));
+      if (file === undefined) {
+        sendable.push(entry);
+      } else {
+        moved.push(file);
+      }
+    }
+    const { bases, omitted: capped } = capBases(sendable);
+    const omitted = [...(comparison.omittedBases ?? []), ...moved, ...capped].slice(
       0,
       MAX_FILES_PER_ROOT,
     );
@@ -349,9 +375,5 @@ export function workspaceFiles(
       workspace.omittedBases = omitted;
     }
   }
-  return {
-    workspace,
-    omittedOverlays,
-    diagnostics: tooLarge.map(({ file, size }) => fileTooLargeDiagnostic(file, size)),
-  };
+  return { workspace, omittedOverlays };
 }
