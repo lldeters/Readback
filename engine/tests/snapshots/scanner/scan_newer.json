@@ -1,0 +1,161 @@
+{
+  "definitions": [
+    {
+      "id": "py:scan_newer.first",
+      "kind": "function",
+      "name": "first",
+      "qualname": "first",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 4
+        },
+        "start": {
+          "character": 0,
+          "line": 3
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 9,
+          "line": 3
+        },
+        "start": {
+          "character": 4,
+          "line": 3
+        }
+      }
+    },
+    {
+      "id": "py:scan_newer.Box",
+      "kind": "class",
+      "name": "Box",
+      "qualname": "Box",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 12
+        },
+        "start": {
+          "character": 0,
+          "line": 7
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 9,
+          "line": 7
+        },
+        "start": {
+          "character": 6,
+          "line": 7
+        }
+      }
+    },
+    {
+      "id": "py:scan_newer.Box.get",
+      "kind": "method",
+      "name": "get",
+      "qualname": "Box.get",
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 9
+        },
+        "start": {
+          "character": 4,
+          "line": 8
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 8
+        },
+        "start": {
+          "character": 8,
+          "line": 8
+        }
+      }
+    },
+    {
+      "id": "py:scan_newer.Box.Inner",
+      "kind": "class",
+      "name": "Inner",
+      "qualname": "Box.Inner",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 12
+        },
+        "start": {
+          "character": 4,
+          "line": 11
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 15,
+          "line": 11
+        },
+        "start": {
+          "character": 10,
+          "line": 11
+        }
+      }
+    },
+    {
+      "id": "py:scan_newer.after_pep701",
+      "kind": "function",
+      "name": "after_pep701",
+      "qualname": "after_pep701",
+      "range": {
+        "end": {
+          "character": 27,
+          "line": 25
+        },
+        "start": {
+          "character": 0,
+          "line": 24
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 24
+        },
+        "start": {
+          "character": 4,
+          "line": 24
+        }
+      }
+    },
+    {
+      "id": "py:scan_newer.Last",
+      "kind": "class",
+      "name": "Last",
+      "qualname": "Last",
+      "range": {
+        "end": {
+          "character": 8,
+          "line": 29
+        },
+        "start": {
+          "character": 0,
+          "line": 28
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 28
+        },
+        "start": {
+          "character": 6,
+          "line": 28
+        }
+      }
+    }
+  ],
+  "module": "scan_newer"
+}

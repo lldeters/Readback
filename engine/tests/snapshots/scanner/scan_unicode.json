@@ -1,0 +1,343 @@
+{
+  "definitions": [
+    {
+      "id": "py:scan_unicode.größe",
+      "kind": "function",
+      "name": "größe",
+      "qualname": "größe",
+      "range": {
+        "end": {
+          "character": 15,
+          "line": 4
+        },
+        "start": {
+          "character": 0,
+          "line": 3
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 9,
+          "line": 3
+        },
+        "start": {
+          "character": 4,
+          "line": 3
+        }
+      }
+    },
+    {
+      "id": "py:scan_unicode.Ärger",
+      "kind": "class",
+      "name": "Ärger",
+      "qualname": "Ärger",
+      "range": {
+        "end": {
+          "character": 21,
+          "line": 9
+        },
+        "start": {
+          "character": 0,
+          "line": 7
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 7
+        },
+        "start": {
+          "character": 6,
+          "line": 7
+        }
+      }
+    },
+    {
+      "id": "py:scan_unicode.Ärger.über",
+      "kind": "method",
+      "name": "über",
+      "qualname": "Ärger.über",
+      "range": {
+        "end": {
+          "character": 21,
+          "line": 9
+        },
+        "start": {
+          "character": 4,
+          "line": 8
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 8
+        },
+        "start": {
+          "character": 8,
+          "line": 8
+        }
+      }
+    },
+    {
+      "id": "py:scan_unicode.file",
+      "kind": "function",
+      "name": "file",
+      "qualname": "file",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 13
+        },
+        "start": {
+          "character": 0,
+          "line": 12
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 7,
+          "line": 12
+        },
+        "start": {
+          "character": 4,
+          "line": 12
+        }
+      }
+    },
+    {
+      "id": "py:scan_unicode.foo",
+      "kind": "function",
+      "name": "foo",
+      "qualname": "foo",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 17
+        },
+        "start": {
+          "character": 0,
+          "line": 16
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 16
+        },
+        "start": {
+          "character": 4,
+          "line": 16
+        }
+      }
+    },
+    {
+      "id": "py:scan_unicode.fix#1",
+      "kind": "function",
+      "name": "fix",
+      "qualname": "fix",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 21
+        },
+        "start": {
+          "character": 0,
+          "line": 20
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 6,
+          "line": 20
+        },
+        "start": {
+          "character": 4,
+          "line": 20
+        }
+      }
+    },
+    {
+      "id": "py:scan_unicode.fix",
+      "kind": "function",
+      "name": "fix",
+      "qualname": "fix",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 25
+        },
+        "start": {
+          "character": 0,
+          "line": 24
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 7,
+          "line": 24
+        },
+        "start": {
+          "character": 4,
+          "line": 24
+        }
+      }
+    },
+    {
+      "id": "py:scan_unicode.日本",
+      "kind": "class",
+      "name": "日本",
+      "qualname": "日本",
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 30
+        },
+        "start": {
+          "character": 0,
+          "line": 28
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 8,
+          "line": 28
+        },
+        "start": {
+          "character": 6,
+          "line": 28
+        }
+      }
+    },
+    {
+      "id": "py:scan_unicode.日本.名前",
+      "kind": "method",
+      "name": "名前",
+      "qualname": "日本.名前",
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 30
+        },
+        "start": {
+          "character": 4,
+          "line": 29
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 29
+        },
+        "start": {
+          "character": 8,
+          "line": 29
+        }
+      }
+    },
+    {
+      "id": "py:scan_unicode.after_emoji",
+      "kind": "function",
+      "name": "after_emoji",
+      "qualname": "after_emoji",
+      "range": {
+        "end": {
+          "character": 32,
+          "line": 34
+        },
+        "start": {
+          "character": 0,
+          "line": 33
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 15,
+          "line": 34
+        },
+        "start": {
+          "character": 4,
+          "line": 34
+        }
+      }
+    },
+    {
+      "id": "py:scan_unicode.Uni",
+      "kind": "function",
+      "name": "Uni",
+      "qualname": "Uni",
+      "range": {
+        "end": {
+          "character": 18,
+          "line": 42
+        },
+        "start": {
+          "character": 0,
+          "line": 37
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 37
+        },
+        "start": {
+          "character": 4,
+          "line": 37
+        }
+      }
+    },
+    {
+      "id": "py:scan_unicode.Uni.Ünïcödé",
+      "kind": "class",
+      "name": "Ünïcödé",
+      "qualname": "Uni.Ünïcödé",
+      "range": {
+        "end": {
+          "character": 22,
+          "line": 40
+        },
+        "start": {
+          "character": 4,
+          "line": 38
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 17,
+          "line": 38
+        },
+        "start": {
+          "character": 10,
+          "line": 38
+        }
+      }
+    },
+    {
+      "id": "py:scan_unicode.Uni.Ünïcödé.método",
+      "kind": "method",
+      "name": "método",
+      "qualname": "Uni.Ünïcödé.método",
+      "range": {
+        "end": {
+          "character": 22,
+          "line": 40
+        },
+        "start": {
+          "character": 8,
+          "line": 39
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 39
+        },
+        "start": {
+          "character": 12,
+          "line": 39
+        }
+      }
+    }
+  ],
+  "module": "scan_unicode"
+}

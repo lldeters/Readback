@@ -1,0 +1,915 @@
+{
+  "definitions": [
+    {
+      "id": "py:scan_decorators.traced",
+      "kind": "function",
+      "name": "traced",
+      "qualname": "traced",
+      "range": {
+        "end": {
+          "character": 48,
+          "line": 10
+        },
+        "start": {
+          "character": 0,
+          "line": 9
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 9
+        },
+        "start": {
+          "character": 4,
+          "line": 9
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.decorated",
+      "kind": "function",
+      "name": "decorated",
+      "qualname": "decorated",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 15
+        },
+        "start": {
+          "character": 0,
+          "line": 13
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 14
+        },
+        "start": {
+          "character": 4,
+          "line": 14
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.stacked",
+      "kind": "function",
+      "name": "stacked",
+      "qualname": "stacked",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 21
+        },
+        "start": {
+          "character": 0,
+          "line": 18
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 20
+        },
+        "start": {
+          "character": 4,
+          "line": 20
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.multi_line_arguments",
+      "kind": "function",
+      "name": "multi_line_arguments",
+      "qualname": "multi_line_arguments",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 29
+        },
+        "start": {
+          "character": 0,
+          "line": 24
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 24,
+          "line": 28
+        },
+        "start": {
+          "character": 4,
+          "line": 28
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.parenthesized",
+      "kind": "function",
+      "name": "parenthesized",
+      "qualname": "parenthesized",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 36
+        },
+        "start": {
+          "character": 0,
+          "line": 32
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 17,
+          "line": 35
+        },
+        "start": {
+          "character": 4,
+          "line": 35
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.spaced",
+      "kind": "function",
+      "name": "spaced",
+      "qualname": "spaced",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 41
+        },
+        "start": {
+          "character": 0,
+          "line": 39
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 40
+        },
+        "start": {
+          "character": 4,
+          "line": 40
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.spaced_parentheses",
+      "kind": "function",
+      "name": "spaced_parentheses",
+      "qualname": "spaced_parentheses",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 46
+        },
+        "start": {
+          "character": 0,
+          "line": 44
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 22,
+          "line": 45
+        },
+        "start": {
+          "character": 4,
+          "line": 45
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.commented",
+      "kind": "function",
+      "name": "commented",
+      "qualname": "commented",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 54
+        },
+        "start": {
+          "character": 0,
+          "line": 49
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 53
+        },
+        "start": {
+          "character": 4,
+          "line": 53
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.continued_decorator",
+      "kind": "function",
+      "name": "continued_decorator",
+      "qualname": "continued_decorator",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 60
+        },
+        "start": {
+          "character": 0,
+          "line": 57
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 23,
+          "line": 59
+        },
+        "start": {
+          "character": 4,
+          "line": 59
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.call_on_next_line",
+      "kind": "function",
+      "name": "call_on_next_line",
+      "qualname": "call_on_next_line",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 68
+        },
+        "start": {
+          "character": 0,
+          "line": 63
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 21,
+          "line": 67
+        },
+        "start": {
+          "character": 4,
+          "line": 67
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated",
+      "kind": "class",
+      "name": "Decorated",
+      "qualname": "Decorated",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 155
+        },
+        "start": {
+          "character": 0,
+          "line": 71
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 15,
+          "line": 72
+        },
+        "start": {
+          "character": 6,
+          "line": 72
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated.static",
+      "kind": "method",
+      "name": "static",
+      "qualname": "Decorated.static",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 75
+        },
+        "start": {
+          "character": 4,
+          "line": 73
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 14,
+          "line": 74
+        },
+        "start": {
+          "character": 8,
+          "line": 74
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated.build",
+      "kind": "method",
+      "name": "build",
+      "qualname": "Decorated.build",
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 79
+        },
+        "start": {
+          "character": 4,
+          "line": 77
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 78
+        },
+        "start": {
+          "character": 8,
+          "line": 78
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated.value",
+      "kind": "property",
+      "name": "value",
+      "qualname": "Decorated.value",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 91
+        },
+        "start": {
+          "character": 4,
+          "line": 81
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 82
+        },
+        "start": {
+          "character": 8,
+          "line": 82
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated.expensive",
+      "kind": "property",
+      "name": "expensive",
+      "qualname": "Decorated.expensive",
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 98
+        },
+        "start": {
+          "character": 4,
+          "line": 93
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 17,
+          "line": 94
+        },
+        "start": {
+          "character": 8,
+          "line": 94
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated.expensive.compute",
+      "kind": "function",
+      "name": "compute",
+      "qualname": "Decorated.expensive.compute",
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 96
+        },
+        "start": {
+          "character": 8,
+          "line": 95
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 19,
+          "line": 95
+        },
+        "start": {
+          "character": 12,
+          "line": 95
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated.legacy",
+      "kind": "property",
+      "name": "legacy",
+      "qualname": "Decorated.legacy",
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 102
+        },
+        "start": {
+          "character": 4,
+          "line": 100
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 14,
+          "line": 101
+        },
+        "start": {
+          "character": 8,
+          "line": 101
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated.other",
+      "kind": "property",
+      "name": "other",
+      "qualname": "Decorated.other",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 106
+        },
+        "start": {
+          "character": 4,
+          "line": 104
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 105
+        },
+        "start": {
+          "character": 8,
+          "line": 105
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated.convert",
+      "kind": "method",
+      "name": "convert",
+      "qualname": "Decorated.convert",
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 115
+        },
+        "start": {
+          "character": 4,
+          "line": 108
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 15,
+          "line": 114
+        },
+        "start": {
+          "character": 8,
+          "line": 114
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated.parse#1",
+      "kind": "method",
+      "name": "parse",
+      "qualname": "Decorated.parse",
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 122
+        },
+        "start": {
+          "character": 4,
+          "line": 117
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 121
+        },
+        "start": {
+          "character": 8,
+          "line": 121
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated.parse",
+      "kind": "method",
+      "name": "parse",
+      "qualname": "Decorated.parse",
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 125
+        },
+        "start": {
+          "character": 4,
+          "line": 124
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 124
+        },
+        "start": {
+          "character": 8,
+          "line": 124
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated.getter_only",
+      "kind": "property",
+      "name": "getter_only",
+      "qualname": "Decorated.getter_only",
+      "range": {
+        "end": {
+          "character": 33,
+          "line": 139
+        },
+        "start": {
+          "character": 4,
+          "line": 127
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 19,
+          "line": 128
+        },
+        "start": {
+          "character": 8,
+          "line": 128
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated.getter_only.nested_in_getter#1",
+      "kind": "function",
+      "name": "nested_in_getter",
+      "qualname": "Decorated.getter_only.nested_in_getter",
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 130
+        },
+        "start": {
+          "character": 8,
+          "line": 129
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 28,
+          "line": 129
+        },
+        "start": {
+          "character": 12,
+          "line": 129
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated.getter_only.nested_in_getter",
+      "kind": "function",
+      "name": "nested_in_getter",
+      "qualname": "Decorated.getter_only.nested_in_getter",
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 137
+        },
+        "start": {
+          "character": 8,
+          "line": 136
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 28,
+          "line": 136
+        },
+        "start": {
+          "character": 12,
+          "line": 136
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated.plain#1",
+      "kind": "method",
+      "name": "plain",
+      "qualname": "Decorated.plain",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 142
+        },
+        "start": {
+          "character": 4,
+          "line": 141
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 141
+        },
+        "start": {
+          "character": 8,
+          "line": 141
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated.plain",
+      "kind": "method",
+      "name": "plain",
+      "qualname": "Decorated.plain",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 146
+        },
+        "start": {
+          "character": 4,
+          "line": 144
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 145
+        },
+        "start": {
+          "character": 8,
+          "line": 145
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.Decorated.wrapped",
+      "kind": "property",
+      "name": "wrapped",
+      "qualname": "Decorated.wrapped",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 155
+        },
+        "start": {
+          "character": 4,
+          "line": 148
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 15,
+          "line": 150
+        },
+        "start": {
+          "character": 8,
+          "line": 150
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.overloaded",
+      "kind": "function",
+      "name": "overloaded",
+      "qualname": "overloaded",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 167
+        },
+        "start": {
+          "character": 0,
+          "line": 158
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 14,
+          "line": 166
+        },
+        "start": {
+          "character": 4,
+          "line": 166
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.module_property",
+      "kind": "function",
+      "name": "module_property",
+      "qualname": "module_property",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 172
+        },
+        "start": {
+          "character": 0,
+          "line": 170
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 19,
+          "line": 171
+        },
+        "start": {
+          "character": 4,
+          "line": 171
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.handle",
+      "kind": "function",
+      "name": "handle",
+      "qualname": "handle",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 177
+        },
+        "start": {
+          "character": 0,
+          "line": 175
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 176
+        },
+        "start": {
+          "character": 4,
+          "line": 176
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators._#1",
+      "kind": "function",
+      "name": "_",
+      "qualname": "_",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 182
+        },
+        "start": {
+          "character": 0,
+          "line": 180
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 5,
+          "line": 181
+        },
+        "start": {
+          "character": 4,
+          "line": 181
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators._",
+      "kind": "function",
+      "name": "_",
+      "qualname": "_",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 187
+        },
+        "start": {
+          "character": 0,
+          "line": 185
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 5,
+          "line": 186
+        },
+        "start": {
+          "character": 4,
+          "line": 186
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.unusual_expressions",
+      "kind": "function",
+      "name": "unusual_expressions",
+      "qualname": "unusual_expressions",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 195
+        },
+        "start": {
+          "character": 0,
+          "line": 190
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 23,
+          "line": 194
+        },
+        "start": {
+          "character": 4,
+          "line": 194
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.decorator_19_lines_below",
+      "kind": "function",
+      "name": "decorator_19_lines_below",
+      "qualname": "decorator_19_lines_below",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 220
+        },
+        "start": {
+          "character": 0,
+          "line": 198
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 28,
+          "line": 219
+        },
+        "start": {
+          "character": 4,
+          "line": 219
+        }
+      }
+    },
+    {
+      "id": "py:scan_decorators.decorator_20_lines_below",
+      "kind": "function",
+      "name": "decorator_20_lines_below",
+      "qualname": "decorator_20_lines_below",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 246
+        },
+        "start": {
+          "character": 4,
+          "line": 243
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 28,
+          "line": 245
+        },
+        "start": {
+          "character": 4,
+          "line": 245
+        }
+      }
+    }
+  ],
+  "module": "scan_decorators"
+}

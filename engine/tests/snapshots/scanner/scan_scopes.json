@@ -1,0 +1,1175 @@
+{
+  "definitions": [
+    {
+      "id": "py:scan_scopes.plain",
+      "kind": "function",
+      "name": "plain",
+      "qualname": "plain",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 7
+        },
+        "start": {
+          "character": 0,
+          "line": 6
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 9,
+          "line": 6
+        },
+        "start": {
+          "character": 4,
+          "line": 6
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.fetch",
+      "kind": "function",
+      "name": "fetch",
+      "qualname": "fetch",
+      "range": {
+        "end": {
+          "character": 14,
+          "line": 11
+        },
+        "start": {
+          "character": 0,
+          "line": 10
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 15,
+          "line": 10
+        },
+        "start": {
+          "character": 10,
+          "line": 10
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.Account#1",
+      "kind": "class",
+      "name": "Account",
+      "qualname": "Account",
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 56
+        },
+        "start": {
+          "character": 0,
+          "line": 14
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 14
+        },
+        "start": {
+          "character": 6,
+          "line": 14
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.Account#1.__init__",
+      "kind": "method",
+      "name": "__init__",
+      "qualname": "Account.__init__",
+      "range": {
+        "end": {
+          "character": 26,
+          "line": 20
+        },
+        "start": {
+          "character": 4,
+          "line": 19
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 19
+        },
+        "start": {
+          "character": 8,
+          "line": 19
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.Account#1.deposit",
+      "kind": "method",
+      "name": "deposit",
+      "qualname": "Account.deposit",
+      "range": {
+        "end": {
+          "character": 37,
+          "line": 33
+        },
+        "start": {
+          "character": 4,
+          "line": 22
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 15,
+          "line": 22
+        },
+        "start": {
+          "character": 8,
+          "line": 22
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.Account#1.deposit.check",
+      "kind": "function",
+      "name": "check",
+      "qualname": "Account.deposit.check",
+      "range": {
+        "end": {
+          "character": 27,
+          "line": 27
+        },
+        "start": {
+          "character": 8,
+          "line": 23
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 17,
+          "line": 23
+        },
+        "start": {
+          "character": 12,
+          "line": 23
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.Account#1.deposit.check.deeper",
+      "kind": "function",
+      "name": "deeper",
+      "qualname": "Account.deposit.check.deeper",
+      "range": {
+        "end": {
+          "character": 28,
+          "line": 25
+        },
+        "start": {
+          "character": 12,
+          "line": 24
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 22,
+          "line": 24
+        },
+        "start": {
+          "character": 16,
+          "line": 24
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.Account#1.deposit.Receipt",
+      "kind": "class",
+      "name": "Receipt",
+      "qualname": "Account.deposit.Receipt",
+      "range": {
+        "end": {
+          "character": 32,
+          "line": 31
+        },
+        "start": {
+          "character": 8,
+          "line": 29
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 21,
+          "line": 29
+        },
+        "start": {
+          "character": 14,
+          "line": 29
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.Account#1.deposit.Receipt.show",
+      "kind": "method",
+      "name": "show",
+      "qualname": "Account.deposit.Receipt.show",
+      "range": {
+        "end": {
+          "character": 32,
+          "line": 31
+        },
+        "start": {
+          "character": 12,
+          "line": 30
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 20,
+          "line": 30
+        },
+        "start": {
+          "character": 16,
+          "line": 30
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.Account#1.sync",
+      "kind": "method",
+      "name": "sync",
+      "qualname": "Account.sync",
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 36
+        },
+        "start": {
+          "character": 4,
+          "line": 35
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 35
+        },
+        "start": {
+          "character": 14,
+          "line": 35
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.Account#1.Ledger",
+      "kind": "class",
+      "name": "Ledger",
+      "qualname": "Account.Ledger",
+      "range": {
+        "end": {
+          "character": 21,
+          "line": 44
+        },
+        "start": {
+          "character": 4,
+          "line": 38
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 38
+        },
+        "start": {
+          "character": 10,
+          "line": 38
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.Account#1.Ledger.Entry",
+      "kind": "class",
+      "name": "Entry",
+      "qualname": "Account.Ledger.Entry",
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 41
+        },
+        "start": {
+          "character": 8,
+          "line": 39
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 19,
+          "line": 39
+        },
+        "start": {
+          "character": 14,
+          "line": 39
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.Account#1.Ledger.Entry.total",
+      "kind": "method",
+      "name": "total",
+      "qualname": "Account.Ledger.Entry.total",
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 41
+        },
+        "start": {
+          "character": 12,
+          "line": 40
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 21,
+          "line": 40
+        },
+        "start": {
+          "character": 16,
+          "line": 40
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.Account#1.Ledger.entries",
+      "kind": "method",
+      "name": "entries",
+      "qualname": "Account.Ledger.entries",
+      "range": {
+        "end": {
+          "character": 21,
+          "line": 44
+        },
+        "start": {
+          "character": 8,
+          "line": 43
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 19,
+          "line": 43
+        },
+        "start": {
+          "character": 12,
+          "line": 43
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.Account#1.modern#1",
+      "kind": "method",
+      "name": "modern",
+      "qualname": "Account.modern",
+      "range": {
+        "end": {
+          "character": 23,
+          "line": 49
+        },
+        "start": {
+          "character": 8,
+          "line": 48
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 48
+        },
+        "start": {
+          "character": 12,
+          "line": 48
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.Account#1.modern",
+      "kind": "method",
+      "name": "modern",
+      "qualname": "Account.modern",
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 54
+        },
+        "start": {
+          "character": 8,
+          "line": 53
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 53
+        },
+        "start": {
+          "character": 12,
+          "line": 53
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.helper#1",
+      "kind": "function",
+      "name": "helper",
+      "qualname": "helper",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 60
+        },
+        "start": {
+          "character": 0,
+          "line": 59
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 59
+        },
+        "start": {
+          "character": 4,
+          "line": 59
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.helper#2",
+      "kind": "function",
+      "name": "helper",
+      "qualname": "helper",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 64
+        },
+        "start": {
+          "character": 0,
+          "line": 63
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 63
+        },
+        "start": {
+          "character": 4,
+          "line": 63
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.helper",
+      "kind": "function",
+      "name": "helper",
+      "qualname": "helper",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 71
+        },
+        "start": {
+          "character": 0,
+          "line": 67
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 67
+        },
+        "start": {
+          "character": 4,
+          "line": 67
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.helper.inner",
+      "kind": "function",
+      "name": "inner",
+      "qualname": "helper.inner",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 69
+        },
+        "start": {
+          "character": 4,
+          "line": 68
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 68
+        },
+        "start": {
+          "character": 8,
+          "line": 68
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.load#1",
+      "kind": "function",
+      "name": "load",
+      "qualname": "load",
+      "range": {
+        "end": {
+          "character": 31,
+          "line": 78
+        },
+        "start": {
+          "character": 4,
+          "line": 77
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 77
+        },
+        "start": {
+          "character": 8,
+          "line": 77
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.load",
+      "kind": "function",
+      "name": "load",
+      "qualname": "load",
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 83
+        },
+        "start": {
+          "character": 4,
+          "line": 82
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 82
+        },
+        "start": {
+          "character": 8,
+          "line": 82
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.cleanup",
+      "kind": "function",
+      "name": "cleanup",
+      "qualname": "cleanup",
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 88
+        },
+        "start": {
+          "character": 4,
+          "line": 87
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 15,
+          "line": 87
+        },
+        "start": {
+          "character": 8,
+          "line": 87
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.from_with",
+      "kind": "function",
+      "name": "from_with",
+      "qualname": "from_with",
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 94
+        },
+        "start": {
+          "character": 4,
+          "line": 93
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 17,
+          "line": 93
+        },
+        "start": {
+          "character": 8,
+          "line": 93
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.from_for",
+      "kind": "function",
+      "name": "from_for",
+      "qualname": "from_for",
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 100
+        },
+        "start": {
+          "character": 4,
+          "line": 99
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 99
+        },
+        "start": {
+          "character": 8,
+          "line": 99
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.from_for_else",
+      "kind": "function",
+      "name": "from_for_else",
+      "qualname": "from_for_else",
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 105
+        },
+        "start": {
+          "character": 4,
+          "line": 104
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 21,
+          "line": 104
+        },
+        "start": {
+          "character": 8,
+          "line": 104
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.from_while",
+      "kind": "function",
+      "name": "from_while",
+      "qualname": "from_while",
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 111
+        },
+        "start": {
+          "character": 4,
+          "line": 110
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 18,
+          "line": 110
+        },
+        "start": {
+          "character": 8,
+          "line": 110
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.platform_name#1",
+      "kind": "function",
+      "name": "platform_name",
+      "qualname": "platform_name",
+      "range": {
+        "end": {
+          "character": 26,
+          "line": 118
+        },
+        "start": {
+          "character": 8,
+          "line": 117
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 25,
+          "line": 117
+        },
+        "start": {
+          "character": 12,
+          "line": 117
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.platform_name",
+      "kind": "function",
+      "name": "platform_name",
+      "qualname": "platform_name",
+      "range": {
+        "end": {
+          "character": 26,
+          "line": 123
+        },
+        "start": {
+          "character": 8,
+          "line": 122
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 25,
+          "line": 122
+        },
+        "start": {
+          "character": 12,
+          "line": 122
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.Account",
+      "kind": "class",
+      "name": "Account",
+      "qualname": "Account",
+      "range": {
+        "end": {
+          "character": 8,
+          "line": 127
+        },
+        "start": {
+          "character": 0,
+          "line": 126
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 126
+        },
+        "start": {
+          "character": 6,
+          "line": 126
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.outer",
+      "kind": "function",
+      "name": "outer",
+      "qualname": "outer",
+      "range": {
+        "end": {
+          "character": 23,
+          "line": 145
+        },
+        "start": {
+          "character": 0,
+          "line": 130
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 9,
+          "line": 130
+        },
+        "start": {
+          "character": 4,
+          "line": 130
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.outer.inner#1",
+      "kind": "function",
+      "name": "inner",
+      "qualname": "outer.inner",
+      "range": {
+        "end": {
+          "character": 12,
+          "line": 132
+        },
+        "start": {
+          "character": 4,
+          "line": 131
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 131
+        },
+        "start": {
+          "character": 8,
+          "line": 131
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.outer.inner",
+      "kind": "function",
+      "name": "inner",
+      "qualname": "outer.inner",
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 138
+        },
+        "start": {
+          "character": 4,
+          "line": 134
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 134
+        },
+        "start": {
+          "character": 8,
+          "line": 134
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.outer.inner.leaf",
+      "kind": "function",
+      "name": "leaf",
+      "qualname": "outer.inner.leaf",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 136
+        },
+        "start": {
+          "character": 8,
+          "line": 135
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 16,
+          "line": 135
+        },
+        "start": {
+          "character": 12,
+          "line": 135
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.outer.Local",
+      "kind": "class",
+      "name": "Local",
+      "qualname": "outer.Local",
+      "range": {
+        "end": {
+          "character": 28,
+          "line": 143
+        },
+        "start": {
+          "character": 8,
+          "line": 141
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 19,
+          "line": 141
+        },
+        "start": {
+          "character": 14,
+          "line": 141
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.outer.Local.method",
+      "kind": "method",
+      "name": "method",
+      "qualname": "outer.Local.method",
+      "range": {
+        "end": {
+          "character": 28,
+          "line": 143
+        },
+        "start": {
+          "character": 12,
+          "line": 142
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 22,
+          "line": 142
+        },
+        "start": {
+          "character": 16,
+          "line": 142
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.match",
+      "kind": "function",
+      "name": "match",
+      "qualname": "match",
+      "range": {
+        "end": {
+          "character": 37,
+          "line": 149
+        },
+        "start": {
+          "character": 0,
+          "line": 148
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 9,
+          "line": 148
+        },
+        "start": {
+          "character": 4,
+          "line": 148
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.case",
+      "kind": "class",
+      "name": "case",
+      "qualname": "case",
+      "range": {
+        "end": {
+          "character": 30,
+          "line": 154
+        },
+        "start": {
+          "character": 0,
+          "line": 152
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 152
+        },
+        "start": {
+          "character": 6,
+          "line": 152
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.case.type",
+      "kind": "method",
+      "name": "type",
+      "qualname": "case.type",
+      "range": {
+        "end": {
+          "character": 30,
+          "line": 154
+        },
+        "start": {
+          "character": 4,
+          "line": 153
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 12,
+          "line": 153
+        },
+        "start": {
+          "character": 8,
+          "line": 153
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.one_liner",
+      "kind": "function",
+      "name": "one_liner",
+      "qualname": "one_liner",
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 157
+        },
+        "start": {
+          "character": 0,
+          "line": 157
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 157
+        },
+        "start": {
+          "character": 4,
+          "line": 157
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.OneLine",
+      "kind": "class",
+      "name": "OneLine",
+      "qualname": "OneLine",
+      "range": {
+        "end": {
+          "character": 27,
+          "line": 158
+        },
+        "start": {
+          "character": 0,
+          "line": 158
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 13,
+          "line": 158
+        },
+        "start": {
+          "character": 6,
+          "line": 158
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.semicolons",
+      "kind": "function",
+      "name": "semicolons",
+      "qualname": "semicolons",
+      "range": {
+        "end": {
+          "character": 34,
+          "line": 159
+        },
+        "start": {
+          "character": 0,
+          "line": 159
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 14,
+          "line": 159
+        },
+        "start": {
+          "character": 4,
+          "line": 159
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.async_one_liner",
+      "kind": "function",
+      "name": "async_one_liner",
+      "qualname": "async_one_liner",
+      "range": {
+        "end": {
+          "character": 40,
+          "line": 160
+        },
+        "start": {
+          "character": 0,
+          "line": 160
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 25,
+          "line": 160
+        },
+        "start": {
+          "character": 10,
+          "line": 160
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.trailing_semicolon",
+      "kind": "function",
+      "name": "trailing_semicolon",
+      "qualname": "trailing_semicolon",
+      "range": {
+        "end": {
+          "character": 10,
+          "line": 164
+        },
+        "start": {
+          "character": 0,
+          "line": 163
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 22,
+          "line": 163
+        },
+        "start": {
+          "character": 4,
+          "line": 163
+        }
+      }
+    },
+    {
+      "id": "py:scan_scopes.last",
+      "kind": "function",
+      "name": "last",
+      "qualname": "last",
+      "range": {
+        "end": {
+          "character": 9,
+          "line": 172
+        },
+        "start": {
+          "character": 0,
+          "line": 167
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 8,
+          "line": 167
+        },
+        "start": {
+          "character": 4,
+          "line": 167
+        }
+      }
+    }
+  ],
+  "module": "scan_scopes"
+}
