@@ -386,7 +386,7 @@ stays 2.
 
 **The texts of the module graph's contract**, refined by the module graph package (milestone 4,
 WP09), to be reported to the owner for confirmation. The engine's module graph
-([ADR 013](013-python-analysis-model.md), "Module graph") does more than four descriptions said,
+([ADR 013](013-python-analysis-model.md), "Module graph") does more than five descriptions said,
 so they now say it; the schemas change in their text only, and `schemaVersion` stays 2:
 
 - `ExternalProps`: a module below a namespace package of the workspace that the workspace lacks
@@ -395,8 +395,13 @@ so they now say it; the schemas change in their text only, and `schemaVersion` s
   id `py:google`.
 - `ImportFlag`: `dynamic` covers `__import__()` as well as `importlib.import_module()`, and a
   computed name too, whose edge leads to a `computed-import` placeholder; with a constant name the
-  edge is inferred. `ImportEdgeProps.flags` counts the dynamic imports behind an edge with its
-  import statements.
+  edge is inferred when the name resolves to a module, and unresolved, to a `module-not-found`
+  placeholder, when it does not (fix round of milestone 4). `ImportEdgeProps.flags` counts the
+  dynamic imports behind an edge with its import statements.
+- `ImportCycleArgs.modules` (fix round of milestone 4): a closed walk from the cycle's first module
+  back to it, in which a module occurs more than once when the cycle is no simple ring
+  (`a → b → a → c → a`), cut with `…` before the way back at 400 code points; the text said "the
+  first repeated at the end" only.
 - `ModuleGraphParams.scopes` may name files as well as folders, and an empty list means the whole
   folder; `focusFile` is read also when it lies outside the scopes.
 

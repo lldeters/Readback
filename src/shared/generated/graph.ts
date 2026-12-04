@@ -263,7 +263,7 @@ export type LanguageServerCheck = 'confirmed' | 'notReported' | 'resolved';
  */
 export type MutationKind = 'subscript' | 'attribute' | 'delete' | 'method';
 /**
- * typeOnly: under if TYPE_CHECKING; deferred: inside a function; conditional: inside if or try at module level; lazy: a lazy import (PEP 810); star: from x import *; dynamic: a call of importlib.import_module() or __import__(), inferred with a constant name, unresolved (computed-import) with a computed one.
+ * typeOnly: under if TYPE_CHECKING; deferred: inside a function; conditional: inside if or try at module level; lazy: a lazy import (PEP 810); star: from x import *; dynamic: a call of importlib.import_module() or __import__(), inferred when its constant name resolves to a module, unresolved when it does not (module-not-found) or when the name is computed (computed-import).
  *
  * This interface was referenced by `GraphDocument`'s JSON-Schema
  * via the `definition` "ImportFlag".
@@ -1218,7 +1218,7 @@ export interface DuplicateDefinitionArgs {
  */
 export interface ImportCycleArgs {
   /**
-   * The dotted module names in import order, separated by ' → ', with the first repeated at the end, e.g. a → b → a.
+   * A closed walk through the cycle's dotted module names in import order, separated by ' → ', from the first module back to it, e.g. a → b → a; a module occurs more than once when the cycle is no simple ring (a → b → a → c → a), and a walk longer than 400 code points is cut with … before the way back.
    */
   modules: string;
   /**
