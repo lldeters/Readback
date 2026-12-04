@@ -27,6 +27,7 @@ if TYPE_CHECKING:
         CallGraphParams,
         ClassAnatomyParams,
         ControlFlowParams,
+        DiffCompareParams,
         FileOverlay,
         IndexFilesParams,
         ModuleGraphParams,
@@ -215,6 +216,12 @@ def _index_files() -> Callable[[IndexFilesParams, Job], IndexResult]:
     return workspace_index.analyze
 
 
+def _diff_compare() -> Callable[[DiffCompareParams, Job], ChangeSummary]:
+    from .python_analysis import changes  # noqa: PLC0415 - loaded on the first request
+
+    return changes.analyze
+
+
 # One entry per implemented analysis request, in the order of ORDER.
 ANALYSES: Final[tuple[Analysis[Any, Any], ...]] = (
     Analysis(Method.CLASS_ANATOMY, validation.class_anatomy_params, _class_anatomy),
@@ -222,6 +229,7 @@ ANALYSES: Final[tuple[Analysis[Any, Any], ...]] = (
     Analysis(Method.CONTROL_FLOW, validation.control_flow_params, _control_flow),
     Analysis(Method.MODULE_GRAPH, validation.module_graph_params, _module_graph),
     Analysis(Method.INDEX_FILES, validation.index_files_params, _index_files),
+    Analysis(Method.DIFF_COMPARE, validation.diff_compare_params, _diff_compare),
 )
 
 

@@ -151,8 +151,8 @@ def lazy_session(tmp_path: Path, *requests: tuple[str, dict[str, Any]]) -> tuple
 
 def test_only_jedi_resolution_imports_jedi_parso_or_sqlglot(vendored: Path, tmp_path: Path) -> None:
     """P1-028, P1-129: classAnatomy with useJedi true and false, controlFlow, moduleGraph,
-    indexFiles, a call graph with useJedi false and one without an obj.method() call leave jedi,
-    parso and sqlglot unloaded, although the vendored packages are importable."""
+    indexFiles, diff/compare, a call graph with useJedi false and one without an obj.method()
+    call leave jedi, parso and sqlglot unloaded, although the vendored packages are importable."""
     anatomy = fixture_params("retrying_client")
     modules, answers = lazy_session(
         tmp_path,
@@ -178,6 +178,15 @@ def test_only_jedi_resolution_imports_jedi_parso_or_sqlglot(vendored: Path, tmp_
         (
             "python/indexFiles",
             {"workspace": {"root": str(WS_CALLS), "files": WS_CALLS_FILES}},
+        ),
+        (
+            "diff/compare",
+            {
+                "language": "python",
+                "source": anatomy["source"],
+                "base": {"revision": "0" * 40, "text": "class RetryingClient:\n    pass\n"},
+                "options": {"useJedi": True},
+            },
         ),
     )
     assert modules == []

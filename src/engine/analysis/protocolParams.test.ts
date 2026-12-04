@@ -23,6 +23,7 @@ import {
   analysisRequest,
   ClassAnatomyRequest,
   ControlFlowRequest,
+  DiffCompareRequest,
   ModuleGraphRequest,
 } from './requests';
 import { MAX_BATCH_FILES, WorkspaceIndexer } from './workspaceIndexer';
@@ -324,6 +325,33 @@ describe('the host builds params that the protocol schema accepts', () => {
       expect(sent[0]?.method).toBe('python/controlFlow');
       expectValid('ControlFlowParams', sent[0]?.params);
       expect(sent[0]?.params).toMatchObject({ options: { maxNodes: 50 } });
+      client.dispose();
+    });
+
+    it('sends diff/compare params with a base of a renamed file that the schema accepts', async () => {
+      const { client, sent } = await recordingClient();
+      const outcome = await client.request({
+        type: DiffCompareRequest,
+        key: { owner: 'tree', view: 'outline' },
+        priority: 'background',
+        userAction: false,
+        folder: root,
+        params: () => ({
+          language: 'python' as const,
+          source: { file: '/ws/a.py', text: 'def f():\n    return 1\n' },
+          base: { revision, file: '/ws/old_a.py', text: 'def f():\n    return 0\n' },
+          workspace: { root },
+        }),
+      }).outcome;
+      expect(outcome.status).toBe('ok');
+      expect(sent.map(({ method }) => method)).toEqual(['diff/compare']);
+      expectValid('DiffCompareParams', sent[0]?.params);
+      // Without a base: the outline of a file deleted in the working tree.
+      expectValid('DiffCompareParams', {
+        language: 'python',
+        source: { file: '/ws/gone.py', text: null },
+        workspace: { root },
+      });
       client.dispose();
     });
   });

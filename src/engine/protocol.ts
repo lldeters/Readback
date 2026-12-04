@@ -27,6 +27,7 @@ export const Methods = {
   controlFlow: 'python/controlFlow',
   moduleGraph: 'python/moduleGraph',
   indexFiles: 'python/indexFiles',
+  diffCompare: 'diff/compare',
   exit: 'engine/exit',
   setLogLevel: 'engine/setLogLevel',
 } as const;

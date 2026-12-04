@@ -61,3 +61,4 @@ export const CallGraphRequest = analysisRequest(Methods.callGraph);
 export const ControlFlowRequest = analysisRequest(Methods.controlFlow);
 export const ModuleGraphRequest = analysisRequest(Methods.moduleGraph);
 export const IndexFilesRequest = analysisRequest(Methods.indexFiles);
+export const DiffCompareRequest = analysisRequest(Methods.diffCompare);

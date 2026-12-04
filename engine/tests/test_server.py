@@ -26,6 +26,7 @@ ENGINE_METHODS = [
     "python/controlFlow",
     "python/moduleGraph",
     "python/indexFiles",
+    "diff/compare",
     "engine/exit",
     "engine/setLogLevel",
 ]
