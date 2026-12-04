@@ -135,6 +135,34 @@ describe('the keyboard model of the canvas', () => {
     expect(neighborOf(boxes, 'missing', 'ArrowLeft')).toBeUndefined();
   });
 
+  it('moves left and right between columns only, never within one', () => {
+    // A call graph from left to right as ELK lays it out: the last column holds boxes of
+    // different widths, aligned on the left (RetryingClient.get with callers and callees).
+    const box = (id: string, x: number, y: number, width: number) => ({
+      id,
+      type: 'function',
+      position: { x, y },
+      width,
+      height: 41,
+      data: {},
+    });
+    const boxes = placedBoxes([
+      box('caller', 420, 530, 240),
+      box('timeoutError', 726, 412, 156),
+      box('send', 726, 548, 227),
+      box('logRetry', 726, 616, 271),
+      box('runtimeError', 726, 684, 180),
+    ]);
+    expect(neighborOf(boxes, 'send', 'ArrowLeft')).toBe('caller');
+    expect(neighborOf(boxes, 'logRetry', 'ArrowLeft')).toBe('caller');
+    expect(neighborOf(boxes, 'send', 'ArrowRight')).toBeUndefined();
+    expect(neighborOf(boxes, 'runtimeError', 'ArrowRight')).toBeUndefined();
+    expect(neighborOf(boxes, 'caller', 'ArrowRight')).toBe('send');
+    // Up and down move within the column.
+    expect(neighborOf(boxes, 'send', 'ArrowUp')).toBe('timeoutError');
+    expect(neighborOf(boxes, 'send', 'ArrowDown')).toBe('logRetry');
+  });
+
   it('leaves the focus mode with Escape (P1-115)', async () => {
     const page = await renderLaidOut(callGraphSnapshot('retryingGet'));
     const focusMode = screen.getByRole('button', { name: 'Focus mode' });

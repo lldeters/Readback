@@ -1,7 +1,7 @@
 // The keyboard model of the canvas (WP23, P1-115): one box at a time is in the tab order (a roving
-// tabindex), the arrow keys move to the nearest box in their direction, Home and End to the first
-// and the last box, Enter opens the selected node in the editor (Shift+Enter focuses the editor),
-// Space selects, and Escape leaves the focus mode. React Flow's own keyboard handling is off
+// tabindex), the arrow keys move to the nearest box beyond the focused one's edge in their
+// direction, Home and End to the first and the last box, Enter opens the selected node in the
+// editor (Shift+Enter focuses the editor), Space selects, and Escape leaves the focus mode. React Flow's own keyboard handling is off
 // (disableKeyboardA11y): it would select on Enter and unselect and blur on Escape.
 import type { Node } from '@xyflow/react';
 import { useCallback, type KeyboardEvent } from 'react';
@@ -44,10 +44,15 @@ export function placedBoxes(nodes: readonly Node[]): PlacedBox[] {
   return [...placed.values()];
 }
 
+/** How far a box may reach back over the edge it lies beyond (rounding of the laid-out sizes). */
+const EDGE_TOLERANCE = 1;
+
 /**
- * The nearest box in the direction of an arrow key, measured between centers: a box counts when
- * its center lies ahead, and the distance across the direction weighs twice the distance along
- * it, so that the box straight ahead wins over a closer one off to the side.
+ * The nearest box in the direction of an arrow key. A box counts when it lies wholly beyond the
+ * start box's edge in that direction, so that Left and Right never move within a column and Up and
+ * Down never within a row; the distance along the direction runs from edge to edge, and the
+ * distance across it, between the centers, weighs twice, so that the box straight ahead wins over
+ * a closer one off to the side. Without a box beyond the edge the focus stays.
  */
 export function neighborOf(
   boxes: readonly PlacedBox[],
@@ -66,14 +71,22 @@ export function neighborOf(
     if (box.id === from) {
       continue;
     }
-    const offsetX = box.x + box.width / 2 - centerX;
-    const offsetY = box.y + box.height / 2 - centerY;
-    const along = offsetX * dx + offsetY * dy;
-    if (along < 1) {
+    // The gap between the start's edge in the key's direction and the box's facing edge.
+    const along =
+      dx > 0
+        ? box.x - (start.x + start.width)
+        : dx < 0
+          ? start.x - (box.x + box.width)
+          : dy > 0
+            ? box.y - (start.y + start.height)
+            : start.y - (box.y + box.height);
+    if (along < -EDGE_TOLERANCE) {
       continue;
     }
+    const offsetX = box.x + box.width / 2 - centerX;
+    const offsetY = box.y + box.height / 2 - centerY;
     const across = Math.abs(offsetX * dy - offsetY * dx);
-    const score = along + 2 * across;
+    const score = Math.max(0, along) + 2 * across;
     if (best === undefined || score < best.score) {
       best = { id: box.id, score };
     }
