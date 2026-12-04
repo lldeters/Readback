@@ -525,6 +525,67 @@ owner for confirmation:
 - "Compare with language server" is a button that sends `compareWithLanguageServer`; the host
   answers it with WP24.
 
+**Refinements of the module graph view (WP22, second half)**, to be reported to the owner for
+confirmation:
+
+- `App.tsx` shows the module graph on a page of its own (`ModuleGraphView`); only the SQL views
+  keep the empty canvas until Phase 2. Its boxes are `ModuleNode`: a module shows a page icon, the
+  `__init__.py` of a package a folder, a namespace package a dashed folder, an external package an
+  archive box. Their aria labels add "the package's `__init__.py`", "namespace package" and an
+  external package's group ("standard library", "third party"), which its tooltip shows too.
+  Unresolved imports (`module-not-found`, `computed-import`) are plain boxes that show their
+  localized reason below the label, wrapped like the call graph's (`callGraphBox()`): the plan
+  asks this of the call graph, but a placeholder such as `importlib.import_module(f"...")` says
+  nothing without it, and the module graph has few of them.
+- External packages are collapsed, one box each (P1-083). A disclosure button after the label
+  (a chevron with `aria-expanded`) lists the names behind the package's edges, at most 20 and then
+  a localized "N more", and hides them again: expanding sets the package's collapse choice to
+  false, hiding it to true (the new `collapse` of the graph actions, beside `expand`). The plan
+  names expanding only. The builder leaves 20 px for the button in the title line
+  (`TOGGLE_WIDTH`) and measures the "N more" note; a package without names has no button. The call
+  graph's external packages keep their names in the tooltip, since the plan asks for expanding in
+  the module graph only.
+- The cycle marker (P1-082) is a symbol and a line style. The line style is a double line: the
+  edge runs between two rails, a stroke of 7 px (10 px in high contrast) whose middle 4 px (5 px)
+  the canvas color covers, in the color of the cycle's diagnostic, the warning color for a hard
+  cycle and the information color for a soft one, solid for a hard cycle and dashed for a soft
+  one. The line between the rails keeps the dash pattern of its confidence, and the change band
+  lies over the rails, so neither hides the other; the rails stop where the arrowhead begins. The
+  symbol is a mark near the middle of the route: a cycle icon and the cycle's number
+  (`ImportCycle.index` + 1), with the tooltip "Import cycle N" and hidden from screen readers, since
+  the edge's aria label ends in "part of import cycle N" (or "... through deferred or type-only
+  imports"). The marks are placed together with the branch labels (`placeLabelsInOrder()`, which
+  starts a mark at the middle of its route and moves it back and forth); where the only places
+  would cover marks with the same number, as for the two edges of a two-module cycle between
+  adjacent boxes, one mark stands for both. An edge that stands for several imports (into a
+  collapsed package) shows a hard cycle before a soft one, else the first.
+- The legend of the marker is a list in the top-left corner, for the kinds of cycle among the
+  drawn edges, hard before soft ("Import cycle", "Import cycle through deferred or type-only
+  imports"), each with a sample drawn with the edges' own classes. Its entries sit in one line
+  where they fit, inside the room the fitted view leaves above the graph. WP23's legend can take
+  the entries over (`CycleLegendEntry`).
+- The flags of an import (`ImportEdgeProps.flags`) join the edge's aria label ("only for type
+  checking", "inside a function", "conditional", "lazy", "star import", "dynamic"); an edge that
+  stands for several imports names the flags they all share. They are not drawn: the details pane
+  (WP23) can show them.
+- A summary box says what expanding shows: the modules of a package, the statements of a block of
+  the control flow, the members of anything else ("Show the members of with lock" became "Show the
+  statements of with lock").
+- Nested package boxes stay a builder option without a control (`LayoutInputOptions.nested`, up to
+  100 boxes). A package that contains boxes is a frame with its name in the room `PACKAGE_PADDING`
+  leaves on top, without fill. React Flow raises the edges of boxes inside a frame above the edge
+  labels (`zIndexMode` basic), so where frames exist the labels go up to the same level
+  (`.react-flow:has(.module-box--container)`); a flat graph keeps React Flow's order.
+- `toReactFlow()` gives every node its laid-out size as `measured` too. React Flow takes a
+  controlled node's size from `measured` only, and its ResizeObserver reports only boxes whose size
+  changed, so after a new layout (expanding a package, a class card, another k) the view was fitted
+  to the boxes that changed size and zoomed in on them. This applies to every view.
+- `test/integration/views.test.ts` lays out the module graph snapshots, a compared copy, and every
+  panel view on the fixture `retrying_client.py` (the control flow on `Gateway._request_with_retry`
+  of `cfg_cases.py`, since the engine keeps no control-flow snapshot of `retrying_client.py`), in
+  the real webview with zero CSP violations. The documents are the engine's snapshots shown through
+  `hearback._test.showDocument`; showing the views through the engine follows with WP16's commands.
+
 ## Consequences
 
 - elkjs ships as published, its license and the code it embeds are listed, and a new elkjs version
