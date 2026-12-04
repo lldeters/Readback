@@ -4,6 +4,9 @@
 // inherited rows, such as classes, methods with nested functions, packages and with blocks)
 // collapse, the deepest and then the largest first, until at most maxNodes remain or nothing is
 // left to collapse. The focused symbol's group stays open, and the user's own choices win.
+// Parentless nodes can be attached to a group (the placeholders that only one class card's
+// members reach): they count like its children, and collapsing the group hides them.
+import type { Node } from '../../../src/shared/generated/graph';
 import type { DocumentIndex } from './documentIndex';
 
 export interface CollapseOptions {
@@ -17,6 +20,24 @@ export interface CollapseOptions {
    * count like children, and collapsing the node hides them.
    */
   readonly extraRows?: ReadonlyMap<string, number>;
+  /**
+   * Visible nodes without a parent that belong to a group all the same, by node id: the group.
+   * Collapsing the group, or a group around it, hides them.
+   */
+  readonly attached?: ReadonlyMap<string, string>;
+}
+
+/**
+ * The groups that hide a node when collapsed, nearest first: its ancestors, or for a node attached
+ * to a group, that group and its ancestors.
+ */
+export function hidingGroups(
+  index: DocumentIndex,
+  id: string,
+  attached: ReadonlyMap<string, string> | undefined,
+): string[] {
+  const group = attached?.get(id);
+  return group === undefined ? index.ancestors(id) : [group, ...index.ancestors(group)];
 }
 
 export interface CollapseResult {
@@ -43,7 +64,17 @@ export function collapseGroups(
   visible: ReadonlySet<string>,
   options: CollapseOptions,
 ): CollapseResult {
-  const childrenOf = (id: string) => index.children(id).filter((child) => visible.has(child.id));
+  const members = new Map<string, Node[]>();
+  for (const [id, group] of options.attached ?? []) {
+    const node = index.node(id);
+    if (node !== undefined && visible.has(id) && visible.has(group)) {
+      members.set(group, [...(members.get(group) ?? []), node]);
+    }
+  }
+  const childrenOf = (id: string): Node[] => [
+    ...index.children(id).filter((child) => visible.has(child.id)),
+    ...(members.get(id) ?? []),
+  ];
   const extraOf = (id: string): number => options.extraRows?.get(id) ?? 0;
   const groups = index.nodes.filter(
     (node) => visible.has(node.id) && (childrenOf(node.id).length > 0 || extraOf(node.id) > 0),
@@ -52,7 +83,7 @@ export function collapseGroups(
     groups.filter((group) => choiceOf(options.choices, group.id) === true).map((group) => group.id),
   );
   const isHidden = (id: string): boolean =>
-    index.ancestors(id).some((ancestor) => collapsed.has(ancestor));
+    hidingGroups(index, id, options.attached).some((group) => collapsed.has(group));
   /**
    * Visible descendants of a group and the extra rows of the group and of them; with `shownOnly`,
    * none below or of a collapsed group.

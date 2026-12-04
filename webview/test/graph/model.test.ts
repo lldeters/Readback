@@ -231,14 +231,9 @@ describe('focus mode', () => {
 describe('derived edges', () => {
   it('end at a collapsed group and merge, keeping the surest confidence', () => {
     const graph = derive({ collapsed: { [id('RetryingClient')]: true } });
-    expect(labels(graph)).toEqual([
-      'BaseClient',
-      'session',
-      '__init__',
-      'RetryingClient',
-      'getattr(self, name)()',
-    ]);
-    expect(graph.collapsed.get(id('RetryingClient'))).toBe(11);
+    // The dynamic call's placeholder, which only call_by_name reaches, hides with the card.
+    expect(labels(graph)).toEqual(['BaseClient', 'session', '__init__', 'RetryingClient']);
+    expect(graph.collapsed.get(id('RetryingClient'))).toBe(12);
     expect(graph.shownAs.get(id('RetryingClient._send'))).toBe(id('RetryingClient'));
     expect(
       graph.edges.map((shown) => [
@@ -284,16 +279,51 @@ describe('derived edges', () => {
         id('BaseClient.session'),
         1,
       ],
-      [
-        `#calls:${id('RetryingClient')}->${UNRESOLVED}`,
-        'calls',
-        id('RetryingClient'),
-        UNRESOLVED,
-        1,
-      ],
     ]);
-    // The rerouted call to the placeholder keeps its confidence.
-    expect(graph.edges.at(-1)?.confidence).toBe('unresolved');
+    // A rerouted edge keeps its confidence.
+    const reads = graph.edges.at(-1);
+    expect(reads?.confidence).toBe(reads?.edges[0]?.confidence);
+  });
+
+  it('let the size policy collapse cards with placeholders of their own (tkinter)', () => {
+    // 40 mixin classes whose 5 methods each read self.tk, which none assigns: one placeholder per
+    // method and expression, all without a parent, as the class anatomy draws them.
+    const nodes = [];
+    const edges = [];
+    for (let card = 0; card < 40; card++) {
+      const cls = `py:tk.Mixin${String(card)}`;
+      nodes.push(node(cls, 'class'));
+      for (let method = 0; method < 5; method++) {
+        const member = `${cls}.m${String(method)}`;
+        const placeholder = `unresolved:${member}/self.tk`;
+        nodes.push(node(member, 'method', { parent: cls }));
+        nodes.push(
+          node(placeholder, 'unresolved', {
+            label: 'self.tk',
+            reason: 'self.tk is never assigned.',
+            props: { reasonCode: 'never-assigned', args: { attribute: 'tk' } },
+          }),
+        );
+        edges.push(edge('reads', member, placeholder, { confidence: 'unresolved' }));
+      }
+    }
+    const graph = deriveGraph({
+      document: documentOf(nodes, edges, 'classAnatomy'),
+      hops: 1,
+      collapsed: {},
+      maxNodes: 100,
+      filters: DEFAULT_FILTERS,
+    });
+    expect(graph.size.total).toBe(440);
+    expect(graph.size.shown).toBeLessThanOrEqual(100);
+    expect(graph.nodes.length).toBeLessThanOrEqual(100);
+  });
+
+  it('hide a placeholder that only the members of a collapsed card reach', () => {
+    const graph = derive({ collapsed: { [id('RetryingClient')]: true } });
+    expect(graph.shownAs.get(UNRESOLVED)).toBe(id('RetryingClient'));
+    const open = derive({});
+    expect(open.shownAs.get(UNRESOLVED)).toBe(UNRESOLVED);
   });
 
   it('merge parallel edges into one with the surest confidence and a common change', () => {

@@ -359,6 +359,23 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
 - `test/integration/views.test.ts` shows the engine's snapshots through `hearback._test.showDocument`;
   Hearback: Show Class Anatomy comes with WP16.
 
+**Refinements of the integration of milestone 3**, to be reported to the owner for confirmation:
+
+- WP20 changed the confirmed sentence of the size policy above: before, it said that the view
+  builders keep laid-out chains below ELK's stack limit; now it says that a control flow and a flat
+  call graph have few groups to collapse, so a chain beyond the limit still ends in the
+  `tooLarge` state. Above a maxNodes of about 350 the engine's cap (10 × maxNodes) allows chains
+  longer than the roughly 3,550 nodes that overflow ELK in a Chromium worker. Which limit should
+  hold for these two views is an open question for the owner.
+- The class anatomy draws one placeholder per member and expression (`self.tk` is never assigned,
+  once for each of 177 methods of tkinter), without a parent, so the size policy could not hide
+  them: tkinter kept 353 to 380 boxes beside 42 collapsed cards, far above maxNodes, and took 3.4
+  to 5.1 s to lay out. In the two views with class cards, a parentless placeholder that only the
+  members of one card reach now belongs to that card for the size policy (`derive.ts`,
+  `collapse.ts`): it counts like a child of the card, and collapsing the card hides it and adds it
+  to the card's hidden count. While the card is open it stays a box of its own. tkinter now shows
+  at most maxNodes nodes and lays out in about 0.3 s.
+
 ## Consequences
 
 - elkjs ships as published, its license and the code it embeds are listed, and a new elkjs version

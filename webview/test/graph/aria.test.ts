@@ -162,7 +162,7 @@ describe('aria labels', () => {
       collapsed: { [id('RetryingClient')]: true },
       anchor: id('BaseClient'),
     });
-    expect(ariaOf(collapsed, id('RetryingClient'))).toBe('Class RetryingClient, 11 hidden nodes');
+    expect(ariaOf(collapsed, id('RetryingClient'))).toBe('Class RetryingClient, 12 hidden nodes');
     const merged = collapsed.edges.find((candidate) => candidate.id.startsWith('#calls:'));
     expect(merged?.ariaLabel).toBe('RetryingClient calls __init__');
     const flow = await flowOf(controlFlowDocument());

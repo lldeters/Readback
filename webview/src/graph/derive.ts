@@ -13,7 +13,7 @@ import type {
   ViewKind,
 } from '../../../src/shared/generated/graph';
 import type { ViewFilters } from '../state/viewState';
-import { collapseGroups } from './collapse';
+import { collapseGroups, hidingGroups } from './collapse';
 import { CONFIDENCE_RANK, DocumentIndex, changeOf } from './documentIndex';
 import { changedNeighborhood, filterEdges, filterNodes } from './filters';
 import { focusNeighborhood, withAncestors } from './focus';
@@ -132,23 +132,24 @@ export function deriveGraph(input: DeriveInput): DerivedGraph {
   }
 
   const inherited = inheritedMembers(index, visible);
+  const attached = attachedPlaceholders(index, visible, edges);
   const collapse = collapseGroups(index, visible, {
     maxNodes: input.maxNodes,
     choices: input.collapsed,
     keepOpen: pinned,
     extraRows: new Map([...inherited].map(([id, rows]) => [id, rows.length])),
+    attached,
   });
   const shownAs = new Map<string, string>();
   for (const node of index.nodes) {
     if (!visible.has(node.id)) {
       continue;
     }
-    // The outermost collapsed ancestor shows the node.
-    const ancestors = index.ancestors(node.id);
+    // The outermost collapsed group around the node shows it.
     let shownBy = node.id;
-    for (const ancestor of ancestors) {
-      if (collapse.collapsed.has(ancestor)) {
-        shownBy = ancestor;
+    for (const group of hidingGroups(index, node.id, attached)) {
+      if (collapse.collapsed.has(group)) {
+        shownBy = group;
       }
     }
     shownAs.set(node.id, shownBy);
@@ -176,6 +177,50 @@ export function deriveGraph(input: DeriveInput): DerivedGraph {
       warning: collapse.total > input.maxNodes,
     },
   };
+}
+
+/**
+ * In the views with class cards, the parentless placeholders that only the members of one card
+ * reach, by node id: that card. The class anatomy draws one placeholder per member and expression
+ * (`self.tk` is never assigned, once for each of 177 methods), so the size policy must be able to
+ * hide them with the card; while the card is open they stay boxes of their own.
+ */
+function attachedPlaceholders(
+  index: DocumentIndex,
+  visible: ReadonlySet<string>,
+  edges: readonly Edge[],
+): Map<string, string> {
+  const attached = new Map<string, string>();
+  if (index.view !== 'classAnatomy' && index.view !== 'stateMatrix') {
+    return attached;
+  }
+  const cardOf = (id: string): string | undefined => {
+    const card = [id, ...index.ancestors(id)].at(-1);
+    return card !== undefined && index.node(card)?.kind === 'class' ? card : undefined;
+  };
+  const owners = new Map<string, string | null>();
+  for (const edge of edges) {
+    const target = index.node(edge.target);
+    if (
+      target?.kind !== 'unresolved' ||
+      index.parentOf(target.id) !== undefined ||
+      !visible.has(target.id)
+    ) {
+      continue;
+    }
+    const card = cardOf(edge.source);
+    const owner = owners.get(target.id);
+    owners.set(
+      target.id,
+      card === undefined || (owner !== undefined && owner !== card) ? null : card,
+    );
+  }
+  for (const [id, owner] of owners) {
+    if (owner !== null) {
+      attached.set(id, owner);
+    }
+  }
+  return attached;
 }
 
 function intersect(a: ReadonlySet<string>, b: ReadonlySet<string>): Set<string> {
