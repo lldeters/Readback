@@ -221,6 +221,39 @@ describe('ControlFlowView', () => {
     }
   });
 
+  // P1-046: the edge that stands for the implicit exceptions of a try body keeps their status.
+  it('marks an added except clause and the exception edge into it', async () => {
+    const document: GraphDocument = controlFlowSnapshot('guarded');
+    const handler = at('guarded', 'body/1/handler0');
+    const raiser = at('guarded', 'body/1/body/0');
+    for (const node of document.nodes) {
+      if (node.id === handler) {
+        node.change = 'added';
+      }
+    }
+    for (const edge of document.edges) {
+      if (edge.source === raiser && edge.target === handler) {
+        edge.change = 'added';
+      }
+    }
+    const page = renderControlFlow(await laidOut(document));
+    expect(flowNode(page.container, handler).querySelector('.flow-box')?.classList).toContain(
+      'change--added',
+    );
+    const merged = flowEdge(page.container, `#exception:${at('guarded', 'body/1')}->${handler}`);
+    const path = merged.querySelector('.react-flow__edge-path');
+    expect(path?.classList).toContain('change--added');
+    expect(path?.getAttribute('marker-end')).toBe('url(#hearback-arrow-added)');
+    expect(merged.querySelector('.elk-edge__change.change--added')).not.toBeNull();
+    expect(merged.getAttribute('aria-label')).toContain('added');
+    // The exceptions into the finally block are unchanged.
+    const intoFinally = flowEdge(
+      page.container,
+      `#exception:${at('guarded', 'body/1')}->${at('guarded', 'body/1/finalbody')}`,
+    );
+    expect(intoFinally.querySelector('.elk-edge__change')).toBeNull();
+  });
+
   it('marks code that no path reaches', async () => {
     const document = controlFlowSnapshot('classify');
     const block = document.nodes.find((node) => node.kind === 'block');

@@ -18,7 +18,7 @@ import type {
 } from '../../../../src/shared/generated/graph';
 import { nodeText, removedLinesText } from '../aria';
 import { CHANGE_MARK_WIDTH, NOTE_GAP } from '../cardContent';
-import type { DerivedEdge, DerivedGraph } from '../derive';
+import { mergedChange, type DerivedEdge, type DerivedGraph } from '../derive';
 import {
   CONFIDENCE_RANK,
   edgeHasKind,
@@ -237,13 +237,17 @@ export function buildControlFlow(derived: DerivedGraph, measure: MeasureText): L
         CONFIDENCE_RANK[edge.confidence] > CONFIDENCE_RANK[surest] ? edge.confidence : surest,
       first.confidence,
     );
+    const edges = group.flatMap((edge) => edge.edges);
+    const change = mergedChange(edges);
     merged.set(first, {
       id: ids.take(`#exception:${source}->${target}`),
       kind: 'flow',
       source,
       target,
       confidence,
-      edges: group.flatMap((edge) => edge.edges),
+      // An added except clause adds the exceptions into it (P1-046).
+      ...(change === undefined ? {} : { change }),
+      edges,
     });
   }
   const shown = kept.map((edge) => merged.get(edge) ?? edge);

@@ -240,7 +240,7 @@ function intersect(a: ReadonlySet<string>, b: ReadonlySet<string>): Set<string> 
 }
 
 /** The merged change status: the one all merged edges share, else modified. */
-function mergedChange(edges: readonly Edge[]): ChangeStatus | undefined {
+export function mergedChange(edges: readonly Edge[]): ChangeStatus | undefined {
   const changes = new Set(
     edges.map((edge) => changeOf(edge)).filter((change) => change !== undefined),
   );
