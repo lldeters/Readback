@@ -694,6 +694,22 @@ def test_functions_of_files_that_imports_cannot_reach_keep_ids_of_their_own(
     assert lines(edge(package, "calls", "py:shop.helper~shop.py", "py:shop.helper")) == [3]
 
 
+def test_files_that_share_a_module_name_keep_their_own_names(tmp_path: Path) -> None:
+    """The resolver keys module-level names by file: an importer of the package resolves first,
+    and the unreachable shop.py still calls its own helper."""
+    (tmp_path / "shop").mkdir()
+    (tmp_path / "shop" / "__init__.py").write_text("def helper():\n    return 2\n")
+    (tmp_path / "shop.py").write_text(
+        "def helper():\n    return 1\n\n\ndef run():\n    return helper()\n"
+    )
+    (tmp_path / "app.py").write_text("import shop\n\n\ndef main():\n    return shop.helper()\n")
+    package = graph(tmp_path, "shop/__init__.py", symbol="py:shop.helper", direction="incoming")
+    assert ids(package) == {"py:shop.helper", "py:app.main"}
+    module = graph(tmp_path, "shop.py", symbol="py:shop.helper~shop.py", direction="incoming")
+    assert ids(module) == {"py:shop.helper~shop.py", "py:shop.run~shop.py"}
+    assert lines(edge(module, "calls", "py:shop.run~shop.py", "py:shop.helper~shop.py")) == [5]
+
+
 def test_only_the_suffix_of_the_source_file_names_its_functions(tmp_path: Path) -> None:
     (tmp_path / "shop").mkdir()
     (tmp_path / "shop" / "__init__.py").write_text("def helper():\n    return 1\n")

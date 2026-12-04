@@ -1304,7 +1304,9 @@ class Resolver:
     def _global(self, module: Module, name: str, depth: int) -> Target | None:
         """``name`` in the namespace of ``module``: its definitions, imports and variables, and
         the names its star imports bind from workspace modules; None if it binds no such name."""
-        key = (module.name.name, name)
+        # By file: a file that imports cannot reach shares its module name with the one they
+        # reach (shop.py next to shop/__init__.py), but not its names.
+        key = (module.file, name)
         if key in self._globals:
             return self._globals[key]
         if depth > MAX_REEXPORT_DEPTH or key in self._active:
