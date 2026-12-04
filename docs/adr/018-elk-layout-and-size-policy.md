@@ -304,7 +304,10 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
 - `buildGeneric.ts`, which the plan of WP14 lists as the flat fallback, is removed rather than kept
   next to `buildFlat()`, which serves the same views from the derived graph.
 - The page measures with an `OffscreenCanvas`: jsdom has no 2D canvas and reports one as not
-  implemented, and the page needs no canvas element.
+  implemented, and the page needs no canvas element. VS Code changes its font variables in place
+  on the root element when `editor.fontFamily` or `editor.fontSize` change, so the page watches
+  that element's style attribute, reads the fonts again and, when they changed, forgets the
+  measured widths and lays the shown graph out again.
 - The layout snapshots of the controller carry the derived graph and the render models, and the
   page handles the `settings` message by laying out again, so that maxNodes and defaultHops apply
   at once (P1-123).

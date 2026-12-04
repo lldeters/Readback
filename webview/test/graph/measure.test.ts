@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createCanvasMeasure, estimateTextWidth } from '../../src/graph/measure';
+import {
+  createCanvasMeasure,
+  estimateTextWidth,
+  watchFonts,
+  type CanvasMeasure,
+} from '../../src/graph/measure';
 
 /** A window with an OffscreenCanvas whose context measures 5.5 px per character. */
 function fakeWindow(options: { canvas?: boolean; throws?: boolean } = {}) {
@@ -34,7 +39,7 @@ function fakeWindow(options: { canvas?: boolean; throws?: boolean } = {}) {
         : { fontFamily: 'Segoe UI', fontSize: '13px' },
     ...(options.canvas === false ? {} : { OffscreenCanvas: FakeCanvas }),
   };
-  return { view: view as unknown as Window, fonts, measureText };
+  return { view: view as unknown as Window, fonts, measureText, styles };
 }
 
 describe('measuring text', () => {
@@ -71,5 +76,56 @@ describe('measuring text', () => {
 
   it('estimates in jsdom', () => {
     expect(createCanvasMeasure(window)('abc', 'code')).toBe(estimateTextWidth('abc', 'code'));
+  });
+
+  it('measures again in the new font once VS Code changed the editor font', () => {
+    const { view, fonts, measureText, styles } = fakeWindow();
+    const measure = createCanvasMeasure(view);
+    // Before the first measurement there is nothing to update.
+    expect(measure.updateFonts()).toBe(false);
+    expect(measure('abc', 'code')).toBe(17);
+    expect(measure.updateFonts()).toBe(false);
+
+    styles.set('--hearback-code-font-size', '16px');
+    expect(measure.updateFonts()).toBe(true);
+    expect(measure('abc', 'code')).toBe(17);
+    expect(fonts.at(-1)).toBe('16px "Fira Code", monospace');
+    // The cached width was forgotten, so the text was measured again.
+    expect(measureText).toHaveBeenCalledTimes(2);
+    expect(measure.updateFonts()).toBe(false);
+  });
+
+  it('ignores font changes while it estimates', () => {
+    const { view, styles } = fakeWindow({ canvas: false });
+    const measure = createCanvasMeasure(view);
+    measure('abc', 'code');
+    styles.set('--hearback-code-font-size', '16px');
+    expect(measure.updateFonts()).toBe(false);
+  });
+
+  it('reports font changes from the root element style', async () => {
+    let changed = true;
+    const measure: CanvasMeasure = Object.assign(() => 0, {
+      updateFonts: vi.fn(() => changed),
+    });
+    const onChange = vi.fn();
+    const stop = watchFonts(window, measure, onChange);
+    const root = document.documentElement;
+    root.style.setProperty('--vscode-editor-font-size', '16px');
+    await vi.waitFor(() => {
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+    // A style change without a font change (a color theme) lays nothing out again.
+    changed = false;
+    root.style.setProperty('--vscode-editor-background', '#000');
+    await vi.waitFor(() => {
+      expect(measure.updateFonts).toHaveBeenCalledTimes(2);
+    });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    stop();
+    root.style.setProperty('--vscode-editor-font-size', '17px');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(measure.updateFonts).toHaveBeenCalledTimes(2);
+    root.removeAttribute('style');
   });
 });

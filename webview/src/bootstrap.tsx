@@ -10,7 +10,7 @@ import { readBootData } from './bootData';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ViewError } from './components/ViewError';
 import { installDiagnostics, isStylesheetApplied } from './diagnostics';
-import { createCanvasMeasure } from './graph/measure';
+import { createCanvasMeasure, watchFonts } from './graph/measure';
 import type { HostApi } from './hostApi';
 import { GraphLayoutController, afterNextPaint } from './layout/graphLayoutController';
 import { LayoutClient } from './layout/layoutClient';
@@ -82,6 +82,7 @@ export function bootstrap({
         });
       },
     });
+    const measure = createCanvasMeasure(view);
     const layout = new GraphLayoutController({
       client,
       store,
@@ -91,7 +92,11 @@ export function bootstrap({
       now: () => performance.now(),
       afterNextPaint,
       longTasksSince: longTasks.since,
-      measure: createCanvasMeasure(view),
+      measure,
+    });
+    // Widths measured in an old editor font would cut texts or leave gaps: lay out again.
+    const stopWatchingFonts = watchFonts(view, measure, () => {
+      layout.refresh();
     });
     // A hidden panel loses its page; save what is pending before that.
     const save = (): void => {
@@ -105,6 +110,7 @@ export function bootstrap({
     view.addEventListener('pagehide', save);
     document.addEventListener('visibilitychange', saveWhenHidden);
     cleanups.push(() => {
+      stopWatchingFonts();
       view.removeEventListener('pagehide', save);
       document.removeEventListener('visibilitychange', saveWhenHidden);
       layout.dispose();
