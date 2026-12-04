@@ -34,7 +34,10 @@ host omitted; the base's problem is a base-syntax-error with the revision on its
 **Hunks** come from difflib over the lines of both texts, split at CRLF, CR and LF only as the
 positions are (str.splitlines() splits at more characters) and compared without their line
 breaks. The common start and end are stripped first, and the matcher keeps its junk heuristic:
-without it a 20,000-line file with repeated lines takes most of a minute.
+without it a 20,000-line file with repeated lines takes most of a minute. A large middle is
+anchored first at the lines that occur once on each side (opcodes()), because the matcher takes
+quadratic time when few long runs match: a reformat that changes every other line of 20,000
+took 19 s.
 
 diff/compare (analyze()) returns the outline of one file: the module, its classes, functions,
 methods and properties in source order, each deleted one after the definitions of its parent,
@@ -68,10 +71,11 @@ graph). Jedi is never asked about base code: it reads the working tree from disk
 from __future__ import annotations
 
 import ast
+import bisect
 import difflib
 import hashlib
 import re
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Hashable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
@@ -137,8 +141,11 @@ def split_lines(text: str | None) -> list[str]:
     return [] if text is None else _LINE_BREAK.split(text)
 
 
-def hunks(base: str | None, working: str | None) -> list[Hunk]:
-    """The changed runs of lines between ``base`` and ``working`` (None: the file is missing)."""
+def hunks(
+    base: str | None, working: str | None, checkpoint: Callable[[], None] | None = None
+) -> list[Hunk]:
+    """The changed runs of lines between ``base`` and ``working`` (None: the file is missing);
+    ``checkpoint`` runs between the parts of a large comparison (opcodes())."""
     old, new = split_lines(base), split_lines(working)
     start = 0
     limit = min(len(old), len(new))
@@ -151,9 +158,8 @@ def hunks(base: str | None, working: str | None) -> list[Hunk]:
     new_middle = new[start : len(new) - tail]
     if not old_middle and not new_middle:
         return []
-    matcher = difflib.SequenceMatcher(None, old_middle, new_middle)
     found: list[Hunk] = []
-    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+    for tag, i1, i2, j1, j2 in opcodes(old_middle, new_middle, checkpoint):
         if tag == "equal":
             continue
         found.append(
@@ -163,6 +169,106 @@ def hunks(base: str | None, working: str | None) -> list[Hunk]:
             }
         )
     return found
+
+
+Opcode = tuple[str, int, int, int, int]
+# Above this product of the lengths of two sequences, opcodes() anchors them first; above it
+# for a gap between anchors, the gap is one change. SequenceMatcher takes quadratic time when
+# few long matches exist (every other line changed): 20,000 such lines took 19 s.
+MATCH_LIMIT: Final = 1_000_000
+
+
+def opcodes(
+    a: Sequence[Hashable], b: Sequence[Hashable], checkpoint: Callable[[], None] | None = None
+) -> list[Opcode]:
+    """difflib.SequenceMatcher(None, a, b).get_opcodes(), in bounded time. Sequences whose
+    lengths multiply to at most MATCH_LIMIT go to the matcher directly. Larger ones are anchored
+    first, as patience diff does: the items that occur exactly once in each, kept in a longest
+    increasing run of their positions, are equal; the matcher compares each gap between two
+    anchors (``checkpoint`` before each), and a gap whose lengths still multiply to more than
+    MATCH_LIMIT is one change."""
+    if len(a) * len(b) <= MATCH_LIMIT:
+        return _matched(a, b, 0, 0)
+    found: list[Opcode] = []
+    i = j = 0
+    for anchor_i, anchor_j in [*_anchors(a, b), (len(a), len(b))]:
+        if checkpoint is not None:
+            checkpoint()
+        found.extend(_gap(a, b, (i, anchor_i, j, anchor_j)))
+        if anchor_i < len(a):
+            found.append(("equal", anchor_i, anchor_i + 1, anchor_j, anchor_j + 1))
+        i, j = anchor_i + 1, anchor_j + 1
+    return _joined(found)
+
+
+def _anchors(a: Sequence[Hashable], b: Sequence[Hashable]) -> list[tuple[int, int]]:
+    """The pairs of positions of the items that occur exactly once in ``a`` and in ``b``, as many
+    as keep both positions increasing (patience sorting, O(n log n))."""
+    counts: dict[Hashable, list[int]] = {}
+    for index, item in enumerate(a):
+        counts.setdefault(item, [0, 0, index])[0] += 1
+    for index, item in enumerate(b):
+        entry = counts.get(item)
+        if entry is not None:
+            entry[1] += 1
+            if entry[1] == 1:
+                entry.append(index)
+    pairs = sorted((entry[2], entry[3]) for entry in counts.values() if entry[:2] == [1, 1])
+    # The longest increasing run of the b positions: piles of patience sorting with back links.
+    tops: list[int] = []  # the b position on top of each pile
+    top_index: list[int] = []  # the index into pairs of each pile's top
+    back: list[int] = []
+    for index, (_, position) in enumerate(pairs):
+        pile = bisect.bisect_left(tops, position)
+        if pile == len(tops):
+            tops.append(position)
+            top_index.append(index)
+        else:
+            tops[pile] = position
+            top_index[pile] = index
+        back.append(top_index[pile - 1] if pile else -1)
+    run: list[tuple[int, int]] = []
+    index = top_index[-1] if top_index else -1
+    while index >= 0:
+        run.append(pairs[index])
+        index = back[index]
+    run.reverse()
+    return run
+
+
+def _gap(
+    a: Sequence[Hashable], b: Sequence[Hashable], gap: tuple[int, int, int, int]
+) -> list[Opcode]:
+    """The opcodes of a[i1:i2] against b[j1:j2] for the ``gap`` (i1, i2, j1, j2), in the
+    positions of ``a`` and ``b``."""
+    i1, i2, j1, j2 = gap
+    if i1 == i2 and j1 == j2:
+        return []
+    if i1 == i2:
+        return [("insert", i1, i2, j1, j2)]
+    if j1 == j2:
+        return [("delete", i1, i2, j1, j2)]
+    if (i2 - i1) * (j2 - j1) > MATCH_LIMIT:
+        return [("replace", i1, i2, j1, j2)]
+    return _matched(a[i1:i2], b[j1:j2], i1, j1)
+
+
+def _matched(a: Sequence[Hashable], b: Sequence[Hashable], i: int, j: int) -> list[Opcode]:
+    """difflib's opcodes of ``a`` against ``b``, moved by ``i`` and ``j``."""
+    matcher = difflib.SequenceMatcher(None, a, b)
+    return [(tag, i + k1, i + k2, j + l1, j + l2) for tag, k1, k2, l1, l2 in matcher.get_opcodes()]
+
+
+def _joined(found: list[Opcode]) -> list[Opcode]:
+    """``found`` with adjacent equal runs joined, as SequenceMatcher reports them."""
+    joined: list[Opcode] = []
+    for opcode in found:
+        if joined and opcode[0] == "equal" and joined[-1][0] == "equal":
+            tag, i1, _, j1, _ = joined[-1]
+            joined[-1] = (tag, i1, opcode[2], j1, opcode[4])
+        else:
+            joined.append(opcode)
+    return joined
 
 
 # --- Own parts of symbols -------------------------------------------------------------------------
@@ -656,7 +762,7 @@ def analyze(params: DiffCompareParams, job: Job) -> ChangeSummary:
     changes = compare_modules(working, old)
     summary["symbols"] = list(outline(working, changes, revision))
     working_text = None if working is None else working.source.text
-    summary["hunks"] = hunks(None if old is None else old.source.text, working_text)
+    summary["hunks"] = hunks(None if old is None else old.source.text, working_text, job.checkpoint)
     return summary
 
 

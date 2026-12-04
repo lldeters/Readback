@@ -38,6 +38,10 @@ Facts that shaped the decision, measured in milestones 2 and 4 (git 2.43, Python
 - `difflib.SequenceMatcher` with `autojunk=False` took 56 s on a 20,000-line file with repeated
   lines, the default 0.03 to 0.07 s with the same opcodes. `str.splitlines()` splits at more
   characters than the engine's positions (form feed, U+2028 and others).
+- The matcher takes quadratic time when few long runs match: a reformat that changes every other
+  line (Black's quote normalization) took 19 s for 20,000 lines in process, and 43 s for a
+  708 KB file through the engine, without a point where a cancellation could stop it (review of
+  milestone 4).
 - Jedi reads the modules it follows from the working tree on disk, so it cannot answer for a base
   version ([ADR 015](015-jedi-and-sandbox-rules.md)).
 
@@ -82,6 +86,12 @@ are tried in this order, and the first that explains the difference alone sets i
 - Hunks come from difflib over the lines of both texts, split at CRLF, CR and LF as the positions
   are and compared without their line breaks, so a change of line endings alone is no change. The
   common start and end are stripped first, and the matcher keeps its junk heuristic.
+  When the lengths of the rest multiply to more than `MATCH_LIMIT` (10⁶), it is anchored first,
+  as patience diff does (`changes.opcodes()`): the lines that occur exactly once on each side, in
+  a longest run whose positions increase on both, are equal, and the matcher compares each gap
+  between two anchors, with a cancellation check before each; a gap whose lengths still multiply
+  to more than `MATCH_LIMIT` is one change. The control flow aligns its pieces of code the same
+  way.
 
 ### diff/compare
 
@@ -217,6 +227,15 @@ To be reported to the owner for confirmation:
   back the module it led to.
 - **Ghosts' props** have their ranges in the base revision and the ids they name mapped, not only
   the node's own ranges.
+
+### Refinements of the review of milestone 4
+
+To be reported to the owner for confirmation:
+
+- **Anchored hunks.** The plan says "Hunks come from difflib". Above `MATCH_LIMIT` the lines that
+  occur once on each side anchor the comparison first, and a gap that is still too large is one
+  hunk; 20,000 lines with every other one changed take 0.08 s instead of 19 s. Below the limit
+  the hunks are difflib's, as before.
 
 ## Consequences
 

@@ -4,6 +4,9 @@ base (P1-045, P1-047)."""
 
 from __future__ import annotations
 
+import difflib
+import itertools
+import random
 import time
 from pathlib import Path
 from typing import Any, cast
@@ -361,6 +364,86 @@ def test_hunks_of_large_repetitive_files_stay_fast() -> None:
     found = changes.hunks(base, working)
     assert time.perf_counter() - started < 10
     assert found
+
+
+def test_hunks_of_a_reformat_of_every_other_line_stay_fast() -> None:
+    """Quote normalization changes every other line: the matcher alone takes quadratic time on
+    such a text (19 s for 20,000 lines); anchored at the unchanged lines it takes milliseconds,
+    and the comparison passes its checkpoint."""
+    lines = [f"NAME_{index} = 'value'" for index in range(20_000)]
+    working = [line.replace("'", '"') if index % 2 else line for index, line in enumerate(lines)]
+    looks: list[int] = []
+    started = time.perf_counter()
+    found = changes.hunks("\n".join(lines), "\n".join(working), lambda: looks.append(1))
+    assert time.perf_counter() - started < 5
+    assert len(found) == 10_000
+    assert found[0] == {"base": {"start": 1, "count": 1}, "working": {"start": 1, "count": 1}}
+    assert found[-1] == {
+        "base": {"start": 19_999, "count": 1},
+        "working": {"start": 19_999, "count": 1},
+    }
+    assert looks, "a cancellation can stop it"
+
+
+def _replay(a: list[str], b: list[str], opcodes: list[changes.Opcode]) -> list[str]:
+    """``b`` rebuilt from ``a`` and the opcodes, which must cover both without gaps."""
+    assert (opcodes[0][1], opcodes[0][3]) == (0, 0)
+    assert (opcodes[-1][2], opcodes[-1][4]) == (len(a), len(b))
+    rebuilt: list[str] = []
+    for previous, following in itertools.pairwise(opcodes):
+        assert (previous[2], previous[4]) == (following[1], following[3])
+        assert not (previous[0] == following[0] == "equal")
+    for tag, i1, i2, j1, j2 in opcodes:
+        if tag == "equal":
+            assert a[i1:i2] == b[j1:j2]
+        rebuilt.extend(a[i1:i2] if tag == "equal" else b[j1:j2])
+    return rebuilt
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_anchored_opcodes_describe_the_change(seed: int) -> None:
+    """Above MATCH_LIMIT the opcodes come from anchors and gaps; they still turn a into b."""
+    generator = random.Random(seed)  # noqa: S311 - test data, not secrets
+    size = generator.randint(1_100, 2_500)
+    a = [f"line {generator.randint(0, size * 2)}" for _ in range(size)]
+    b = list(a)
+    for _ in range(generator.randint(1, 80)):
+        where, action = generator.randrange(len(b)), generator.random()
+        if action < 0.3:
+            del b[where]
+        elif action < 0.6:
+            b.insert(where, f"new {generator.random()}")
+        else:
+            b[where] = f"changed {generator.random()}"
+    assert len(a) * len(b) > changes.MATCH_LIMIT
+    found = changes.opcodes(a, b)
+    assert _replay(a, b, found) == b
+    unchanged = sum(i2 - i1 for tag, i1, i2, _, _ in found if tag == "equal")
+    assert unchanged >= len(a) - 200, "the edits stay small"
+
+
+def test_opcodes_below_the_limit_are_the_matchers_and_large_gaps_one_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a, b = list("abcdefg"), list("abXdeYg")
+    assert changes.opcodes(a, b) == difflib.SequenceMatcher(None, a, b).get_opcodes()
+    monkeypatch.setattr(changes, "MATCH_LIMIT", 4)
+    # Only "a" and "g" occur once on both sides; the gap between them is too large to match.
+    a, b = ["a", "x", "x", "y", "y", "g"], ["a", "y", "y", "x", "x", "g"]
+    assert changes.opcodes(a, b) == [
+        ("equal", 0, 1, 0, 1),
+        ("replace", 1, 5, 1, 5),
+        ("equal", 5, 6, 5, 6),
+    ]
+    assert changes.opcodes(["p", "q", "r"], ["s", "t"]) == [("replace", 0, 3, 0, 2)]
+    assert changes.opcodes(["p", "q", "r"], []) == [("delete", 0, 3, 0, 0)]
+    assert changes.opcodes([], ["s", "t", "u"]) == [("insert", 0, 0, 0, 3)]
+
+    def cancelled() -> None:
+        raise RuntimeError("cancelled")
+
+    with pytest.raises(RuntimeError, match="cancelled"):
+        changes.opcodes(a, b, cancelled)
 
 
 # --- The views compared with a base (P1-045, P1-047, P1-157) ---------------------------------

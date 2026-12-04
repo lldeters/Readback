@@ -104,7 +104,6 @@ from __future__ import annotations
 
 import ast
 import builtins
-import difflib
 import re
 import sys
 from dataclasses import dataclass, field, replace
@@ -144,6 +143,8 @@ from hearback_engine.python_analysis.symbols import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from hearback_engine.analysis import Job
     from hearback_engine.protocol import ControlFlowParams, TextPosition
     from hearback_engine.python_analysis.positions import LineIndex, Located
@@ -401,7 +402,7 @@ def _compare(  # noqa: PLR0913 - the parts of one comparison
         return
     job.checkpoint()
     old_flow = _Builder(old_module, *old, job, edge_budget=EDGE_FACTOR * cap).build()
-    alignment = _Alignment(units(function), units(old[1]))
+    alignment = _Alignment(units(function), units(old[1]), job.checkpoint)
     alignment.counterpart[ENTRY] = ENTRY
     alignment.counterpart[EXIT] = EXIT
     alignment.counterpart[EXCEPTION_EXIT] = EXCEPTION_EXIT
@@ -416,14 +417,15 @@ class _Alignment:
     node's pieces took part in, the base node that each node corresponds to, and the base lines
     deleted before each node."""
 
-    def __init__(self, new: list[_Unit], old: list[_Unit]) -> None:
+    def __init__(
+        self, new: list[_Unit], old: list[_Unit], checkpoint: Callable[[], None] | None = None
+    ) -> None:
         self.tags: dict[str, set[str]] = {}
         self.counterpart: dict[str, str] = {}
         self.removed: dict[str, set[int]] = {}
-        matcher = difflib.SequenceMatcher(
-            None, [unit.digest for unit in old], [unit.digest for unit in new]
-        )
-        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        old_digests = [unit.digest for unit in old]
+        found = changes.opcodes(old_digests, [unit.digest for unit in new], checkpoint)
+        for tag, i1, i2, j1, j2 in found:
             for offset, unit in enumerate(new[j1:j2]):
                 self.tags.setdefault(unit.path, set()).add(tag)
                 if tag in ("equal", "replace") and i1 + offset < i2:
