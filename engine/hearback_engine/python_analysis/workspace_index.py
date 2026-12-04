@@ -2,10 +2,12 @@
 that the call graph builds from it (P1-021, P1-022, P1-067, ADR 013).
 
 A summary holds what a file defines (its functions, methods and classes with their ids), what it
-imports, and the calls in the code of each function with their syntactic form and the name they
-call: ``f`` for ``f()``, ``m`` for ``a.b.m()`` and ``super().m()``. It comes from the file's parse
-alone, without resolving any name, so it depends on nothing but the file's text, its module name
-and the engine version, and stays valid while those three do.
+imports (the bindings of its import statements and its dynamic imports, with their flags and the
+range of the statement or call), the calls in the code of each function with their syntactic form
+and the name they call: ``f`` for ``f()``, ``m`` for ``a.b.m()`` and ``super().m()``, and where the
+text ends. It comes from the file's parse alone, without resolving any name, so it depends on
+nothing but the file's text, its module name and the engine version, and stays valid while those
+three do. The call graph's reverse index and the module graph read it.
 
 Summaries live in memory only, at most INDEX_CAPACITY of them, keyed by (workspace folder, path)
 with the SHA-256 of the text they were built from. For a file on disk the parse cache's
@@ -36,17 +38,25 @@ from typing import TYPE_CHECKING, Final, Literal
 
 from hearback_engine import ENGINE_VERSION
 from hearback_engine.cache import LruCache
+from hearback_engine.graph import position, text_range
+from hearback_engine.python_analysis import facts
 from hearback_engine.python_analysis.modules import Module, ModuleName, SourceRoots
 from hearback_engine.python_analysis.positions import strip_bom
 from hearback_engine.python_analysis.source import text_digest
-from hearback_engine.python_analysis.symbols import FUNCTION_TYPES, dotted, scope_code
+from hearback_engine.python_analysis.symbols import (
+    FUNCTION_TYPES,
+    dotted,
+    expression_text,
+    scope_code,
+)
 from hearback_engine.workspace import FileProblem
 
 if TYPE_CHECKING:
     from hearback_engine.analysis import Job
     from hearback_engine.cache import SourceCache
-    from hearback_engine.graph import Diagnostic, ImportFlag, IndexResult
+    from hearback_engine.graph import Diagnostic, ImportFlag, IndexResult, Range
     from hearback_engine.protocol import IndexFilesParams
+    from hearback_engine.python_analysis.positions import LineIndex
     from hearback_engine.python_analysis.source import ParsedSource
     from hearback_engine.workspace import Workspace
 
@@ -57,6 +67,9 @@ INDEX_CAPACITY: Final = 20_000
 # other expression, such as a lambda.
 CallForm = Literal["name", "attribute", "subscript", "call", "other"]
 FunctionKind = Literal["function", "method"]
+# A range in the summary's file: zero-based start line and UTF-16 character, end line and
+# character.
+Span = tuple[int, int, int, int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +111,30 @@ class ImportSummary:
     flags: tuple[ImportFlag, ...]
     # The zero-based line of the statement.
     line: int
+    # The range of the statement.
+    span: Span = (0, 0, 0, 0)
+
+
+@dataclass(frozen=True, slots=True)
+class DynamicSummary:
+    """A dynamic import (modules.DynamicImport without its syntax tree): a call of
+    importlib.import_module() or __import__()."""
+
+    # The constant name as written; None when the name is computed at run time.
+    written: str | None
+    # The absolute module of a constant name, None when there is none (DynamicImport.module).
+    module: str | None
+    flags: tuple[ImportFlag, ...]
+    # The range of the call.
+    span: Span
+    # The call as written (facts.written()) and without its formatting (expression_text()), the
+    # label and the id of the placeholder of a computed name.
+    text: str
+    key: str
+
+    @property
+    def computed(self) -> bool:
+        return self.written is None
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -112,11 +149,23 @@ class FileSummary:
     functions: tuple[FunctionSummary, ...] = ()
     classes: tuple[ClassSummary, ...] = ()
     imports: tuple[ImportSummary, ...] = ()
+    dynamic: tuple[DynamicSummary, ...] = ()
     problems: tuple[Diagnostic, ...] = ()
+    # Where the text ends (LineIndex.end()): line and UTF-16 character; (0, 0) without a text.
+    end: tuple[int, int] = (0, 0)
 
     def diagnostics(self) -> list[Diagnostic]:
         """New copies of the file's diagnostics: why it could not be read or parsed."""
         return copy.deepcopy(list(self.problems))
+
+    def range(self, span: Span | None = None) -> Range:
+        """A range in the file: ``span``, or the whole text."""
+        start_line, start_character, end_line, end_character = span or (0, 0, *self.end)
+        return text_range(
+            self.file,
+            position(start_line, start_character),
+            position(end_line, end_character),
+        )
 
 
 @dataclass
@@ -154,18 +203,38 @@ def summarize(module: Module, *, engine_version: str = ENGINE_VERSION) -> FileSu
             )
             initializer = symbol.child("__init__") is not None
             classes.append(ClassSummary(symbol.id, _name(symbol.name), bases, initializer))
-    imports = tuple(
-        ImportSummary(
-            binding.name,
-            binding.module,
-            binding.member,
-            binding.bound,
-            binding.written,
-            tuple(sorted(binding.flags)),
-            binding.statement.lineno - 1,
+    lines = source.lines
+    spans: dict[int, Span] = {}
+    imports: list[ImportSummary] = []
+    for binding in module.imports.bindings:
+        statement = binding.statement
+        span = spans.get(id(statement))
+        if span is None:
+            span = spans[id(statement)] = _span(lines, source.file, statement)
+        imports.append(
+            ImportSummary(
+                binding.name,
+                binding.module,
+                binding.member,
+                binding.bound,
+                binding.written,
+                tuple(sorted(binding.flags)),
+                statement.lineno - 1,
+                span,
+            )
         )
-        for binding in module.imports.bindings
+    dynamic = tuple(
+        DynamicSummary(
+            entry.written,
+            entry.module,
+            tuple(sorted(entry.flags)),
+            _span(lines, source.file, entry.call),
+            facts.written(lines, entry.call),
+            expression_text(entry.call, lines),
+        )
+        for entry in module.imports.dynamic
     )
+    end = lines.end()
     return FileSummary(
         file=source.file,
         module=module.name,
@@ -173,9 +242,17 @@ def summarize(module: Module, *, engine_version: str = ENGINE_VERSION) -> FileSu
         engine_version=engine_version,
         functions=tuple(functions),
         classes=tuple(classes),
-        imports=imports,
+        imports=tuple(imports),
+        dynamic=dynamic,
         problems=tuple(source.diagnostics()),
+        end=(end["line"], end["character"]),
     )
+
+
+def _span(lines: LineIndex, file: str, node: ast.stmt | ast.expr) -> Span:
+    where = lines.range(file, node)
+    start, end = where["start"], where["end"]
+    return start["line"], start["character"], end["line"], end["character"]
 
 
 def _calls(node: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[tuple[CallForm, str | None], ...]:
