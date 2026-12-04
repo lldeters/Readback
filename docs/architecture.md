@@ -35,8 +35,9 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 │   ├── hearback_engine/: JSON-RPC server and handshake, the analysis
 │   │   registry, the parse cache and the bounded file reader;
 │   │   python_analysis/ (positions, parsing, newer syntax, symbols,
-│   │   modules; later Jedi) and, from Phase 2, sql_analysis/ (sqlglot,
-│   │   dbt adapter)
+│   │   modules; facts, metrics, side effects, exceptions, the class
+│   │   anatomy, call graph with workspace index and control flow; later
+│   │   Jedi) and, from Phase 2, sql_analysis/ (sqlglot, dbt adapter)
 │   └── vendor/: sqlglot, jedi, parso (generated, not committed)
 │
 ├── Webview: React 19, @xyflow/react 12, dist/webview/main.js + main.css  webview/src/
@@ -45,6 +46,7 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 └── Contracts                                                             shared/, src/shared/
     ├── graph-schema.json: GraphDocument (JSON Schema 2020-12)
     ├── engine-protocol.schema.json: engine payloads
+    ├── side-effect-rules.schema.json: the user's side-effect rules file
     └── webviewProtocol.ts: host ⇄ webview messages
 ```
 
@@ -60,11 +62,13 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 | Analysis client           | `src/engine/analysis/`                                            | Schedules the analysis requests (one in flight, foreground first), builds the file set within its budgets, reads the rules file, indexes the workspace. |
 | Change detection          | `src/changes/`                                                    | Diff base (HEAD or merge base) and changed Python files of every repository, through a read-only subset of the Git extension's API.                     |
 | Graph panel               | `src/views/graphPanel.ts`, `graphPanelState.ts`, `webviewHtml.ts` | Creates the webview panel, renders the HTML with CSP and boot data, validates and records webview messages.                                             |
+| Definition scanner        | `src/views/pythonDefinitions.ts`                                  | Finds the classes, functions and properties of a Python text on the host without the engine, with the engine's ids, for CodeLenses and Quick Picks.     |
 | Webview app               | `webview/src/`                                                    | React app with the React Flow canvas, theme mapping, CSP and error reporting, and the view state with its cache of finished layouts.                    |
+| Graph model               | `webview/src/graph/`                                              | Indexes and checks the engine's document, applies filters, focus and the size policy, and builds the ELK input and the React Flow graph of each view.   |
 | Layout worker             | `webview/worker/layout.worker.ts`, `webview/src/layout/`          | Runs the ELK layout off the UI thread in a long-lived worker started from a blob, one layout at a time.                                                 |
 | Engine bootstrap          | `engine/run_engine.py`                                            | Stays parseable by old Pythons, checks the version, sets `sys.path`, installs the sandbox, then imports and starts the server.                          |
 | Engine package            | `engine/hearback_engine/`                                         | JSON-RPC server, the analysis registry, the parse cache and the bounded file reader. Version constants in `__init__.py`.                                |
-| Python analysis           | `engine/hearback_engine/python_analysis/`                         | Positions, parsing with newer-syntax detection, symbols with stable ids and module resolution; the views build on them.                                 |
+| Python analysis           | `engine/hearback_engine/python_analysis/`                         | Positions, parsing with newer-syntax detection, symbols with stable ids and module resolution; the class anatomy, call graph and control flow on them.  |
 | Contracts                 | `shared/`, `src/engine/protocol.ts`, `src/shared/`                | JSON Schemas (source of truth), generated TypeScript types, protocol constants, the webview message contract.                                           |
 | Build and release scripts | `esbuild.mjs`, `scripts/`                                         | Bundling, schema type generation, vendoring, license gate and notices, the Restricted Mode test launcher.                                               |
 
@@ -439,7 +443,9 @@ English is the base language and German is complete (spec sections 0 and 8).
 - **Integration tests** run inside a downloaded VS Code with `--disable-extensions`. The Python
   extension is therefore absent and the PATH fallback is exercised, as the Phase 0 acceptance
   criteria require. Hidden `hearback._test.*` commands expose engine and panel state to the tests.
-  The graph view test lays out a document in the real blob worker and expects no CSP violations.
+  The graph view test lays out a document in the real blob worker and expects no CSP violations;
+  the views test (`test/integration/views.test.ts`) does the same for the engine's class anatomy
+  snapshots, also as the state matrix.
   The `changes` label opens a temporary Git repository that `scripts/git-fixture.mjs` builds
   hermetically (fixed identity and dates, no user or system configuration); VS Code's Git extension
   reads it with the same environment. Without `git` on PATH the label is skipped with a warning.
