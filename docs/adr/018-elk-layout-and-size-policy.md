@@ -260,7 +260,7 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   the cache string as well (measured above); the cache stays in `setState` unless WP23 measures a
   cost in VS Code.
 
-**Refinements of the graph model (WP20)**, to be reported to the owner for confirmation:
+**Refinements of the graph model (WP20)**, confirmed by the owner on 2026-12-04:
 
 - The filters never hide the anchor (the panel target's node, else `GraphDocument.focus`), the
   node of the focus mode, or their containers, and the size policy keeps their groups open. A
@@ -326,7 +326,7 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   side-effect badge without a detail shows the rule's text. The host has no such table yet,
   because nothing on the host shows side effects.
 
-**Refinements of the class anatomy view (WP21)**, to be reported to the owner for confirmation:
+**Refinements of the class anatomy view (WP21)**, confirmed by the owner on 2026-12-04:
 
 - A row is as wide as what it shows. `webview/src/graph/cardContent.ts` holds the row contents (a
   method's signature, as P1-058 asks, or an attribute's annotation and default; the assignment
@@ -373,7 +373,7 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
 - `test/integration/views.test.ts` shows the engine's snapshots through `hearback._test.showDocument`;
   Hearback: Show Class Anatomy comes with WP16.
 
-**Refinements of the integration of milestone 3**, to be reported to the owner for confirmation:
+**Refinements of the integration of milestone 3**, confirmed by the owner on 2026-12-04:
 
 - WP20 changed the confirmed sentence of the size policy above: before, it said that the view
   builders keep laid-out chains below ELK's stack limit; WP20 said that a control flow and a flat

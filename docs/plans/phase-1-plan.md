@@ -1535,7 +1535,7 @@ Before WP01, the owner approves this plan with its defaults, in particular D06, 
 - docs/adr/README.md:
 - lists ADRs 012–020 as Accepted;
 - marks 003, 005, 006 and 008 'Accepted, amended by …';
-- accepted Decision sections stay unedited, as the README requires.
+- an accepted record's Decision section changes only together with a marked block of refinements, as the README's rule requires (confirmed by the owner on 2026-12-04).
 - architecture.md:
 - describes the Phase 1 components and the scheduler;
 - adds a quality-goals section that defines 'warm';

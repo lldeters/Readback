@@ -138,7 +138,7 @@ calls and the fixed point for the request.
 
 ### Refinements of the approved plan
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-04:
 
 - `RulesFileInvalidArgs.reason` with the closed enum `RulesFileInvalidReason`, so that the UI can
   localize why a file was rejected (a contract change,

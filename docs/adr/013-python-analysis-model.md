@@ -416,7 +416,7 @@ Confirmed by the owner on 2026-12-03:
   `NewerSyntaxFeature` ([ADR 012](012-contract-v2-and-analysis-requests.md)): the schema closes the
   set, both sides check it, and rewording an English name no longer changes the contract.
 
-Class anatomy (milestone 3), to be reported to the owner for confirmation:
+Class anatomy (milestone 3), confirmed by the owner on 2026-12-04:
 
 - `engine/tests/fixtures/python/retrying_client.py` was reconstructed from the plan's facts P1-134
   to P1-156 and the shared examples, because spec 11.1 is not in the repository; every fact holds
@@ -462,7 +462,7 @@ Class anatomy (milestone 3), to be reported to the owner for confirmation:
   ([ADR 014](014-side-effect-rules.md)). `base` (ghost symbols) comes with the change detection
   (WP10); until then the class anatomy leaves it out.
 
-Call graph and workspace index (milestone 3), to be reported to the owner for confirmation:
+Call graph and workspace index (milestone 3), confirmed by the owner on 2026-12-04:
 
 - A summary keeps, per function, its distinct calls as (form, called name) in the order of their
   first occurrence, not every call site with its position: the reverse index only narrows the
@@ -492,7 +492,7 @@ Call graph and workspace index (milestone 3), to be reported to the owner for co
 - `base` and the ghost symbols of a deleted function come with the change detection (WP10); until
   then the call graph leaves `base`, `workspace.baseRevision`, `bases` and `omittedBases` aside.
 
-Control flow (milestone 3, WP08), to be reported to the owner for confirmation:
+Control flow (milestone 3, WP08), confirmed by the owner on 2026-12-04:
 
 - Path grammar of the node ids (`<function id>@<path>`): `body/<i>`, `<stmt>/body/<i>`,
   `/orelse/<i>`, `/handler<k>` and `/handler<k>/<i>`, `/finalbody` and `/finalbody/<i>`, `/case<k>`
@@ -550,7 +550,7 @@ speed > 10`); `try` and `finally` show their keyword; a block shows its first st
   the fixture package (WP11). `params.base` is accepted and ignored until the change detection
   (WP10).
 
-Integration of milestone 3, to be reported to the owner for confirmation:
+Integration of milestone 3, confirmed by the owner on 2026-12-04:
 
 - Python 3.10 and 3.11 build the tree recursively in C without a depth check, so a long chain of
   operators, attributes, calls or subscripts (150,000 `+` in 300 KB) overflowed the stack and
@@ -596,18 +596,18 @@ Integration of milestone 3, to be reported to the owner for confirmation:
   by id, and a docstring or formatting edit changes no id.
 - The host's definition scanner (CodeLens, Quick Picks) has to fold and anchor definitions the way
   this record describes; its tests compare it with the engine's symbols.
-- The host's scanner differs from the engine in two known cases (WP15, milestone 3, to be reported
-  to the owner for confirmation): a relative import that the engine cannot resolve (in a top-level
-  module, or beyond the top-level package) still binds its names in the scanner, so `@property` or
-  `@overload` imported that way gives a method instead of a property, and an overload is not
-  folded; and a file with a syntax error still yields the scanner's definitions (by design, for
-  CodeLenses), where the engine has none.
-- The host's scanner (WP15, milestone 3, to be reported to the owner for confirmation) gives more
-  than the plan's kind, qualified name, anchor line and name position: the name, the engine's
-  local id (with `#n`), the full range and the full selection range, and `definitionAt()`, which
-  mirrors `SymbolTable.innermost()` for "the function at the cursor". It opens strings at most 150
-  deep, the deepest that Python accepts, and sets no size limit of its own: its callers (WP16,
-  WP18) decide which texts to scan and how much of a qualified name to show.
+- The host's scanner differs from the engine in two known cases (WP15, milestone 3, confirmed by the
+  owner on 2026-12-04): a relative import that the engine cannot resolve (in a top-level module, or
+  beyond the top-level package) still binds its names in the scanner, so `@property` or `@overload`
+  imported that way gives a method instead of a property, and an overload is not folded; and a file
+  with a syntax error still yields the scanner's definitions (by design, for CodeLenses), where the
+  engine has none.
+- The host's scanner (WP15, milestone 3, confirmed by the owner on 2026-12-04) gives more than the
+  plan's kind, qualified name, anchor line and name position: the name, the engine's local id (with
+  `#n`), the full range and the full selection range, and `definitionAt()`, which mirrors
+  `SymbolTable.innermost()` for "the function at the cursor". It opens strings at most 150 deep, the
+  deepest that Python accepts, and sets no size limit of its own: its callers (WP16, WP18) decide
+  which texts to scan and how much of a qualified name to show.
 - A broken or unreadable file still yields its module node and a diagnostic, never an internal
   error.
 - Known limits: a function or class in a package's `__init__.py` with the name of a submodule

@@ -6,8 +6,9 @@ supersedes or amends it instead and both are marked accordingly. Editorial updat
 decision unchanged, such as the new names after the rename in [ADR 010](010-product-name.md), are
 one exception. The other is a refinement found while implementing an accepted record: it goes into
 a marked block of that record ("to be reported to the owner for confirmation", later "confirmed by
-the owner on <date>"), and the record's decision text changes only together with such a block.
-[`docs/architecture.md`](../architecture.md) describes the resulting design.
+the owner on <date>"), and the record's decision text changes only together with such a block. The
+owner confirmed this rule on 2026-12-04. [`docs/architecture.md`](../architecture.md) describes the
+resulting design.
 
 | ADR                                              | Decision                                                    | Status                                                                |
 | ------------------------------------------------ | ----------------------------------------------------------- | --------------------------------------------------------------------- |

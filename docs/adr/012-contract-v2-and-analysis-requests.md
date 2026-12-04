@@ -320,17 +320,17 @@ itself" above:
   its batches with a host `file-too-large`, because the index keeps per-file summaries and builds
   no module map.
 - `python/controlFlow` and `diff/compare` take a `WorkspaceRoot` without `files`, so they cannot
-  withhold their source document (added by the engine's fix round of milestone 3, to be reported to
-  the owner for confirmation): without `source.text` the engine would analyze the saved version,
-  and the host never sends a text above the limit. For a dirty source above `ENGINE_FILE_LIMIT` the
-  host sends neither request and reports `fileTooLargeDiagnostic()` itself, as the workspace
-  indexer does for its batches.
+  withhold their source document (added by the engine's fix round of milestone 3, confirmed by the
+  owner on 2026-12-04): without `source.text` the engine would analyze the saved version, and the
+  host never sends a text above the limit. For a dirty source above `ENGINE_FILE_LIMIT` the host
+  sends neither request and reports `fileTooLargeDiagnostic()` itself, as the workspace indexer does
+  for its batches.
 - Not taken: accepting the difference and pinning it with a test of the module graph.
 
-**The reasons of `rules-file-invalid`**, added by the side-effect package (milestone 3) and to be
-reported to the owner for confirmation. The engine's `args.detail` is English, so the UI could not
-localize why it rejected the rules file. `RulesFileInvalidArgs.reason` (optional) names the
-problem with the file's contents from the closed enum `RulesFileInvalidReason`: `invalidJson`,
+**The reasons of `rules-file-invalid`**, added by the side-effect package (milestone 3) and
+confirmed by the owner on 2026-12-04. The engine's `args.detail` is English, so the UI could not
+localize why it rejected the rules file. `RulesFileInvalidArgs.reason` (optional) names the problem
+with the file's contents from the closed enum `RulesFileInvalidReason`: `invalidJson`,
 `schemaViolation` (with `rule` when one rule is at fault), `duplicateRule` (with `rule`) and
 `unknownRule` (`disable` names no built-in rule; [ADR 014](014-side-effect-rules.md)). The engine
 sets it on every `rules-file-invalid` it reports, and `detail` keeps the English text that says
@@ -341,40 +341,40 @@ sets are disjoint, so a reason always names one problem (`test/repo/l10nCodes.te
 `diagnosticText.ts` shows the localized reason in place of the detail; the webview's table follows
 with its other tables.
 
-**The reason `module-unavailable`**, added by the engine's fix round of milestone 3 and to be
-reported to the owner for confirmation. A workspace module that the engine has no syntax tree for
-(a withheld document, a file above the limit, an unreadable file or one with a syntax error) used
-to define nothing: a name imported from it became `undefined-name` ("does not define"), a claim the
-engine cannot make, and a base class from it an `external-base`, although the module is part of
-the workspace. `module-unavailable` (`ModuleUnavailableArgs`: `module`, the module's dotted name,
-and `name`, the name looked up) now marks every lookup that such a module may answer: a name
-imported from it, a member of a class from it, and a name that only a star import of it may bind.
-The target is inferred, because the module may define the name. A submodule of a package whose
-`__init__.py` has no tree still resolves to its own file, inferred, because the package may bind
-the name itself. The views also report why: the class anatomy and the call graph add, after the
-source file's own diagnostics, one `file-too-large` or `file-unreadable` with `Diagnostic.file` for
-each other workspace file whose text they needed, sorted by path, as "every view reports it" under
-"Withheld documents" requires: a module whose names they resolved and, in the call graph, each file
-that the search for callers could not look into. A syntax error in another module stays a problem
-of that module's own views. The host's `diagnosticText.ts` localizes the reason; the webview's
-table follows with its other tables.
+**The reason `module-unavailable`**, added by the engine's fix round of milestone 3 and confirmed by
+the owner on 2026-12-04. A workspace module that the engine has no syntax tree for (a withheld
+document, a file above the limit, an unreadable file or one with a syntax error) used to define
+nothing: a name imported from it became `undefined-name` ("does not define"), a claim the engine
+cannot make, and a base class from it an `external-base`, although the module is part of the
+workspace. `module-unavailable` (`ModuleUnavailableArgs`: `module`, the module's dotted name, and
+`name`, the name looked up) now marks every lookup that such a module may answer: a name imported
+from it, a member of a class from it, and a name that only a star import of it may bind. The target
+is inferred, because the module may define the name. A submodule of a package whose `__init__.py`
+has no tree still resolves to its own file, inferred, because the package may bind the name itself.
+The views also report why: the class anatomy and the call graph add, after the source file's own
+diagnostics, one `file-too-large` or `file-unreadable` with `Diagnostic.file` for each other
+workspace file whose text they needed, sorted by path, as "every view reports it" under "Withheld
+documents" requires: a module whose names they resolved and, in the call graph, each file that the
+search for callers could not look into. A syntax error in another module stays a problem of that
+module's own views. The host's `diagnosticText.ts` localizes the reason; the webview's table follows
+with its other tables.
 
-**The edge budget**, added by the integration of milestone 3 and to be reported to the owner for
-confirmation. WP08 stopped building a control flow once its edges exceeded 4 × the node cap
-(exception edges fan out from every node that may raise to every handler) and marked it truncated,
-a case that `Meta.truncated` (above) and `graph-truncated` did not define: the diagnostic claimed a
-cut at the number of nodes built so far, far below the configured cap, as if that were the
-setting. The class anatomy and the call graph had no edge limit at all: below the node cap a
-document held up to 59,200 edges (55 MiB). `graph.truncate()` now cuts every document at
-`graph.EDGE_FACTOR` (4) × its node cap in edges as well: the control flow stops building there, the
-class anatomy and the call graph keep all their nodes and the edges at their focus first (the
-class anatomy then its card's), then the others in document order. `Meta.truncated` and
-`graph-truncated` cover that budget, and `GraphTruncatedArgs` gained the optional `edges`, the
-budget, set only when the edges and not the nodes reached their limit; `limit` stays the node cap.
-Host and webview say "The graph was cut off at {edges} edges, before it reached {limit} nodes."
-`ClassProps.mro` lists at most 100 classes (`maxItems`): every class lists its whole order, so a
-deep hierarchy made the props grow with the square of its depth (38 MiB of 55 for 2,000 classes).
-`schemaVersion` stays 2, as for the other additions of milestone 3 before the release.
+**The edge budget**, added by the integration of milestone 3 and confirmed by the owner on
+2026-12-04. WP08 stopped building a control flow once its edges exceeded 4 × the node cap (exception
+edges fan out from every node that may raise to every handler) and marked it truncated, a case that
+`Meta.truncated` (above) and `graph-truncated` did not define: the diagnostic claimed a cut at the
+number of nodes built so far, far below the configured cap, as if that were the setting. The class
+anatomy and the call graph had no edge limit at all: below the node cap a document held up to 59,200
+edges (55 MiB). `graph.truncate()` now cuts every document at `graph.EDGE_FACTOR` (4) × its node cap
+in edges as well: the control flow stops building there, the class anatomy and the call graph keep
+all their nodes and the edges at their focus first (the class anatomy then its card's), then the
+others in document order. `Meta.truncated` and `graph-truncated` cover that budget, and
+`GraphTruncatedArgs` gained the optional `edges`, the budget, set only when the edges and not the
+nodes reached their limit; `limit` stays the node cap. Host and webview say "The graph was cut off
+at {edges} edges, before it reached {limit} nodes." `ClassProps.mro` lists at most 100 classes
+(`maxItems`): every class lists its whole order, so a deep hierarchy made the props grow with the
+square of its depth (38 MiB of 55 for 2,000 classes). `schemaVersion` stays 2, as for the other
+additions of milestone 3 before the release.
 
 **The node cap of control flows and call graphs**, decided by the owner on 2026-12-04
 ([ADR 018](018-elk-layout-and-size-policy.md), size policy). The webview lays these two views out
