@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 import textwrap
+import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -237,6 +238,20 @@ def test_a_lambda_may_run_outside_the_try(cases: Analyzed) -> None:
 def test_recursion_reaches_a_fixed_point(cases: Analyzed) -> None:
     assert infos(cases("recursive").raises) == [("LookupError", "certain", None, [99])]
     assert infos(cases("mutual").raises) == [("LookupError", "inferred", chain("recursive"), [103])]
+
+
+def test_a_long_call_chain_is_solved_in_linear_work() -> None:
+    """Rounds over every function in the order of their ids moved a change one call per round:
+    2,000 functions that call the next took 10 s."""
+    count = 1_900  # below the 2,000 functions one request solves
+    text = "".join(f"def f{i}():\n    return f{i + 1}()\n\n" for i in range(count))
+    text += f"def f{count}():\n    raise KeyError\n"
+    analyzed = inline(text)
+    started = time.perf_counter()
+    found = analyzed("f0")
+    assert time.perf_counter() - started < 5  # 10 s before; a quarter second on a laptop
+    assert [info["type"] for info in found.raises] == ["KeyError"]
+    assert found.complete
 
 
 def test_the_order_of_requests_does_not_matter() -> None:

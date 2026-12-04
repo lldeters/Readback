@@ -230,13 +230,26 @@ class Exceptions:
         order.sort(key=lambda item: (item.id, item.module.file))
         reach = {_key(f): {r.cls.key: r.cls for r in self._facts_of(f).own} for f in order}
         complete = {_key(f): not self._facts_of(f).unknown for f in order}
-        changed = True
-        while changed:
-            changed = False
-            for current in order:
-                if self.job is not None:
-                    self.job.checkpoint()
-                changed = self._step(current, reach, complete) or changed
+        # A worklist: a function is stepped again only when one of its callees changed, so a long
+        # call chain costs its length, not its length times the number of rounds it takes.
+        callers: dict[FunctionKey, list[Function]] = {}
+        for current in order:
+            for site in self._facts_of(current).sites:
+                if site.function is not None and _key(site.function) in reach:
+                    callers.setdefault(_key(site.function), []).append(current)
+        pending = deque(order)
+        queued = {_key(f) for f in order}
+        while pending:
+            if self.job is not None:
+                self.job.checkpoint()
+            current = pending.popleft()
+            queued.discard(_key(current))
+            if not self._step(current, reach, complete):
+                continue
+            for caller in callers.get(_key(current), ()):
+                if _key(caller) not in queued:
+                    queued.add(_key(caller))
+                    pending.append(caller)
         self._reach.update(reach)
         self._complete.update(complete)
 
