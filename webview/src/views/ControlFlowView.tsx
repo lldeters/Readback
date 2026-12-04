@@ -34,6 +34,7 @@ export function ControlFlowView({
         colorMode={colorMode}
         onFlowError={onFlowError}
         nodes={shown?.nodes ?? NO_NODES}
+        fitKey={shown?.fitKey}
         edges={shown?.edges ?? NO_EDGES}
         nodeTypes={NODE_TYPES}
         edgeTypes={EDGE_TYPES}

@@ -1,7 +1,7 @@
 // Contract between the extension host (src/views) and the webview app (webview/src), version 2
 // (ADR 018). Pure types plus runtime guards: no 'vscode' or DOM imports, so both sides can use it.
 // Messages are closed: a guard rejects unknown types, unknown keys and oversized values.
-import type { GraphDocument, ViewKind } from './generated/graph';
+import type { Confidence, EdgeKind, GraphDocument, ViewKind } from './generated/graph';
 
 /** Id of the <meta> element whose data-boot attribute carries the WebviewBootData. */
 export const BOOT_ELEMENT_ID = 'hearback-boot';
@@ -233,8 +233,39 @@ export interface ClickNodeAction {
   readonly focusEditor: boolean;
 }
 
+/**
+ * The filters of the page's view state (webview/src/state/viewState.ts), as a test sets them and
+ * the page reports them.
+ */
+export interface TestFilters {
+  readonly showPrivate: boolean;
+  readonly showDunder: boolean;
+  readonly hiddenEdgeKinds: readonly EdgeKind[];
+  readonly minConfidence: Confidence;
+  readonly changedOnly: boolean;
+}
+
+/** The viewport of the canvas: its pan and zoom. */
+export interface TestViewport {
+  readonly x: number;
+  readonly y: number;
+  readonly zoom: number;
+}
+
+/** Sets the filters the way the filter menu does. */
+export interface SetFiltersAction {
+  readonly kind: 'setFilters';
+  readonly filters: TestFilters;
+}
+
+/** Moves the canvas the way panning and zooming do. */
+export interface SetViewportAction {
+  readonly kind: 'setViewport';
+  readonly viewport: TestViewport;
+}
+
 /** Actions the integration tests drive through the hidden test commands. */
-export type TestAction = ClickNodeAction;
+export type TestAction = ClickNodeAction | SetFiltersAction | SetViewportAction;
 
 /** Test hooks: the page honors them only when the boot data has testMode. */
 export interface TestMessage {
@@ -327,7 +358,19 @@ export type WebviewToHostMessage =
   | ExportFileMessage
   | { readonly type: 'copyText'; readonly text: string }
   | { readonly type: 'compareWithLanguageServer' }
-  | LayoutDoneMessage;
+  | LayoutDoneMessage
+  | ViewStateMessage;
+
+/**
+ * Test mode only: the page's filters and viewport, after every change of its view state and after
+ * it loaded, so that a test can check that they survive hiding and showing the panel (P1-117).
+ */
+export interface ViewStateMessage {
+  readonly type: 'viewState';
+  readonly filters: TestFilters;
+  /** null while the page has not moved or fitted the canvas yet. */
+  readonly viewport: TestViewport | null;
+}
 
 export type WebviewToHostType = WebviewToHostMessage['type'];
 
@@ -377,6 +420,67 @@ function isIntegerIn(value: unknown, min: number, max: number): value is number 
 
 function isOneOf<T extends string>(table: Readonly<Record<T, true>>, value: unknown): value is T {
   return typeof value === 'string' && Object.hasOwn(table, value);
+}
+
+const EDGE_KINDS: Readonly<Record<EdgeKind, true>> = {
+  calls: true,
+  reads: true,
+  writes: true,
+  mutates: true,
+  inherits: true,
+  overrides: true,
+  imports: true,
+  depends_on: true,
+  lineage: true,
+  joins: true,
+  raises: true,
+  catches: true,
+  flow: true,
+};
+
+const CONFIDENCES: Readonly<Record<Confidence, true>> = {
+  certain: true,
+  inferred: true,
+  unresolved: true,
+};
+
+function isTestFilters(value: unknown): value is TestFilters {
+  if (
+    !isRecord(value) ||
+    !hasOnlyKeys(value, [
+      'showPrivate',
+      'showDunder',
+      'hiddenEdgeKinds',
+      'minConfidence',
+      'changedOnly',
+    ])
+  ) {
+    return false;
+  }
+  const { showPrivate, showDunder, hiddenEdgeKinds, minConfidence, changedOnly } = value;
+  return (
+    typeof showPrivate === 'boolean' &&
+    typeof showDunder === 'boolean' &&
+    Array.isArray(hiddenEdgeKinds) &&
+    hiddenEdgeKinds.length <= Object.keys(EDGE_KINDS).length &&
+    hiddenEdgeKinds.every((kind) => isOneOf(EDGE_KINDS, kind)) &&
+    isOneOf(CONFIDENCES, minConfidence) &&
+    typeof changedOnly === 'boolean'
+  );
+}
+
+function isTestViewport(value: unknown): value is TestViewport {
+  return (
+    isRecord(value) &&
+    hasOnlyKeys(value, ['x', 'y', 'zoom']) &&
+    typeof value.x === 'number' &&
+    Number.isFinite(value.x) &&
+    typeof value.y === 'number' &&
+    Number.isFinite(value.y) &&
+    typeof value.zoom === 'number' &&
+    Number.isFinite(value.zoom) &&
+    value.zoom > 0
+  );
 }
 
 /** Whether value is a ViewKind of the graph schema. */
@@ -487,6 +591,12 @@ export function isWebviewToHostMessage(value: unknown): value is WebviewToHostMe
       return hasOnlyKeys(value, ['type', 'text']) && isText(value.text, MAX_COPY_TEXT_LENGTH);
     case 'layoutDone':
       return isLayoutDone(value);
+    case 'viewState':
+      return (
+        hasOnlyKeys(value, ['type', 'filters', 'viewport']) &&
+        isTestFilters(value.filters) &&
+        (value.viewport === null || isTestViewport(value.viewport))
+      );
     default:
       return false;
   }
@@ -540,13 +650,23 @@ function isProgress(value: unknown): boolean {
 }
 
 function isTestAction(value: unknown): value is TestAction {
-  return (
-    isRecord(value) &&
-    value.kind === 'clickNode' &&
-    hasOnlyKeys(value, ['kind', 'nodeId', 'focusEditor']) &&
-    isNodeId(value.nodeId) &&
-    typeof value.focusEditor === 'boolean'
-  );
+  if (!isRecord(value)) {
+    return false;
+  }
+  switch (value.kind) {
+    case 'clickNode':
+      return (
+        hasOnlyKeys(value, ['kind', 'nodeId', 'focusEditor']) &&
+        isNodeId(value.nodeId) &&
+        typeof value.focusEditor === 'boolean'
+      );
+    case 'setFilters':
+      return hasOnlyKeys(value, ['kind', 'filters']) && isTestFilters(value.filters);
+    case 'setViewport':
+      return hasOnlyKeys(value, ['kind', 'viewport']) && isTestViewport(value.viewport);
+    default:
+      return false;
+  }
 }
 
 function isSetGraph(value: UnknownRecord): boolean {
@@ -684,4 +804,6 @@ export interface GraphPanelState {
   readonly layouts: number;
   /** The last layoutDone of the current page. */
   readonly lastLayout: LayoutReport | undefined;
+  /** Test mode: the filters and viewport the current page reported last (viewState). */
+  readonly viewState: Omit<ViewStateMessage, 'type'> | undefined;
 }

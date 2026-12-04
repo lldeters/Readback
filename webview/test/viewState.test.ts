@@ -361,6 +361,8 @@ describe('sanitizeViewState', () => {
         focus: 7,
         collapsed: { a: true, b: 'yes', c: false },
         viewport: { x: 1, y: 2, zoom: 0 },
+        nested: true,
+        showDetails: 'no',
       }),
     ).toEqual({
       view: 'callGraph',
@@ -377,6 +379,9 @@ describe('sanitizeViewState', () => {
       focus: undefined,
       collapsed: { a: true, c: false },
       viewport: undefined,
+      nested: true,
+      // The details pane is open unless the user closed it.
+      showDetails: true,
     });
     expect(sanitizeViewState({ hops: 10 }).hops).toBe(10);
     expect(sanitizeViewState({ hops: 0 }).hops).toBeUndefined();

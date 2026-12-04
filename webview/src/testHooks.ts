@@ -1,16 +1,51 @@
 // Test hooks of the page (D19): actions the integration tests drive through the host's hidden
-// test commands. The page honors them only when the boot data has testMode.
+// test commands. The page honors them only when the boot data has testMode, and in test mode it
+// reports its filters and viewport (viewState) so that a test can check that they survive hiding
+// and showing the panel (P1-117).
 import type { TestAction } from '../../src/shared/webviewProtocol';
 import type { HostApi } from './hostApi';
+import type { ViewState, Viewport } from './state/viewState';
+
+/** What the page offers the test actions. */
+export interface TestTarget {
+  hasNode(nodeId: string): boolean;
+  updateViewState(change: Partial<ViewState>): void;
+}
 
 /** Carries out a test action the way the user would trigger it. */
 export function runTestAction(
   action: TestAction,
-  shown: { hasNode(nodeId: string): boolean },
+  shown: TestTarget,
   host: Pick<HostApi, 'postMessage'>,
+  moveViewport: (viewport: Viewport) => void,
 ): void {
-  // clickNode, the only action so far: like a click, which only exists on a node the page shows.
-  if (shown.hasNode(action.nodeId)) {
-    host.postMessage({ type: 'openNode', nodeId: action.nodeId, focusEditor: action.focusEditor });
+  switch (action.kind) {
+    case 'clickNode':
+      // Like a click, which only exists on a node the page shows.
+      if (shown.hasNode(action.nodeId)) {
+        host.postMessage({
+          type: 'openNode',
+          nodeId: action.nodeId,
+          focusEditor: action.focusEditor,
+        });
+      }
+      return;
+    case 'setFilters':
+      // Like the filter menu.
+      shown.updateViewState({ filters: action.filters });
+      return;
+    case 'setViewport':
+      // Like panning and zooming: the canvas moves, and reports where it ended.
+      moveViewport(action.viewport);
+      return;
   }
+}
+
+/** The view state report of test mode. */
+export function reportViewState(state: ViewState, host: Pick<HostApi, 'postMessage'>): void {
+  host.postMessage({
+    type: 'viewState',
+    filters: { ...state.filters, hiddenEdgeKinds: [...state.filters.hiddenEdgeKinds] },
+    viewport: state.viewport ?? null,
+  });
 }

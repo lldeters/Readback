@@ -12,6 +12,7 @@ import {
   GraphLayoutController,
   afterNextPaint,
   buildGraph,
+  isUnparsed,
   type BuiltGraph,
   type GraphLayoutSnapshot,
 } from '../src/layout/graphLayoutController';
@@ -40,7 +41,7 @@ function brief(snapshot: GraphLayoutSnapshot | undefined): unknown {
   if (snapshot === undefined || snapshot.status === 'empty' || snapshot.status === 'failed') {
     return snapshot;
   }
-  const { derived: _derived, input, ...rest } = snapshot;
+  const { derived: _derived, input, fitKey: _fitKey, ...rest } = snapshot;
   return { ...rest, input: input.graph };
 }
 
@@ -344,6 +345,90 @@ describe('GraphLayoutController', () => {
     expect(client.prewarm).toHaveBeenCalledOnce();
     expect(client.layout).not.toHaveBeenCalled();
     expect(snapshots).toEqual([]);
+  });
+
+  it('keeps the last graph under a newer document of its target that did not parse (P1-025)', async () => {
+    const { controller, client, snapshots, pending } = setup();
+    controller.show(graphMessage(), 0);
+    pending[0]?.resolve({ status: 'done', graph: fakeLayout(inputOf()), layoutMs: 1 });
+    await settle();
+    const broken: GraphDocument = {
+      ...DOCUMENT,
+      nodes: [],
+      edges: [],
+      diagnostics: [
+        { severity: 'error', code: 'syntax-error', message: 'x', args: { detail: 'x' } },
+      ],
+    };
+    expect(isUnparsed(broken)).toBe(true);
+    controller.show(graphMessage(broken), 0);
+    const kept = snapshots.at(-1);
+    expect(kept?.status === 'done' && kept.document).toBe(DOCUMENT);
+    expect(kept?.status === 'done' && kept.broken).toBe(broken);
+    expect(client.layout).toHaveBeenCalledOnce();
+    // Laid out again (other filters), the graph keeps the error until a document parses.
+    controller.updateViewState({ hops: 3 });
+    expect(snapshots.at(-1)).toMatchObject({ broken });
+    controller.show(graphMessage(), 0);
+    const fixed = snapshots.at(-1);
+    expect(fixed?.status === 'done' || fixed?.status === 'pending').toBe(true);
+    expect(fixed !== undefined && 'broken' in fixed).toBe(false);
+  });
+
+  it('shows a document that did not parse for another target, or as the first one', () => {
+    const { controller, snapshots, pending } = setup();
+    const broken: GraphDocument = {
+      ...DOCUMENT,
+      nodes: [],
+      diagnostics: [{ severity: 'warning', code: 'newer-syntax', message: 'x' }],
+    };
+    controller.show(graphMessage(broken), 0);
+    expect(snapshots.at(-1)?.status).toBe('pending');
+    expect(pending).toHaveLength(1);
+    expect(isUnparsed({ ...broken, nodes: DOCUMENT.nodes })).toBe(false);
+    expect(isUnparsed({ ...broken, diagnostics: [] })).toBe(false);
+  });
+
+  it('lays out again only for view state that the layout depends on', () => {
+    const { controller, client } = setup();
+    const changes: ViewState[] = [];
+    controller.subscribeViewState(() => changes.push(controller.getViewState()));
+    controller.show(graphMessage(), 0);
+    expect(client.layout).toHaveBeenCalledOnce();
+    controller.updateViewState({ viewport: { x: 1, y: 2, zoom: 1 } });
+    controller.updateViewState({ showDetails: false });
+    expect(client.layout).toHaveBeenCalledOnce();
+    controller.updateViewState({ nested: true });
+    expect(client.layout).toHaveBeenCalledTimes(2);
+    expect(changes.map((state) => state.showDetails)).toEqual([true, true, false, false]);
+    expect(controller.getViewState().viewport).toEqual({ x: 1, y: 2, zoom: 1 });
+  });
+
+  it('keys a layout by what it was laid out for, not by the analysis', () => {
+    const context = {
+      document: DOCUMENT,
+      anchor: 'py:m.f',
+      settings: DEFAULT_WEBVIEW_SETTINGS,
+      state: DEFAULT_VIEW_STATE,
+      target: targetKey('/work', 'py:m.f'),
+    };
+    const key = buildGraph(context, estimateTextWidth).fitKey;
+    const again = {
+      ...context,
+      document: { ...DOCUMENT, meta: { ...DOCUMENT.meta, durationMs: 9 } },
+    };
+    expect(buildGraph(again, estimateTextWidth).fitKey).toBe(key);
+    const filtered = {
+      ...context,
+      state: {
+        ...DEFAULT_VIEW_STATE,
+        filters: { ...DEFAULT_VIEW_STATE.filters, showPrivate: false },
+      },
+    };
+    expect(buildGraph(filtered, estimateTextWidth).fitKey).not.toBe(key);
+    expect(
+      buildGraph({ ...context, target: targetKey('/other', 'py:m.f') }, estimateTextWidth).fitKey,
+    ).not.toBe(key);
   });
 
   it('stops notifying an unsubscribed listener', () => {

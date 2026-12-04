@@ -33,17 +33,25 @@ export interface BuildContext {
   readonly anchor: string | undefined;
   readonly settings: WebviewSettings;
   readonly state: ViewState;
+  /** The panel target (targetKey()), when the document has one. */
+  readonly target?: string | undefined;
 }
 
 /** The derived graph and its ELK input. */
 export interface BuiltGraph {
   readonly derived: DerivedGraph;
   readonly input: LayoutInput;
+  /**
+   * What the graph was laid out for: the target, the view state and the settings. The canvas fits
+   * a graph whose key changed into the view and keeps the viewport for a new analysis of the same
+   * target with the same view state.
+   */
+  readonly fitKey?: string;
 }
 
 /** The default builder: deriveGraph() with the view state, then the view's ELK builder. */
 export function buildGraph(context: BuildContext, measure: MeasureText): BuiltGraph {
-  const { document, anchor, settings, state } = context;
+  const { document, anchor, settings, state, target } = context;
   const derived = deriveGraph({
     document,
     filters: state.filters,
@@ -53,19 +61,67 @@ export function buildGraph(context: BuildContext, measure: MeasureText): BuiltGr
     maxNodes: settings.maxNodes,
     anchor,
   });
-  return { derived, input: buildLayoutInput(derived, measure) };
+  const nested = state.nested && derived.view === 'moduleGraph';
+  return {
+    derived,
+    input: buildLayoutInput(derived, measure, { nested }),
+    fitKey: JSON.stringify([
+      target ?? null,
+      document.view,
+      derived.anchor ?? null,
+      state.filters,
+      derived.hops,
+      derived.focus ?? null,
+      state.collapsed,
+      nested,
+      settings.maxNodes,
+    ]),
+  };
+}
+
+/** The view state fields a layout depends on; a change of the others needs no new layout. */
+const LAYOUT_FIELDS: readonly (keyof ViewState)[] = [
+  'filters',
+  'hops',
+  'focus',
+  'collapsed',
+  'nested',
+];
+
+/**
+ * Whether a document is the engine's answer for a file it could not parse: no nodes, and a
+ * syntax-error or newer-syntax diagnostic (P1-025).
+ */
+export function isUnparsed(document: GraphDocument): boolean {
+  return (
+    document.nodes.length === 0 &&
+    (document.diagnostics as readonly unknown[]).some((diagnostic) => {
+      const code = (diagnostic as { code?: unknown } | null)?.code;
+      return code === 'syntax-error' || code === 'newer-syntax';
+    })
+  );
+}
+
+/**
+ * A newer document of the shown target that the engine could not parse (isUnparsed()): it carries
+ * only its syntax error, so the page keeps showing the last graph and says why (P1-025). The
+ * diagnostics the banners show are this document's.
+ */
+export interface BrokenDocument {
+  readonly broken?: GraphDocument;
 }
 
 export type GraphLayoutSnapshot =
   | { readonly status: 'empty' }
-  | ({ readonly status: 'pending'; readonly document: GraphDocument } & BuiltGraph)
+  | ({ readonly status: 'pending'; readonly document: GraphDocument } & BuiltGraph & BrokenDocument)
   | ({
       readonly status: 'done';
       readonly document: GraphDocument;
       /** The laid-out ELK graph, without $H and layout options (toReactFlow() reads it). */
       readonly graph: ElkNode;
       readonly cached: boolean;
-    } & BuiltGraph)
+    } & BuiltGraph &
+      BrokenDocument)
   | {
       readonly status: 'failed';
       readonly document: GraphDocument;
@@ -130,6 +186,9 @@ export class GraphLayoutController {
   private disposed = false;
   /** The latest setGraph message with a document, which refresh() lays out again. */
   private message: (SetGraphMessage & { readonly document: GraphDocument }) | undefined;
+  /** A newer document of the same target without a syntax tree, shown over the last graph. */
+  private broken: GraphDocument | undefined;
+  private readonly viewStateListeners = new Set<() => void>();
   private readonly build: (context: BuildContext) => BuiltGraph;
 
   constructor(private readonly options: GraphLayoutControllerOptions) {
@@ -146,6 +205,17 @@ export class GraphLayoutController {
 
   readonly getSnapshot = (): GraphLayoutSnapshot => this.snapshot;
 
+  /** Calls the listener whenever the view state changes (useViewState). */
+  readonly subscribeViewState = (listener: () => void): (() => void) => {
+    this.viewStateListeners.add(listener);
+    return () => {
+      this.viewStateListeners.delete(listener);
+    };
+  };
+
+  /** The current view state; the same object until it changes. */
+  readonly getViewState = (): ViewState => this.options.store.state;
+
   /**
    * Shows the document of a setGraph message. `receivedAt` is the time its message event began to
    * be handled; the first view and the long tasks of the report are measured from it.
@@ -158,14 +228,44 @@ export class GraphLayoutController {
     if (document === null) {
       ++this.sequence;
       this.message = undefined;
+      this.broken = undefined;
       this.set(EMPTY);
       return;
     }
+    if (isUnparsed(document) && this.showsTarget(document, target)) {
+      // Keep the last graph that parsed; the banners show the new syntax error (P1-025).
+      this.broken = document;
+      const shown = this.snapshot;
+      if (shown.status === 'pending' || shown.status === 'done') {
+        this.set({ ...shown, broken: document });
+      }
+      return;
+    }
+    this.broken = undefined;
     this.message = { ...message, document };
     if (target !== null) {
       this.options.store.select(document.view, targetKey(target.root, target.nodeId));
+      this.notifyViewState();
     }
     this.layOut(receivedAt);
+  }
+
+  /**
+   * Whether the page shows a graph (being laid out or laid out) of the view and target of a new
+   * document.
+   */
+  private showsTarget(document: GraphDocument, target: SetGraphMessage['target']): boolean {
+    const shown = this.snapshot;
+    const current = this.message;
+    return (
+      (shown.status === 'pending' || shown.status === 'done') &&
+      current !== undefined &&
+      target !== null &&
+      current.target !== null &&
+      current.document.view === document.view &&
+      targetKey(current.target.root, current.target.nodeId) ===
+        targetKey(target.root, target.nodeId)
+    );
   }
 
   /**
@@ -179,15 +279,19 @@ export class GraphLayoutController {
   }
 
   /**
-   * Changes the view state (filters, hops, focus, collapse choices) and lays the shown document out
-   * again with it.
+   * Changes the view state and, when the change concerns the layout (filters, hops, focus,
+   * collapse choices, nested package boxes), lays the shown document out again with it. The
+   * viewport and the details pane need no new layout.
    */
   updateViewState(change: Partial<ViewState>, receivedAt: number = this.options.now()): void {
     if (this.disposed) {
       return;
     }
     this.options.store.update(change);
-    this.refresh(receivedAt);
+    this.notifyViewState();
+    if (LAYOUT_FIELDS.some((field) => Object.hasOwn(change, field))) {
+      this.refresh(receivedAt);
+    }
   }
 
   /** Applies new settings (maxNodes, defaultHops) to the shown document. */
@@ -212,6 +316,10 @@ export class GraphLayoutController {
         anchor: message.target?.nodeId,
         settings: message.settings,
         state: this.options.store.state,
+        target:
+          message.target === null
+            ? undefined
+            : targetKey(message.target.root, message.target.nodeId),
       });
     } catch (error) {
       this.failed(document, `Building the layout input failed: ${describeError(error)}`);
@@ -276,6 +384,13 @@ export class GraphLayoutController {
   dispose(): void {
     this.disposed = true;
     this.listeners.clear();
+    this.viewStateListeners.clear();
+  }
+
+  private notifyViewState(): void {
+    for (const listener of [...this.viewStateListeners]) {
+      listener();
+    }
   }
 
   /** Shows the failure and reports it to the host's log, a graph too large for ELK included. */
@@ -312,7 +427,13 @@ export class GraphLayoutController {
   }
 
   private set(snapshot: GraphLayoutSnapshot): void {
-    this.snapshot = snapshot;
+    // A graph laid out again (other filters, say) keeps showing the newer syntax error.
+    this.snapshot =
+      this.broken !== undefined &&
+      (snapshot.status === 'pending' || snapshot.status === 'done') &&
+      snapshot.broken !== this.broken
+        ? { ...snapshot, broken: this.broken }
+        : snapshot;
     for (const listener of [...this.listeners]) {
       listener();
     }

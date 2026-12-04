@@ -28,6 +28,7 @@ export const CLOSED_PANEL_STATE: GraphPanelState = Object.freeze({
   errors: Object.freeze([]),
   layouts: 0,
   lastLayout: undefined,
+  viewState: undefined,
 });
 
 /** State of a freshly created panel whose page has not reported anything yet. */
@@ -40,7 +41,13 @@ export function openedPanelState(): GraphPanelState {
  * shows a new one, which reports 'ready' again, when the panel becomes visible.
  */
 export function hiddenPanelState(state: GraphPanelState): GraphPanelState {
-  return { ...state, ready: false, workerReady: false, workerRoundTripMs: undefined };
+  return {
+    ...state,
+    ready: false,
+    workerReady: false,
+    workerRoundTripMs: undefined,
+    viewState: undefined,
+  };
 }
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
@@ -88,6 +95,7 @@ export function handleWebviewMessage(
           workerReady: false,
           workerRoundTripMs: undefined,
           lastLayout: undefined,
+          viewState: undefined,
         },
         reply: current,
         log: { level: 'debug', message: 'Graph view: page ready.' },
@@ -152,6 +160,19 @@ export function handleWebviewMessage(
         log: { level: 'debug', message: `Graph view: laid out ${how}.` },
       };
     }
+    case 'viewState':
+      // Sent in test mode only; the integration tests read it (P1-117).
+      return {
+        state: {
+          ...state,
+          viewState: {
+            filters: { ...message.filters, hiddenEdgeKinds: [...message.filters.hiddenEdgeKinds] },
+            viewport: message.viewport === null ? null : { ...message.viewport },
+          },
+        },
+        reply: undefined,
+        log: { level: 'debug', message: 'Graph view: view state reported (test mode).' },
+      };
     case 'openNode':
     case 'requestView':
     case 'navigate':

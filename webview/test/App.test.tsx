@@ -1,25 +1,11 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GraphDocument } from '../../src/shared/generated/graph';
-import {
-  EMPTY_GRAPH_MESSAGE,
-  isWebviewToHostMessage,
-  type WebviewBootData,
-} from '../../src/shared/webviewProtocol';
-import { App } from '../src/App';
-import { GraphLayoutController, afterNextPaint } from '../src/layout/graphLayoutController';
-import { LayoutClient } from '../src/layout/layoutClient';
-import { ViewStateStore } from '../src/state/viewState';
-import { MAX_REPORTED_LENGTH, truncate } from '../src/text';
-import {
-  DOCUMENT,
-  FakeHost,
-  bootData,
-  fakeWorkerStarter,
-  graphMessage,
-  postFromHost,
-} from './fakes';
+import { EMPTY_GRAPH_MESSAGE, isWebviewToHostMessage } from '../../src/shared/webviewProtocol';
+import { MAX_REPORTED_LENGTH } from '../src/text';
+import { renderApp } from './app';
+import { DOCUMENT, bootData, fakeWorkerStarter, graphMessage, postFromHost } from './fakes';
 import { controlFlowSnapshot, moduleGraphSnapshot } from './graph/fixtures';
 
 const EMPTY_TITLE = 'No graph to show yet.';
@@ -34,36 +20,9 @@ const EMPTY_DOCUMENT: GraphDocument = {
   meta: { engineVersion: '0.0.1', durationMs: 0 },
 };
 
-/** Renders the app with the layout pipeline that bootstrap assembles, on a fake worker. */
-function renderApp(
-  options: {
-    boot?: WebviewBootData;
-    starter?: ReturnType<typeof fakeWorkerStarter>;
-  } = {},
-) {
-  const host = new FakeHost();
-  const starter = options.starter ?? fakeWorkerStarter();
-  const client = new LayoutClient({
-    startWorker: starter,
-    onWorkerReady: (roundTripMs) => {
-      host.postMessage({ type: 'workerReady', roundTripMs });
-    },
-    onWorkerError: (message) => {
-      host.postMessage({ type: 'workerError', message: truncate(message) });
-    },
-  });
-  const layout = new GraphLayoutController({
-    client,
-    store: new ViewStateStore(host),
-    report: (message) => {
-      host.postMessage(message);
-    },
-    now: () => performance.now(),
-    afterNextPaint,
-    longTasksSince: () => undefined,
-  });
-  const view = render(<App host={host} boot={options.boot ?? bootData()} layout={layout} />);
-  return { host, starter, client, layout, ...view };
+/** The empty state, a status message; the page's live regions are status messages too. */
+function emptyState(): HTMLElement | null {
+  return screen.queryByText(EMPTY_TITLE)?.closest<HTMLElement>('[role="status"]') ?? null;
 }
 
 afterEach(() => {
@@ -214,8 +173,7 @@ describe('App', () => {
   it('shows the empty state over an accessible canvas', () => {
     renderApp();
     expect(screen.getByRole('main')).toBeTruthy();
-    const status = screen.getByRole('status');
-    expect(status.textContent).toBe(`${EMPTY_TITLE}${EMPTY_DETAIL}`);
+    expect(emptyState()?.textContent).toBe(`${EMPTY_TITLE}${EMPTY_DETAIL}`);
     expect(screen.getByRole('application', { name: 'Graph canvas' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Graph controls' })).toBeTruthy();
   });
@@ -251,11 +209,11 @@ describe('App', () => {
     act(() => {
       postFromHost(graphMessage(EMPTY_DOCUMENT));
     });
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(emptyState()).toBeNull();
     act(() => {
       postFromHost(EMPTY_GRAPH_MESSAGE);
     });
-    expect(screen.getByRole('status')).toBeTruthy();
+    expect(emptyState()).not.toBeNull();
   });
 
   it('ignores messages that are not from the host protocol', () => {
@@ -265,7 +223,7 @@ describe('App', () => {
       postFromHost({ type: 'somethingElse' });
       postFromHost('setGraph');
     });
-    expect(screen.getByRole('status')).toBeTruthy();
+    expect(emptyState()).not.toBeNull();
     expect(starter.workers).toHaveLength(0);
   });
 
@@ -280,7 +238,7 @@ describe('App', () => {
       postFromHost({ type: 'exportDone', format: 'svg', outcome: 'saved' });
     });
     expect(host.types()).toEqual(['ready']);
-    expect(screen.getByRole('status')).toBeTruthy();
+    expect(emptyState()).not.toBeNull();
   });
 
   it('shows the call graph, the control flow and the module graph on pages of their own (WP22)', async () => {
@@ -334,7 +292,8 @@ describe('App', () => {
       );
     });
     expect(container.querySelectorAll('.flow-box')).toHaveLength(0);
-    expect(screen.getByRole('list', { name: 'Legend' })).toBeTruthy();
+    // The legend of the details pane explains the cycle marker.
+    expect(screen.getByRole('list', { name: 'Import cycles' })).toBeTruthy();
     expect(host.ofType('error')).toEqual([]);
   });
 

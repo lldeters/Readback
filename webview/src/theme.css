@@ -97,10 +97,29 @@ body {
 
 /* Layout */
 
+/*
+ * The page (WP23): the toolbar, the banners, then the canvas with the details pane beside it, below
+ * it when the panel is narrow.
+ */
 .graph-view {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   height: 100%;
+}
+
+.graph-view__body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.graph-view__canvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
 }
 
 .empty-state {
@@ -132,6 +151,9 @@ body {
 }
 
 .view-error {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -1103,25 +1125,7 @@ span.graph-box__count {
   z-index: 1;
 }
 
-/*
- * The legend of the cycle marker: a sample of the rails and the mark beside the kind's name, the
- * entries in one line where they fit, so that the legend stays in the room the fitted view leaves
- * above the graph.
- */
-.cycle-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
-  margin: 0;
-  padding: 4px 8px;
-  list-style: none;
-  color: var(--xy-node-color);
-  background-color: var(--xy-node-background-color);
-  border-radius: 4px;
-  outline: 1px solid var(--hearback-card-border-color);
-  outline-offset: -1px;
-}
-
+/* The legend's sample of the cycle marker (CycleLegendEntry): the rails and the mark. */
 .cycle-legend__entry {
   display: flex;
   align-items: center;
@@ -1137,20 +1141,6 @@ span.graph-box__count {
 
 .elk-edge__cycle-mark.cycle-legend__mark {
   position: static;
-}
-
-/* The class anatomy page: the canvas and the details pane beside it, below it when narrow. */
-.class-anatomy {
-  display: flex;
-  width: 100%;
-  height: 100%;
-}
-
-.class-anatomy__canvas {
-  position: relative;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
 }
 
 .graph-panel {
@@ -1205,25 +1195,195 @@ span.graph-box__count {
   text-decoration: line-through;
 }
 
-.class-details {
+/*
+ * The details pane (WP23): the selected node, the class details of the class views and the legend.
+ * The sample lines of the legend sit on the pane's background, which the cycle marker's gap and
+ * mark take from React Flow's variables.
+ */
+.details-pane {
+  --xy-background-color: var(--vscode-sideBar-background, var(--vscode-editor-background, Canvas));
+  --xy-edge-label-background-color: var(--xy-background-color);
+
   box-sizing: border-box;
   flex: none;
   width: min(380px, 45%);
-  height: 100%;
   overflow: auto;
   padding: 8px 12px;
-  background-color: var(--vscode-sideBar-background, var(--vscode-editor-background, Canvas));
+  background-color: var(--xy-background-color);
   border-left: 1px solid var(--vscode-panel-border, var(--hearback-card-border-color));
 }
 
-.class-details[hidden] {
+.details-pane[hidden] {
   display: none;
 }
 
-.class-details__title {
-  margin: 0 0 8px;
+.class-details {
+  padding-top: 4px;
+  border-top: 1px solid var(--vscode-panel-border, var(--hearback-card-border-color));
+}
+
+.details__title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 2px;
   font-family: var(--hearback-code-font-family);
   font-size: 1.1em;
+}
+
+.details__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+
+.details__kind {
+  margin: 0 0 6px;
+  color: var(--hearback-muted-color);
+}
+
+.details__code {
+  margin: 4px 0;
+  font-family: var(--hearback-code-font-family);
+  font-size: var(--hearback-code-font-size);
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+
+.details__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0;
+}
+
+.details__subheading {
+  margin: 10px 0 4px;
+  font-size: 0.95em;
+  font-weight: 600;
+}
+
+.details__list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.details__list > li {
+  padding: 1px 0;
+  overflow-wrap: anywhere;
+}
+
+.details__link {
+  padding: 0;
+  color: var(--vscode-textLink-foreground, LinkText);
+  background: none;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+  cursor: pointer;
+}
+
+.details__link:hover {
+  color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground, LinkText));
+}
+
+.details__note {
+  margin: 6px 0;
+  padding: 4px 8px;
+  background-color: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.1));
+  border-left: 2px solid var(--vscode-textBlockQuote-border, var(--hearback-card-border-color));
+}
+
+.details__diagnostics {
+  padding-left: 0;
+  list-style: none;
+}
+
+.details__diagnostics > li {
+  margin: 2px 0;
+  padding-left: 6px;
+  border-left: 2px solid var(--vscode-editorInfo-foreground, #3794ff);
+}
+
+.details__diagnostics > li.details__diagnostic--error {
+  border-left-color: var(--vscode-editorError-foreground, #f14c4c);
+}
+
+.details__diagnostics > li.details__diagnostic--warning {
+  border-left-color: var(--vscode-editorWarning-foreground, #cca700);
+  border-left-style: dashed;
+}
+
+/* The legend (P1-108): samples of the kinds, line styles, change statuses and cycle markers. */
+.legend {
+  padding-top: 4px;
+  border-top: 1px solid var(--vscode-panel-border, var(--hearback-card-border-color));
+}
+
+.legend__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.legend__entry {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.legend__no-icon {
+  flex: none;
+  width: 14px;
+  margin-right: 4px;
+}
+
+.legend__sample {
+  flex: none;
+  width: 32px;
+  height: 12px;
+  overflow: visible;
+}
+
+.legend__line {
+  fill: none;
+  stroke: var(--vscode-descriptionForeground, currentColor);
+  stroke-width: 1.5;
+}
+
+.legend__line--certain,
+.legend__line--plain {
+  stroke-dasharray: var(--hearback-edge-dasharray-certain);
+}
+
+.legend__line--inferred {
+  stroke-dasharray: var(--hearback-edge-dasharray-inferred);
+}
+
+.legend__line--unresolved {
+  stroke-dasharray: var(--hearback-edge-dasharray-unresolved);
+}
+
+.legend__change {
+  flex: none;
+  box-sizing: border-box;
+  width: 16px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--hearback-change-color);
+  outline: 2px var(--hearback-change-border-style) var(--hearback-change-color);
+  outline-offset: -2px;
+}
+
+.legend__cycles .cycle-legend__entry {
+  gap: 6px;
 }
 
 .class-details__picker {
@@ -1365,17 +1525,303 @@ span.graph-box__count {
 }
 
 @media (max-width: 600px) {
-  .class-anatomy {
+  .graph-view__body {
     flex-direction: column;
   }
 
-  .class-details {
+  .details-pane {
     width: 100%;
-    height: auto;
     max-height: 50%;
     border-top: 1px solid var(--vscode-panel-border, var(--hearback-card-border-color));
     border-left: 0;
   }
+}
+
+/* The toolbar (WP23, D14). */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--vscode-panel-border, var(--hearback-card-border-color));
+}
+
+.toolbar__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.toolbar__group--search {
+  flex: 1 1 160px;
+  min-width: 120px;
+  max-width: 360px;
+}
+
+.toolbar__button,
+.banner__button,
+.banner__more {
+  padding: 2px 8px;
+  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground, CanvasText));
+  background-color: var(--vscode-button-secondaryBackground, transparent);
+  border: 1px solid var(--vscode-button-border, var(--hearback-card-border-color));
+  border-radius: 2px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.toolbar__button:hover,
+.banner__button:hover,
+.banner__more:hover {
+  background-color: var(
+    --vscode-button-secondaryHoverBackground,
+    var(--vscode-toolbar-hoverBackground, transparent)
+  );
+}
+
+.toolbar__button--icon {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 4px;
+}
+
+/* A pressed toggle has the primary button's colors and a thicker border, not only another color. */
+.toolbar__button[aria-pressed='true'] {
+  color: var(--vscode-button-foreground, HighlightText);
+  background-color: var(--vscode-button-background, Highlight);
+  border-width: 2px;
+  padding: 1px 7px;
+}
+
+.toolbar__button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.toolbar__select {
+  padding: 2px 4px;
+  color: var(--vscode-dropdown-foreground, var(--vscode-foreground, CanvasText));
+  background-color: var(--vscode-dropdown-background, var(--vscode-editor-background, Canvas));
+  border: 1px solid var(--vscode-dropdown-border, var(--hearback-card-border-color));
+  font: inherit;
+}
+
+.toolbar__hops {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.toolbar__busy {
+  margin-left: auto;
+  color: var(--hearback-muted-color);
+}
+
+/* The search (P1-104): a combobox with a list of matches below it. */
+.search {
+  position: relative;
+  width: 100%;
+}
+
+.search__field {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 2px 6px;
+  color: var(--vscode-input-foreground, var(--vscode-foreground, CanvasText));
+  background-color: var(--vscode-input-background, var(--vscode-editor-background, Canvas));
+  border: 1px solid var(--vscode-input-border, var(--hearback-card-border-color));
+  font: inherit;
+}
+
+.search__list,
+.filter-menu__panel {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  left: 0;
+  box-sizing: border-box;
+  margin: 2px 0 0;
+  color: var(--vscode-quickInput-foreground, var(--vscode-foreground, CanvasText));
+  background-color: var(
+    --vscode-quickInput-background,
+    var(--vscode-editorWidget-background, Canvas)
+  );
+  border: 1px solid var(--vscode-widget-border, var(--hearback-card-border-color));
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, transparent);
+}
+
+.search__list {
+  right: 0;
+  max-height: 50vh;
+  overflow: auto;
+  padding: 2px 0;
+  list-style: none;
+}
+
+.search__list[hidden],
+.filter-menu__panel[hidden] {
+  display: none;
+}
+
+.search__option {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.search__option[aria-selected='true'] {
+  color: var(
+    --vscode-quickInputList-focusForeground,
+    var(--vscode-list-activeSelectionForeground, HighlightText)
+  );
+  background-color: var(
+    --vscode-quickInputList-focusBackground,
+    var(--vscode-list-activeSelectionBackground, Highlight)
+  );
+  outline: 1px solid var(--vscode-list-focusOutline, transparent);
+  outline-offset: -1px;
+}
+
+.search__text {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--hearback-code-font-family);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: isolate;
+}
+
+.search__mark {
+  color: var(--vscode-list-highlightForeground, inherit);
+  background-color: transparent;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.search__kind {
+  flex: none;
+  color: var(--hearback-muted-color);
+}
+
+/* The filters (P1-105, P1-106, P1-109). */
+.filter-menu {
+  position: relative;
+}
+
+.filter-menu__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 240px;
+  padding: 8px;
+}
+
+.filter-menu__set {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0;
+  padding: 4px 8px;
+  border: 1px solid var(--hearback-card-border-color);
+}
+
+.filter-menu__option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.filter-menu__note {
+  max-width: 280px;
+  margin: 0;
+  color: var(--hearback-muted-color);
+  font-size: 0.9em;
+}
+
+/* Banners: the text says what happened; the border's color and style repeat the severity. */
+.banners {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 4px 8px;
+}
+
+.banner {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  width: 100%;
+  padding: 4px 8px;
+  background-color: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.1));
+  border-left: 3px solid var(--hearback-banner-color);
+}
+
+.banner--error {
+  --hearback-banner-color: var(--vscode-editorError-foreground, #f14c4c);
+}
+
+.banner--warning {
+  --hearback-banner-color: var(--vscode-editorWarning-foreground, #cca700);
+  border-left-style: dashed;
+}
+
+.banner--info {
+  --hearback-banner-color: var(--vscode-editorInfo-foreground, #3794ff);
+  border-left-style: dotted;
+}
+
+.banner__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.banner__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/*
+ * The selection, the node at the editor's cursor (cursor sync) and the search matches (WP23):
+ * boxes and card rows. Each has a line style of its own besides the color.
+ */
+.react-flow__node.is-highlighted {
+  outline: 2px solid var(--vscode-editor-selectionHighlightBorder, var(--hearback-focus-color));
+  outline-offset: 3px;
+}
+
+.react-flow__node.is-search-match {
+  outline: 2px dashed
+    var(--vscode-editor-findMatchHighlightBorder, var(--vscode-editor-findMatchBorder, #f38518));
+  outline-offset: 3px;
+}
+
+.class-card__row.is-selected {
+  background-color: var(
+    --vscode-list-inactiveSelectionBackground,
+    color-mix(in srgb, var(--hearback-focus-color) 20%, transparent)
+  );
+  outline: 1px solid var(--hearback-focus-color);
+  outline-offset: -1px;
+}
+
+.class-card__row.is-highlighted {
+  background-color: var(--vscode-editor-selectionHighlightBackground, rgba(128, 128, 128, 0.2));
+}
+
+.class-card__row.is-search-match {
+  background-color: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33));
+  outline: 1px dashed
+    var(--vscode-editor-findMatchHighlightBorder, var(--vscode-editor-findMatchBorder, #f38518));
+  outline-offset: -1px;
 }
 
 /*
@@ -1506,6 +1952,105 @@ body.vscode-high-contrast-light .graph-panel__button:hover {
 body.vscode-high-contrast .edge-toggle[aria-pressed='true'],
 body.vscode-high-contrast-light .edge-toggle[aria-pressed='true'] {
   border-width: 2px;
+}
+
+body.vscode-high-contrast .toolbar__button:hover,
+body.vscode-high-contrast .banner__button:hover,
+body.vscode-high-contrast .banner__more:hover,
+body.vscode-high-contrast-light .toolbar__button:hover,
+body.vscode-high-contrast-light .banner__button:hover,
+body.vscode-high-contrast-light .banner__more:hover,
+body.vscode-high-contrast .search__option:hover,
+body.vscode-high-contrast-light .search__option:hover {
+  outline: 1px dashed var(--vscode-contrastActiveBorder, var(--vscode-focusBorder, Highlight));
+  outline-offset: -1px;
+}
+
+body.vscode-high-contrast .search__option[aria-selected='true'],
+body.vscode-high-contrast-light .search__option[aria-selected='true'] {
+  outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder, Highlight));
+}
+
+body.vscode-high-contrast .search__list,
+body.vscode-high-contrast .filter-menu__panel,
+body.vscode-high-contrast .banner,
+body.vscode-high-contrast-light .search__list,
+body.vscode-high-contrast-light .filter-menu__panel,
+body.vscode-high-contrast-light .banner {
+  border-color: var(--vscode-contrastBorder, CanvasText);
+}
+
+body.vscode-high-contrast .banner,
+body.vscode-high-contrast-light .banner {
+  border-left-width: 4px;
+  outline: 1px solid var(--vscode-contrastBorder, CanvasText);
+  outline-offset: -1px;
+}
+
+body.vscode-high-contrast .react-flow__node.is-highlighted,
+body.vscode-high-contrast-light .react-flow__node.is-highlighted,
+body.vscode-high-contrast .class-card__row.is-highlighted,
+body.vscode-high-contrast-light .class-card__row.is-highlighted {
+  outline: 2px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder, Highlight));
+}
+
+body.vscode-high-contrast .react-flow__node.is-search-match,
+body.vscode-high-contrast-light .react-flow__node.is-search-match,
+body.vscode-high-contrast .class-card__row.is-search-match,
+body.vscode-high-contrast-light .class-card__row.is-search-match {
+  outline: 2px dashed var(--vscode-contrastActiveBorder, var(--vscode-focusBorder, Highlight));
+}
+
+/*
+ * Forced colors (Windows High Contrast in a browser that forces them): Chromium forces the colors
+ * of HTML, but not the strokes and fills of SVG, so the edges, arrowheads, rails, shapes and the
+ * legend's samples take the system colors here. The line styles keep telling the confidences,
+ * changes and cycles apart. Pressed toggles and the active match keep the system's highlight.
+ */
+@media (forced-colors: active) {
+  .react-flow {
+    --xy-background-color: Canvas;
+    --xy-background-pattern-color: GrayText;
+    --xy-node-background-color: Canvas;
+    --xy-edge-stroke: CanvasText;
+    --xy-edge-label-color: CanvasText;
+    --xy-edge-label-background-color: Canvas;
+  }
+
+  .elk-edge,
+  .elk-edge__change,
+  .elk-edge__cycle,
+  .legend__line {
+    stroke: CanvasText;
+  }
+
+  .react-flow__edge.selected .react-flow__edge-path.elk-edge {
+    stroke: Highlight;
+  }
+
+  .elk-edge__cycle-gap {
+    stroke: Canvas;
+  }
+
+  .edge-marker__head,
+  .edge-marker__head.change--added,
+  .edge-marker__head.change--modified,
+  .edge-marker__head.change--deleted {
+    fill: CanvasText;
+  }
+
+  .flow-box__frame polygon {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+
+  .toolbar__button[aria-pressed='true'],
+  .search__option[aria-selected='true'] {
+    forced-color-adjust: none;
+    color: HighlightText;
+    background-color: Highlight;
+    border-color: HighlightText;
+  }
 }
 
 /* VS Code's "reduce motion" setting (workbench.reduceMotion, which follows the OS by default). */

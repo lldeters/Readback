@@ -162,6 +162,12 @@ function lookup<Key extends string>(
   return Object.hasOwn(table, key) ? table[key as Key]() : undefined;
 }
 
+/** Every node kind, in the schema's order (the legend lists them so). */
+export const NODE_KIND_ORDER = Object.keys(NODE_KINDS) as readonly NodeKind[];
+
+/** Every edge kind, in the schema's order. */
+export const EDGE_KIND_ORDER = Object.keys(EDGE_KINDS) as readonly EdgeKind[];
+
 /** The name of a node kind; the kind itself for one this page does not know. */
 export function nodeKindText(kind: string): string {
   return lookup(NODE_KINDS, kind) ?? kind;

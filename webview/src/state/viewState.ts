@@ -1,5 +1,6 @@
 // View state of the graph panel (spec 5.5, P1-117): what the user chose (view, target, filters,
-// hops, focus, collapsed groups, viewport) plus a cache of finished layouts. VS Code destroys the
+// hops, focus, collapsed groups, viewport, nested package boxes, the details pane) plus a cache of
+// finished layouts. VS Code destroys the
 // page of a hidden panel (no retainContextWhenHidden), so the page saves both with setState and
 // reads them back with getState when the panel is shown again (ADR 018).
 import type { ElkNode } from 'elkjs/lib/elk-api';
@@ -62,6 +63,10 @@ export interface ViewState {
   readonly collapsed: Readonly<Record<string, boolean>>;
   /** undefined: fit the graph into the view. */
   readonly viewport: Viewport | undefined;
+  /** The module graph draws packages as boxes around their modules (up to MAX_NESTED_BOXES). */
+  readonly nested: boolean;
+  /** The details pane beside the canvas is open. */
+  readonly showDetails: boolean;
 }
 
 export const DEFAULT_FILTERS: ViewFilters = Object.freeze({
@@ -80,6 +85,8 @@ export const DEFAULT_VIEW_STATE: ViewState = Object.freeze({
   focus: undefined,
   collapsed: Object.freeze({}),
   viewport: undefined,
+  nested: false,
+  showDetails: true,
 });
 
 /** The k a view uses: the user's choice, else hearback.graph.defaultHops (P1-123). */
@@ -428,6 +435,9 @@ export function sanitizeViewState(value: unknown): ViewState {
     focus: optionalString(value.focus),
     collapsed: sanitizeCollapsed(value.collapsed),
     viewport: sanitizeViewport(value.viewport),
+    nested: typeof value.nested === 'boolean' ? value.nested : DEFAULT_VIEW_STATE.nested,
+    showDetails:
+      typeof value.showDetails === 'boolean' ? value.showDetails : DEFAULT_VIEW_STATE.showDetails,
   };
 }
 

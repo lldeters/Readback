@@ -1,7 +1,7 @@
-// The legend of the module graph's cycle marker (WP22, P1-082): for each kind of import cycle among
-// the drawn edges, a sample of the marker, the double line between two rails and the cycle's mark,
-// beside the name of the kind. The sample uses the classes of the edges themselves (ElkEdge), so
-// it looks exactly like them in every theme. WP23's legend can take the entries over.
+// The legend entry of the module graph's cycle marker (WP22, P1-082): a sample of the marker, the
+// double line between two rails and the cycle's mark, beside the name of the kind. The sample uses
+// the classes of the edges themselves (ElkEdge), so it looks exactly like them in every theme. The
+// legend of the details pane (Legend.tsx, WP23) lists one per kind of cycle the graph shows.
 import type { CycleKind } from '../../../src/shared/generated/graph';
 import { cycleKindText } from '../graph/aria';
 import { classNames } from './ChangeMark';
@@ -39,26 +39,5 @@ export function CycleLegendEntry({ kind }: { readonly kind: CycleKind }) {
       </span>
       <span className="cycle-legend__text">{cycleKindText(kind)}</span>
     </li>
-  );
-}
-
-export interface CycleLegendProps {
-  /** The kinds of cycle among the drawn edges, hard before soft; nothing is shown without any. */
-  readonly kinds: readonly CycleKind[];
-  /** The legend's accessible name. */
-  readonly label: string;
-}
-
-/** The entries for the kinds of cycle the graph shows. */
-export function CycleLegend({ kinds, label }: CycleLegendProps) {
-  if (kinds.length === 0) {
-    return null;
-  }
-  return (
-    <ul className="cycle-legend" aria-label={label}>
-      {kinds.map((kind) => (
-        <CycleLegendEntry key={kind} kind={kind} />
-      ))}
-    </ul>
   );
 }

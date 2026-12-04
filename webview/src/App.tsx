@@ -1,21 +1,59 @@
 import '@xyflow/react/dist/style.css';
 import './theme.css';
-import { useCallback, useSyncExternalStore, type ReactNode } from 'react';
-import type { HostToWebviewMessage, WebviewBootData } from '../../src/shared/webviewProtocol';
+import * as l10n from '@vscode/l10n';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
+import type {
+  FailureBanner,
+  HostToWebviewMessage,
+  PanelView,
+  WebviewBootData,
+} from '../../src/shared/webviewProtocol';
+import {
+  BannerList,
+  diagnosticBanners,
+  failureBanner,
+  progressBanner,
+  sizeBanner,
+  type BannerHandlers,
+  type BannerModel,
+} from './components/Banner';
+import { DetailsPanel } from './components/DetailsPanel';
 import { EmptyState } from './components/EmptyState';
 import { GraphCanvas } from './components/GraphCanvas';
+import { LiveRegion, type Announcement } from './components/LiveRegion';
+import { SearchBox } from './components/SearchBox';
+import { Toolbar } from './components/Toolbar';
 import { ViewError } from './components/ViewError';
+import { EDGE_KIND_ORDER, nodeText } from './graph/aria';
+import { hasClassCards } from './graph/inherited';
+import { searchNodes } from './graph/search';
 import type { HostApi } from './hostApi';
 import { useHostConnection } from './hooks/useHostConnection';
 import { useThemeKind } from './hooks/useThemeKind';
+import { useViewState } from './hooks/useViewState';
 import type { GraphLayoutController } from './layout/graphLayoutController';
-import { runTestAction } from './testHooks';
+import { reportViewState, runTestAction } from './testHooks';
 import { truncate } from './text';
-import type { ViewState } from './state/viewState';
+import type { ViewFilters, ViewState, Viewport } from './state/viewState';
 import { CallGraphView, type ViewRequest } from './views/CallGraphView';
 import { ClassAnatomyView } from './views/ClassAnatomyView';
 import { ControlFlowView } from './views/ControlFlowView';
 import { ModuleGraphView } from './views/ModuleGraphView';
+import {
+  GraphInteractionContext,
+  prefersReducedMotion,
+  type FocusRequest,
+  type GraphInteraction,
+  type ViewportRequest,
+} from './views/interaction';
 
 export interface AppProps {
   readonly host: HostApi;
@@ -24,14 +62,81 @@ export interface AppProps {
   readonly layout: GraphLayoutController;
 }
 
+const NO_MATCHES: ReadonlySet<string> = new Set();
+
+/** Whether the keyboard focus is in a field, where '/' is text. */
+function inField(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
 /**
- * The graph view: the page of the shown document's view (class anatomy and state matrix, call
- * graph, control flow, module graph), else an empty canvas, plus the empty state while there is
- * nothing to draw.
+ * The graph view: the toolbar, the banners, the page of the shown document's view (class anatomy
+ * and state matrix, call graph, control flow, module graph) with the details pane beside it, and
+ * the live regions for screen readers (WP23).
  */
 export function App({ host, boot, layout }: AppProps) {
   const { colorMode } = useThemeKind();
   const shown = useSyncExternalStore(layout.subscribe, layout.getSnapshot);
+  const viewState = useViewState(layout);
+  const [selected, setSelected] = useState<string | undefined>();
+  const [highlighted, setHighlighted] = useState<string | undefined>();
+  const [focusRequest, setFocusRequest] = useState<FocusRequest | undefined>();
+  const [query, setQuery] = useState('');
+  const [searchSignal, setSearchSignal] = useState(0);
+  const [failure, setFailure] = useState<FailureBanner | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | undefined>();
+  const [announcement, setAnnouncement] = useState<Announcement | undefined>();
+  const [viewportRequest, setViewportRequest] = useState<ViewportRequest | undefined>();
+  const detailsId = useId();
+
+  const graph = shown.status === 'pending' || shown.status === 'done' ? shown : undefined;
+  const derived = graph?.derived;
+
+  const announce = useCallback((text: string) => {
+    setAnnouncement((last) => ({ text, sequence: (last?.sequence ?? 0) + 1 }));
+  }, []);
+
+  /**
+   * Selects a node and moves to it: the groups that hide it expand first, so that the next layout
+   * draws it, and the canvas moves the viewport (and with `moveFocus` the keyboard focus) there.
+   */
+  const reveal = useCallback(
+    (nodeId: string, moveFocus: boolean) => {
+      const current = layout.getSnapshot();
+      if (current.status !== 'pending' && current.status !== 'done') {
+        return;
+      }
+      const { index, shownAs, choices } = current.derived;
+      const node = index.node(nodeId);
+      if (node === undefined) {
+        return;
+      }
+      const shownBy = shownAs.get(nodeId);
+      if (shownBy === undefined) {
+        announce(
+          l10n.t('{name} is hidden by the filters or the focus mode.', { name: nodeText(node) }),
+        );
+        return;
+      }
+      if (shownBy !== nodeId) {
+        const open: Record<string, boolean> = { ...choices };
+        for (const group of [shownBy, ...index.ancestors(shownBy), ...index.ancestors(nodeId)]) {
+          open[group] = false;
+        }
+        layout.updateViewState({ collapsed: open });
+      }
+      setSelected(nodeId);
+      setFocusRequest((last) => ({ nodeId, sequence: (last?.sequence ?? 0) + 1, moveFocus }));
+    },
+    [layout, announce],
+  );
+
   useHostConnection(host, (message: HostToWebviewMessage, receivedAt: number) => {
     switch (message.type) {
       case 'setGraph':
@@ -42,22 +147,66 @@ export function App({ host, boot, layout }: AppProps) {
         layout.updateSettings(message.settings, receivedAt);
         return;
       case 'setBusy':
+        setBusy(message.busy);
+        setProgress(message.busy ? message.progress : undefined);
         // Start the layout worker while the engine analyses.
         if (message.busy) {
           layout.prewarm();
         }
         return;
+      case 'setBanner':
+        setFailure(message.banner);
+        return;
+      case 'highlight':
+        setHighlighted(message.nodeId ?? undefined);
+        return;
+      case 'focusNode':
+        reveal(message.nodeId, false);
+        return;
+      case 'focusSearch':
+        setSearchSignal((signal) => signal + 1);
+        return;
       case 'test':
         if (boot.testMode) {
-          runTestAction(message.action, layout, host);
+          runTestAction(message.action, layout, host, (viewport) => {
+            setViewportRequest((last) => ({ viewport, sequence: (last?.sequence ?? 0) + 1 }));
+          });
         }
         return;
-      default:
-        // highlight, focusNode, focusSearch, setBanner and exportDone belong to the
-        // views, the toolbar and the export of the next work packages.
+      case 'exportDone':
+        // The export of WP25.
         return;
     }
   });
+
+  // Test mode: the page reports its filters and viewport after it loaded and after each change.
+  useEffect(() => {
+    if (!boot.testMode) {
+      return undefined;
+    }
+    const report = (): void => {
+      reportViewState(layout.getViewState(), host);
+    };
+    report();
+    return layout.subscribeViewState(report);
+  }, [boot.testMode, layout, host]);
+
+  // '/' and Ctrl+F (Cmd+F) focus the search; VS Code also sends Ctrl+F to the workbench, whose
+  // keybinding answers with focusSearch, so focusing is idempotent.
+  useEffect(() => {
+    const listener = (event: KeyboardEvent): void => {
+      const find = (event.ctrlKey || event.metaKey) && !event.altKey && event.key === 'f';
+      if (find || (event.key === '/' && !inField(event.target))) {
+        event.preventDefault();
+        setSearchSignal((signal) => signal + 1);
+      }
+    };
+    window.addEventListener('keydown', listener);
+    return () => {
+      window.removeEventListener('keydown', listener);
+    };
+  }, []);
+
   const reportFlowError = useCallback(
     (message: string) => {
       host.postMessage({ type: 'error', message: truncate(message) });
@@ -79,15 +228,137 @@ export function App({ host, boot, layout }: AppProps) {
   const compareWithLanguageServer = useCallback(() => {
     host.postMessage({ type: 'compareWithLanguageServer' });
   }, [host]);
+  const open = useCallback(
+    (nodeId: string, focusEditor: boolean) => {
+      host.postMessage({ type: 'openNode', nodeId, focusEditor });
+    },
+    [host],
+  );
+  const leaveFocusMode = useCallback(() => {
+    if (layout.getViewState().focus !== undefined) {
+      layout.updateViewState({ focus: undefined });
+      announce(l10n.t('The focus mode is off.'));
+    }
+  }, [layout, announce]);
+  const viewportChanged = useCallback(
+    (viewport: Viewport) => {
+      layout.updateViewState({ viewport });
+    },
+    [layout],
+  );
+
+  const matches = useMemo(
+    () => (derived === undefined ? [] : searchNodes(derived.index, query)),
+    [derived, query],
+  );
+  const matchedBoxes = useMemo(() => {
+    if (derived === undefined || matches.length === 0) {
+      return NO_MATCHES;
+    }
+    const ids = new Set<string>();
+    for (const match of matches) {
+      const shownBy = derived.shownAs.get(match.nodeId);
+      if (shownBy !== undefined) {
+        ids.add(shownBy);
+      }
+    }
+    return ids;
+  }, [derived, matches]);
+  const changeQuery = useCallback(
+    (next: string) => {
+      setQuery(next);
+      if (derived === undefined || next.trim() === '') {
+        return;
+      }
+      const count = searchNodes(derived.index, next).length;
+      announce(
+        count === 0
+          ? l10n.t('No matches')
+          : count === 1
+            ? l10n.t('1 match')
+            : l10n.t('{count} matches', { count: String(count) }),
+      );
+    },
+    [derived, announce],
+  );
+
+  const validSelected =
+    selected !== undefined && derived?.index.has(selected) === true ? selected : undefined;
+  const reduceMotion = prefersReducedMotion();
+  const interaction = useMemo<GraphInteraction>(
+    () => ({
+      selected: validSelected,
+      highlighted: highlighted === undefined ? undefined : derived?.shownAs.get(highlighted),
+      matches: matchedBoxes,
+      focusRequest,
+      viewportRequest,
+      savedViewport: viewState.viewport,
+      reduceMotion,
+      defaultNode: derived?.anchor,
+      select: setSelected,
+      moveTo: (nodeId) => {
+        reveal(nodeId, true);
+      },
+      open,
+      escape: leaveFocusMode,
+      viewportChanged,
+    }),
+    [
+      validSelected,
+      highlighted,
+      derived,
+      matchedBoxes,
+      focusRequest,
+      viewportRequest,
+      viewState.viewport,
+      reduceMotion,
+      reveal,
+      open,
+      leaveFocusMode,
+      viewportChanged,
+    ],
+  );
+
+  const bannerHandlers = useMemo<BannerHandlers>(
+    () => ({
+      retry: () => {
+        host.postMessage({ type: 'retry' });
+      },
+      selectInterpreter: () => {
+        host.postMessage({ type: 'selectInterpreter' });
+      },
+      openDiagnostic: (index) => {
+        host.postMessage({ type: 'openDiagnostic', index });
+      },
+    }),
+    [host],
+  );
+  const banners: BannerModel[] = [];
+  if (failure !== null) {
+    banners.push(failureBanner(failure, bannerHandlers));
+  }
+  if (busy && progress !== undefined && progress.total > 0) {
+    banners.push(progressBanner(progress));
+  }
+  const size =
+    derived === undefined ? undefined : sizeBanner(derived.size, hasClassCards(derived.view));
+  if (size !== undefined) {
+    banners.push(size);
+  }
+  // A document the engine could not parse shows its error over the last graph (P1-025).
+  const diagnosticsOf = graph?.broken ?? (shown.status === 'empty' ? undefined : shown.document);
+  const diagnostics =
+    diagnosticsOf === undefined ? [] : diagnosticBanners(diagnosticsOf.diagnostics, bannerHandlers);
+
   let content: ReactNode;
-  if (shown.status === 'pending' || shown.status === 'done') {
+  if (graph !== undefined) {
     const common = {
-      snapshot: shown,
+      snapshot: graph,
       colorMode,
       onFlowError: reportFlowError,
       onViewStateChange: changeViewState,
     };
-    switch (shown.document.view) {
+    switch (graph.document.view) {
       case 'classAnatomy':
       case 'stateMatrix':
         content = <ClassAnatomyView {...common} />;
@@ -114,11 +385,126 @@ export function App({ host, boot, layout }: AppProps) {
   } else {
     content = <GraphCanvas colorMode={colorMode} onFlowError={reportFlowError} />;
   }
+
+  const view = shown.status === 'empty' ? undefined : shown.document.view;
+  const filters = derived?.filters ?? viewState.filters;
+  const edgeKinds =
+    derived === undefined
+      ? []
+      : EDGE_KIND_ORDER.filter((kind) => derived.index.edges.some((edge) => edge.kind === kind));
+  const focusActive = viewState.focus !== undefined;
+  const toolbar = (
+    <Toolbar
+      view={view}
+      search={
+        <SearchBox
+          query={query}
+          matches={matches}
+          index={derived?.index}
+          focusSignal={searchSignal}
+          onQueryChange={changeQuery}
+          onAccept={(nodeId) => {
+            reveal(nodeId, true);
+          }}
+          onLeave={() => {
+            const target = validSelected ?? derived?.anchor ?? derived?.nodes[0]?.id;
+            if (target !== undefined) {
+              reveal(target, true);
+            }
+          }}
+        />
+      }
+      filters={filters}
+      edgeKinds={edgeKinds}
+      compared={derived?.index.compared ?? false}
+      hops={derived?.hops ?? 1}
+      showHops={view !== 'callGraph' && (focusActive || (derived?.changedOnly ?? false))}
+      focusActive={focusActive}
+      canFocus={validSelected !== undefined}
+      nested={view === 'moduleGraph' ? viewState.nested : undefined}
+      detailsOpen={viewState.showDetails}
+      detailsId={detailsId}
+      busy={busy}
+      onNavigate={(direction) => {
+        host.postMessage({ type: 'navigate', direction });
+      }}
+      onRequestView={(next: PanelView) => {
+        const anchor = derived?.anchor;
+        requestView({
+          view: next,
+          ...(anchor === undefined ? {} : { nodeId: anchor }),
+          ...(next === 'callGraph' && derived !== undefined ? { hops: derived.hops } : {}),
+        });
+      }}
+      onFilters={(next: ViewFilters) => {
+        layout.updateViewState({ filters: next });
+      }}
+      onHops={(hops) => {
+        layout.updateViewState({ hops });
+      }}
+      onToggleFocus={() => {
+        if (focusActive) {
+          leaveFocusMode();
+        } else if (validSelected !== undefined && derived !== undefined) {
+          const node = derived.index.node(validSelected);
+          layout.updateViewState({ focus: validSelected });
+          announce(
+            l10n.t('Focus mode: {name} and its neighbors within {hops} hops.', {
+              name: node === undefined ? validSelected : nodeText(node),
+              hops: String(derived.hops),
+            }),
+          );
+        }
+      }}
+      onToggleNested={() => {
+        layout.updateViewState({ nested: !viewState.nested });
+      }}
+      onToggleDetails={() => {
+        layout.updateViewState({ showDetails: !viewState.showDetails });
+      }}
+    />
+  );
+
   return (
-    <main className="graph-view">
-      {content}
-      {shown.status === 'empty' ? <EmptyState /> : null}
-      {shown.status === 'failed' ? <ViewError reason={shown.reason} /> : null}
-    </main>
+    <GraphInteractionContext.Provider value={interaction}>
+      <main className="graph-view">
+        {toolbar}
+        <BannerList banners={banners} diagnostics={diagnostics} />
+        <div className="graph-view__body">
+          <div className="graph-view__canvas">
+            {content}
+            {shown.status === 'empty' ? <EmptyState /> : null}
+            {shown.status === 'failed' ? <ViewError reason={shown.reason} /> : null}
+          </div>
+          {graph === undefined ? null : (
+            <DetailsPanel
+              id={detailsId}
+              snapshot={graph}
+              selected={validSelected}
+              hidden={!viewState.showDetails}
+              onSelect={setSelected}
+              onMoveTo={(nodeId) => {
+                reveal(nodeId, true);
+              }}
+              onOpen={open}
+              onExpand={(nodeId) => {
+                layout.updateViewState({
+                  collapsed: { ...graph.derived.choices, [nodeId]: false },
+                });
+              }}
+            />
+          )}
+        </div>
+        <LiveRegion message={announcement} />
+        <div className="visually-hidden" role="status" aria-live="polite">
+          {shown.status === 'done'
+            ? l10n.t('{nodes} nodes and {edges} edges shown.', {
+                nodes: String(shown.derived.nodes.length),
+                edges: String(shown.input.edges.length),
+              })
+            : null}
+        </div>
+      </main>
+    </GraphInteractionContext.Provider>
   );
 }

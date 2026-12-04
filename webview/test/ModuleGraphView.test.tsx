@@ -1,13 +1,13 @@
 // The module graph page (WP22) on the engine's own snapshots (test_module_graph): every module,
 // package and external package a box, external packages collapsed until the user lists their
-// names (P1-083), the cycle marker on every edge of an import cycle and the legend that explains it
-// (P1-082), unresolved imports with their localized reason, change markers from a compared
+// names (P1-083), the cycle marker on every edge of an import cycle (P1-082; Legend.test.tsx checks
+// the legend that explains it), unresolved imports with their localized reason, change markers from a compared
 // document (P1-046), expanding a collapsed package, and nested package boxes as a builder option.
 import { fireEvent, screen, within } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
 import german from '../../l10n/bundle.l10n.de.json';
-import type { ChangeStatus, GraphDocument } from '../../src/shared/generated/graph';
+import type { ChangeStatus } from '../../src/shared/generated/graph';
 import { ARROW_LENGTH, routeLength } from '../src/graph/edgeLabels';
 import { MAX_EXTERNAL_NAMES } from '../src/graph/elk/buildModuleGraph';
 import { flowNode, laidOut, withProps } from './anatomy';
@@ -69,8 +69,6 @@ describe('ModuleGraphView', () => {
     const box = flowNode(page.container, 'py:retrying_client');
     expect(box.querySelector('.module-box .graph-box__label')?.textContent).toBe('retrying_client');
     expect(box.getAttribute('aria-label')).toBe('Module retrying_client');
-    // No cycle, no legend.
-    expect(screen.queryByRole('list', { name: 'Legend' })).toBeNull();
     expect(page.flowErrors).toEqual([]);
   });
 
@@ -232,52 +230,6 @@ describe('ModuleGraphView', () => {
       plain.querySelector('.react-flow__edge-path')?.classList.contains('elk-edge--cycle'),
     ).toBe(false);
     expect(plain.getAttribute('aria-label')).toBe('app imports json');
-  });
-
-  it('explains the cycle marker in a legend, for the kinds of cycle the graph shows', async () => {
-    const document = moduleGraphSnapshot('workspace');
-    renderModuleGraph(await laidOut(document)).unmount();
-    const page = renderModuleGraph(await laidOut(document));
-    const legend = screen.getByRole('list', { name: 'Legend' });
-    const entries = within(legend).getAllByRole('listitem');
-    expect(entries.map((entry) => entry.textContent)).toEqual([
-      'Import cycle',
-      'Import cycle through deferred or type-only imports',
-    ]);
-    // Each entry shows the marker as the edges draw it: the rails, the line and the mark.
-    for (const [entry, kind] of [
-      [entries[0], 'hard'],
-      [entries[1], 'soft'],
-    ] as const) {
-      expect(entry?.querySelector(`.elk-edge__cycle--${kind}`)).not.toBeNull();
-      expect(entry?.querySelector('.elk-edge__cycle-gap')).not.toBeNull();
-      expect(entry?.querySelector(`.elk-edge__cycle-mark--${kind} svg.icon--cycle`)).not.toBeNull();
-    }
-    page.unmount();
-
-    // Without the soft cycle's edges the legend has the hard cycle only; without cycles, none.
-    const hardOnly: GraphDocument = {
-      ...document,
-      edges: document.edges.filter((edge) => !SOFT.includes(edge.id)),
-    };
-    const hard = renderModuleGraph(await laidOut(hardOnly));
-    expect(
-      within(screen.getByRole('list', { name: 'Legend' }))
-        .getAllByRole('listitem')
-        .map((entry) => entry.textContent),
-    ).toEqual(['Import cycle']);
-    hard.unmount();
-
-    l10n.config({ contents: german });
-    renderModuleGraph(await laidOut(document));
-    expect(
-      within(screen.getByRole('list', { name: german.Legend }))
-        .getAllByRole('listitem')
-        .map((entry) => entry.textContent),
-    ).toEqual([
-      german['Import cycle'],
-      german['Import cycle through deferred or type-only imports'],
-    ]);
   });
 
   it('shows why an import is unresolved below its label, in the display language', async () => {

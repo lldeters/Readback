@@ -1,9 +1,19 @@
+// The pannable, zoomable canvas of every view (WP21, WP22, WP23). Hearback graphs are read-only:
+// nothing can be moved, connected or deleted. The canvas draws the selection, the node at the
+// editor's cursor and the search matches that the page shares (views/interaction.ts), and it owns
+// the keyboard model (hooks/useKeyboardModel.ts): one box is in the tab order, the arrow keys move
+// between boxes, Enter opens a node, Escape leaves the focus mode. Edges are not focusable; the
+// details pane lists them as buttons. A new graph is fitted into the view, the first one of a page
+// takes the viewport the page saved instead, and a graph laid out again with the same view state
+// (a new analysis of the same target) keeps the viewport. Above 300 boxes only the visible part is
+// rendered.
 import * as l10n from '@vscode/l10n';
 import {
   Background,
   Controls,
   ReactFlow,
   useReactFlow,
+  useStoreApi,
   type AriaLabelConfig,
   type Edge,
   type EdgeTypes,
@@ -11,24 +21,59 @@ import {
   type Node,
   type NodeMouseHandler,
   type NodeTypes,
+  type OnMoveEnd,
 } from '@xyflow/react';
-import { useCallback, useEffect, useMemo, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import type { FlowColorMode } from '../hooks/useThemeKind';
+import { placedBoxes, useKeyboardModel } from '../hooks/useKeyboardModel';
+import type { Viewport } from '../state/viewState';
+import {
+  useGraphInteraction,
+  type FocusRequest,
+  type GraphInteraction,
+  type ViewportRequest,
+} from '../views/interaction';
 
 // Stable empty arrays: new ones on every render would make React Flow resynchronize its store.
 const NO_NODES: Node[] = [];
 const NO_EDGES: Edge[] = [];
+const NO_MATCHES: ReadonlySet<string> = new Set();
+
+/** Above this many boxes, only the boxes and edges in the viewport are rendered. */
+export const RENDER_VISIBLE_ONLY_ABOVE = 300;
+
+/** How long a move to a node takes, unless motion is reduced. */
+const MOVE_DURATION_MS = 200;
+
+/** How many frames the canvas waits for a box to be rendered before it gives up focusing it. */
+const MAX_FOCUS_FRAMES = 30;
 
 export interface GraphCanvasProps<N extends Node = Node, E extends Edge = Edge> {
   readonly colorMode: FlowColorMode;
   /** Receives React Flow's own error reports (for example a container without size). */
   readonly onFlowError: (message: string) => void;
-  /** The laid-out graph; the canvas fits it into the view whenever it changes. */
+  /** The laid-out graph. */
   readonly nodes?: N[];
   readonly edges?: E[];
+  /**
+   * What the graph was laid out for (FlowGraph.fitKey): the canvas fits a graph into the view when
+   * this changes, and keeps the viewport for a new layout with the same key. Without one, every
+   * new array of nodes is fitted.
+   */
+  readonly fitKey?: string;
   /** Module constants: React Flow reports new objects on every render as an error. */
   readonly nodeTypes?: NodeTypes;
   readonly edgeTypes?: EdgeTypes;
+  /** Called after the canvas handled a click on a node (selection and openNode). */
   readonly onNodeClick?: NodeMouseHandler<N>;
   /** Rendered inside the canvas, e.g. panels and SVG definitions. */
   readonly children?: ReactNode;
@@ -36,62 +81,370 @@ export interface GraphCanvasProps<N extends Node = Node, E extends Edge = Edge> 
 
 /**
  * Room around the graph when it is fitted into the view: above it for the panels in the top
- * corners (the edge toggles, the details button), on the left for the zoom controls.
+ * corners (the edge toggles, the hop control), on the left for the zoom controls.
  */
 const FIT_VIEW_OPTIONS: FitViewOptions = {
   padding: { top: '56px', right: '24px', bottom: '24px', left: '56px' },
 };
 
-/** Fits the graph into the view when it changes (React Flow waits until the nodes are measured). */
-function FitOnChange({ graph }: { readonly graph: unknown }) {
-  const { fitView } = useReactFlow();
-  useEffect(() => {
-    if (graph !== NO_NODES) {
-      void fitView(FIT_VIEW_OPTIONS);
+/** The member rows of class cards, by member id: the card that shows the row. */
+function rowOwners(nodes: readonly Node[]): Map<string, string> {
+  const owners = new Map<string, string>();
+  for (const node of nodes) {
+    const model = (node.data as { readonly model?: unknown } | undefined)?.model;
+    if (typeof model !== 'object' || model === null || !('sections' in model)) {
+      continue;
     }
-  }, [graph, fitView]);
+    const sections = (model as { readonly sections: readonly unknown[] }).sections;
+    for (const section of sections) {
+      for (const row of (section as { readonly rows: readonly unknown[] }).rows) {
+        const { node: member, inheritedFrom } = row as {
+          readonly node: { readonly id: string };
+          readonly inheritedFrom?: string;
+        };
+        // An inherited row stands for the base's member, whose own row is in the base's card.
+        if (inheritedFrom === undefined || !owners.has(member.id)) {
+          owners.set(member.id, node.id);
+        }
+      }
+    }
+  }
+  return owners;
+}
+
+interface Decoration {
+  readonly selected: boolean;
+  readonly tabbable: boolean;
+  readonly className: string;
+  readonly roleText: string;
+  readonly hintId: string;
+}
+
+// The decorated copy of each node for its last decoration: a selection change replaces only the
+// nodes whose decoration changed, so React Flow re-renders only those.
+const decoratedNodes = new WeakMap<Node, { readonly key: string; readonly node: Node }>();
+
+function decorateNode<N extends Node>(node: N, decoration: Decoration): N {
+  const key = JSON.stringify(decoration);
+  const cached = decoratedNodes.get(node);
+  if (cached?.key === key) {
+    return cached.node as N;
+  }
+  const decorated: N = {
+    ...node,
+    selected: decoration.selected,
+    ...(decoration.className === '' ? {} : { className: decoration.className }),
+    // React Flow puts every focusable node in the tab order and names its role in English.
+    domAttributes: {
+      tabIndex: decoration.tabbable ? 0 : -1,
+      'aria-roledescription': decoration.roleText,
+      'aria-describedby': decoration.hintId,
+    },
+  };
+  decoratedNodes.set(node, { key, node: decorated });
+  return decorated;
+}
+
+const decoratedEdges = new WeakMap<Edge, { readonly key: string; readonly edge: Edge }>();
+
+function decorateEdge<E extends Edge>(edge: E, roleText: string): E {
+  const cached = decoratedEdges.get(edge);
+  if (cached?.key === roleText) {
+    return cached.edge as E;
+  }
+  const decorated: E = { ...edge, domAttributes: { 'aria-roledescription': roleText } };
+  decoratedEdges.set(edge, { key: roleText, edge: decorated });
+  return decorated;
+}
+
+/** Whether a click landed on a control inside a node (a button that expands, say). */
+function onControl(event: { readonly target: EventTarget | null }): boolean {
+  return event.target instanceof Element && event.target.closest('button, input, select') !== null;
+}
+
+interface ViewportKeeperProps {
+  readonly nodes: readonly Node[];
+  readonly fitKey: unknown;
+  readonly savedViewport: Viewport | undefined;
+  readonly request: FocusRequest | undefined;
+  readonly viewportRequest: ViewportRequest | undefined;
+  readonly boxOf: (nodeId: string) => string | undefined;
+  readonly reduceMotion: boolean;
+}
+
+/**
+ * Fits or restores the viewport for each new graph and carries out focus requests: it centers the
+ * box that shows the node when it is not entirely in view and, when asked, moves the keyboard
+ * focus to it once it is rendered. A request for a node that a new layout will show waits for it.
+ */
+function ViewportKeeper({
+  nodes,
+  fitKey,
+  savedViewport,
+  request,
+  viewportRequest,
+  boxOf,
+  reduceMotion,
+}: ViewportKeeperProps) {
+  const flow = useReactFlow();
+  const store = useStoreApi();
+  const fitted = useRef<{ readonly key: unknown } | undefined>(undefined);
+  const handled = useRef<number | undefined>(undefined);
+  // Only the first graph of the canvas takes the saved viewport.
+  const [initialViewport] = useState(savedViewport);
+
+  useEffect(() => {
+    if (nodes.length === 0 || fitted.current?.key === fitKey) {
+      return;
+    }
+    const first = fitted.current === undefined;
+    fitted.current = { key: fitKey };
+    if (first && initialViewport !== undefined) {
+      void flow.setViewport(initialViewport);
+    } else {
+      void flow.fitView(FIT_VIEW_OPTIONS);
+    }
+  }, [nodes, fitKey, flow, initialViewport]);
+
+  useEffect(() => {
+    if (viewportRequest !== undefined) {
+      void flow.setViewport(viewportRequest.viewport);
+    }
+  }, [viewportRequest, flow]);
+
+  useEffect(() => {
+    if (request === undefined || handled.current === request.sequence) {
+      return;
+    }
+    const boxId = boxOf(request.nodeId);
+    const box = boxId === undefined ? undefined : flow.getInternalNode(boxId);
+    if (boxId === undefined || box === undefined) {
+      return;
+    }
+    handled.current = request.sequence;
+    const { width, height, domNode } = store.getState();
+    const { x, y, zoom } = flow.getViewport();
+    const size = { width: box.measured.width ?? 0, height: box.measured.height ?? 0 };
+    const at = box.internals.positionAbsolute;
+    const left = at.x * zoom + x;
+    const top = at.y * zoom + y;
+    const visible =
+      left >= 0 &&
+      top >= 0 &&
+      left + size.width * zoom <= width &&
+      top + size.height * zoom <= height;
+    if (!visible) {
+      void flow.setCenter(at.x + size.width / 2, at.y + size.height / 2, {
+        zoom,
+        duration: reduceMotion ? 0 : MOVE_DURATION_MS,
+      });
+    }
+    if (!request.moveFocus || domNode === null) {
+      return;
+    }
+    // Off-screen boxes are rendered only once they are in view (onlyRenderVisibleElements).
+    let frames = 0;
+    const tryFocus = (): void => {
+      const element = [...domNode.querySelectorAll<HTMLElement>('.react-flow__node')].find(
+        (candidate) => candidate.dataset.id === boxId,
+      );
+      if (element !== undefined) {
+        element.focus({ preventScroll: true });
+      } else if (++frames < MAX_FOCUS_FRAMES) {
+        requestAnimationFrame(tryFocus);
+      }
+    };
+    tryFocus();
+  }, [request, nodes, boxOf, flow, store, reduceMotion]);
   return null;
 }
 
-/** The pannable, zoomable canvas. Hearback graphs are read-only: nothing can be moved or deleted. */
+/** The interaction of a canvas rendered without the page (tests): its own selection only. */
+function useOwnInteraction(): GraphInteraction {
+  const [selected, setSelected] = useState<string | undefined>();
+  const [focusRequest, setFocusRequest] = useState<FocusRequest | undefined>();
+  return useMemo<GraphInteraction>(
+    () => ({
+      selected,
+      highlighted: undefined,
+      matches: NO_MATCHES,
+      focusRequest,
+      savedViewport: undefined,
+      reduceMotion: true,
+      defaultNode: undefined,
+      select: setSelected,
+      moveTo: (nodeId) => {
+        setSelected(nodeId);
+        setFocusRequest((last) => ({
+          nodeId,
+          sequence: (last?.sequence ?? 0) + 1,
+          moveFocus: true,
+        }));
+      },
+      open: () => undefined,
+      escape: () => undefined,
+      viewportChanged: () => undefined,
+    }),
+    [selected, focusRequest],
+  );
+}
+
 export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>({
   colorMode,
   onFlowError,
   nodes,
   edges,
+  fitKey,
   nodeTypes,
   edgeTypes,
   onNodeClick,
   children,
 }: GraphCanvasProps<N, E>) {
+  const shared = useGraphInteraction();
+  const own = useOwnInteraction();
+  const interaction = shared ?? own;
+  const { selected, highlighted, matches, select, open, escape, moveTo } = interaction;
   // Read after l10n.config() has run, so these must not be module constants.
   const ariaLabels = useMemo(() => flowAriaLabels(), []);
   const controlsLabel = ariaLabels['controls.ariaLabel'];
+  const hintId = useId();
+  // The ids of the edges shown now; set before React Flow's store takes the new graph.
+  const shownEdgeIds = useRef<ReadonlySet<string>>(new Set());
   const handleError = useCallback(
     (code: string, message: string) => {
+      // A new layout reaches React Flow's store with its boxes first and its edges after them:
+      // for a moment the edges of the last layout meet the new boxes, and those whose row is gone
+      // (a filter hid a member) report error 008. The next update drops them; only an edge of the
+      // shown graph without its handle is an error.
+      if (code === '008') {
+        const edgeId = /edge id: (.*)\.$/s.exec(message)?.[1];
+        if (edgeId !== undefined && !shownEdgeIds.current.has(edgeId)) {
+          return;
+        }
+      }
       onFlowError(`React Flow error ${code}: ${message}`);
     },
     [onFlowError],
   );
-  const shownNodes = nodes ?? (NO_NODES as N[]);
+
+  const source = nodes ?? (NO_NODES as N[]);
+  const owners = useMemo(() => rowOwners(source), [source]);
+  const ids = useMemo(() => new Set(source.map((node) => node.id)), [source]);
+  const boxOf = useCallback(
+    (nodeId: string): string | undefined => (ids.has(nodeId) ? nodeId : owners.get(nodeId)),
+    [ids, owners],
+  );
+  const boxes = useMemo(() => placedBoxes(source), [source]);
+  const selectedBox = selected === undefined ? undefined : boxOf(selected);
+  const defaultBox =
+    interaction.defaultNode === undefined ? undefined : boxOf(interaction.defaultNode);
+  // The roving tabindex: the selected box, else the one the view was opened for, else the first.
+  const current = selectedBox ?? defaultBox ?? boxes[0]?.id;
+
+  const shownNodes = useMemo(() => {
+    const roleText = l10n.t('node');
+    return source.map((node) =>
+      decorateNode(node, {
+        selected: node.id === selected,
+        tabbable: node.id === current,
+        className: [
+          node.id === highlighted ? 'is-highlighted' : '',
+          matches.has(node.id) ? 'is-search-match' : '',
+        ]
+          .filter((name) => name !== '')
+          .join(' '),
+        roleText,
+        hintId,
+      }),
+    );
+  }, [source, selected, current, highlighted, matches, hintId]);
+  const shownEdges = useMemo(() => {
+    const roleText = l10n.t('edge');
+    return (edges ?? (NO_EDGES as E[])).map((edge) => decorateEdge(edge, roleText));
+  }, [edges]);
+  // Layout effects run before the passive effect in which React Flow takes the new props.
+  useLayoutEffect(() => {
+    shownEdgeIds.current = new Set(shownEdges.map((edge) => edge.id));
+  }, [shownEdges]);
+
+  const selectedIn = useCallback(
+    (boxId: string): string | undefined =>
+      selected !== undefined && boxOf(selected) === boxId ? selected : undefined,
+    [selected, boxOf],
+  );
+  const onKeyDown = useKeyboardModel({ boxes, selectedIn, moveTo, select, open, escape });
+
+  const handleNodeClick = useCallback<NodeMouseHandler<N>>(
+    (event, node) => {
+      if (onControl(event)) {
+        return;
+      }
+      select(node.id);
+      open(node.id, false);
+      onNodeClick?.(event, node);
+    },
+    [select, open, onNodeClick],
+  );
+  const handleNodeDoubleClick = useCallback<NodeMouseHandler<N>>(
+    (event, node) => {
+      if (!onControl(event)) {
+        open(node.id, true);
+      }
+    },
+    [open],
+  );
+  const handlePaneClick = useCallback(() => {
+    select(undefined);
+  }, [select]);
+  const handleMoveEnd = useCallback<OnMoveEnd>(
+    (_event, viewport) => {
+      interaction.viewportChanged(viewport);
+    },
+    [interaction],
+  );
+
   return (
     <ReactFlow<N, E>
       nodes={shownNodes}
-      edges={edges ?? (NO_EDGES as E[])}
+      edges={shownEdges}
       {...(nodeTypes === undefined ? {} : { nodeTypes })}
       {...(edgeTypes === undefined ? {} : { edgeTypes })}
-      {...(onNodeClick === undefined ? {} : { onNodeClick })}
+      onNodeClick={handleNodeClick}
+      onNodeDoubleClick={handleNodeDoubleClick}
+      onPaneClick={handlePaneClick}
+      onMoveEnd={handleMoveEnd}
+      onKeyDown={onKeyDown}
       colorMode={colorMode}
       fitView={false}
       minZoom={0.1}
       nodesDraggable={false}
       nodesConnectable={false}
+      nodesFocusable
+      edgesFocusable={false}
+      disableKeyboardA11y
+      autoPanOnNodeFocus={false}
+      selectionKeyCode={null}
+      multiSelectionKeyCode={null}
+      panActivationKeyCode={null}
       deleteKeyCode={null}
+      zoomOnDoubleClick={false}
+      onlyRenderVisibleElements={source.length > RENDER_VISIBLE_ONLY_ABOVE}
       aria-label={l10n.t('Graph canvas')}
       ariaLabelConfig={ariaLabels}
       onError={handleError}
     >
-      <FitOnChange graph={shownNodes} />
+      <ViewportKeeper
+        nodes={source}
+        fitKey={fitKey ?? source}
+        savedViewport={interaction.savedViewport}
+        request={interaction.focusRequest}
+        viewportRequest={interaction.viewportRequest}
+        boxOf={boxOf}
+        reduceMotion={interaction.reduceMotion}
+      />
+      <div id={hintId} className="visually-hidden">
+        {ariaLabels['node.a11yDescription.default']}
+      </div>
       <Background />
       {/* React Flow names the control panel but gives it no role; the group makes the name count. */}
       <div role="group" aria-label={controlsLabel}>
@@ -102,16 +455,22 @@ export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>({
   );
 }
 
-function flowAriaLabels(): Partial<AriaLabelConfig> & { 'controls.ariaLabel': string } {
-  const selectNode = l10n.t('Press Enter or Space to select a node.');
+function flowAriaLabels(): Partial<AriaLabelConfig> & {
+  'controls.ariaLabel': string;
+  'node.a11yDescription.default': string;
+} {
+  const keys = l10n.t(
+    'Arrow keys move between the nodes, Enter shows the selected node in the editor and Shift+Enter moves the focus there, Escape leaves the focus mode. The details pane lists the edges of the selected node.',
+  );
   return {
     'controls.ariaLabel': l10n.t('Graph controls'),
     'controls.zoomIn.ariaLabel': l10n.t('Zoom in'),
     'controls.zoomOut.ariaLabel': l10n.t('Zoom out'),
     'controls.fitView.ariaLabel': l10n.t('Fit view'),
-    // React Flow shows one of these depending on disableKeyboardA11y; nodes cannot move here.
-    'node.a11yDescription.default': selectNode,
-    'node.a11yDescription.keyboardDisabled': selectNode,
-    'edge.a11yDescription.default': l10n.t('Press Enter or Space to select an edge.'),
+    // React Flow shows one of these depending on disableKeyboardA11y; the nodes point to the
+    // canvas's own copy (aria-describedby), React Flow's stays unused.
+    'node.a11yDescription.default': keys,
+    'node.a11yDescription.keyboardDisabled': keys,
+    'edge.a11yDescription.default': keys,
   };
 }

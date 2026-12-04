@@ -25,7 +25,13 @@ export interface GraphViewProps {
  */
 export function useLaidOutFlow(snapshot: ShownSnapshot): FlowGraph | undefined {
   const flow = useMemo(
-    () => (snapshot.status === 'done' ? toReactFlow(snapshot.input, snapshot.graph) : undefined),
+    () =>
+      snapshot.status === 'done'
+        ? {
+            ...toReactFlow(snapshot.input, snapshot.graph),
+            ...(snapshot.fitKey === undefined ? {} : { fitKey: snapshot.fitKey }),
+          }
+        : undefined,
     [snapshot],
   );
   const [shown, setShown] = useState<FlowGraph | undefined>(flow);

@@ -10,10 +10,12 @@ import {
   type WebviewBootData,
 } from '../shared/webviewProtocol';
 import {
+  FOCUS_GRAPH_SEARCH_COMMAND,
   GRAPH_PANEL_STATE_COMMAND,
   GRAPH_VIEW_TYPE,
   OPEN_GRAPH_VIEW_COMMAND,
   SHOW_DOCUMENT_COMMAND,
+  WEBVIEW_ACTION_COMMAND,
   registerGraphPanel,
 } from './graphPanel';
 
@@ -202,17 +204,69 @@ afterEach(() => {
 });
 
 describe('registerGraphPanel', () => {
-  it('registers the open command and the hidden state command', () => {
+  it("registers the open command, the keybinding's command and the hidden state command", () => {
     expect([...fake.commands.keys()].sort()).toEqual(
-      [GRAPH_PANEL_STATE_COMMAND, OPEN_GRAPH_VIEW_COMMAND].sort(),
+      [FOCUS_GRAPH_SEARCH_COMMAND, GRAPH_PANEL_STATE_COMMAND, OPEN_GRAPH_VIEW_COMMAND].sort(),
     );
     expect(panelState().open).toBe(false);
   });
 
-  it('registers the acting test command only in ExtensionMode.Test', () => {
+  it('registers the acting test commands only in ExtensionMode.Test', () => {
     register(TEST);
     expect([...fake.commands.keys()].sort()).toEqual(
-      [GRAPH_PANEL_STATE_COMMAND, OPEN_GRAPH_VIEW_COMMAND, SHOW_DOCUMENT_COMMAND].sort(),
+      [
+        FOCUS_GRAPH_SEARCH_COMMAND,
+        GRAPH_PANEL_STATE_COMMAND,
+        OPEN_GRAPH_VIEW_COMMAND,
+        SHOW_DOCUMENT_COMMAND,
+        WEBVIEW_ACTION_COMMAND,
+      ].sort(),
+    );
+  });
+
+  it("moves the focus into the page's search: the panel takes the focus, then the page", () => {
+    // Without a panel the keybinding has nothing to do.
+    run(FOCUS_GRAPH_SEARCH_COMMAND);
+    expect(fake.panels).toHaveLength(0);
+    run(OPEN_GRAPH_VIEW_COMMAND);
+    const panel = onlyPanel();
+    panel.webview.received.fire({ type: 'ready' });
+    run(FOCUS_GRAPH_SEARCH_COMMAND);
+    expect(panel.reveal).toHaveBeenLastCalledWith(undefined, false);
+    expect(panel.webview.postMessage).toHaveBeenLastCalledWith({ type: 'focusSearch' });
+  });
+
+  it('focuses the search of a hidden panel once its new page is ready', () => {
+    run(OPEN_GRAPH_VIEW_COMMAND);
+    const panel = onlyPanel();
+    panel.webview.received.fire({ type: 'ready' });
+    panel.setVisible(false);
+    panel.webview.postMessage.mockClear();
+    run(FOCUS_GRAPH_SEARCH_COMMAND);
+    expect(panel.reveal).toHaveBeenLastCalledWith(undefined, false);
+    expect(panel.webview.postMessage).not.toHaveBeenCalled();
+    panel.webview.received.fire({ type: 'ready' });
+    expect(panel.webview.postMessage.mock.calls.map(([message]) => message)).toEqual([
+      EMPTY_GRAPH_MESSAGE,
+      { type: 'focusSearch' },
+    ]);
+    // Once.
+    panel.webview.received.fire({ type: 'ready' });
+    expect(panel.webview.postMessage).toHaveBeenLastCalledWith(EMPTY_GRAPH_MESSAGE);
+  });
+
+  it('sends a test action to a ready page and says whether it could', () => {
+    register(TEST);
+    const action = { kind: 'setViewport', viewport: { x: 1, y: 2, zoom: 1 } };
+    expect(run(WEBVIEW_ACTION_COMMAND, action)).toBe(false);
+    run(OPEN_GRAPH_VIEW_COMMAND);
+    const { webview } = onlyPanel();
+    expect(run(WEBVIEW_ACTION_COMMAND, action)).toBe(false);
+    webview.received.fire({ type: 'ready' });
+    expect(run(WEBVIEW_ACTION_COMMAND, action)).toBe(true);
+    expect(webview.postMessage).toHaveBeenLastCalledWith({ type: 'test', action });
+    expect(() => run(WEBVIEW_ACTION_COMMAND, { kind: 'formatDisk' })).toThrow(
+      /needs a test action/,
     );
   });
 

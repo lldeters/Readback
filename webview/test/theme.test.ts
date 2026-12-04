@@ -51,9 +51,35 @@ async function readStylesheet(): Promise<string> {
 }
 
 let css = '';
+/** The rules for forced colors, kept apart: they replace the theme's colors in that mode only. */
+let forcedColorsCss = '';
+
+/** A source without the @media block of the query, and that block's content. */
+function splitMedia(source: string, query: string): { rest: string; block: string } {
+  const start = source.indexOf(`@media ${query}`);
+  if (start === -1) {
+    return { rest: source, block: '' };
+  }
+  const open = source.indexOf('{', start);
+  let depth = 0;
+  for (let index = open; index < source.length; index++) {
+    if (source[index] === '{') {
+      depth++;
+    } else if (source[index] === '}' && --depth === 0) {
+      return {
+        rest: source.slice(0, start) + source.slice(index + 1),
+        block: source.slice(open + 1, index),
+      };
+    }
+  }
+  return { rest: source, block: '' };
+}
 
 beforeAll(async () => {
-  css = (await readStylesheet()).replace(/\/\*[\s\S]*?\*\//g, '');
+  const all = (await readStylesheet()).replace(/\/\*[\s\S]*?\*\//g, '');
+  const { rest, block } = splitMedia(all, '(forced-colors: active)');
+  css = rest;
+  forcedColorsCss = block;
 });
 
 /** Every var(--vscode-…) expression with its full argument list. */
@@ -101,9 +127,9 @@ function namesClass(selector: string, name: string): boolean {
 }
 
 /** The value of a declaration in the rules whose selector list contains exactly `selector`. */
-function declaration(selector: string, property: string): string | undefined {
+function declaration(selector: string, property: string, source = css): string | undefined {
   let value: string | undefined;
-  for (const rule of rules(css)) {
+  for (const rule of rules(source)) {
     if (!selectorsOf(rule).includes(selector)) {
       continue;
     }
@@ -235,14 +261,11 @@ describe('theme.css', () => {
     'elk-edge--unresolved',
     'edge-markers',
     'edge-marker__head',
-    'class-anatomy',
-    'class-anatomy__canvas',
     'graph-panel',
     'graph-panel__button',
     'edge-toggles',
     'edge-toggle',
     'class-details',
-    'class-details__title',
     'class-details__picker',
     'details__section',
     'details__heading',
@@ -280,10 +303,132 @@ describe('theme.css', () => {
     'elk-edge__change',
     'elk-edge__label',
     'hop-control',
+    // WP23: the page, the toolbar, the search, the filters, the banners and the details pane.
+    'graph-view__body',
+    'graph-view__canvas',
+    'toolbar',
+    'toolbar__group',
+    'toolbar__button',
+    'toolbar__select',
+    'toolbar__hops',
+    'toolbar__busy',
+    'search',
+    'search__field',
+    'search__list',
+    'search__option',
+    'search__text',
+    'search__mark',
+    'search__kind',
+    'filter-menu',
+    'filter-menu__panel',
+    'filter-menu__set',
+    'filter-menu__option',
+    'filter-menu__note',
+    'banners',
+    'banner',
+    'banner--error',
+    'banner--warning',
+    'banner--info',
+    'banner__text',
+    'banner__actions',
+    'banner__button',
+    'banner__more',
+    'details-pane',
+    'details__title',
+    'details__name',
+    'details__kind',
+    'details__code',
+    'details__actions',
+    'details__subheading',
+    'details__list',
+    'details__link',
+    'details__note',
+    'details__diagnostics',
+    'legend',
+    'legend__list',
+    'legend__entry',
+    'legend__sample',
+    'legend__line',
+    'legend__line--certain',
+    'legend__line--inferred',
+    'legend__line--unresolved',
+    'legend__change',
+    'is-selected',
+    'is-highlighted',
+    'is-search-match',
   ])('styles .%s', (name) => {
     expect(rules(css).some((rule) => selectorsOf(rule).some((s) => namesClass(s, name)))).toBe(
       true,
     );
+  });
+
+  // P1-044, P1-098 (WP23): Chromium forces the colors of HTML under forced colors (Windows High
+  // Contrast), but not the strokes and fills of SVG.
+  it('draws the canvas, edges, arrowheads and shapes in system colors under forced colors', () => {
+    const forced = (selector: string, property: string) =>
+      declaration(selector, property, forcedColorsCss);
+    for (const selector of [
+      '.elk-edge',
+      '.elk-edge__change',
+      '.elk-edge__cycle',
+      '.legend__line',
+    ]) {
+      expect(forced(selector, 'stroke')).toBe('CanvasText');
+    }
+    expect(forced('.elk-edge__cycle-gap', 'stroke')).toBe('Canvas');
+    for (const status of ['', '.change--added', '.change--modified', '.change--deleted']) {
+      expect(forced(`.edge-marker__head${status}`, 'fill')).toBe('CanvasText');
+    }
+    expect(forced('.flow-box__frame polygon', 'stroke')).toBe('CanvasText');
+    expect(forced('.flow-box__frame polygon', 'fill')).toBe('Canvas');
+    expect(forced('.react-flow', '--xy-background-color')).toBe('Canvas');
+    expect(forced('.react-flow', '--xy-edge-stroke')).toBe('CanvasText');
+    expect(forced('.react-flow__edge.selected .react-flow__edge-path.elk-edge', 'stroke')).toBe(
+      'Highlight',
+    );
+    // The line styles that tell confidences, changes and cycles apart stay.
+    expect(forcedColorsCss).not.toMatch(/stroke-dasharray/);
+    // Pressed toggles and the active match keep the system's highlight.
+    for (const selector of [
+      ".toolbar__button[aria-pressed='true']",
+      ".search__option[aria-selected='true']",
+    ]) {
+      expect(forced(selector, 'forced-color-adjust')).toBe('none');
+      expect(forced(selector, 'background-color')).toBe('Highlight');
+    }
+  });
+
+  it('tells the node at the cursor, the search matches and the selection apart by line style', () => {
+    expect(declaration('.react-flow__node.is-highlighted', 'outline')).toMatch(/^2px solid /);
+    expect(declaration('.react-flow__node.is-search-match', 'outline')).toMatch(/^2px dashed/);
+    expect(declaration('.class-card__row.is-selected', 'outline')).toMatch(/^1px solid /);
+    expect(declaration('.class-card__row.is-search-match', 'outline')).toMatch(/^1px dashed/);
+    for (const body of HIGH_CONTRAST) {
+      expect(declaration(`${body} .react-flow__node.is-highlighted`, 'outline')).toMatch(
+        /^2px solid var\(--vscode-contrastActiveBorder/,
+      );
+      expect(declaration(`${body} .react-flow__node.is-search-match`, 'outline')).toMatch(
+        /^2px dashed var\(--vscode-contrastActiveBorder/,
+      );
+    }
+  });
+
+  it('gives the toolbar, the search, the menus and the banners high contrast rules', () => {
+    for (const body of HIGH_CONTRAST) {
+      expect(declaration(`${body} .toolbar__button:hover`, 'outline')).toMatch(/dashed/);
+      expect(declaration(`${body} .search__option[aria-selected='true']`, 'outline')).toMatch(
+        /solid var\(--vscode-contrastActiveBorder/,
+      );
+      for (const part of ['.search__list', '.filter-menu__panel', '.banner']) {
+        expect(declaration(`${body} ${part}`, 'border-color')).toBe(
+          'var(--vscode-contrastBorder, CanvasText)',
+        );
+      }
+    }
+    // A pressed toggle has a thicker border, not only another color; banners differ by style.
+    expect(declaration(".toolbar__button[aria-pressed='true']", 'border-width')).toBe('2px');
+    expect(declaration('.banner--warning', 'border-left-style')).toBe('dashed');
+    expect(declaration('.banner--info', 'border-left-style')).toBe('dotted');
   });
 
   it('draws cards with the sizes the layout measures them with', () => {

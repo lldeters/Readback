@@ -7,7 +7,7 @@
 // coincide.
 import * as l10n from '@vscode/l10n';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { useId } from 'react';
+import { useId, type MouseEvent } from 'react';
 import { hiddenMembersText } from '../../graph/aria';
 import {
   badgeText,
@@ -21,6 +21,7 @@ import type { CardRow, CardSection, ClassCardModel } from '../../graph/elk/layou
 import type { ClassCardNode } from '../../graph/toReactFlow';
 import { sectionTitle } from '../../l10n/facts';
 import { useGraphActions } from '../../views/graphActions';
+import { interactionClasses, useGraphInteraction } from '../../views/interaction';
 import { Badge } from '../Badge';
 import { ChangeMark, changeClass, classNames } from '../ChangeMark';
 import { ContextIcon } from '../icons/BadgeIcons';
@@ -70,20 +71,51 @@ function HiddenBadge({
   );
 }
 
+/** Whether a click landed on a control inside the row (the '+N' button). */
+function onControl(target: EventTarget): boolean {
+  return target instanceof Element && target.closest('button') !== null;
+}
+
 function MemberRow({ row }: { readonly row: CardRow }) {
   const { content } = row;
+  const interaction = useGraphInteraction();
   // An inherited row stands for the base's member; its own row in the base's card shows changes.
   const change = row.inheritedFrom === undefined ? changeOf(row.node) : undefined;
   const note = rowNote(content);
+  const member = row.node.id;
+  // A click selects the member and shows it in the editor, not the card (the card's own click
+  // would select the card); the keyboard reaches members through the details pane.
+  const clicks =
+    interaction === undefined
+      ? {}
+      : {
+          onClick: (event: MouseEvent<HTMLDivElement>) => {
+            if (onControl(event.target)) {
+              return;
+            }
+            event.stopPropagation();
+            interaction.select(member);
+            interaction.open(member, false);
+          },
+          onDoubleClick: (event: MouseEvent<HTMLDivElement>) => {
+            if (onControl(event.target)) {
+              return;
+            }
+            event.stopPropagation();
+            interaction.open(member, true);
+          },
+        };
   return (
     <div
       className={classNames(
         'class-card__row',
         changeClass(change),
         row.inheritedFrom !== undefined && 'is-inherited',
+        interactionClasses(interaction, member),
       )}
       data-depth={Math.min(row.depth, MAX_INDENT_DEPTH)}
       title={rowTitle(row)}
+      {...clicks}
     >
       <Handle
         id={row.ports.west}

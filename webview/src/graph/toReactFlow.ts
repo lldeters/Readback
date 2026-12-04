@@ -53,6 +53,8 @@ export type GraphEdgeData = NonNullable<GraphEdge['data']>;
 export interface FlowGraph {
   readonly nodes: GraphNode[];
   readonly edges: GraphEdge[];
+  /** What the graph was laid out for (BuiltGraph.fitKey); the canvas refits when it changes. */
+  readonly fitKey?: string;
 }
 
 interface Placed {

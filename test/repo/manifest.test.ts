@@ -61,6 +61,25 @@ describe('package.json', () => {
     }
   });
 
+  it('binds Ctrl+F (Cmd+F) to the graph search only while the graph panel has the focus (D14)', () => {
+    // Extension keybindings outrank the workbench's Find bindings, and activeWebviewPanelId stays
+    // set while the focus is in the sidebar, the panel, the auxiliary bar, an input or a terminal;
+    // without the guards the binding would take Find from them.
+    expect(contributes.keybindings).toEqual([
+      {
+        command: 'hearback.focusGraphSearch',
+        key: 'ctrl+f',
+        mac: 'cmd+f',
+        when: "activeWebviewPanelId == 'hearback.graph' && !sideBarFocus && !panelFocus && !auxiliaryBarFocus && !inputFocus && !terminalFocus",
+      },
+    ]);
+    // The command is hidden: not in the Command Palette.
+    const commands = (contributes.commands as Record<string, unknown>[]).map(
+      (command) => command.command,
+    );
+    expect(commands).not.toContain('hearback.focusGraphSearch');
+  });
+
   it('contributes only hearback.* settings with localized descriptions', () => {
     const properties = asRecord(asRecord(contributes.configuration).properties);
     for (const [key, value] of Object.entries(properties)) {

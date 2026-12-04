@@ -1,0 +1,175 @@
+// The keyboard model and the screen reader names of the canvas (WP23, P1-115, P1-116), on the
+// page with the real ELK: one node in the tab order, the arrow keys to the next box in their
+// direction, Enter and Shift+Enter open the node (openNode), a click and a double-click too,
+// Escape leaves the focus mode and the search, and the role names follow the display language.
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import * as l10n from '@vscode/l10n';
+import { afterEach, describe, expect, it } from 'vitest';
+import german from '../../l10n/bundle.l10n.de.json';
+import { neighborOf, placedBoxes } from '../src/hooks/useKeyboardModel';
+import { renderLaidOut } from './app';
+import { callGraphSnapshot } from './graph/fixtures';
+
+afterEach(() => {
+  l10n.config({ contents: {} });
+});
+
+const GET = 'py:retrying_client.RetryingClient.get';
+const RETRY = 'py:retrying_client.RetryingClient._request_with_retry';
+
+function nodes(container: HTMLElement): HTMLElement[] {
+  return [...container.querySelectorAll<HTMLElement>('.react-flow__node')];
+}
+
+function node(container: HTMLElement, id: string): HTMLElement {
+  const found = nodes(container).find((element) => element.dataset.id === id);
+  if (found === undefined) {
+    throw new Error(`${id} is not rendered`);
+  }
+  return found;
+}
+
+describe('the keyboard model of the canvas', () => {
+  it('puts one node in the tab order, the one the view was opened for (P1-115)', async () => {
+    const { container } = await renderLaidOut(callGraphSnapshot('retryingGet'));
+    const tabbable = nodes(container).filter((element) => element.tabIndex === 0);
+    expect(tabbable.map((element) => element.dataset.id)).toEqual([GET]);
+    expect(nodes(container).filter((element) => element.tabIndex === -1)).toHaveLength(5);
+    // Edges are not focusable; the details pane lists them as buttons.
+    for (const edge of container.querySelectorAll('.react-flow__edge')) {
+      expect(edge.getAttribute('tabindex')).toBeNull();
+    }
+  });
+
+  it('opens a node with Enter, and moves to the editor with Shift+Enter (P1-115)', async () => {
+    const { container, host } = await renderLaidOut(callGraphSnapshot('retryingGet'));
+    const get = node(container, GET);
+    get.focus();
+    expect(document.activeElement).toBe(get);
+    fireEvent.keyDown(get, { key: 'Enter' });
+    fireEvent.keyDown(get, { key: 'Enter', shiftKey: true });
+    expect(host.ofType('openNode')).toEqual([
+      { type: 'openNode', nodeId: GET, focusEditor: false },
+      { type: 'openNode', nodeId: GET, focusEditor: true },
+    ]);
+    // Enter also selects the node.
+    await waitFor(() => {
+      expect(node(container, GET).classList.contains('selected')).toBe(true);
+    });
+  });
+
+  it('opens a node on a click, and moves to the editor on a double-click', async () => {
+    const { container, host } = await renderLaidOut(callGraphSnapshot('retryingGet'));
+    fireEvent.click(node(container, RETRY));
+    fireEvent.doubleClick(node(container, RETRY));
+    expect(host.ofType('openNode')).toEqual([
+      { type: 'openNode', nodeId: RETRY, focusEditor: false },
+      { type: 'openNode', nodeId: RETRY, focusEditor: true },
+    ]);
+    await waitFor(() => {
+      expect(node(container, RETRY).tabIndex).toBe(0);
+    });
+    expect(node(container, GET).tabIndex).toBe(-1);
+  });
+
+  it('moves the focus and the selection to the next box with the arrow keys', async () => {
+    const { container, host } = await renderLaidOut(callGraphSnapshot('retryingGet'));
+    const get = node(container, GET);
+    get.focus();
+    // The call graph runs from left to right: get calls _request_with_retry.
+    fireEvent.keyDown(get, { key: 'ArrowRight' });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(node(container, RETRY));
+    });
+    expect(node(container, RETRY).tabIndex).toBe(0);
+    expect(node(container, RETRY).classList.contains('selected')).toBe(true);
+    fireEvent.keyDown(node(container, RETRY), { key: 'ArrowLeft' });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(node(container, GET));
+    });
+    // Moving opens nothing.
+    expect(host.ofType('openNode')).toEqual([]);
+  });
+
+  it('finds the box ahead in each direction, straight ahead before one off to the side', () => {
+    const box = (id: string, x: number, y: number) => ({
+      id,
+      type: 'function',
+      position: { x, y },
+      width: 40,
+      height: 20,
+      data: {},
+    });
+    const boxes = placedBoxes([
+      box('center', 100, 100),
+      box('right', 200, 100),
+      box('nearUpRight', 150, 40),
+      box('below', 100, 200),
+    ]);
+    expect(neighborOf(boxes, 'center', 'ArrowRight')).toBe('right');
+    expect(neighborOf(boxes, 'center', 'ArrowDown')).toBe('below');
+    expect(neighborOf(boxes, 'center', 'ArrowUp')).toBe('nearUpRight');
+    expect(neighborOf(boxes, 'center', 'ArrowLeft')).toBeUndefined();
+    expect(neighborOf(boxes, 'missing', 'ArrowLeft')).toBeUndefined();
+  });
+
+  it('leaves the focus mode with Escape (P1-115)', async () => {
+    const page = await renderLaidOut(callGraphSnapshot('retryingGet'));
+    const focusMode = screen.getByRole('button', { name: 'Focus mode' });
+    expect(focusMode.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(node(page.container, RETRY));
+    const before = page.host.ofType('layoutDone').length;
+    fireEvent.click(focusMode);
+    expect(page.layout.getViewState().focus).toBe(RETRY);
+    expect(focusMode.getAttribute('aria-pressed')).toBe('true');
+    await waitFor(() => {
+      expect(page.host.ofType('layoutDone').length).toBeGreaterThan(before);
+    });
+    fireEvent.keyDown(node(page.container, RETRY), { key: 'Escape' });
+    expect(page.layout.getViewState().focus).toBeUndefined();
+    expect(focusMode.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByText('The focus mode is off.')).toBeDefined();
+  });
+
+  it('leaves the search with Escape and comes back to the canvas (P1-115)', async () => {
+    const { container } = await renderLaidOut(callGraphSnapshot('retryingGet'));
+    const field = screen.getByRole('combobox', { name: 'Search the graph' });
+    fireEvent.change(field, { target: { value: '_send' } });
+    expect(field.getAttribute('aria-expanded')).toBe('true');
+    // The first Escape closes the list, the second clears the search and leaves it.
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(field.getAttribute('aria-expanded')).toBe('false');
+    expect((field as HTMLInputElement).value).toBe('_send');
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect((field as HTMLInputElement).value).toBe('');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(node(container, GET));
+    });
+  });
+
+  it('names the nodes, the edges and their roles for screen readers in German (P1-116)', async () => {
+    l10n.config({ contents: german });
+    const { container } = await renderLaidOut(callGraphSnapshot('retryingGet'));
+    const get = node(container, GET);
+    expect(get.getAttribute('aria-roledescription')).toBe(german.node);
+    expect(get.getAttribute('aria-label')).toBe(`${german.Method} RetryingClient.get`);
+    const hint = document.getElementById(get.getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toBe(
+      german[
+        'Arrow keys move between the nodes, Enter shows the selected node in the editor and Shift+Enter moves the focus there, Escape leaves the focus mode. The details pane lists the edges of the selected node.'
+      ],
+    );
+    const edge = container.querySelector(`.react-flow__edge[data-id="e:calls:${GET}->${RETRY}"]`);
+    expect(edge?.getAttribute('aria-roledescription')).toBe(german.edge);
+    expect(edge?.getAttribute('aria-label')).toBe(
+      german['{source} calls {target}']
+        .replace('{source}', 'RetryingClient.get')
+        .replace('{target}', 'RetryingClient._request_with_retry'),
+    );
+    expect(
+      within(screen.getByRole('group', { name: german['Graph toolbar'] })).getByRole('combobox', {
+        name: german['Search the graph'],
+      }),
+    ).toBeDefined();
+  });
+});
