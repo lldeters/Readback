@@ -372,7 +372,9 @@ function or method over `hops` levels across the workspace files. It never impor
   `graph.truncate()` cuts the document at `graph.node_cap()`, keeping the focus, and the hops stop
   once the document exceeds the cap.
 - **Diagnostics:** those of the source file's parse and its duplicate definitions (with `nodeId`
-  when the document has the node), `rules-file-invalid`, `symbol-not-found` and `graph-truncated`.
+  when the document has the node); after them one `file-too-large` or `file-unreadable` with
+  `Diagnostic.file` for each other workspace file whose text the graph needed (ADR 012, "The reason
+  `module-unavailable`"); then `rules-file-invalid`, `symbol-not-found` and `graph-truncated`.
 
 ### Refinements of the approved plan
 
@@ -490,6 +492,64 @@ Call graph and workspace index (milestone 3), to be reported to the owner for co
 - `base` and the ghost symbols of a deleted function come with the change detection (WP10); until
   then the call graph leaves `base`, `workspace.baseRevision`, `bases` and `omittedBases` aside.
 
+Control flow (milestone 3, WP08), to be reported to the owner for confirmation:
+
+- Path grammar of the node ids (`<function id>@<path>`): `body/<i>`, `<stmt>/body/<i>`,
+  `/orelse/<i>`, `/handler<k>` and `/handler<k>/<i>`, `/finalbody` and `/finalbody/<i>`, `/case<k>`
+  and `/case<k>/<i>`. An `elif` chain is flattened to `<if path>/elif<k>` (with `/elif<k>/body/<i>`
+  and the last `/elif<k>/orelse/<i>`), so ids grow linearly and long chains need no recursion. A
+  block takes the path of its first statement; the synthetic nodes are `entry`, `exit` and
+  `exception`. The paths keep the AST indices, so the function's docstring, which is no node, makes
+  the first block `body/1`.
+- Labels: a compound node shows its header from the keyword to the colon, without the colon (`for
+attempt in range(self.retries)`, `except TimeoutError as error`, `case {"speed": speed} if
+speed > 10`); `try` and `finally` show their keyword; a block shows its first statement plus
+  ` (+N)`; a nested `def` or `class` shows only its header and the entry the `def` header. Comments
+  are removed and line breaks joined, at most 120 code points (`…` when longer), of which only the
+  first 4,096 of a statement are read. The exit labels are English (`exit`, `exceptional exit`); the
+  webview localizes them by kind and `props.exceptional`. On Python 3.12 and later, the label of a
+  statement with a nested f-string that reuses its quote (PEP 701) can join lines inside the
+  string; ids, ranges and edges do not depend on it.
+- The exceptional exit exists only when an edge reaches it. Implicit exceptions (calls, attribute
+  and item access, operators, imports, iteration, context managers, risky conditions, subjects and
+  guards) are drawn only to the handlers that may catch them and into finally blocks; only raise
+  statements and finally resumes (`then raise`) reach the exceptional exit. When no node of a try
+  body reaches a handler, the try node gets an exception edge to it. The plain exit always exists,
+  also for a function that always raises.
+- One flow edge per (source, target) pair: shared pairs keep normal flow before back,
+  `finallyThen` and exception; two `finallyThen` flows join their texts in the order return,
+  break, continue, raise; the merged edge is exceptional or back only if both flows were. `back`
+  is set only on the hop that reaches the loop header.
+- Exception matching by known ancestry: builtins and module-level classes bound once whose bases
+  resolve by name are known; imported names, local classes, unresolved tuple members and aliases
+  give "may"; a class whose bases do not all resolve to an exception builtin turns a non-match into
+  "may"; a bare `raise` re-raises the caught class or a subclass; a handler for `BaseException` and
+  a bare `except` always catch. Edge texts: the raised type for raise statements, the handler's
+  type text for implicit exceptions.
+- A `with` block whose body may raise gets an exceptional edge to the code after it: always for
+  known suppressors (`contextlib.suppress`, `suppress`, `pytest.raises`, `raises`,
+  `self.assertRaises`, `self.assertRaisesRegex`), and for any other manager a weak edge that is
+  drawn only when it is the only way to keep the code after it reachable.
+- `earlyExit` marks a return or raise that is not in tail position of the function, and a break or
+  continue that is not in tail position of its loop body. Tail position runs through the last
+  statement of if, else, with, case, handler, finally and loop-else blocks; a try body counts only
+  when the try has no else block, and a loop body is never the function's tail.
+- Lookup: the symbol wins over the position; a property by id draws its getter, by position the
+  accessor around the position; an overloaded function draws its implementation.
+  `symbol-not-found` (warning) carries `{symbol}` when the request named a symbol, otherwise no
+  args and a range at the requested position. `focus` is the entry node.
+- The entry and the block ranges of a decorated definition start at its first decorator (D22).
+  Case edges carry the pattern up to the end of the header, without the guard's body.
+- Size: the node cap keeps the entry, the first statement nodes in source order and the exits; an
+  exceptional exit that no kept edge reaches goes. The edge budget (4 × the node cap) stops the
+  build at the nodes built so far; the handler fallback edges of a try are drawn right after its
+  body, before the handlers, so that the cut keeps them ([ADR 012](012-contract-v2-and-analysis-requests.md),
+  "The edge budget").
+- The retry shape of P1-153 to P1-155 is tested on the package's own fixture
+  (`Gateway._request_with_retry` in `cfg_cases.py`); the test on `retrying_client.py` belongs to
+  the fixture package (WP11). `params.base` is accepted and ignored until the change detection
+  (WP10).
+
 Integration of milestone 3, to be reported to the owner for confirmation:
 
 - Python 3.10 and 3.11 build the tree recursively in C without a depth check, so a long chain of
@@ -542,6 +602,12 @@ Integration of milestone 3, to be reported to the owner for confirmation:
   `@overload` imported that way gives a method instead of a property, and an overload is not
   folded; and a file with a syntax error still yields the scanner's definitions (by design, for
   CodeLenses), where the engine has none.
+- The host's scanner (WP15, milestone 3, to be reported to the owner for confirmation) gives more
+  than the plan's kind, qualified name, anchor line and name position: the name, the engine's
+  local id (with `#n`), the full range and the full selection range, and `definitionAt()`, which
+  mirrors `SymbolTable.innermost()` for "the function at the cursor". It opens strings at most 150
+  deep, the deepest that Python accepts, and sets no size limit of its own: its callers (WP16,
+  WP18) decide which texts to scan and how much of a qualified name to show.
 - A broken or unreadable file still yields its module node and a diagnostic, never an internal
   error.
 - Known limits: a function or class in a package's `__init__.py` with the name of a submodule
