@@ -761,6 +761,30 @@ def test_the_graph_is_cut_at_the_cap(graph_schema: dict[str, Any]) -> None:
     assert len(document["edges"]) == 499
 
 
+def test_a_long_inheritance_chain_needs_no_recursion() -> None:
+    """The MRO is linearized along an explicit stack: a class at the end of a chain of 1,000
+    classes in another file exceeds Python's recursion limit when the linearization recurses."""
+    count = 1000
+    chain = "class C0:\n    def m0(self):\n        return 0\n"
+    chain += "".join(f"class C{i}(C{i - 1}):\n    pass\n" for i in range(1, count))
+    top = f"from b import C{count - 1}\n\n\nclass Top(C{count - 1}):\n    def run(self):\n"
+    top += "        return self.m0()\n"
+    workspace: Any = {
+        "root": "/w",
+        "files": ["/w/a.py", "/w/b.py"],
+        "overlays": [{"file": "/w/b.py", "text": chain}],
+    }
+    source: Any = {"file": "/w/a.py", "text": top}
+    document = graph(Path("/w"), "a.py", symbol="py:a.Top.run", source=source, workspace=workspace)
+    assert edge(document, "calls", "py:a.Top.run", "py:b.C0.m0")["confidence"] == "certain"
+    anatomy = class_anatomy.analyze(
+        {"source": source, "workspace": workspace}, support.analysis_job("python/classAnatomy")
+    )
+    (cls,) = [node for node in anatomy["nodes"] if node["id"] == "py:a.Top"]
+    assert len(cls["props"]["mro"]) == count + 2  # type: ignore[typeddict-item]
+    assert "mro-conflict" not in [d["code"] for d in anatomy["diagnostics"]]
+
+
 def test_the_callers_stop_at_the_cap(graph_schema: dict[str, Any]) -> None:
     count = 520
     text = "def target():\n    pass\n" + "".join(

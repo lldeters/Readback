@@ -831,21 +831,36 @@ def mangled(name: str) -> bool:
 
 def _c3_merge(sequences: Sequence[Sequence[ClassRef]]) -> tuple[list[ClassRef], str | None]:
     """C3's merge of the bases' orders and the list of bases; on a conflict, what was merged so far
-    and CPython's message."""
-    pending = [list(sequence) for sequence in sequences if sequence]
+    and CPython's message. Linear in the length of the sequences times their number: each
+    sequence keeps the index of its head, and ``tails`` counts where each class still waits
+    behind a head."""
+    pending = [sequence for sequence in sequences if sequence]
+    starts = [0] * len(pending)
+    tails: dict[str, int] = {}
+    for sequence in pending:
+        for ref in sequence[1:]:
+            tails[ref.id] = tails.get(ref.id, 0) + 1
     merged: list[ClassRef] = []
-    while pending:
-        tails = {ref.id for sequence in pending for ref in sequence[1:]}
-        candidate = next((s[0] for s in pending if s[0].id not in tails), None)
+    while True:
+        heads = [
+            (index, sequence[starts[index]])
+            for index, sequence in enumerate(pending)
+            if starts[index] < len(sequence)
+        ]
+        if not heads:
+            return merged, None
+        candidate = next((ref for _, ref in heads if not tails.get(ref.id)), None)
         if candidate is None:
-            names = ", ".join(dict.fromkeys(sequence[0].short_name for sequence in pending))
+            names = ", ".join(dict.fromkeys(ref.short_name for _, ref in heads))
             return merged, (
                 f"Cannot create a consistent method resolution order (MRO) for bases {names}"
             )
         merged.append(candidate)
-        pending = [s[1:] if s[0].id == candidate.id else s for s in pending]
-        pending = [sequence for sequence in pending if sequence]
-    return merged, None
+        for index, ref in heads:
+            if ref.id == candidate.id:
+                starts[index] += 1
+                if starts[index] < len(pending[index]):
+                    tails[pending[index][starts[index]].id] -= 1
 
 
 class Resolver:
@@ -1052,25 +1067,58 @@ class Resolver:
         return found
 
     def mro(self, module: Module, cls: Symbol) -> Mro:
-        """The method resolution order of the class ``cls`` (C3)."""
+        """The method resolution order of the class ``cls`` (C3).
+
+        The MROs of the workspace bases come first, depth first along an explicit stack, so an
+        inheritance chain of any length never reaches the recursion limit."""
         key = (module.file, cls.id)
         found = self._mros.get(key)
         if found is not None:
             return found
-        own = self.class_ref(module, cls)
         if key in self._linearizing:
             # A cycle: every class from the first visit of this one on is part of it.
             self._cyclic.update(self._linearizing[self._linearizing.index(key) :])
-            return Mro((own,), f"The bases of {cls.name} form a cycle")
+            return Mro((self.class_ref(module, cls),), f"The bases of {cls.name} form a cycle")
+        depth = len(self._linearizing)
+        path = [(module, cls)]
         self._linearizing.append(key)
         try:
-            found = self._linearize(module, cls, own)
+            while path:
+                current, symbol = path[-1]
+                base = self._pending_base(current, symbol)
+                if base is not None:
+                    path.append(base)
+                    self._linearizing.append((base[0].file, base[1].id))
+                    continue
+                self._mros[(current.file, symbol.id)] = self._linearized(current, symbol)
+                path.pop()
+                self._linearizing.pop()
         finally:
-            self._linearizing.pop()
-        if key in self._cyclic:
-            found = Mro((own,), f"The bases of {cls.name} form a cycle")
-        self._mros[key] = found
-        return found
+            del self._linearizing[depth:]
+        return self._mros[key]
+
+    def _pending_base(self, module: Module, cls: Symbol) -> tuple[Module, Symbol] | None:
+        """A workspace base of ``cls`` whose MRO is still unknown and that is not part of a
+        cycle through the classes being linearized; such a cycle marks its classes."""
+        for base in self.bases(module, cls):
+            ref = base.ref
+            if ref.symbol is None or ref.module is None:
+                continue
+            key = (ref.module.file, ref.symbol.id)
+            if key in self._mros:
+                continue
+            if key in self._linearizing:
+                self._cyclic.update(self._linearizing[self._linearizing.index(key) :])
+                continue
+            return ref.module, ref.symbol
+        return None
+
+    def _linearized(self, module: Module, cls: Symbol) -> Mro:
+        """The MRO of ``cls`` once the MROs of its workspace bases are known."""
+        own = self.class_ref(module, cls)
+        if (module.file, cls.id) in self._cyclic:
+            return Mro((own,), f"The bases of {cls.name} form a cycle")
+        return self._linearize(module, cls, own)
 
     def receiver_member(
         self, module: Module, cls: Symbol, name: str, *, after: Symbol | None = None
@@ -1228,10 +1276,15 @@ class Resolver:
             if ref.confidence == "inferred":  # a base that is only inferred, and its bases
                 classes = tuple(replace(c, confidence="inferred") for c in classes)
             sequences.append(list(classes))
+        if len(sequences) == 1:  # one base: C3 merges its order and [base] into its order
+            return Mro((own, *sequences[0]))
         merged, error = _c3_merge([*sequences, refs])
         # A class reached through a certain base is certain, whatever path C3 took it from.
         certain = {c.id for sequence in sequences for c in sequence if c.confidence == "certain"}
-        merged = [replace(c, confidence="certain") if c.id in certain else c for c in merged]
+        merged = [
+            replace(c, confidence="certain") if c.confidence != "certain" and c.id in certain else c
+            for c in merged
+        ]
         return Mro((own, *merged), error)
 
     # -- helpers ----------------------------------------------------------------------------
