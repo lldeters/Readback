@@ -389,6 +389,10 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   into the exceptional exit, the ends of many branches into the plain exit) gets a copy of itself,
   a box with an id of its own (`<exit id>#2`, …), for each further edge. One shared exceptional
   exit made a chain of 150 try statements take 110 s; it now takes about 0.35 s.
+- The MRO panel cannot tell a workspace class that the engine's cut left out from a class outside
+  the workspace: neither has a node. In a cut document (`meta.truncated`), such an entry other than
+  a builtin says "outside the workspace, or left out of the cut-off graph"; the engine keeps the
+  classes of the focused class's MRO, so its own list is exact.
 - The layout gate (`npm run test:perf`) also lays out two documents in the shape of WP08's output
   through the real builder, a retry loop with 25 branches and a chain of 60 try statements, since
   a pinned ELK graph cannot show what the builder makes of the engine's edges.

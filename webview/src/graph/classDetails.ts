@@ -137,9 +137,11 @@ export function independentParts(classNode: NodeOfKind<'class'>, index: Document
 
 /**
  * self: the class itself; class: a class of the document; context: a class of another workspace
- * file; external: a class outside the workspace; unresolved: a base that cannot be resolved.
+ * file; external: a class outside the workspace; unresolved: a base that cannot be resolved; cut: a
+ * class without a node in a document the engine cut at its cap (meta.truncated), which may be a
+ * workspace class the cut left out as well as one outside the workspace.
  */
-export type MroEntryKind = 'self' | 'class' | 'context' | 'external' | 'unresolved';
+export type MroEntryKind = 'self' | 'class' | 'context' | 'external' | 'unresolved' | 'cut';
 
 export interface MroEntry {
   readonly id: string;
@@ -170,7 +172,11 @@ export function mroOf(classNode: NodeOfKind<'class'>, index: DocumentIndex): Mro
     if (node !== undefined && hasKind(node, 'class')) {
       return { id, label, kind: propsOf(node)?.context === true ? 'context' : 'class' };
     }
-    return { id, label, kind: id.startsWith('unresolved:') ? 'unresolved' : 'external' };
+    if (id.startsWith('unresolved:')) {
+      return { id, label, kind: 'unresolved' };
+    }
+    const cut = index.document.meta.truncated === true && !id.startsWith('py:builtins.');
+    return { id, label, kind: cut ? 'cut' : 'external' };
   });
   return { entries, conflict: typeof props?.mroError === 'string' };
 }

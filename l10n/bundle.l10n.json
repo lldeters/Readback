@@ -322,6 +322,7 @@
   "R reads, W writes (changing an attribute in place counts as writing), RW both.": "R reads, W writes (changing an attribute in place counts as writing), RW both.",
   "this class": "this class",
   "outside the workspace": "outside the workspace",
+  "outside the workspace, or left out of the cut-off graph": "outside the workspace, or left out of the cut-off graph",
   "unresolved: {reason}": "unresolved: {reason}",
   "Method resolution order": "Method resolution order",
   "No method resolution order is available for this class.": "No method resolution order is available for this class.",

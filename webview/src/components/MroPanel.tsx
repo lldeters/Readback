@@ -22,6 +22,8 @@ function entryNote(entry: MroEntry): string | undefined {
       return l10n.t('defined in another file');
     case 'external':
       return l10n.t('outside the workspace');
+    case 'cut':
+      return l10n.t('outside the workspace, or left out of the cut-off graph');
     case 'unresolved':
       return entry.node === undefined
         ? l10n.t('unresolved')

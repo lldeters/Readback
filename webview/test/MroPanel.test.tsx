@@ -78,6 +78,24 @@ describe('MroPanel', () => {
     ]);
   });
 
+  it('does not call a class of a cut document outside the workspace', () => {
+    const document = anatomyCasesDocument();
+    document.meta.truncated = true;
+    const fetcher = renderMro(document, cases('Fetcher'));
+    expect(entries()).toEqual([
+      'Fetcher (this class)',
+      'Plugin (defined in another file)',
+      'object (outside the workspace)',
+    ]);
+    fetcher.unmount();
+    renderMro(document, cases('Shape'));
+    expect(entries()).toEqual([
+      'Shape (this class)',
+      'abc.ABC (outside the workspace, or left out of the cut-off graph)',
+      'object (outside the workspace)',
+    ]);
+  });
+
   it('says when the engine gave no order', () => {
     const document = withProps(anatomyDocument(), id('BaseClient'), (props) => {
       props.mro = 'not a list';

@@ -322,6 +322,7 @@
   "R reads, W writes (changing an attribute in place counts as writing), RW both.": "R liest, W schreibt (ein Attribut an Ort und Stelle zu verändern zählt als Schreiben), RW beides.",
   "this class": "diese Klasse",
   "outside the workspace": "außerhalb des Arbeitsbereichs",
+  "outside the workspace, or left out of the cut-off graph": "außerhalb des Arbeitsbereichs oder im abgeschnittenen Graphen ausgelassen",
   "unresolved: {reason}": "nicht aufgelöst: {reason}",
   "Method resolution order": "Reihenfolge der Methodenauflösung",
   "No method resolution order is available for this class.": "Für diese Klasse ist keine Reihenfolge der Methodenauflösung verfügbar.",
