@@ -170,6 +170,42 @@ describe('diagnosticText', () => {
     );
   });
 
+  it("localizes the engine's reasons of rules-file-invalid in place of its English detail", () => {
+    const detail = "Rule 2: 'calls' is not of type 'array'.";
+    expect(
+      diagnosticText(
+        diagnostic('rules-file-invalid', { path: '/r.json', detail, reason: 'invalidJson' }),
+      ),
+    ).toBe(
+      'The side-effect rules file /r.json cannot be used: It is not valid JSON. The built-in rules still apply.',
+    );
+    expect(
+      diagnosticText(
+        diagnostic('rules-file-invalid', {
+          path: '/r.json',
+          detail,
+          reason: 'schemaViolation',
+          rule: 2,
+        }),
+      ),
+    ).toBe(
+      'Rule 2 of the side-effect rules file /r.json is invalid: It does not match the schema of side-effect rules files. The built-in rules still apply.',
+    );
+    // A reason the table lacks, or a key of Object.prototype: the English message.
+    for (const reason of ['cosmicRays', 'toString', '__proto__', 7, null]) {
+      expect(
+        diagnosticText(diagnostic('rules-file-invalid', { path: '/r.json', detail, reason })),
+        String(reason),
+      ).toBe('English fallback');
+    }
+    l10n.config({ contents: german });
+    expect(
+      diagnosticText(
+        diagnostic('rules-file-invalid', { path: '/r.json', detail, reason: 'duplicateRule' }),
+      ),
+    ).toContain(german['Its id is already the id of another rule or a built-in rule.']);
+  });
+
   it('shows a syntax feature or a Git reason it does not know as it is', () => {
     expect(newerSyntaxFeatureText('toString' as never)).toBe('toString');
     expect(gitUnavailableReasonText('constructor' as never)).toBe('constructor');

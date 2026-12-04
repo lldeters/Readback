@@ -1,8 +1,9 @@
 // The webview's texts for every DiagnosticCode (D24, P1-036): the engine's codes and the host's
 // own (git-unavailable, base-unavailable, files-capped), with the syntax features of newer-syntax
-// and the other reason sets their args name. The host keeps the same texts for its tree messages
-// and notifications (src/views/diagnosticText.ts, vscode.l10n.t); both tables are typed by the
-// schema's mappings, so a code or argument the schema renames or adds fails the typecheck, and
+// and the other reason sets their args name, such as the engine's reasons of rules-file-invalid.
+// The host keeps the same texts for its tree messages and notifications
+// (src/views/diagnosticText.ts, vscode.l10n.t); both tables are typed by the schema's mappings, so
+// a code or argument the schema renames or adds fails the typecheck, and
 // test/repo/l10nCodes.test.ts checks the placeholders and the German bundle. The host shortens
 // the values in base-unavailable's args before it sends them (one line, 80 characters), so they
 // are shown as they come. Every value is checked against the schema (localized.ts): args that do
@@ -16,6 +17,7 @@ import type {
   DiagnosticArgsByCode,
   GitUnavailableReason,
   NewerSyntaxFeature,
+  RulesFileInvalidReason,
   UnreadableReason,
 } from '../../../src/shared/generated/graph';
 import { entryOf, localized, numberArg, stringArg, stringsArg, type Texts } from './localized';
@@ -49,6 +51,19 @@ const GIT_UNAVAILABLE_REASONS: Readonly<Record<GitUnavailableReason, () => strin
   gitMissing: () => l10n.t('no Git executable was found'),
   noRepository: () => l10n.t('the file is in no Git repository'),
   notOpened: () => l10n.t('its Git repository is not opened'),
+};
+
+/**
+ * Why the engine rejected the contents of the side-effect rules file: the detail of
+ * rules-file-invalid when its args carry a reason, in place of the engine's English detail. The
+ * texts are the host's (src/views/diagnosticText.ts). The host's own problems with the file come
+ * with a detail it localized already and no reason.
+ */
+const RULES_FILE_INVALID_REASONS: Readonly<Record<RulesFileInvalidReason, () => string>> = {
+  invalidJson: () => l10n.t('It is not valid JSON.'),
+  schemaViolation: () => l10n.t('It does not match the schema of side-effect rules files.'),
+  duplicateRule: () => l10n.t('Its id is already the id of another rule or a built-in rule.'),
+  unknownRule: () => l10n.t('Its disable list names an id that no built-in rule has.'),
 };
 
 /** Why a repository gives no diff base: the whole text of base-unavailable, one per reason. */
@@ -120,20 +135,21 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
       name: stringArg(name, 'name'),
     }),
   'import-cycle': (args) => entryOf(IMPORT_CYCLES, args.kind, 'kind')(args),
-  'rules-file-invalid': ({ path, detail, rule }) =>
-    rule === undefined
+  'rules-file-invalid': ({ path, detail: english, reason, rule }) => {
+    const detail =
+      reason === undefined
+        ? stringArg(english, 'detail')
+        : entryOf(RULES_FILE_INVALID_REASONS, reason, 'reason')();
+    return rule === undefined
       ? l10n.t(
           'The side-effect rules file {path} cannot be used: {detail} The built-in rules still apply.',
-          { path: stringArg(path, 'path'), detail: stringArg(detail, 'detail') },
+          { path: stringArg(path, 'path'), detail },
         )
       : l10n.t(
           'Rule {rule} of the side-effect rules file {path} is invalid: {detail} The built-in rules still apply.',
-          {
-            rule: numberArg(rule, 'rule'),
-            path: stringArg(path, 'path'),
-            detail: stringArg(detail, 'detail'),
-          },
-        ),
+          { rule: numberArg(rule, 'rule'), path: stringArg(path, 'path'), detail },
+        );
+  },
   'graph-truncated': ({ limit }) =>
     l10n.t('The graph was cut off at {limit} nodes.', { limit: numberArg(limit, 'limit') }),
   'file-too-large': ({ size, limit }) =>

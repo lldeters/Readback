@@ -145,6 +145,12 @@ const TABLES: readonly Table[] = [
     args: noArgs,
   },
   {
+    file: WEBVIEW_DIAGNOSTICS,
+    variable: 'RULES_FILE_INVALID_REASONS',
+    codes: enumOf('RulesFileInvalidReason'),
+    args: noArgs,
+  },
+  {
     file: WEBVIEW_UNRESOLVED,
     variable: 'UNRESOLVED_REASONS',
     codes: enumOf('UnresolvedReasonCode'),
