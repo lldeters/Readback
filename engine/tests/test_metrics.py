@@ -79,6 +79,8 @@ def test_the_fixtures_metrics() -> None:
         ("def f(a):\n    return 1 if a else 2\n", 2),
         ("def f(a, b, c):\n    return a and b or c\n", 3),
         ("def f(a):\n    assert a\n", 2),
+        # radon does not look inside an assert (asyncio/coroutines.py: radon 2).
+        ("def f(a, b):\n    assert a or b, [x for x in a if x] if b else a\n", 2),
         ("def f(xs):\n    for x in xs:\n        pass\n    else:\n        pass\n", 3),
         ("def f(a):\n    while a:\n        a -= 1\n", 2),
         ("def f(xs):\n    return [x for x in xs if x if x > 1]\n", 4),

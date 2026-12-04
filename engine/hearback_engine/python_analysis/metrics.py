@@ -4,7 +4,8 @@
   elif, conditional expression, for, async for and while (another 1 for its else), comprehension
   (and each of its ifs), assert, and except handler (another 1 for the else of the try), the
   operands of a boolean operation beyond the first, and each case of a match except a final
-  wildcard. Nested functions and classes count for themselves, not for the function around them.
+  wildcard. An assert counts 1 whatever its expressions hold, as radon does not look inside it.
+  Nested functions and classes count for themselves, not for the function around them.
 - nesting: the deepest nesting of if, for, while, try, with and match blocks; an elif counts at
   the level of its if.
 - lines: from the first decorator to the end of the last statement; sloc: those lines without
@@ -88,7 +89,8 @@ def complexity(node: FunctionNode) -> int:
         if isinstance(item, DEFINITION_TYPES):
             continue
         total += _decisions(item)
-        stack.extend(ast.iter_child_nodes(item))
+        if not isinstance(item, ast.Assert):  # radon counts an assert as 1 and stops there
+            stack.extend(ast.iter_child_nodes(item))
     return total
 
 
