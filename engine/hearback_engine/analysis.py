@@ -23,7 +23,14 @@ from .protocol import Method
 
 if TYPE_CHECKING:
     from .cache import SourceCache
-    from .protocol import ClassAnatomyParams, FileOverlay, SourceFile, WithheldFile
+    from .protocol import (
+        ClassAnatomyParams,
+        FileOverlay,
+        IndexFilesParams,
+        SourceFile,
+        WithheldFile,
+    )
+    from .python_analysis.workspace_index import WorkspaceIndex
     from .rpc import MethodTable, RequestContext, RequestHandler
     from .workspace import Workspace
 
@@ -61,6 +68,7 @@ class Session:
     def __init__(self, settings: Settings, *, sources: SourceCache | None = None) -> None:
         self.settings = settings
         self._sources = sources
+        self._index: WorkspaceIndex | None = None
 
     @property
     def sources(self) -> SourceCache:
@@ -70,6 +78,17 @@ class Session:
 
             self._sources = SourceCache()
         return self._sources
+
+    @property
+    def index(self) -> WorkspaceIndex:
+        """The workspace index (python/indexFiles); the first request that needs it creates it."""
+        if self._index is None:
+            from .python_analysis.workspace_index import (  # noqa: PLC0415 - loaded on first use
+                WorkspaceIndex,
+            )
+
+            self._index = WorkspaceIndex(self.sources)
+        return self._index
 
 
 class Job:
@@ -90,6 +109,10 @@ class Job:
     @property
     def sources(self) -> SourceCache:
         return self.session.sources
+
+    @property
+    def index(self) -> WorkspaceIndex:
+        return self.session.index
 
     def checkpoint(self) -> None:
         """Stop with RequestCancelledError, answered with -32800, if the host cancelled."""
@@ -151,9 +174,16 @@ def _class_anatomy() -> Callable[[ClassAnatomyParams, Job], GraphDocument]:
     return class_anatomy.analyze
 
 
+def _index_files() -> Callable[[IndexFilesParams, Job], IndexResult]:
+    from .python_analysis import workspace_index  # noqa: PLC0415 - loaded on the first request
+
+    return workspace_index.analyze
+
+
 # One entry per implemented analysis request, in the order of ORDER.
 ANALYSES: Final[tuple[Analysis[Any, Any], ...]] = (
     Analysis(Method.CLASS_ANATOMY, validation.class_anatomy_params, _class_anatomy),
+    Analysis(Method.INDEX_FILES, validation.index_files_params, _index_files),
 )
 
 

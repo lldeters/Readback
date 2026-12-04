@@ -240,6 +240,10 @@ class Workspace:
         """True for a file the host reported as deleted in the working tree."""
         return path in self._texts and self._texts[path] is None
 
+    def withheld(self, path: str) -> bool:
+        """True for a dirty document whose text the host withholds (and sent no text for)."""
+        return path not in self._texts and path in self._withheld
+
     def load(self, path: str) -> ParsedSource | None:
         """The parsed working version of ``path``; None for a file deleted in the working tree.
 

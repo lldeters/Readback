@@ -57,3 +57,4 @@ export function analysisRequest<M extends AnalysisMethod>(
 }
 
 export const ClassAnatomyRequest = analysisRequest(Methods.classAnatomy);
+export const IndexFilesRequest = analysisRequest(Methods.indexFiles);

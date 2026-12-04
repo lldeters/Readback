@@ -279,6 +279,7 @@ class Method:
     PING = "engine/ping"
     SHUTDOWN = "engine/shutdown"
     CLASS_ANATOMY = "python/classAnatomy"
+    INDEX_FILES = "python/indexFiles"
     EXIT = "engine/exit"
     SET_LOG_LEVEL = "engine/setLogLevel"
     # Handled by the JSON-RPC layer itself, so it is not listed in Capabilities.methods.
