@@ -133,6 +133,7 @@ def analyze(params: CallGraphParams, job: Job) -> GraphDocument:
     document["edges"] = [draft.edge() for draft in builder.edges.values()]
     document["diagnostics"] = [
         *builder.source_diagnostics(module),
+        *builder.file_diagnostics(module.file),
         *rules.diagnostics(),
         *diagnostics,
     ]
@@ -252,6 +253,8 @@ class _CallGraph:
         self._names: dict[str, set[str]] = {}
         self._tags: dict[str, str | None] = {}
         self._code_lines: dict[str, frozenset[int]] = {}
+        # The problems of the files the incoming search could not look into.
+        self._unread: list[Diagnostic] = []
 
     # -- the document -----------------------------------------------------------------------
 
@@ -294,6 +297,16 @@ class _CallGraph:
                 diagnostic.pop("nodeId", None)
             found.append(diagnostic)
         return found
+
+    def file_diagnostics(self, source: str) -> list[Diagnostic]:
+        """file-too-large or file-unreadable, once per file and sorted by path, for each other
+        workspace file that the graph needed without a text: a module whose names it resolved, or
+        a file that the incoming search could not look into for callers. A source without a text
+        reports its own problem and has no function to search callers for."""
+        found: dict[str, Diagnostic] = {}
+        for diagnostic in (*self.resolver.file_problems(besides=source), *self._unread):
+            found.setdefault(diagnostic.get("file", ""), diagnostic)
+        return [found[path] for path in sorted(found)]
 
     def tag(self, module: Module) -> str | None:
         """The suffix of the ids of ``module``'s nodes: its path relative to the workspace
@@ -447,13 +460,16 @@ class _CallGraph:
 
     def _callers(self) -> Callers:
         """The reverse index over the summaries of the request's files; the workspace index
-        builds the missing ones, checking for cancellation before each file."""
+        builds the missing ones, checking for cancellation before each file. The files without
+        a text keep their problem for file_diagnostics()."""
         workspace, modules, index = self.workspace, self.resolver.modules, self.job.index
         summaries = []
         for path in self.job.each(workspace.paths):
             found = index.lookup(workspace.root, path, workspace, modules.name_of(path))
             if found.summary is not None:
                 summaries.append(found.summary)
+                if not found.summary.digest:  # no text: too large or unreadable
+                    self._unread.extend(found.summary.diagnostics())
         return Callers(summaries)
 
     @staticmethod

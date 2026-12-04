@@ -721,6 +721,10 @@ def test_a_withheld_document_is_analyzed_like_a_saved_file_above_the_limit(
         return document
 
     saved = analyzed(str(user))
+    # The base's module reports its problem, which the user's class cannot look past.
+    assert [(d["code"], d.get("file"), d.get("args")) for d in saved["diagnostics"]] == [
+        ("file-too-large", str(base), {"size": size, "limit": MAX_FILE_BYTES})
+    ]
     # Now the saved version is small, and the editor's text of the document is too large.
     base.write_text("class Base:\n    def load(self):\n        return 1\n", encoding="utf-8")
     withheld = [{"file": str(base), "size": size}]

@@ -20,6 +20,7 @@ from hearback_engine.analysis import Job, Session
 from hearback_engine.graph import Edge, GraphDocument, Node
 from hearback_engine.python_analysis import call_graph, class_anatomy
 from hearback_engine.rpc import CancelToken, RequestCancelledError, RequestContext
+from hearback_engine.workspace import MAX_FILE_BYTES
 
 PYTHON: Final = support.FIXTURES_DIR / "python"
 WS_CALLS: Final = PYTHON / "ws_calls"
@@ -663,6 +664,55 @@ def test_a_syntax_error_in_the_source_is_a_diagnostic(graph_schema: dict[str, An
         graph_schema,
     )
     assert [d["code"] for d in document["diagnostics"]] == ["syntax-error", "symbol-not-found"]
+
+
+def test_files_without_a_text_that_the_graph_needs_are_diagnostics(
+    tmp_path: Path, graph_schema: dict[str, Any]
+) -> None:
+    """A module whose names the graph resolves and a file that the incoming search cannot look
+    into report their file-too-large with Diagnostic.file, once per file and sorted by path: a
+    file above the limit with its size on disk, a withheld document with the host's size."""
+    big, dirty, app = tmp_path / "big.py", tmp_path / "dirty.py", tmp_path / "app.py"
+    big.write_bytes(b"#" * (MAX_FILE_BYTES + 1))
+    dirty.write_text("from app import main\n\n\ndef other():\n    main()\n", encoding="utf-8")
+    app.write_text(
+        "from big import helper\nfrom dirty import other\n\n\ndef main():\n    helper()\n"
+        "    other()\n\n\ndef lonely():\n    pass\n",
+        encoding="utf-8",
+    )
+    workspace = {
+        "root": str(tmp_path),
+        "files": files_of(tmp_path),
+        "withheld": [{"file": str(dirty), "size": MAX_FILE_BYTES + 5}],
+    }
+
+    def problems(symbol: str, direction: str) -> list[tuple[Any, ...]]:
+        document = valid(
+            graph(tmp_path, "app.py", symbol=symbol, direction=direction, workspace=workspace),
+            graph_schema,
+        )
+        return [(d["code"], d.get("file"), d.get("args")) for d in document["diagnostics"]]
+
+    expected = [
+        ("file-too-large", str(big), {"size": MAX_FILE_BYTES + 1, "limit": MAX_FILE_BYTES}),
+        ("file-too-large", str(dirty), {"size": MAX_FILE_BYTES + 5, "limit": MAX_FILE_BYTES}),
+    ]
+    # The imports of main's callees, the callers in both files, and both together.
+    assert problems("py:app.main", "outgoing") == expected
+    assert problems("py:app.lonely", "incoming") == expected
+    assert problems("py:app.main", "both") == expected
+    outgoing = graph(tmp_path, "app.py", symbol="py:app.main", workspace=workspace)
+    assert [found["reasonCode"] for found in placeholder(outgoing, "py:app.main")] == [
+        "module-unavailable",
+        "module-unavailable",
+    ]
+    # A file without a text that the graph does not need stays quiet; the source's own problem
+    # is a source diagnostic, once.
+    assert problems("py:app.lonely", "outgoing") == []
+    own = graph(tmp_path, "big.py", direction="incoming", workspace=workspace)
+    assert [(d["code"], d.get("file")) for d in own["diagnostics"]] == [
+        ("file-too-large", str(big))
+    ]
 
 
 def test_a_duplicate_definition_names_its_node_only_when_the_graph_has_it() -> None:

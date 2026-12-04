@@ -230,6 +230,7 @@ class _Anatomy:
         document["edges"] = [_edge(draft) for draft in self.edges.values()]
         document["diagnostics"] = [
             *self._source_diagnostics(),
+            *self.resolver.file_problems(besides=module.file),
             *self.rules.diagnostics(),
             *self.diagnostics,
         ]

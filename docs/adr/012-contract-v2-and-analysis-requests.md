@@ -344,8 +344,13 @@ and `name`, the name looked up) now marks every lookup that such a module may an
 imported from it, a member of a class from it, and a name that only a star import of it may bind.
 The target is inferred, because the module may define the name. A submodule of a package whose
 `__init__.py` has no tree still resolves to its own file, inferred, because the package may bind
-the name itself. The host's `diagnosticText.ts` localizes the reason; the webview's table follows
-with its other tables.
+the name itself. The views also report why: the class anatomy and the call graph add, after the
+source file's own diagnostics, one `file-too-large` or `file-unreadable` with `Diagnostic.file` for
+each other workspace file whose text they needed, sorted by path, as "every view reports it" under
+"Withheld documents" requires: a module whose names they resolved and, in the call graph, each file
+that the search for callers could not look into. A syntax error in another module stays a problem
+of that module's own views. The host's `diagnosticText.ts` localizes the reason; the webview's
+table follows with its other tables.
 
 ## Consequences
 

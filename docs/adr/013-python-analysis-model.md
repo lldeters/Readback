@@ -58,7 +58,9 @@ then the disk. A null `SourceFile.text` marks a file deleted in the working tree
 above the limit is withheld (`WorkspaceFiles.withheld`,
 [ADR 012](012-contract-v2-and-analysis-requests.md)): it stays in `Workspace.paths` and loads as
 `file-too-large` with the host's size, without opening the file, as a saved file above the limit
-does.
+does. A view reports the problem of each other workspace file whose text it needed, once per file
+with `Diagnostic.file`, and resolves the names that such a module may define as
+`module-unavailable`.
 
 ### Parsing
 
