@@ -24,6 +24,7 @@ export const Methods = {
   shutdown: 'engine/shutdown',
   classAnatomy: 'python/classAnatomy',
   callGraph: 'python/callGraph',
+  controlFlow: 'python/controlFlow',
   indexFiles: 'python/indexFiles',
   exit: 'engine/exit',
   setLogLevel: 'engine/setLogLevel',

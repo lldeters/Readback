@@ -1,0 +1,222 @@
+{
+  "diagnostics": [],
+  "edges": [
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.parity@entry->py:cfg_cases.parity@body/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.parity@entry",
+      "target": "py:cfg_cases.parity@body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.parity@body/0->py:cfg_cases.parity@body/0/case0",
+      "kind": "flow",
+      "props": {
+        "branch": "case",
+        "text": "0"
+      },
+      "source": "py:cfg_cases.parity@body/0",
+      "target": "py:cfg_cases.parity@body/0/case0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.parity@body/0/case0->py:cfg_cases.parity@body/0/case0/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.parity@body/0/case0",
+      "target": "py:cfg_cases.parity@body/0/case0/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.parity@body/0/case0/0->py:cfg_cases.parity@exit",
+      "kind": "flow",
+      "source": "py:cfg_cases.parity@body/0/case0/0",
+      "target": "py:cfg_cases.parity@exit"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.parity@body/0->py:cfg_cases.parity@body/0/case1",
+      "kind": "flow",
+      "props": {
+        "branch": "case",
+        "text": "1"
+      },
+      "source": "py:cfg_cases.parity@body/0",
+      "target": "py:cfg_cases.parity@body/0/case1"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.parity@body/0/case1->py:cfg_cases.parity@body/0/case1/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.parity@body/0/case1",
+      "target": "py:cfg_cases.parity@body/0/case1/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.parity@body/0/case1/0->py:cfg_cases.parity@exit",
+      "kind": "flow",
+      "source": "py:cfg_cases.parity@body/0/case1/0",
+      "target": "py:cfg_cases.parity@exit"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.parity@body/0->py:cfg_cases.parity@body/1",
+      "kind": "flow",
+      "props": {
+        "branch": "noMatch"
+      },
+      "source": "py:cfg_cases.parity@body/0",
+      "target": "py:cfg_cases.parity@body/1"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.parity@body/1->py:cfg_cases.parity@exit",
+      "kind": "flow",
+      "source": "py:cfg_cases.parity@body/1",
+      "target": "py:cfg_cases.parity@exit"
+    }
+  ],
+  "focus": "py:cfg_cases.parity@entry",
+  "meta": {
+    "durationMs": 0,
+    "engineVersion": "<engine>"
+  },
+  "nodes": [
+    {
+      "id": "py:cfg_cases.parity@entry",
+      "kind": "entry",
+      "label": "def parity(number)",
+      "range": {
+        "end": {
+          "character": 18,
+          "line": 82
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 0,
+          "line": 82
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 10,
+          "line": 82
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 82
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.parity@body/0",
+      "kind": "match",
+      "label": "match number % 2",
+      "range": {
+        "end": {
+          "character": 20,
+          "line": 83
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 83
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.parity@body/0/case0",
+      "kind": "case",
+      "label": "case 0",
+      "range": {
+        "end": {
+          "character": 14,
+          "line": 84
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 84
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.parity@body/0/case0/0",
+      "kind": "return",
+      "label": "return \"even\"",
+      "props": {
+        "earlyExit": true
+      },
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 85
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 12,
+          "line": 85
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.parity@body/0/case1",
+      "kind": "case",
+      "label": "case 1",
+      "range": {
+        "end": {
+          "character": 14,
+          "line": 86
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 86
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.parity@body/0/case1/0",
+      "kind": "return",
+      "label": "return \"odd\"",
+      "props": {
+        "earlyExit": true
+      },
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 87
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 12,
+          "line": 87
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.parity@body/1",
+      "kind": "return",
+      "label": "return None",
+      "range": {
+        "end": {
+          "character": 15,
+          "line": 88
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 88
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.parity@exit",
+      "kind": "exit",
+      "label": "exit"
+    }
+  ],
+  "schemaVersion": 2,
+  "view": "controlFlow"
+}

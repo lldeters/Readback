@@ -1,0 +1,366 @@
+{
+  "diagnostics": [],
+  "edges": [
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.guarded@entry->py:cfg_cases.guarded@body/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.guarded@entry",
+      "target": "py:cfg_cases.guarded@body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.guarded@body/0->py:cfg_cases.guarded@body/1",
+      "kind": "flow",
+      "source": "py:cfg_cases.guarded@body/0",
+      "target": "py:cfg_cases.guarded@body/1"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.guarded@body/1->py:cfg_cases.guarded@body/1/body/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.guarded@body/1",
+      "target": "py:cfg_cases.guarded@body/1/body/0"
+    },
+    {
+      "confidence": "inferred",
+      "id": "e:flow:py:cfg_cases.guarded@body/1/body/0->py:cfg_cases.guarded@body/1/handler0",
+      "kind": "flow",
+      "props": {
+        "branch": "exception",
+        "exceptional": true,
+        "text": "OSError"
+      },
+      "source": "py:cfg_cases.guarded@body/1/body/0",
+      "target": "py:cfg_cases.guarded@body/1/handler0"
+    },
+    {
+      "confidence": "inferred",
+      "id": "e:flow:py:cfg_cases.guarded@body/1/body/0->py:cfg_cases.guarded@body/1/finalbody",
+      "kind": "flow",
+      "props": {
+        "branch": "exception",
+        "exceptional": true
+      },
+      "source": "py:cfg_cases.guarded@body/1/body/0",
+      "target": "py:cfg_cases.guarded@body/1/finalbody"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.guarded@body/1/handler0->py:cfg_cases.guarded@body/1/handler0/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.guarded@body/1/handler0",
+      "target": "py:cfg_cases.guarded@body/1/handler0/0"
+    },
+    {
+      "confidence": "inferred",
+      "id": "e:flow:py:cfg_cases.guarded@body/1/handler0/0->py:cfg_cases.guarded@body/1/finalbody",
+      "kind": "flow",
+      "props": {
+        "branch": "exception",
+        "exceptional": true
+      },
+      "source": "py:cfg_cases.guarded@body/1/handler0/0",
+      "target": "py:cfg_cases.guarded@body/1/finalbody"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.guarded@body/1/handler0/0->py:cfg_cases.guarded@body/1/handler0/1",
+      "kind": "flow",
+      "source": "py:cfg_cases.guarded@body/1/handler0/0",
+      "target": "py:cfg_cases.guarded@body/1/handler0/1"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.guarded@body/1/handler0/1->py:cfg_cases.guarded@body/1/finalbody",
+      "kind": "flow",
+      "source": "py:cfg_cases.guarded@body/1/handler0/1",
+      "target": "py:cfg_cases.guarded@body/1/finalbody"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.guarded@body/1/body/0->py:cfg_cases.guarded@body/1/orelse/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.guarded@body/1/body/0",
+      "target": "py:cfg_cases.guarded@body/1/orelse/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.guarded@body/1/orelse/0->py:cfg_cases.guarded@body/1/finalbody",
+      "kind": "flow",
+      "source": "py:cfg_cases.guarded@body/1/orelse/0",
+      "target": "py:cfg_cases.guarded@body/1/finalbody"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.guarded@body/1/finalbody->py:cfg_cases.guarded@body/1/finalbody/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.guarded@body/1/finalbody",
+      "target": "py:cfg_cases.guarded@body/1/finalbody/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.guarded@body/1/finalbody/0->py:cfg_cases.guarded@exit",
+      "kind": "flow",
+      "props": {
+        "branch": "finallyThen",
+        "text": "return"
+      },
+      "source": "py:cfg_cases.guarded@body/1/finalbody/0",
+      "target": "py:cfg_cases.guarded@exit"
+    },
+    {
+      "confidence": "inferred",
+      "id": "e:flow:py:cfg_cases.guarded@body/1/finalbody/0->py:cfg_cases.guarded@exception",
+      "kind": "flow",
+      "props": {
+        "branch": "finallyThen",
+        "exceptional": true,
+        "text": "raise"
+      },
+      "source": "py:cfg_cases.guarded@body/1/finalbody/0",
+      "target": "py:cfg_cases.guarded@exception"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.guarded@body/1/finalbody/0->py:cfg_cases.guarded@body/2",
+      "kind": "flow",
+      "source": "py:cfg_cases.guarded@body/1/finalbody/0",
+      "target": "py:cfg_cases.guarded@body/2"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.guarded@body/2->py:cfg_cases.guarded@exit",
+      "kind": "flow",
+      "source": "py:cfg_cases.guarded@body/2",
+      "target": "py:cfg_cases.guarded@exit"
+    }
+  ],
+  "focus": "py:cfg_cases.guarded@entry",
+  "meta": {
+    "durationMs": 0,
+    "engineVersion": "<engine>"
+  },
+  "nodes": [
+    {
+      "id": "py:cfg_cases.guarded@entry",
+      "kind": "entry",
+      "label": "def guarded(path)",
+      "range": {
+        "end": {
+          "character": 17,
+          "line": 48
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 0,
+          "line": 48
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 48
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 48
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.guarded@body/0",
+      "kind": "block",
+      "label": "handle = open(path)",
+      "props": {
+        "statements": 1
+      },
+      "range": {
+        "end": {
+          "character": 23,
+          "line": 49
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 49
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.guarded@body/1",
+      "kind": "try",
+      "label": "try",
+      "range": {
+        "end": {
+          "character": 7,
+          "line": 50
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 50
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.guarded@body/1/body/0",
+      "kind": "block",
+      "label": "data = handle.read()",
+      "props": {
+        "statements": 1
+      },
+      "range": {
+        "end": {
+          "character": 28,
+          "line": 51
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 51
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.guarded@body/1/handler0",
+      "kind": "handler",
+      "label": "except OSError as error",
+      "range": {
+        "end": {
+          "character": 27,
+          "line": 52
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 52
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.guarded@body/1/handler0/0",
+      "kind": "block",
+      "label": "log.warning(\"cannot read %s: %s\", path, error)",
+      "props": {
+        "statements": 1
+      },
+      "range": {
+        "end": {
+          "character": 54,
+          "line": 53
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 53
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.guarded@body/1/handler0/1",
+      "kind": "return",
+      "label": "return None",
+      "props": {
+        "earlyExit": true
+      },
+      "range": {
+        "end": {
+          "character": 19,
+          "line": 54
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 54
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.guarded@body/1/orelse/0",
+      "kind": "block",
+      "label": "data = data.strip()",
+      "props": {
+        "statements": 1
+      },
+      "range": {
+        "end": {
+          "character": 27,
+          "line": 56
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 56
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.guarded@body/1/finalbody",
+      "kind": "finally",
+      "label": "finally",
+      "range": {
+        "end": {
+          "character": 11,
+          "line": 57
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 57
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.guarded@body/1/finalbody/0",
+      "kind": "block",
+      "label": "handle.close()",
+      "props": {
+        "statements": 1
+      },
+      "range": {
+        "end": {
+          "character": 22,
+          "line": 58
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 58
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.guarded@body/2",
+      "kind": "return",
+      "label": "return data",
+      "range": {
+        "end": {
+          "character": 15,
+          "line": 59
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 59
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.guarded@exit",
+      "kind": "exit",
+      "label": "exit"
+    },
+    {
+      "id": "py:cfg_cases.guarded@exception",
+      "kind": "exit",
+      "label": "exceptional exit",
+      "props": {
+        "exceptional": true
+      }
+    }
+  ],
+  "schemaVersion": 2,
+  "view": "controlFlow"
+}

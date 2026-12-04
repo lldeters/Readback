@@ -1,0 +1,429 @@
+{
+  "diagnostics": [],
+  "edges": [
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@entry->py:cfg_cases.release@body/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.release@entry",
+      "target": "py:cfg_cases.release@body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@body/0->py:cfg_cases.release@body/0/body/0",
+      "kind": "flow",
+      "props": {
+        "branch": "loopNext"
+      },
+      "source": "py:cfg_cases.release@body/0",
+      "target": "py:cfg_cases.release@body/0/body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@body/0/body/0->py:cfg_cases.release@body/0/body/0/body/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.release@body/0/body/0",
+      "target": "py:cfg_cases.release@body/0/body/0/body/0"
+    },
+    {
+      "confidence": "inferred",
+      "id": "e:flow:py:cfg_cases.release@body/0/body/0/body/0->py:cfg_cases.release@body/0/body/0/finalbody",
+      "kind": "flow",
+      "props": {
+        "branch": "exception",
+        "exceptional": true
+      },
+      "source": "py:cfg_cases.release@body/0/body/0/body/0",
+      "target": "py:cfg_cases.release@body/0/body/0/finalbody"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@body/0/body/0/body/0->py:cfg_cases.release@body/0/body/0/body/0/body/0",
+      "kind": "flow",
+      "props": {
+        "branch": "true"
+      },
+      "source": "py:cfg_cases.release@body/0/body/0/body/0",
+      "target": "py:cfg_cases.release@body/0/body/0/body/0/body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@body/0/body/0/body/0/body/0->py:cfg_cases.release@body/0/body/0/finalbody",
+      "kind": "flow",
+      "source": "py:cfg_cases.release@body/0/body/0/body/0/body/0",
+      "target": "py:cfg_cases.release@body/0/body/0/finalbody"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@body/0/body/0/body/0->py:cfg_cases.release@body/0/body/0/body/1",
+      "kind": "flow",
+      "props": {
+        "branch": "false"
+      },
+      "source": "py:cfg_cases.release@body/0/body/0/body/0",
+      "target": "py:cfg_cases.release@body/0/body/0/body/1"
+    },
+    {
+      "confidence": "inferred",
+      "id": "e:flow:py:cfg_cases.release@body/0/body/0/body/1->py:cfg_cases.release@body/0/body/0/finalbody",
+      "kind": "flow",
+      "props": {
+        "branch": "exception",
+        "exceptional": true
+      },
+      "source": "py:cfg_cases.release@body/0/body/0/body/1",
+      "target": "py:cfg_cases.release@body/0/body/0/finalbody"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@body/0/body/0/body/1->py:cfg_cases.release@body/0/body/0/body/1/body/0",
+      "kind": "flow",
+      "props": {
+        "branch": "true"
+      },
+      "source": "py:cfg_cases.release@body/0/body/0/body/1",
+      "target": "py:cfg_cases.release@body/0/body/0/body/1/body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@body/0/body/0/body/1/body/0->py:cfg_cases.release@body/0/body/0/finalbody",
+      "kind": "flow",
+      "source": "py:cfg_cases.release@body/0/body/0/body/1/body/0",
+      "target": "py:cfg_cases.release@body/0/body/0/finalbody"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@body/0/body/0/body/1->py:cfg_cases.release@body/0/body/0/body/2",
+      "kind": "flow",
+      "props": {
+        "branch": "false"
+      },
+      "source": "py:cfg_cases.release@body/0/body/0/body/1",
+      "target": "py:cfg_cases.release@body/0/body/0/body/2"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@body/0/body/0/body/2->py:cfg_cases.release@body/0/body/0/finalbody",
+      "kind": "flow",
+      "source": "py:cfg_cases.release@body/0/body/0/body/2",
+      "target": "py:cfg_cases.release@body/0/body/0/finalbody"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@body/0/body/0/finalbody->py:cfg_cases.release@body/0/body/0/finalbody/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.release@body/0/body/0/finalbody",
+      "target": "py:cfg_cases.release@body/0/body/0/finalbody/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@body/0/body/0/finalbody/0->py:cfg_cases.release@body/0",
+      "kind": "flow",
+      "props": {
+        "back": true,
+        "branch": "finallyThen",
+        "text": "continue"
+      },
+      "source": "py:cfg_cases.release@body/0/body/0/finalbody/0",
+      "target": "py:cfg_cases.release@body/0"
+    },
+    {
+      "confidence": "inferred",
+      "id": "e:flow:py:cfg_cases.release@body/0/body/0/finalbody/0->py:cfg_cases.release@exception",
+      "kind": "flow",
+      "props": {
+        "branch": "finallyThen",
+        "exceptional": true,
+        "text": "raise"
+      },
+      "source": "py:cfg_cases.release@body/0/body/0/finalbody/0",
+      "target": "py:cfg_cases.release@exception"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@body/0/body/0/finalbody/0->py:cfg_cases.release@body/0/body/1",
+      "kind": "flow",
+      "source": "py:cfg_cases.release@body/0/body/0/finalbody/0",
+      "target": "py:cfg_cases.release@body/0/body/1"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@body/0/body/1->py:cfg_cases.release@body/0",
+      "kind": "flow",
+      "props": {
+        "back": true,
+        "branch": "back"
+      },
+      "source": "py:cfg_cases.release@body/0/body/1",
+      "target": "py:cfg_cases.release@body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@body/0->py:cfg_cases.release@body/1",
+      "kind": "flow",
+      "props": {
+        "branch": "loopDone"
+      },
+      "source": "py:cfg_cases.release@body/0",
+      "target": "py:cfg_cases.release@body/1"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@body/0/body/0/finalbody/0->py:cfg_cases.release@body/1",
+      "kind": "flow",
+      "props": {
+        "branch": "finallyThen",
+        "text": "break"
+      },
+      "source": "py:cfg_cases.release@body/0/body/0/finalbody/0",
+      "target": "py:cfg_cases.release@body/1"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.release@body/1->py:cfg_cases.release@exit",
+      "kind": "flow",
+      "source": "py:cfg_cases.release@body/1",
+      "target": "py:cfg_cases.release@exit"
+    }
+  ],
+  "focus": "py:cfg_cases.release@entry",
+  "meta": {
+    "durationMs": 0,
+    "engineVersion": "<engine>"
+  },
+  "nodes": [
+    {
+      "id": "py:cfg_cases.release@entry",
+      "kind": "entry",
+      "label": "def release(resources)",
+      "range": {
+        "end": {
+          "character": 22,
+          "line": 146
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 0,
+          "line": 146
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 146
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 146
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.release@body/0",
+      "kind": "loop",
+      "label": "for resource in resources",
+      "range": {
+        "end": {
+          "character": 29,
+          "line": 147
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 147
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.release@body/0/body/0",
+      "kind": "try",
+      "label": "try",
+      "range": {
+        "end": {
+          "character": 11,
+          "line": 148
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 148
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.release@body/0/body/0/body/0",
+      "kind": "condition",
+      "label": "if resource.busy",
+      "range": {
+        "end": {
+          "character": 28,
+          "line": 149
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 12,
+          "line": 149
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.release@body/0/body/0/body/0/body/0",
+      "kind": "continue",
+      "label": "continue",
+      "props": {
+        "earlyExit": true
+      },
+      "range": {
+        "end": {
+          "character": 24,
+          "line": 150
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 16,
+          "line": 150
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.release@body/0/body/0/body/1",
+      "kind": "condition",
+      "label": "if resource.broken",
+      "range": {
+        "end": {
+          "character": 30,
+          "line": 151
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 12,
+          "line": 151
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.release@body/0/body/0/body/1/body/0",
+      "kind": "break",
+      "label": "break",
+      "props": {
+        "earlyExit": true
+      },
+      "range": {
+        "end": {
+          "character": 21,
+          "line": 152
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 16,
+          "line": 152
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.release@body/0/body/0/body/2",
+      "kind": "block",
+      "label": "resource.free()",
+      "props": {
+        "statements": 1
+      },
+      "range": {
+        "end": {
+          "character": 27,
+          "line": 153
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 12,
+          "line": 153
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.release@body/0/body/0/finalbody",
+      "kind": "finally",
+      "label": "finally",
+      "range": {
+        "end": {
+          "character": 15,
+          "line": 154
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 154
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.release@body/0/body/0/finalbody/0",
+      "kind": "block",
+      "label": "resource.unlock()",
+      "props": {
+        "statements": 1
+      },
+      "range": {
+        "end": {
+          "character": 29,
+          "line": 155
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 12,
+          "line": 155
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.release@body/0/body/1",
+      "kind": "block",
+      "label": "log.debug(\"released %s\", resource)",
+      "props": {
+        "statements": 1
+      },
+      "range": {
+        "end": {
+          "character": 42,
+          "line": 156
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 156
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.release@body/1",
+      "kind": "return",
+      "label": "return len(resources)",
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 157
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 157
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.release@exit",
+      "kind": "exit",
+      "label": "exit"
+    },
+    {
+      "id": "py:cfg_cases.release@exception",
+      "kind": "exit",
+      "label": "exceptional exit",
+      "props": {
+        "exceptional": true
+      }
+    }
+  ],
+  "schemaVersion": 2,
+  "view": "controlFlow"
+}

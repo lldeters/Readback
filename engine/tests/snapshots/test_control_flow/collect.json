@@ -1,0 +1,168 @@
+{
+  "diagnostics": [],
+  "edges": [
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.collect@entry->py:cfg_cases.collect@body/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.collect@entry",
+      "target": "py:cfg_cases.collect@body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.collect@body/0->py:cfg_cases.collect@body/1",
+      "kind": "flow",
+      "source": "py:cfg_cases.collect@body/0",
+      "target": "py:cfg_cases.collect@body/1"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.collect@body/1->py:cfg_cases.collect@body/1/body/0",
+      "kind": "flow",
+      "props": {
+        "branch": "loopNext"
+      },
+      "source": "py:cfg_cases.collect@body/1",
+      "target": "py:cfg_cases.collect@body/1/body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.collect@body/1/body/0->py:cfg_cases.collect@body/1",
+      "kind": "flow",
+      "props": {
+        "back": true,
+        "branch": "back"
+      },
+      "source": "py:cfg_cases.collect@body/1/body/0",
+      "target": "py:cfg_cases.collect@body/1"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.collect@body/1->py:cfg_cases.collect@body/2",
+      "kind": "flow",
+      "props": {
+        "branch": "loopDone"
+      },
+      "source": "py:cfg_cases.collect@body/1",
+      "target": "py:cfg_cases.collect@body/2"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.collect@body/2->py:cfg_cases.collect@exit",
+      "kind": "flow",
+      "source": "py:cfg_cases.collect@body/2",
+      "target": "py:cfg_cases.collect@exit"
+    }
+  ],
+  "focus": "py:cfg_cases.collect@entry",
+  "meta": {
+    "durationMs": 0,
+    "engineVersion": "<engine>"
+  },
+  "nodes": [
+    {
+      "id": "py:cfg_cases.collect@entry",
+      "kind": "entry",
+      "label": "async def collect(stream)",
+      "range": {
+        "end": {
+          "character": 25,
+          "line": 41
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 0,
+          "line": 41
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 17,
+          "line": 41
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 10,
+          "line": 41
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.collect@body/0",
+      "kind": "block",
+      "label": "found = []",
+      "props": {
+        "statements": 1
+      },
+      "range": {
+        "end": {
+          "character": 14,
+          "line": 42
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 42
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.collect@body/1",
+      "kind": "loop",
+      "label": "async for chunk in stream",
+      "range": {
+        "end": {
+          "character": 29,
+          "line": 43
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 43
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.collect@body/1/body/0",
+      "kind": "block",
+      "label": "found.append(chunk)",
+      "props": {
+        "statements": 1
+      },
+      "range": {
+        "end": {
+          "character": 27,
+          "line": 44
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 44
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.collect@body/2",
+      "kind": "return",
+      "label": "return found",
+      "range": {
+        "end": {
+          "character": 16,
+          "line": 45
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 45
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.collect@exit",
+      "kind": "exit",
+      "label": "exit"
+    }
+  ],
+  "schemaVersion": 2,
+  "view": "controlFlow"
+}

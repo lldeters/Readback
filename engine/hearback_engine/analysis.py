@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from .protocol import (
         CallGraphParams,
         ClassAnatomyParams,
+        ControlFlowParams,
         FileOverlay,
         IndexFilesParams,
         SourceFile,
@@ -181,6 +182,12 @@ def _call_graph() -> Callable[[CallGraphParams, Job], GraphDocument]:
     return call_graph.analyze
 
 
+def _control_flow() -> Callable[[ControlFlowParams, Job], GraphDocument]:
+    from .python_analysis import control_flow  # noqa: PLC0415 - loaded on the first request
+
+    return control_flow.analyze
+
+
 def _index_files() -> Callable[[IndexFilesParams, Job], IndexResult]:
     from .python_analysis import workspace_index  # noqa: PLC0415 - loaded on the first request
 
@@ -191,6 +198,7 @@ def _index_files() -> Callable[[IndexFilesParams, Job], IndexResult]:
 ANALYSES: Final[tuple[Analysis[Any, Any], ...]] = (
     Analysis(Method.CLASS_ANATOMY, validation.class_anatomy_params, _class_anatomy),
     Analysis(Method.CALL_GRAPH, validation.call_graph_params, _call_graph),
+    Analysis(Method.CONTROL_FLOW, validation.control_flow_params, _control_flow),
     Analysis(Method.INDEX_FILES, validation.index_files_params, _index_files),
 )
 

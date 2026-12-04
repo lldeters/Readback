@@ -1,0 +1,262 @@
+{
+  "diagnostics": [],
+  "edges": [
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.reraise@entry->py:cfg_cases.reraise@body/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.reraise@entry",
+      "target": "py:cfg_cases.reraise@body/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.reraise@body/0->py:cfg_cases.reraise@body/0/body/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.reraise@body/0",
+      "target": "py:cfg_cases.reraise@body/0/body/0"
+    },
+    {
+      "confidence": "inferred",
+      "id": "e:flow:py:cfg_cases.reraise@body/0/body/0->py:cfg_cases.reraise@body/0/handler0",
+      "kind": "flow",
+      "props": {
+        "branch": "exception",
+        "exceptional": true,
+        "text": "(KeyError, ValueError)"
+      },
+      "source": "py:cfg_cases.reraise@body/0/body/0",
+      "target": "py:cfg_cases.reraise@body/0/handler0"
+    },
+    {
+      "confidence": "inferred",
+      "id": "e:flow:py:cfg_cases.reraise@body/0/body/0->py:cfg_cases.reraise@body/0/handler1",
+      "kind": "flow",
+      "props": {
+        "branch": "exception",
+        "exceptional": true,
+        "text": "Exception"
+      },
+      "source": "py:cfg_cases.reraise@body/0/body/0",
+      "target": "py:cfg_cases.reraise@body/0/handler1"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.reraise@body/0/handler0->py:cfg_cases.reraise@body/0/handler0/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.reraise@body/0/handler0",
+      "target": "py:cfg_cases.reraise@body/0/handler0/0"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.reraise@body/0/handler0/0->py:cfg_cases.reraise@body/0/handler0/1",
+      "kind": "flow",
+      "source": "py:cfg_cases.reraise@body/0/handler0/0",
+      "target": "py:cfg_cases.reraise@body/0/handler0/1"
+    },
+    {
+      "confidence": "inferred",
+      "id": "e:flow:py:cfg_cases.reraise@body/0/handler0/1->py:cfg_cases.reraise@exception",
+      "kind": "flow",
+      "props": {
+        "branch": "exception",
+        "exceptional": true,
+        "text": "(KeyError, ValueError)"
+      },
+      "source": "py:cfg_cases.reraise@body/0/handler0/1",
+      "target": "py:cfg_cases.reraise@exception"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.reraise@body/0/handler1->py:cfg_cases.reraise@body/0/handler1/0",
+      "kind": "flow",
+      "source": "py:cfg_cases.reraise@body/0/handler1",
+      "target": "py:cfg_cases.reraise@body/0/handler1/0"
+    },
+    {
+      "confidence": "inferred",
+      "id": "e:flow:py:cfg_cases.reraise@body/0/handler1/0->py:cfg_cases.reraise@exception",
+      "kind": "flow",
+      "props": {
+        "branch": "exception",
+        "exceptional": true,
+        "text": "GatewayError"
+      },
+      "source": "py:cfg_cases.reraise@body/0/handler1/0",
+      "target": "py:cfg_cases.reraise@exception"
+    },
+    {
+      "confidence": "certain",
+      "id": "e:flow:py:cfg_cases.reraise@body/0/body/0->py:cfg_cases.reraise@exit",
+      "kind": "flow",
+      "source": "py:cfg_cases.reraise@body/0/body/0",
+      "target": "py:cfg_cases.reraise@exit"
+    }
+  ],
+  "focus": "py:cfg_cases.reraise@entry",
+  "meta": {
+    "durationMs": 0,
+    "engineVersion": "<engine>"
+  },
+  "nodes": [
+    {
+      "id": "py:cfg_cases.reraise@entry",
+      "kind": "entry",
+      "label": "def reraise(path)",
+      "range": {
+        "end": {
+          "character": 17,
+          "line": 175
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 0,
+          "line": 175
+        }
+      },
+      "selectionRange": {
+        "end": {
+          "character": 11,
+          "line": 175
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 175
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.reraise@body/0",
+      "kind": "try",
+      "label": "try",
+      "range": {
+        "end": {
+          "character": 7,
+          "line": 176
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 176
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.reraise@body/0/body/0",
+      "kind": "block",
+      "label": "load(path)",
+      "props": {
+        "statements": 1
+      },
+      "range": {
+        "end": {
+          "character": 18,
+          "line": 177
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 177
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.reraise@body/0/handler0",
+      "kind": "handler",
+      "label": "except (KeyError, ValueError)",
+      "range": {
+        "end": {
+          "character": 33,
+          "line": 178
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 178
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.reraise@body/0/handler0/0",
+      "kind": "block",
+      "label": "log.error(\"bad data\")",
+      "props": {
+        "statements": 1
+      },
+      "range": {
+        "end": {
+          "character": 29,
+          "line": 179
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 179
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.reraise@body/0/handler0/1",
+      "kind": "raise",
+      "label": "raise",
+      "range": {
+        "end": {
+          "character": 13,
+          "line": 180
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 180
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.reraise@body/0/handler1",
+      "kind": "handler",
+      "label": "except Exception as error",
+      "range": {
+        "end": {
+          "character": 29,
+          "line": 181
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 4,
+          "line": 181
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.reraise@body/0/handler1/0",
+      "kind": "raise",
+      "label": "raise GatewayError(path) from error",
+      "range": {
+        "end": {
+          "character": 43,
+          "line": 182
+        },
+        "file": "<fixtures>/python/cfg_cases.py",
+        "start": {
+          "character": 8,
+          "line": 182
+        }
+      }
+    },
+    {
+      "id": "py:cfg_cases.reraise@exit",
+      "kind": "exit",
+      "label": "exit"
+    },
+    {
+      "id": "py:cfg_cases.reraise@exception",
+      "kind": "exit",
+      "label": "exceptional exit",
+      "props": {
+        "exceptional": true
+      }
+    }
+  ],
+  "schemaVersion": 2,
+  "view": "controlFlow"
+}
