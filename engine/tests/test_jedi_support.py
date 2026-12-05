@@ -1046,6 +1046,53 @@ def test_a_second_engine_reuses_the_pickles(
     assert second_report["findClass"] > 0, "the second engine loaded pickles"
 
 
+# What sysconfig does on macOS when it first computes its configuration: read the system's version
+# from /System/Library/CoreServices/SystemVersion.plist (_osx_support._get_system_version(), which
+# keeps the answer, an empty one when the file cannot be opened). Elsewhere the prelude of the
+# sandboxed engine makes sysconfig do the same, and logs whether the file limits were active.
+MACOS_SYSCONFIG: Final = r"""
+import logging, sysconfig, _osx_support
+from hearback_engine import sandbox
+configuration = sysconfig.get_config_vars
+def get_config_vars(*args):
+    if _osx_support._SYSTEM_VERSION is None:
+        logging.getLogger("hearback.test").info(
+            "sysconfig reads the system's version, files guarded: %d.", sandbox._GUARD.depth
+        )
+        _osx_support._get_system_version()
+    return configuration(*args)
+sysconfig.get_config_vars = get_config_vars
+"""
+
+
+def test_the_system_version_is_read_before_the_file_limits_apply(
+    tmp_path: Path, vendored: Path
+) -> None:
+    """Importing Jedi imports pydoc, which asks sysconfig for the standard library's folder; on
+    macOS sysconfig's first call reads the system's version from a file outside the folders Jedi
+    may read. The engine lets sysconfig compute its configuration before the limits apply, so
+    nothing is refused and sysconfig keeps the right version."""
+    root = tmp_path / "ws"
+    shutil.copytree(WS_CALLS, root)
+    storage = tmp_path / "storage"
+    storage.mkdir()
+    messages = [
+        support.request(
+            "engine/initialize", support.initialize_params(storageDirectory=str(storage)), id=0
+        ),
+        support.request("python/callGraph", call_graph_request(root, "shop/orders.py", STATUS)),
+        support.request("engine/shutdown", id=2),
+        support.notification("engine/exit"),
+    ]
+    report, answers, stderr = support.engine_session(
+        messages, tmp_path, sandboxed=True, prelude=MACOS_SYSCONFIG
+    )
+    assert report["sandboxed"] is True
+    assert calls_from(answers[1]["result"], STATUS)[GET]["props"] == JEDI
+    assert "sysconfig reads the system's version, files guarded: 0." in stderr
+    assert "Sandbox refused" not in stderr
+
+
 def test_a_planted_pickle_is_refused_and_the_cache_heals(tmp_path: Path, vendored: Path) -> None:
     """A pickle that would run builtins.exec on load: the sandbox refuses the class, the request
     goes on without Jedi, the cache folder is cleaned, and the next request resolves again."""

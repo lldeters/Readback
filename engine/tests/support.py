@@ -407,8 +407,9 @@ def assert_log_lines(stderr: str) -> list[str]:
 
 
 # The engine in a fresh process, as run_engine.py starts it but fed from a file: argv is engine/,
-# engine/vendor/, the requests, the file for the responses, "sandbox" or "plain", and the names of
-# the top-level modules to report. Prints one JSON report on stdout.
+# engine/vendor/, the requests, the file for the responses, "sandbox" or "plain", code that runs
+# before the engine is imported (with the log installed), and the names of the top-level modules
+# to report. Prints one JSON report on stdout.
 _SESSION_SCRIPT: Final = r"""
 import sys
 engine, vendor = sys.argv[1], sys.argv[2]
@@ -424,12 +425,13 @@ import io, json
 from pathlib import Path
 from hearback_engine import logs
 logs.install(sys.stderr)
+exec(sys.argv[6])
 from hearback_engine.server import Engine
 output = io.BytesIO()
 with open(sys.argv[3], "rb") as requests:
     code = Engine(requests, output, sandboxed=installed, vendor_dir=Path(vendor)).serve()
 Path(sys.argv[4]).write_bytes(output.getvalue())
-names = set(sys.argv[6:])
+names = set(sys.argv[7:])
 loaded = sorted(name for name in sys.modules if name.split(".")[0] in names)
 print(json.dumps({"code": code, "sandboxed": installed, "findClass": finds[0], "modules": loaded}))
 """
@@ -441,12 +443,14 @@ def engine_session(
     *,
     sandboxed: bool,
     modules: Sequence[str] = ("jedi", "parso", "sqlglot"),
+    prelude: str = "",
     timeout: float = 120,
 ) -> tuple[JsonObject, dict[object, JsonObject], str]:
     """Serve ``messages`` with the engine in a fresh isolated process, with the real sandbox when
-    ``sandboxed`` (audit hooks cannot be removed, so never in the test process). Returns the
-    process's report (code, sandboxed, findClass: the pickle.find_class events, modules: which of
-    the top-level ``modules`` it loaded), the responses by id, and its stderr."""
+    ``sandboxed`` (audit hooks cannot be removed, so never in the test process) and after the code
+    ``prelude``. Returns the process's report (code, sandboxed, findClass: the pickle.find_class
+    events, modules: which of the top-level ``modules`` it loaded), the responses by id, and its
+    stderr."""
     requests = work / "requests.bin"
     responses = work / "responses.bin"
     requests.write_bytes(b"".join(encode_frame(message) for message in messages))
@@ -458,6 +462,7 @@ def engine_session(
             str(requests),
             str(responses),
             "sandbox" if sandboxed else "plain",
+            prelude,
             *modules,
         ],
         capture_output=True,

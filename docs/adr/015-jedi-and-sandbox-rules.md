@@ -104,6 +104,12 @@ script.goto(line, codepoint_column, follow_imports=True)
 - Every call into Jedi runs under `warnings.catch_warnings()` with warnings ignored, inside
   `sandbox.files_guarded()` with the request's `sandbox.FileLimits` (rule 4 below), and on
   Python 3.10 and 3.11 on the 255 MiB-stack thread of `source.on_deep_stack()`.
+- Before Jedi is imported, `sysconfig.get_config_vars()` runs outside those limits. Importing
+  Jedi imports `pydoc`, which asks `sysconfig` for the standard library's folder, and
+  `sysconfig`'s first call reads macOS's version from
+  `/System/Library/CoreServices/SystemVersion.plist` and keeps its configuration for the
+  process; under the limits the read would be refused and logged, and the configuration would
+  lack the version. The limits stay as they are.
 
 ### What an answer becomes
 
