@@ -574,11 +574,10 @@ confirmation:
   adjacent boxes, one mark stands for both. An edge that stands for several imports (into a
   collapsed package) shows a hard cycle before a soft one, else the first.
 - The legend of the marker was a list in the top-left corner until WP23, whose legend took the
-  entries over (`CycleLegendEntry` in `Legend.tsx`; the corner list is gone), for the kinds of
-  cycle among the drawn edges, hard before soft ("Import cycle", "Import cycle through deferred or type-only
-  imports"), each with a sample drawn with the edges' own classes. Its entries sit in one line
-  where they fit, inside the room the fitted view leaves above the graph. WP23's legend can take
-  the entries over (`CycleLegendEntry`).
+  entries over (`CycleLegendEntry` in `Legend.tsx`; the corner list is gone), for the kinds of cycle
+  among the drawn edges, hard before soft ("Import cycle", "Import cycle through deferred or
+  type-only imports"), each with a sample drawn with the edges' own classes. The corner list's
+  entries sat in one line where they fit, inside the room the fitted view left above the graph.
 - The flags of an import (`ImportEdgeProps.flags`) join the edge's aria label ("only for type
   checking", "inside a function", "conditional", "lazy", "star import", "dynamic"); an edge that
   stands for several imports names the flags they all share. They are not drawn: the details pane
