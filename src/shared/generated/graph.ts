@@ -1325,7 +1325,7 @@ export interface JediBudgetExceededArgs {
  */
 export interface ChangesPartialArgs {
   /**
-   * The number of changed files without change information: those in WorkspaceFiles.omittedBases, and those the engine left uncompared because its time for comparing files anew in this request was spent; a later request compares them.
+   * The number of changed files without change information: those in WorkspaceFiles.omittedBases, and those the engine left uncompared because its time for comparing files anew in this request was spent. Repeated requests of the same engine session compare them: each takes on at least one changed file that no earlier request took on, and a request that finds no such file compares every file it needs (ADR 016).
    */
   files: number;
 }

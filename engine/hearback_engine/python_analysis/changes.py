@@ -71,11 +71,14 @@ graph). Jedi is never asked about base code: it reads the working tree from disk
 **Between requests** the session keeps, per changed file and without syntax trees, what its
 comparison yielded (ComparisonCache, FileRecord): a request that compares the same two texts
 again parses neither. The module graph and the call graph compare files anew only during the
-first COMPARE_BUDGET_MS of a request, and in any case during COMPARE_SHARE_MS from their first
-new comparison; the changed files they reach later without a kept comparison stay uncompared
-for that request, like omitted ones (Versions.left_uncompared()). The request's own file
-(params.source) is always compared. So every request compares some files anew, also when the
-view's own work used up the budget, and later requests go on where it stopped.
+first COMPARE_BUDGET_MS of a request, and in any case during COMPARE_SHARE_MS from the first
+changed file they take that no request of the session took before (FileRecord.taken); the
+changed files they reach after that without a kept comparison stay uncompared for that request,
+like omitted ones (Versions.left_uncompared()). The request's own file (params.source) is always
+compared. So every request that reaches a file the session never took takes at least one, also
+when the view's own work used up the budget; a file a request took without comparing it (a base
+module it only loaded) never starts the share again; and once the session has taken every file
+a request reaches, that request compares all that it needs.
 """
 
 from __future__ import annotations
@@ -908,13 +911,16 @@ class BaseIndex:
 COMPARISON_CAPACITY: Final = 5_000
 # How long a request of the module graph or the call graph may compare files that the session
 # has not compared before, in milliseconds since the request started: the files after that are
-# left uncompared for this request (changes-partial), and later requests compare them. The host
-# gives up on a request after engine.timeoutMs, 30 s by default.
+# left uncompared for this request (changes-partial), and later requests of the session go on
+# (COMPARE_SHARE_MS). The host gives up on a request after engine.timeoutMs, 30 s by default.
 COMPARE_BUDGET_MS: Final = 15_000
-# How long such a request may compare files anew in any case, in milliseconds since its first
-# new comparison: when the view's own work (the working call graph, which no cache keeps) used
-# up COMPARE_BUDGET_MS before its first comparison, the request still compares some files, so
-# that every request makes progress.
+# How long such a request may compare files anew in any case, in milliseconds since it took the
+# first changed file that no request of the session took before (FileRecord.taken): when the
+# view's own work (the working call graph, which no cache keeps) used up COMPARE_BUDGET_MS
+# before that, the request still takes that file and those it reaches within the share. A file
+# an earlier request took without comparing it (a base module it only loaded) never starts the
+# share, so every request that reaches a file the session never took takes at least one, and
+# once the session has taken every file a request reaches, that request compares all it needs.
 COMPARE_SHARE_MS: Final = 2_000
 
 # (folder, working path, SHA-256 of the working text, base path, SHA-256 of the base text,
@@ -927,13 +933,16 @@ class FileRecord:
     """What an engine session keeps about one changed file between requests, without syntax
     trees, each part filled when a request first needs it: its comparison (FileChanges.light()),
     its status as a whole (Versions.file_change()), the base version's summary (BaseIndex) and
-    the problems of its base text, without the revision."""
+    the problems of its base text, without the revision. ``taken``: a request took the file
+    (Versions.left_uncompared()), also when it only loaded its base module and never compared
+    it; such a file no longer starts a request's share (COMPARE_SHARE_MS)."""
 
     changes: FileChanges | None = None
     file_change: tuple[ChangeStatus, ChangeDetail] | None = None
     file_change_known: bool = False
     summary: FileSummary | None = None
     problems: list[Diagnostic] | None = None
+    taken: bool = False
 
 
 class ComparisonCache:
@@ -989,8 +998,9 @@ class Versions:
     ) -> None:
         """``source``: the request's own file (params.source), which is compared whatever the
         budget. ``budget_ms``: how long since the request started it may compare files that the
-        session has not compared before, None for no limit; ``share_ms``: how long since its
-        first such comparison it may do so in any case (left_uncompared())."""
+        session has not compared before, None for no limit; ``share_ms``: how long since it took
+        the first file that no request of the session took before it may do so in any case
+        (left_uncompared())."""
         self.job = job
         self.revision = revision
         self.working = working
@@ -1035,7 +1045,8 @@ class Versions:
         self.source = source
         self._budget_ms = budget_ms
         self._share_ms = share_ms
-        # When (job.elapsed_ms()) the request first took on a file the session had not compared.
+        # When (job.elapsed_ms()) the request took the first file that no request of the session
+        # took before (FileRecord.taken): its share starts there.
         self._first_new_ms: float | None = None
         # The session's records of the changed files this request used, and the digests of both
         # versions.
@@ -1157,27 +1168,37 @@ class Versions:
         file, and the budget is spent (over_budget()). Every other file is taken: the request
         gets all of it, so its comparison, its summary and its module are of one version.
         Comparing a file anew costs parsing both versions and building their symbols; a file
-        whose comparison is kept costs only its share of the views' own work."""
+        whose comparison is kept costs only its share of the views' own work.
+
+        The first taken file without a kept comparison that no request of the session took
+        before (FileRecord.taken) starts the request's share. A file an earlier request took
+        but never compared, because it only loaded its base module (a re-exporting package, a
+        candidate caller that does not call the focus), does not: otherwise it would start the
+        share at the same point in every request, and the files after it would never be
+        compared. Before the share starts, the request takes every file it reaches."""
         if working_path in self.deferred:
             return True
         if working_path in self._taken:
             return False
         if working_path != self.source:
             record = self.record(working_path)
-            if record is not None and record.changes is None:
-                if self.over_budget():
-                    self.deferred.add(working_path)
-                    return True
-                if self._first_new_ms is None:
-                    self._first_new_ms = self.job.elapsed_ms()
+            if record is not None:
+                if record.changes is None:
+                    if self.over_budget():
+                        self.deferred.add(working_path)
+                        return True
+                    if self._first_new_ms is None and not record.taken:
+                        self._first_new_ms = self.job.elapsed_ms()
+                record.taken = True
         self._taken.add(working_path)
         return False
 
     def over_budget(self) -> bool:
         """The request's time for comparing files anew is spent: more than ``budget_ms`` since
-        the request started and more than ``share_ms`` since its first new comparison. Before
-        that first comparison the request may always compare one more file, so a request whose
-        view used up the budget on its own work still compares files for ``share_ms``."""
+        the request started and more than ``share_ms`` since it took the first file that no
+        request of the session took before (left_uncompared()). Until it takes such a file the
+        request may take every file it reaches, so a request whose view used up the budget on
+        its own work still takes that file and those it reaches within ``share_ms``."""
         if self._budget_ms is None:
             return False
         elapsed = self.job.elapsed_ms()

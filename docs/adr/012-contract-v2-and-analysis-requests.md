@@ -409,8 +409,11 @@ so they now say it; the schemas change in their text only, and `schemaVersion` s
 ([ADR 016](016-change-detection.md), "Comparisons kept between requests and a budget for new
 ones"), to be reported to the owner for confirmation: `ChangesPartialArgs.files` also counts the
 changed files that the engine left uncompared because its time for comparing files anew in the
-request was spent; a later request compares them. The schema changes in its text only, and
-`schemaVersion` stays 2.
+request was spent. Repeated requests of the same engine session compare them: each takes on at
+least one changed file that no earlier request took on, and a request that finds no such file
+compares every file it needs (ADR 016, "Every request makes progress past the budget"; the
+promise "a later request compares them" was corrected by the integration of milestone 4). The
+schema changes in its text only, and `schemaVersion` stays 2.
 
 **The shared examples from the fixture's snapshots**, refined by the fixture package (milestone 4,
 WP11), to be reported to the owner for confirmation. The contract itself does not change:

@@ -1239,8 +1239,9 @@ def test_every_request_compares_a_file_anew_past_its_budget(
     """Comparing a file anew costs parsing both versions; once the request's budget and its
     share since its first new comparison are spent, the files the session has not compared yet
     stay uncompared (no status, changes-partial), with their working version standing in for
-    the base. Before its first new comparison a request may always compare one more file, so
-    every request makes progress, and the kept comparisons need no budget."""
+    the base. Until it takes a file that no request of the session took before, a request takes
+    every file it reaches, so every request makes progress, and the kept comparisons need no
+    budget."""
     session = Session(support.AnalysisSettings())
     files, bases = _changed_package(3)
     monkeypatch.setattr(module_graph, "COMPARE_BUDGET_MS", -1)
@@ -1304,6 +1305,111 @@ def test_a_call_graph_past_its_budget_compares_its_own_file(
     assert [_partial(found) for found in rounds] == [[{"files": 2}], [{"files": 1}], [], []]
     monkeypatch.setattr(call_graph, "COMPARE_BUDGET_MS", 60_000)
     compared = _callers_graph(Session(support.AnalysisSettings()), files, bases)
+    assert rounds[-1] == compared
+
+
+def _call_graph_rounds(
+    files: dict[str, str], bases: dict[str, str], symbol: str, direction: str, rounds: int
+) -> list[GraphDocument]:
+    """``rounds`` call graphs of ``symbol`` in /w/m.py at hops 1 on one new engine session, with
+    a base for every file in ``bases``."""
+    session = Session(support.AnalysisSettings())
+    request: Any = {
+        "source": {"file": "/w/m.py"},
+        "symbol": symbol,
+        "hops": 1,
+        "direction": direction,
+        "workspace": {
+            "root": "/w",
+            "files": sorted(f"/w/{name}" for name in files),
+            "overlays": [{"file": f"/w/{name}", "text": text} for name, text in files.items()],
+            "baseRevision": REVISION,
+            "bases": [
+                {"file": f"/w/{name}", "base": {"revision": REVISION, "text": text}}
+                for name, text in bases.items()
+            ],
+        },
+        "options": {"useJedi": False},
+    }
+    found: list[GraphDocument] = []
+    for _ in range(rounds):
+        document = call_graph.analyze(
+            request, support.analysis_job("python/callGraph", session=session)
+        )
+        _valid(document)
+        document["meta"]["durationMs"] = 0
+        found.append(document)
+    return found
+
+
+def test_a_loaded_package_does_not_stop_the_comparisons_after_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An outgoing call graph whose base version first loads a changed package that it never
+    compares (pkg/__init__.py re-exports pkg.helper): the package is taken, not compared, in
+    every request. It starts the share only in the first request, so that each later request
+    compares one more callee's file, and the last result equals one made without a budget.
+    Before, it started the share in every request and no callee was ever compared."""
+    files = {
+        "pkg/__init__.py": "from pkg.impl import helper\n\nVERSION = 2\n",
+        "pkg/impl.py": "def helper():\n    return 1\n",
+        "mods/__init__.py": "",
+    }
+    bases = {"pkg/__init__.py": "from pkg.impl import helper\n\nVERSION = 1\n"}
+    imports = "".join(f"from mods.m{i} import h{i}\n" for i in range(3))
+    calls = "".join(f"    h{i}()\n" for i in range(3))
+    head = f"import pkg\n{imports}\n\ndef f():\n    pkg.helper()\n{calls}"
+    files["m.py"] = head + "    return 2\n"
+    bases["m.py"] = head + "    return 1\n"
+    for i in range(3):
+        files[f"mods/m{i}.py"] = f"def h{i}():\n    return {i} + 1\n"
+        bases[f"mods/m{i}.py"] = f"def h{i}():\n    return {i}\n"
+    monkeypatch.setattr(call_graph, "COMPARE_BUDGET_MS", -1)
+    monkeypatch.setattr(call_graph, "COMPARE_SHARE_MS", -1)
+    rounds = _call_graph_rounds(files, bases, "py:m.f", "outgoing", 5)
+    assert [_statuses(found)["py:m.f"] for found in rounds] == ["modified"] * 5
+    assert [_statuses(found)["py:pkg.impl.helper"] for found in rounds] == ["unchanged"] * 5
+    callees = [[_statuses(found)[f"py:mods.m{i}.h{i}"] for i in range(3)] for found in rounds]
+    assert [found.count("modified") for found in callees] == [0, 1, 2, 3, 3]
+    assert [_partial(found) for found in rounds] == [
+        [{"files": 3}],
+        [{"files": 2}],
+        [{"files": 1}],
+        [],
+        [],
+    ]
+    monkeypatch.setattr(call_graph, "COMPARE_BUDGET_MS", 60_000)
+    [compared] = _call_graph_rounds(files, bases, "py:m.f", "outgoing", 1)
+    assert rounds[-1] == compared
+
+
+def test_a_candidate_that_does_not_call_does_not_stop_the_comparisons_after_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An incoming call graph whose first candidate in path order (a.py, which calls obj.g()
+    on a parameter) does not call the focus: its base summary is read, but its file is never
+    compared. It starts the share only in the first request, so that the true callers b.py and
+    c.py are compared in the second and third request. Before, they never were."""
+    files = {"m.py": "def g():\n    return 2\n", "a.py": "def fa(obj):\n    return obj.g() + 1\n"}
+    bases = {"m.py": "def g():\n    return 1\n", "a.py": "def fa(obj):\n    return obj.g()\n"}
+    for name in ("b", "c"):
+        files[f"{name}.py"] = f"from m import g\n\n\ndef f{name}():\n    return g() + 1\n"
+        bases[f"{name}.py"] = f"from m import g\n\n\ndef f{name}():\n    return g()\n"
+    monkeypatch.setattr(call_graph, "COMPARE_BUDGET_MS", -1)
+    monkeypatch.setattr(call_graph, "COMPARE_SHARE_MS", -1)
+    rounds = _call_graph_rounds(files, bases, "py:m.g", "incoming", 4)
+    assert all("py:a.fa" not in _statuses(found) for found in rounds), "not a caller"
+    assert [_statuses(found)["py:m.g"] for found in rounds] == ["modified"] * 4
+    callers = [[_statuses(found)[f"py:{n}.f{n}"] for n in "bc"] for found in rounds]
+    assert callers == [
+        [None, None],
+        ["modified", None],
+        ["modified", "modified"],
+        ["modified", "modified"],
+    ]
+    assert [_partial(found) for found in rounds] == [[{"files": 2}], [{"files": 1}], [], []]
+    monkeypatch.setattr(call_graph, "COMPARE_BUDGET_MS", 60_000)
+    [compared] = _call_graph_rounds(files, bases, "py:m.g", "incoming", 1)
     assert rounds[-1] == compared
 
 
@@ -1442,6 +1548,48 @@ def test_a_request_stops_comparing_anew_when_budget_and_share_are_spent() -> Non
     now[0] = 0.101
     assert early.over_budget()
     assert early.left_uncompared("/w/b.py")
+
+
+def test_a_file_taken_before_does_not_start_the_share() -> None:
+    """The plain case, with a fake clock: the first request takes a.py at once but only loads
+    its base module, and its share then runs out before it reaches b.py. The next request on the
+    same session takes a.py again without starting its share: b.py, which no request took
+    before, starts it and is compared, and a third request needs no share at all. Before, a.py
+    started the share in every request, and b.py was never compared."""
+    session = Session(support.AnalysisSettings())
+    now = [0.0]
+
+    def request() -> changes.Versions:
+        now[0] = 0.0
+        found = _versions(session, 100, share_ms=50, clock=lambda: now[0])
+        now[0] = 0.2  # the view's own work used up the budget
+        loaded = found.load_base("/w/a.py")
+        assert loaded is not None
+        assert loaded.text == "def a():\n    return 1\n", "taken: its base version"
+        now[0] = 0.3  # past the share, had a.py started it
+        return found
+
+    first = request()
+    assert first.over_budget(), "a.py started the share"
+    assert first.left_uncompared("/w/b.py")
+    assert [d["args"] for d in first.partial()] == [{"files": 1}]
+    second = request()
+    assert not second.over_budget(), "a.py, taken before, started no share"
+    assert not second.left_uncompared("/w/b.py")
+    now[0] = 0.32
+    assert second.symbol_change("/w/b.py", "py:b.b") == ("modified", {})
+    assert not second.over_budget(), "within the share that b.py started"
+    now[0] = 0.4
+    assert second.over_budget()
+    assert second.left_uncompared("/w/w.py"), "never taken: past the share"
+    assert second.symbol_change("/w/a.py", "py:a.a") == ("modified", {}), "taken whole"
+    assert [d["args"] for d in second.partial()] == [{"files": 1}]
+    third = request()
+    assert not third.left_uncompared("/w/w.py"), "taken by no request: it starts the share"
+    assert not third.left_uncompared("/w/b.py"), "compared and kept"
+    assert third.symbol_change("/w/a.py", "py:a.a") == ("modified", {})
+    assert third.symbol_change("/w/b.py", "py:b.b") == ("modified", {})
+    assert third.partial() == []
 
 
 def test_the_working_place_of_a_node_that_still_exists() -> None:

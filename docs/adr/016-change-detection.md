@@ -132,12 +132,15 @@ view builds its document of both versions the same way and merges them
   the problems of its base text. Two equal texts are unchanged without being parsed. A request of
   the module graph or the call graph compares files anew only during its first
   `COMPARE_BUDGET_MS` (15 s, half the host's default timeout), and in any case during
-  `COMPARE_SHARE_MS` (2 s) from its first new comparison. The request decides once per changed
-  file, when it first needs the file's comparison, base summary or base module: a file whose
-  comparison is not kept is left uncompared once both have passed, like a file in
-  `omittedBases` (no status, its working version standing in for the base, counted in
-  `changes-partial`), and a later request compares it; every other file the request takes
-  whole. The request's own file (`params.source`) is always compared.
+  `COMPARE_SHARE_MS` (2 s) from the first changed file it takes that no request of the engine
+  session took before. The request decides once per changed file, when it first needs the
+  file's comparison, base summary or base module: a file whose comparison is not kept is left
+  uncompared once both have passed, like a file in `omittedBases` (no status, its working
+  version standing in for the base, counted in `changes-partial`); every other file the request
+  takes whole, and the session remembers that a request took it. Repeated requests compare the
+  files left uncompared: each takes at least one file that no earlier request took, and a
+  request that finds no such file compares every file it needs. The request's own file
+  (`params.source`) is always compared.
 - `params.symbol` is looked up in the working text, then in the base (ADR 012): a ghost symbol
   gets the same views, focused on its ghost.
 
@@ -274,16 +277,32 @@ To be reported to the owner for confirmation:
   warm without a base. Then no request ever compared a file, not even the focus's, and every
   refresh reported `changes-partial`. Now the request's own file is compared whatever the budget,
   and the budget is spent only when both `COMPARE_BUDGET_MS` since the request started and
-  `COMPARE_SHARE_MS` since its first new comparison have passed, so every request compares at
-  least one file anew and keeps it for the next; the comparisons it finishes are kept also when
-  the host cancels it at its timeout. With every file changed, that call graph compared all of
-  them in six requests. Each changed file is decided once per request, when the request first
-  needs anything of its base version (before, a file whose summary the request had used could
-  still be left uncompared for its comparison, and a base module loaded before the decision kept
-  the base text). The cost: with its focus compared, such a request builds the base version's
-  call graph as well, as every compared call graph does, and took 30 to 37 s instead of 17 s,
-  beyond the host's default timeout of 30 s (before, it answered in 17 s with no change
-  information). The budget bounds only the comparing of files, not the base version's view.
+  `COMPARE_SHARE_MS` since its share started have passed. The share starts at the first changed
+  file without a kept comparison that the request takes and that no request of the engine
+  session took before (`FileRecord.taken`). So every request that reaches such a file takes at
+  least one, also when its own work used up the budget; it compares the files it takes whose
+  comparison it needs, and the comparisons it finishes are kept also when the host cancels it at
+  its timeout. Once the session has taken every changed file a request reaches, no share starts,
+  that request compares every file it needs, and repeated requests end without
+  `changes-partial`. With every file changed, that call graph compared all of them in six
+  requests. Each changed file is decided once per request, when the request first needs
+  anything of its base version (before, a file whose summary the request had used could still be
+  left uncompared for its comparison, and a base module loaded before the decision kept the base
+  text). The cost: with its focus compared, such a request builds the base version's call graph
+  as well, as every compared call graph does, and took 30 to 37 s instead of 17 s, beyond the
+  host's default timeout of 30 s (before, it answered in 17 s with no change information). The
+  budget bounds only the comparing of files, not the base version's view.
+  The integration of milestone 4 corrected the first version of this rule, which started the
+  share at the first file a request took without a kept comparison. A changed file that the base
+  view only loads and never compares (a re-exporting `pkg/__init__.py`, a candidate caller that
+  does not call the focus) then had no kept comparison in any request, started the share at the
+  same point each time, and the files after it were never compared: an outgoing call graph from
+  a function that calls 800 functions in changed files, behind a changed re-exporting package,
+  kept 434 of its 801 functions modified and the rest without status in every request; with the
+  correction it had 472, 640, 769 and 801 in successive requests, then no `changes-partial`
+  (measured by the review with the real budget and share). The trade-off: a request that
+  reaches no file the session never took starts no share, so it takes every file it reaches and
+  compares anew, without a limit, those that earlier requests took without comparing them.
 - **Copies under `diff.renames=copies`** are a logged limit of D07's `diffBetween`, read through
   the allowed `getConfig`; the review asked for `changes-partial`, which needs a way in the
   contract to say that unknown files may have changed (see Consequences).
