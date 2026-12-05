@@ -10,25 +10,25 @@ the owner on <date>"), and the record's decision text changes only together with
 owner confirmed this rule on 2026-12-04. [`docs/architecture.md`](../architecture.md) describes the
 resulting design.
 
-| ADR                                              | Decision                                                    | Status                                                                |
-| ------------------------------------------------ | ----------------------------------------------------------- | --------------------------------------------------------------------- |
-| [001](001-architecture.md)                       | Extension host, Python analysis engine and React webview    | Accepted                                                              |
-| [002](002-toolchain.md)                          | TypeScript 6, ESLint 10, esbuild targets, Vitest, Node 24   | Accepted                                                              |
-| [003](003-engine-sandbox.md)                     | Engine process isolation and sandbox                        | Accepted, amended by [015](015-jedi-and-sandbox-rules.md)             |
-| [004](004-interpreter-discovery.md)              | Interpreter discovery and Restricted Mode                   | Accepted, amended by [011](011-workspace-interpreter-confirmation.md) |
-| [005](005-engine-protocol.md)                    | JSON-RPC 2.0 over stdio between extension and engine        | Accepted, amended by [012](012-contract-v2-and-analysis-requests.md)  |
-| [006](006-graph-schema.md)                       | Graph schema, positions and types on both sides             | Accepted, amended by [012](012-contract-v2-and-analysis-requests.md)  |
-| [007](007-vendoring.md)                          | Vendoring the engine's Python dependencies                  | Accepted                                                              |
-| [008](008-webview.md)                            | Webview: CSP, workers, theme and localization               | Accepted, amended by [018](018-elk-layout-and-size-policy.md)         |
-| [009](009-license-policy.md)                     | License policy and the license gate                         | Accepted                                                              |
-| [010](010-product-name.md)                       | Product name Hearback                                       | Accepted                                                              |
-| [011](011-workspace-interpreter-confirmation.md) | Confirming workspace interpreters from the Python extension | Accepted                                                              |
-| [012](012-contract-v2-and-analysis-requests.md)  | Contract v2: graph schema, protocol, analysis requests      | Accepted                                                              |
-| [013](013-python-analysis-model.md)              | Python analysis model: ids, module names, resolution        | Accepted                                                              |
-| [014](014-side-effect-rules.md)                  | Side-effect rules and exceptions                            | Accepted                                                              |
-| [015](015-jedi-and-sandbox-rules.md)             | Jedi as resolution step 3, its configuration and sandbox    | Accepted                                                              |
-| [016](016-change-detection.md)                   | Change detection: modified, Git access, a base in each view | Accepted                                                              |
-| [018](018-elk-layout-and-size-policy.md)         | ELK packaging, layout worker and graph size policy          | Accepted                                                              |
+| ADR                                              | Decision                                                    | Status                                                                                                        |
+| ------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| [001](001-architecture.md)                       | Extension host, Python analysis engine and React webview    | Accepted                                                                                                      |
+| [002](002-toolchain.md)                          | TypeScript 6, ESLint 10, esbuild targets, Vitest, Node 24   | Accepted                                                                                                      |
+| [003](003-engine-sandbox.md)                     | Engine process isolation and sandbox                        | Accepted, amended by [015](015-jedi-and-sandbox-rules.md)                                                     |
+| [004](004-interpreter-discovery.md)              | Interpreter discovery and Restricted Mode                   | Accepted, amended by [011](011-workspace-interpreter-confirmation.md)                                         |
+| [005](005-engine-protocol.md)                    | JSON-RPC 2.0 over stdio between extension and engine        | Accepted, amended by [012](012-contract-v2-and-analysis-requests.md) and [015](015-jedi-and-sandbox-rules.md) |
+| [006](006-graph-schema.md)                       | Graph schema, positions and types on both sides             | Accepted, amended by [012](012-contract-v2-and-analysis-requests.md)                                          |
+| [007](007-vendoring.md)                          | Vendoring the engine's Python dependencies                  | Accepted                                                                                                      |
+| [008](008-webview.md)                            | Webview: CSP, workers, theme and localization               | Accepted, amended by [018](018-elk-layout-and-size-policy.md)                                                 |
+| [009](009-license-policy.md)                     | License policy and the license gate                         | Accepted                                                                                                      |
+| [010](010-product-name.md)                       | Product name Hearback                                       | Accepted                                                                                                      |
+| [011](011-workspace-interpreter-confirmation.md) | Confirming workspace interpreters from the Python extension | Accepted                                                                                                      |
+| [012](012-contract-v2-and-analysis-requests.md)  | Contract v2: graph schema, protocol, analysis requests      | Accepted                                                                                                      |
+| [013](013-python-analysis-model.md)              | Python analysis model: ids, module names, resolution        | Accepted                                                                                                      |
+| [014](014-side-effect-rules.md)                  | Side-effect rules and exceptions                            | Accepted                                                                                                      |
+| [015](015-jedi-and-sandbox-rules.md)             | Jedi as resolution step 3, its configuration and sandbox    | Accepted                                                                                                      |
+| [016](016-change-detection.md)                   | Change detection: modified, Git access, a base in each view | Accepted                                                                                                      |
+| [018](018-elk-layout-and-size-policy.md)         | ELK packaging, layout worker and graph size policy          | Accepted                                                                                                      |
 
 New records use the next number and this outline:
 
