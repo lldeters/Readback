@@ -153,7 +153,9 @@ export function changeNotes(node: Pick<Node, 'changeDetail'>): string[] {
     notes.push(l10n.t('members reordered only'));
   }
   if (typeof flags.renamedFrom === 'string' && flags.renamedFrom !== '') {
-    const name = flags.renamedFrom.split(/[.:]/).at(-1) ?? flags.renamedFrom;
+    // The old id carries the ~<path> suffix of a file that imports cannot reach (ADR 013).
+    const id = flags.renamedFrom.split('~')[0] ?? flags.renamedFrom;
+    const name = id.split(/[.:]/).at(-1) ?? id;
     notes.push(l10n.t('renamed from {name}', { name }));
   }
   return notes;

@@ -1637,7 +1637,14 @@ class _Merge:
         if file is not None and node["kind"] in SYMBOL_KINDS:
             if self.file_status and node["kind"] == "module":
                 return versions.file_change(file)
-            return versions.symbol_change(file, versions.plain_id(node["id"], file))
+            plain = versions.plain_id(node["id"], file)
+            found = versions.symbol_change(file, plain)
+            renamed = None if found is None else found[1].get("renamedFrom")
+            if renamed is not None and plain != node["id"]:
+                # A rename stays in its file, so the old id takes the file's ~<path> as well.
+                assert found is not None  # noqa: S101 - renamed comes from it
+                found[1]["renamedFrom"] = renamed + node["id"][len(plain) :]
+            return found
         if file is not None:
             changes = versions.changes_of(file)
             if changes is None or not changes.comparable:

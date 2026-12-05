@@ -5,7 +5,7 @@ import { fireEvent, waitFor, within } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
 import german from '../../l10n/bundle.l10n.de.json';
-import { MAX_PLACES } from '../src/graph/cardContent';
+import { MAX_PLACES, changeNotes } from '../src/graph/cardContent';
 import type { ClassCardModel } from '../src/graph/elk/layoutModel';
 import { cardRow, flowNode, laidOut, renderAnatomy, withNode, withProps } from './anatomy';
 import {
@@ -266,6 +266,10 @@ describe('ClassCard', () => {
     expect(card.querySelector('.class-card__title .class-card__note')?.textContent).toBe(
       'renamed from Client',
     );
+    // The old id of a file that imports cannot reach carries its ~<path> suffix (ADR 013).
+    expect(
+      changeNotes({ changeDetail: { renamedFrom: 'py:shop.Special.old_name~shop.py' } }),
+    ).toEqual(['renamed from old_name']);
   });
 
   it('marks a class of another file', async () => {

@@ -1782,3 +1782,39 @@ def test_a_truncated_compared_document_keeps_its_changes_first() -> None:
     assert len(graph_document["nodes"]) == 500
     changes = [node.get("change") for node in graph_document["nodes"]]
     assert changes.count("deleted") == 60
+
+
+def test_renamed_from_names_the_old_node_as_the_document_does() -> None:
+    """shop.py is shadowed by the package src/shop, so its ids carry ~shop.py (ADR 013), and so
+    does the old id that ChangeDetail.renamedFrom names; diff/compare has no suffixes."""
+    package = "class Cart:\n    def total(self):\n        return 1\n"
+    base = (
+        "from shop import Cart\n\n\nclass Special(Cart):\n"
+        "    def old_name(self, x):\n        return self.total() + x\n"
+    )
+    working = base.replace("old_name", "new_name")
+    request: Any = {
+        "source": {"file": "/w/shop.py", "text": working},
+        "symbol": "py:shop.Special~shop.py",
+        "base": {"revision": REVISION, "text": base},
+        "workspace": {
+            "root": "/w",
+            "files": ["/w/shop.py", "/w/src/shop/__init__.py"],
+            "overlays": [{"file": "/w/src/shop/__init__.py", "text": package}],
+        },
+    }
+    document = class_anatomy.analyze(request, support.analysis_job("python/classAnatomy"))
+    _valid(document)
+    renamed = _node(document, "py:shop.Special.new_name~shop.py")
+    assert renamed["changeDetail"] == {"renamedFrom": "py:shop.Special.old_name~shop.py"}
+    summary = changes.analyze(
+        {
+            "language": "python",
+            "source": {"file": "/w/shop.py", "text": working},
+            "base": {"revision": REVISION, "text": base},
+            "workspace": {"root": "/w"},
+        },
+        support.analysis_job("diff/compare"),
+    )
+    [plain] = [node for node in summary["symbols"] if "renamedFrom" in node.get("changeDetail", {})]
+    assert plain["changeDetail"] == {"renamedFrom": "py:shop.Special.old_name"}

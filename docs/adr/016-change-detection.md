@@ -339,6 +339,11 @@ To be reported to the owner for confirmation:
   keep the focus, then every added, modified and deleted node in document order (with its
   parents), then the rest as before; among edges of the same rank the changed ones go first. Only
   more changes than the cap are cut. The control flow keeps its entry and exits first, as before.
+- **`renamedFrom` in the document's namespace.** In a class anatomy or call graph, the ids of a
+  file that imports cannot reach carry its `~<path>` suffix (ADR 013), and now so does the old id
+  that `ChangeDetail.renamedFrom` names (a rename stays in its file); `diff/compare`, whose ids
+  have no suffix, names the plain id. The page's change note drops the suffix before it takes the
+  name, which before read "renamed from py" for such an id.
 
 ## Consequences
 
