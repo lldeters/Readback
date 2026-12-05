@@ -4,8 +4,9 @@
 // would disable Hearback in Restricted Mode.
 //
 // The rest of src/changes sees a read-only subset of the API. GitApi and GitRepository are built
-// from the types of git.d.ts, so a call outside the subset does not compile: show, getMergeBase,
-// getConfig (read only), diffBetween(ref1, ref2), the state groups, getRepository and toGitUri.
+// from the types of git.d.ts, so a call outside the subset does not compile: show,
+// getObjectDetails, getMergeBase, getConfig (read only), diffBetween(ref1, ref2), the state groups,
+// getRepository and toGitUri.
 // Never used: getBranchBase (it writes .git/config), setConfig, fetch, hashObject, status() and
 // state.refs (always empty). Hearback starts no git process of its own.
 //
@@ -46,6 +47,12 @@ export interface GitRepository {
   readonly state: GitRepositoryState;
   /** The text of a file at ref (decoded like the editor does); rejects when it does not exist. */
   show(ref: string, path: string): Promise<string>;
+  /**
+   * The blob of a file at ref (git ls-tree -l): its size in bytes, read before its text where the
+   * working tree gives no estimate (a deleted or renamed file). Reads no working tree and writes
+   * nothing; rejects when the file does not exist there.
+   */
+  getObjectDetails(treeish: string, path: string): Promise<{ readonly size: number }>;
   /** git merge-base; undefined when there is none or a ref does not exist. */
   getMergeBase(ref1: string, ref2: string): Promise<string | undefined>;
   /** A local configuration value, '' when it is not set. Read only. */

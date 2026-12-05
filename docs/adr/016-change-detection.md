@@ -185,10 +185,11 @@ Per view:
 
 The Git extension is acquired lazily, without `extensionDependencies`, and only
 `src/changes/gitAccess.ts` touches it, through a read-only subset of its API: `show`,
-`getMergeBase`, `getConfig` (read only), `diffBetween(ref1, ref2)`, the state groups
-(`indexChanges`, `workingTreeChanges`, `untrackedChanges`, `mergeChanges`), `getRepository` and
-`toGitUri`. `getBranchBase` (it writes `.git/config`), `setConfig`, `fetch`, `hashObject`,
-`status()`, `state.refs` and `diffWith` are never called, and Hearback starts no git process.
+`getObjectDetails` (since the integration of milestone 4, below), `getMergeBase`, `getConfig`
+(read only), `diffBetween(ref1, ref2)`, the state groups (`indexChanges`, `workingTreeChanges`,
+`untrackedChanges`, `mergeChanges`), `getRepository` and `toGitUri`. `getBranchBase` (it writes
+`.git/config`), `setConfig`, `fetch`, `hashObject`, `status()`, `state.refs` and `diffWith` are
+never called, and Hearback starts no git process.
 
 The owner decided on 2026-12-03 to replace the plan's `diffWith(mergeBase)` with the lock-free
 `diffBetween(mergeBase, HEAD)` plus the repository's state groups:
@@ -360,6 +361,14 @@ To be reported to the owner for confirmation:
   statuses and no base revision while its class anatomy and call graph, compared through
   `WorkspaceFiles.baseRevision`, had both, so the changes-only filter and the legend behaved
   differently between the views of one panel. The contract does not change.
+- **The size of a base before its text.** `readBases()` estimated a base's size from the working
+  tree, so a deleted or renamed file was always read through `Repository.show()`, which runs
+  `git show --textconv` and buffers the whole blob in the extension host, and only then compared
+  with the engine's 1 MiB limit; a text too large to decode failed and was read again on every
+  comparison. Now such a file asks `getObjectDetails(revision, path)` (`git ls-tree -l`, read
+  only) for its blob's size first, also in a single-file lookup, and an oversized blob is
+  remembered unread. A read that failed is not repeated for `FAILED_READ_MS` (30 s). The allowed
+  API of WP13 and D07 gains `getObjectDetails`.
 
 ## Consequences
 

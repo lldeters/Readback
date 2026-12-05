@@ -8,6 +8,7 @@ import { nullLogger } from '../util/log';
 import { DEFAULT_CHANGE_SETTINGS, type ChangeSettings } from '../engine/settings';
 import {
   ChangeTracker,
+  FAILED_READ_MS,
   LOOKUP_WAIT_MS,
   SNAPSHOT_DEBOUNCE_MS,
   type ChangeTrackerPorts,
@@ -74,6 +75,14 @@ class FakeRepository implements GitRepository {
     return text === undefined
       ? Promise.reject(new Error('Could not show object.'))
       : Promise.resolve(text);
+  }
+
+  getObjectDetails(ref: string, path: string): Promise<{ readonly size: number }> {
+    this.calls.push(`details ${ref.slice(0, 7)} ${path}`);
+    const text = this.texts.get(`${ref}:${path}`);
+    return text === undefined
+      ? Promise.reject(new Error('Could not find object.'))
+      : Promise.resolve({ size: Buffer.byteLength(text, 'utf8') });
   }
 
   getMergeBase(ref1: string, ref2: string): Promise<string | undefined> {
@@ -1127,7 +1136,62 @@ describe('comparison within its budget', () => {
       kind: 'omitted',
       revision: SHA,
     });
-    expect(repo.calls.filter((call) => call.includes('a_huge'))).toHaveLength(1);
+    // A deleted file has no working-tree size: Git tells the blob's size, and the text of an
+    // oversized blob is never read (show() buffers the whole blob in the extension host).
+    expect(repo.calls.filter((call) => call.includes('a_huge'))).toEqual([
+      `details ${SHA.slice(0, 7)} /repo/a_huge.py`,
+    ]);
+  });
+
+  it('asks a renamed file for the size of its base blob, and reads a small one', async () => {
+    const repo = repository();
+    repo.state.indexChanges = [
+      change(Status.INDEX_RENAMED, '/repo/new_huge.py', '/repo/old_huge.py'),
+      change(Status.INDEX_RENAMED, '/repo/new_small.py', '/repo/old_small.py'),
+    ];
+    repo.texts.set(`${SHA}:/repo/old_huge.py`, 'h'.repeat(MiB + 1));
+    repo.texts.set(`${SHA}:/repo/old_small.py`, 'small');
+    const { tracker } = setup({
+      repositories: [repo],
+      ports: { sizeOf: () => Promise.resolve(5) },
+    });
+    await settle(tracker);
+    const files = ['/repo/new_huge.py', '/repo/new_small.py'];
+    await expect(tracker.comparison('/repo', files, [], { budget: 100 })).resolves.toMatchObject({
+      kind: 'compared',
+      comparison: {
+        bases: [
+          { file: '/repo/new_small.py', base: { file: '/repo/old_small.py', text: 'small' } },
+        ],
+        omittedBases: ['/repo/new_huge.py'],
+      },
+    });
+    expect(repo.calls.filter((call) => call.startsWith('show'))).toEqual([
+      `show ${SHA.slice(0, 7)} /repo/old_small.py`,
+    ]);
+  });
+
+  it('does not read a base that failed again for FAILED_READ_MS', async () => {
+    vi.useFakeTimers();
+    try {
+      const repo = repository();
+      repo.state.workingTreeChanges = [change(Status.MODIFIED, '/repo/a.py')];
+      const { tracker } = setup({
+        repositories: [repo],
+        ports: { sizeOf: () => Promise.resolve(5) },
+      });
+      await settle(tracker);
+      const failing = vi.spyOn(repo, 'show').mockRejectedValue(new Error('cannot decode'));
+      const omitted = { kind: 'compared', comparison: { bases: [], omittedBases: ['/repo/a.py'] } };
+      await expect(tracker.comparison('/repo', ['/repo/a.py'], [])).resolves.toMatchObject(omitted);
+      await expect(tracker.comparison('/repo', ['/repo/a.py'], [])).resolves.toMatchObject(omitted);
+      expect(failing).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(FAILED_READ_MS);
+      await tracker.comparison('/repo', ['/repo/a.py'], []);
+      expect(failing).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stops between two reads when the request is cancelled', async () => {

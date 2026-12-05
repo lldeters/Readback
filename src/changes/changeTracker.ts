@@ -198,20 +198,58 @@ interface Scan {
   stored: number;
 }
 
+/** How long a base text that could not be read is not asked for again, in milliseconds. */
+export const FAILED_READ_MS = 30_000;
+
 /**
  * Base texts by (revision, path): the text of a revision never changes. Least recent go first.
- * Texts above ENGINE_FILE_LIMIT are never sent; only their size is remembered.
+ * Texts above ENGINE_FILE_LIMIT are never sent; only their size is remembered, also the size that
+ * getObjectDetails() reports before a text is read. A read that failed is not repeated for
+ * FAILED_READ_MS: a text too large to decode would otherwise be read on every comparison.
  */
 class BaseTexts {
   private readonly entries = new Map<string, { readonly text: string; readonly bytes: number }>();
   private readonly oversized = new Map<string, number>();
+  private readonly sizes = new Map<string, number | undefined>();
+  private readonly failed = new Map<string, number>();
   private readonly reading = new Map<string, Promise<BaseText>>();
   private bytes = 0;
 
   constructor(
     private readonly budget: number,
     private readonly log: Logger,
+    private readonly now: () => number = Date.now,
   ) {}
+
+  /**
+   * The size of a base text as Git stores it, asked once per key (lookup); undefined when Git
+   * cannot tell. Above ENGINE_FILE_LIMIT the text counts as oversized without being read.
+   */
+  async size(key: string, lookup: () => Promise<number>): Promise<number | undefined> {
+    const oversized = this.oversized.get(key);
+    if (oversized !== undefined) {
+      return oversized;
+    }
+    if (this.sizes.has(key)) {
+      return this.sizes.get(key);
+    }
+    const size = await lookup().then(
+      (found) => (Number.isFinite(found) && found >= 0 ? found : undefined),
+      () => undefined,
+    );
+    if (size !== undefined && size > ENGINE_FILE_LIMIT) {
+      this.rememberOversized(key, size);
+    } else {
+      this.sizes.set(key, size);
+      if (this.sizes.size > MAX_FILES_PER_ROOT) {
+        const [oldest] = this.sizes.keys();
+        if (oldest !== undefined) {
+          this.sizes.delete(oldest);
+        }
+      }
+    }
+    return size;
+  }
 
   read(key: string, show: () => Promise<string>, what: string, scan?: Scan): Promise<BaseText> {
     const cached = this.entries.get(key);
@@ -228,6 +266,11 @@ class BaseTexts {
     if (size !== undefined) {
       return Promise.resolve({ oversized: size });
     }
+    const failedAt = this.failed.get(key);
+    if (failedAt !== undefined && this.now() - failedAt < FAILED_READ_MS) {
+      return Promise.resolve(undefined);
+    }
+    this.failed.delete(key);
     let pending = this.reading.get(key);
     if (pending === undefined) {
       pending = show()
@@ -243,6 +286,13 @@ class BaseTexts {
           },
           (error: unknown) => {
             this.log.debug(`The base version of ${what} cannot be read: ${errorMessage(error)}`);
+            this.failed.set(key, this.now());
+            if (this.failed.size > MAX_FILES_PER_ROOT) {
+              const [oldest] = this.failed.keys();
+              if (oldest !== undefined) {
+                this.failed.delete(oldest);
+              }
+            }
             return undefined;
           },
         )
@@ -467,7 +517,12 @@ export class ChangeTracker {
     if (change.kind === 'added' && !uncertain) {
       return { kind: 'base', base: { revision, text: null } };
     }
-    const read = await this.baseText(snapshot.root, revision, change.baseFile ?? change.file);
+    const baseFile = change.baseFile ?? change.file;
+    if (change.kind === 'deleted' || change.baseFile !== undefined) {
+      // No working-tree file to estimate its size: an oversized blob is remembered unread.
+      await this.baseSize(snapshot.root, revision, baseFile);
+    }
+    const read = await this.baseText(snapshot.root, revision, baseFile);
     if (options.token?.isCancellationRequested === true) {
       return { kind: 'cancelled' };
     }
@@ -764,10 +819,13 @@ export class ChangeTracker {
       if (chunk.length === 0) {
         continue;
       }
-      // The working-tree size estimates the base's; a deleted file has none.
+      // The working-tree size estimates the base's; a deleted or renamed file asks Git for the
+      // size of its blob instead, so that a base too large for the engine is never read.
       const sizes = await Promise.all(
         chunk.map(({ job }) =>
-          job.change?.kind === 'deleted' ? Promise.resolve(undefined) : this.sizeOf(job.file),
+          job.change?.kind === 'deleted' || job.change?.baseFile !== undefined
+            ? this.baseSize(job.root, job.revision, job.change.baseFile ?? job.change.file)
+            : this.sizeOf(job.file),
         ),
       );
       let planned = 0;
@@ -830,13 +888,29 @@ export class ChangeTracker {
     if (tracked === undefined) {
       return Promise.resolve(undefined);
     }
-    const relative = repositoryPath(root, file, this.platform) ?? file;
     return this.texts.read(
-      `${revision}:${pathKey(relative, this.platform)}`,
+      this.textKey(root, revision, file),
       () => tracked.repository.show(revision, file),
       `${file} at ${revision.slice(0, 12)}`,
       scan,
     );
+  }
+
+  /** The size of a file's blob at revision (getObjectDetails), remembered; undefined if unknown. */
+  private baseSize(root: string, revision: string, file: string): Promise<number | undefined> {
+    const tracked = this.tracked.get(pathKey(root, this.platform));
+    if (tracked === undefined) {
+      return Promise.resolve(undefined);
+    }
+    return this.texts.size(this.textKey(root, revision, file), async () => {
+      const details = await tracked.repository.getObjectDetails(revision, file);
+      return details.size;
+    });
+  }
+
+  private textKey(root: string, revision: string, file: string): string {
+    const relative = repositoryPath(root, file, this.platform) ?? file;
+    return `${revision}:${pathKey(relative, this.platform)}`;
   }
 
   private acquire(): Promise<void> {
