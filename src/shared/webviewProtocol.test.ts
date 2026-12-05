@@ -80,6 +80,8 @@ describe('isWebviewToHostMessage', () => {
     { type: 'compareWithLanguageServer' },
     { type: 'layoutDone', layoutMs: 0, cached: true },
     { type: 'layoutDone', layoutMs: 812.5, cached: false, firstViewMs: 1302, longTasks: [] },
+    { type: 'layoutDone', layoutMs: 0, cached: true, serial: 0 },
+    { type: 'layoutDone', layoutMs: 3, cached: false, serial: Number.MAX_SAFE_INTEGER },
     {
       type: 'layoutDone',
       layoutMs: 812.5,
@@ -312,6 +314,9 @@ describe('isWebviewToHostMessage', () => {
       'long tasks that are not numbers',
       { type: 'layoutDone', layoutMs: 1, cached: false, longTasks: ['60'] },
     ],
+    ['a fractional serial', { type: 'layoutDone', layoutMs: 1, cached: false, serial: 1.5 }],
+    ['a negative serial', { type: 'layoutDone', layoutMs: 1, cached: false, serial: -1 }],
+    ['a serial as text', { type: 'layoutDone', layoutMs: 1, cached: false, serial: '1' }],
   ])('rejects %s', (_name, message) => {
     expect(isWebviewToHostMessage(message)).toBe(false);
   });
@@ -350,6 +355,7 @@ describe('isHostToWebviewMessage', () => {
       compare: null,
       settings: EMPTY_GRAPH_MESSAGE.settings,
     },
+    { ...GRAPH_MESSAGE, serial: 1 },
     { type: 'setBusy', busy: true },
     { type: 'setBusy', busy: true, progress: { done: 250, total: 4000 } },
     { type: 'setBusy', busy: false },
@@ -405,6 +411,8 @@ describe('isHostToWebviewMessage', () => {
     ['an unknown type', { type: 'setEverything' }],
     ['a Phase 0 setGraph', { type: 'setGraph', document: null }],
     ['a setGraph with an unknown key', { ...EMPTY_GRAPH_MESSAGE, extra: 1 }],
+    ['a fractional serial', { ...GRAPH_MESSAGE, serial: 0.5 }],
+    ['a serial as text', { ...GRAPH_MESSAGE, serial: '1' }],
     [
       'a document of schema version 1',
       { ...GRAPH_MESSAGE, document: { ...DOCUMENT, schemaVersion: 1 } },

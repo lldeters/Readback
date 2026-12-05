@@ -104,6 +104,19 @@ script.goto(line, codepoint_column, follow_imports=True)
 - Every call into Jedi runs under `warnings.catch_warnings()` with warnings ignored, inside
   `sandbox.files_guarded()` with the request's `sandbox.FileLimits` (rule 4 below), and on
   Python 3.10 and 3.11 on the 255 MiB-stack thread of `source.on_deep_stack()`.
+- Before Jedi is imported, `sysconfig.get_config_vars()` runs outside those limits. Importing
+  Jedi imports `pydoc`, which asks `sysconfig` for the standard library's folder, and
+  `sysconfig`'s first call reads macOS's version from
+  `/System/Library/CoreServices/SystemVersion.plist` and keeps its configuration for the
+  process; under the limits the read would be refused and logged, and the configuration would
+  lack the version. The limits stay as they are.
+- Then `sandbox.settle_uname()` computes `platform.uname()`, which `platform` keeps for the
+  process and which importing Jedi asks for (`parso.cache` and `jedi.settings` choose their
+  default cache folders by `platform.system()`). On Windows, Python 3.10 and 3.11, and later
+  versions when WMI fails, run the `ver` command through a shell for the system's version, in
+  three spellings; the hook refuses each like every process, and `platform` takes the version
+  from `sys.getwindowsversion()` and answers `Windows`. These refusals are expected and logged at
+  debug level only (see the sandbox rules), so a session that uses Jedi logs no warning for them.
 
 ### What an answer becomes
 
@@ -200,9 +213,17 @@ hook keeps refusing processes, sockets and `ctypes`, and applies four rules:
    resolving links raise no audit event, so the hook may call them; a path it cannot check is
    left to `open()`.
 
-A refusal raises `PermissionError` and logs one line with the module, file or path, never the
-environment. Jedi turns some refusals into "nothing found" (a module it cannot load, a stub it
-cannot open) and passes others out of `goto()`, which ends its use for the request.
+A refusal raises `PermissionError` and logs one line with the module, file or path (for a link
+out of the folders also the path it resolves to), never the environment; of each value longer
+than 120 characters the line shows the first 40 and the last 77 characters, so that it stays
+bounded and still names the file (`sandbox.shown()`). The line is a warning,
+with one exception: while `sandbox.settle_uname()` runs `platform.uname()` before Jedi is
+imported, a process start on its thread is refused as always but logged at debug level, as the
+expected refusal of `platform`'s version probe. A socket or `ctypes` in that call, a process on
+another thread and every process start at any other time keep their warning, and
+`settle_uname()` never runs before the hook is installed, where the command would really start.
+Jedi turns some refusals into "nothing found" (a module it cannot load, a stub it cannot open) and
+passes others out of `goto()`, which ends its use for the request.
 
 The rules are tested in-process (the rule functions, and `SandboxHook` objects that are never
 installed), and end to end in fresh processes with the real hook: the traps of the plan written
@@ -212,9 +233,14 @@ into a temporary workspace (`gi/__init__.py`, `.jedi/project.json`, `sitecustomi
 platform lacks (`winreg.pyc`, `pwd.pyc` on Windows), a native module copied from the interpreter,
 a planted pickle, and on POSIX FIFOs named `client.pyi` and `aaa.py`) leave no marker; with
 `load_unsafe_extensions` forced on, the import rules still refuse the native module and both
-`.pyc` files; a module above the size limit and a withheld one are refused while Jedi runs; two
-engines with one storage directory run every analysis without a refusal, and the second loads
-parso's pickles without writing or deleting one.
+`.pyc` files; a module above the size limit and a withheld one are refused while Jedi runs; on
+POSIX a workspace module that links to a file outside the folders, or to `/proc/self/environ`, is
+refused and never pickled, and the cache folder has mode 0700; two engines with one storage
+directory run every analysis without a refusal, and the second loads parso's pickles without
+writing or deleting one; and an engine whose `platform` takes Windows' way to the `ver` command
+logs those refusals at debug level only, before the file limits apply. The tests that assert a
+refusal's line put their files below a folder whose path is longer than 120 characters, as below
+macOS's temporary folder, and expect the path as `sandbox.shown()` shortens it.
 
 ### Refinements of the approved plan
 
@@ -283,6 +309,20 @@ To be reported to the owner for confirmation:
 - **The import rule's exemption** covers the standard library modules this interpreter has, not
   every name of `sys.stdlib_module_names`; the plan says "stdlib module names stay exempt".
 
+### Refinements of the CI fixes of milestone 4
+
+To be reported to the owner for confirmation:
+
+- **`platform`'s version probe is refused quietly.** ADR 003 lets a library that tries to start a
+  process fail loudly, with a warning in the log. On Windows with Python 3.10 and 3.11, importing
+  Jedi made `platform.uname()` try the `ver` command three times (`ver`, `command /c ver`,
+  `cmd /c ver`), so every engine session that used Jedi logged three warnings about a probe that
+  is harmless and refused anyway. The engine now computes `platform.uname()` itself before
+  importing Jedi (`sandbox.settle_uname()`); the hook still refuses the command, and logs the
+  refusal at debug level instead of as a warning, but only for process events, only on the thread
+  of that call and only while it runs. `platform`'s answer is the one it gives whenever the
+  command fails: system `Windows`, the version from `sys.getwindowsversion()`.
+
 ## Consequences
 
 - With the default `useJedi` true, `c = Client(); c.get()` resolves to `Client.get` (P1-070);
@@ -317,5 +357,15 @@ To be reported to the owner for confirmation:
 - **A profile function or `sys.monitoring` as the deadline:** `sys.setprofile` made Jedi four
   times slower; `sys.monitoring` exists only from Python 3.12. The tokenizer covers parsing on
   every version at no measurable cost.
+- **Replacing `platform._syscmd_ver` while `platform.uname()` runs, or seeding
+  `platform._uname_cache`** (instead of the quiet refusal): both are private names, the cache has
+  no public setter (`platform.invalidate_caches()`, public since Python 3.14, only clears it),
+  and the replacement would miss any other probe a later version makes; CPython's main branch
+  already changed when `_syscmd_ver()` runs.
+- **Computing the system's name and version from `sys.getwindowsversion()` ourselves:** would
+  copy `platform`'s tables of Windows releases, which differ between Python 3.10 and 3.15, and
+  would still need the private cache for `parso` and `jedi` to see the answer.
+- **Computing `platform.uname()` before the hook is installed:** would start `cmd /c ver` as a
+  real process.
 - **A light type inference of our own before Jedi:** custom code next to a maintained library and
   a deviation from spec 6.1.3 (the plan's open question, not in 0.1.0).

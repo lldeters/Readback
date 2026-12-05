@@ -10,11 +10,7 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import type { GraphDocument } from '../../src/shared/generated/graph';
 import type { GraphPanelState, TestFilters, TestViewport } from '../../src/shared/webviewProtocol';
-import { command, extension, waitFor } from './helpers';
-
-async function panelState(): Promise<GraphPanelState> {
-  return command<GraphPanelState>('hearback._test.graphPanelState');
-}
+import { command, extension, graphPanelState as panelState, showGraph, waitFor } from './helpers';
 
 /** A tab of the Hearback graph panel; VS Code prefixes the view type of extension panels. */
 function isGraphTab(tab: vscode.Tab): boolean {
@@ -72,13 +68,7 @@ suite('View state', function () {
       30_000,
       'the graph view to report ready',
     );
-    const before = (await panelState()).layouts;
-    await command('hearback._test.showDocument', uniqueDocument());
-    await waitFor(
-      async () => ((await panelState()).layouts > before ? true : undefined),
-      30_000,
-      'the first layout',
-    );
+    await showGraph(uniqueDocument());
 
     const filters: TestFilters = {
       showPrivate: true,

@@ -168,6 +168,21 @@ describe('GraphLayoutController', () => {
     expect(reports).toEqual([{ type: 'layoutDone', layoutMs: 0, cached: true, firstViewMs: 0 }]);
   });
 
+  it('repeats the serial of the setGraph message whose document it laid out', async () => {
+    const { controller, store, reports, pending, paint } = setup({ longTasks: undefined });
+    controller.show({ ...graphMessage(), serial: 7 }, 1000);
+    pending[0]?.resolve({ status: 'done', graph: fakeLayout(inputOf()), layoutMs: 5 });
+    await settle();
+    paint();
+    store.putLayout(layoutCacheKey(inputOf()), fakeLayout(inputOf()));
+    controller.show({ ...graphMessage(), serial: 8 }, 1000);
+    paint();
+    expect(reports).toEqual([
+      { type: 'layoutDone', layoutMs: 5, cached: false, firstViewMs: 0, serial: 7 },
+      { type: 'layoutDone', layoutMs: 0, cached: true, serial: 8 },
+    ]);
+  });
+
   it('puts finished layouts into the cache', async () => {
     const { controller, store, pending } = setup();
     controller.show(graphMessage(), 0);

@@ -28,8 +28,11 @@ The configuration (ADR 015):
   sandbox.files_guarded() with the request's sandbox.FileLimits (no FIFO or device can block it;
   it may open files only below the standard library, the vendored packages, its cache folder and
   the source roots, as spelled and with links resolved, never a file the host withholds, and no
-  workspace file above the engine's size limit), and on Python 3.10 and 3.11 on the deep-stack thread of source.on_deep_stack(),
-  because Jedi raises the recursion limit to 3,000.
+  workspace file above the engine's size limit), and on Python 3.10 and 3.11 on the deep-stack
+  thread of source.on_deep_stack(), because Jedi raises the recursion limit to 3,000. sysconfig
+  computes its configuration and platform its uname(), which importing Jedi asks for, before the
+  limits apply: on macOS sysconfig reads a system file, and on Windows platform tries the ``ver``
+  command, which the sandbox refuses quietly (sandbox.settle_uname()).
 - ``goto(line, column, follow_imports=True)`` on the method's name gives the definitions the call
   can reach, also for a method that a decorator wraps. A function or class in a file of the request
   maps to the engine's symbol of the same qualified name in the engine's version of that module
@@ -67,6 +70,7 @@ import os
 import platform
 import shutil
 import sys
+import sysconfig
 import time
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -358,6 +362,7 @@ class JediRequest:
             max_bytes=MAX_FILE_BYTES,
             refused=self._withheld,
         )
+        _settle_standard_library()
         jedi = self._call(_import_jedi)
         jedi.settings.auto_import_modules = []
         jedi.settings.cache_directory = cache
@@ -463,6 +468,23 @@ class JediRequest:
 
 
 # --- Helpers ------------------------------------------------------------------------------------
+
+
+def _settle_standard_library() -> None:
+    """Let the standard library compute what importing Jedi asks it for, before the file limits
+    apply. jedi.api.keywords imports pydoc, whose class Doc asks sysconfig for the standard
+    library's folder; sysconfig's first call computes its configuration and keeps it, and on macOS
+    it reads the system's version from /System/Library/CoreServices/SystemVersion.plist for that
+    (_osx_support). Under the limits that file lies outside the folders Jedi may read: the refusal
+    would be logged, and the session would keep a configuration without the version, as for a Mac
+    OS X 10.3 without universal builds.
+
+    parso.cache and jedi.settings ask platform.system() when they are imported, and platform keeps
+    its uname(). On Windows, Python 3.10 and 3.11 (and later versions when WMI fails) try the ver
+    command for the system's version: the sandbox refuses it, and sandbox.settle_uname() keeps the
+    expected refusal out of the warnings."""
+    sysconfig.get_config_vars()
+    sandbox.settle_uname()
 
 
 def _import_jedi() -> Any:

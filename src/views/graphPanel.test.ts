@@ -424,6 +424,7 @@ describe('registerGraphPanel', () => {
       errors: [],
       layouts: 0,
       lastLayout: undefined,
+      shownLayout: undefined,
     });
     expect(first.webview.received.listenerCount).toBe(0);
     expect(log.info).toHaveBeenCalledWith('Graph view closed.');
@@ -435,7 +436,7 @@ describe('registerGraphPanel', () => {
 
   it('shows a test document: opens the panel and sends it once the page is ready', () => {
     register(TEST);
-    run(SHOW_DOCUMENT_COMMAND, DOCUMENT);
+    expect(run(SHOW_DOCUMENT_COMMAND, DOCUMENT)).toBe(1);
     const { webview } = onlyPanel();
     expect(webview.postMessage).not.toHaveBeenCalled();
     webview.received.fire({ type: 'ready' });
@@ -445,6 +446,27 @@ describe('registerGraphPanel', () => {
       target: { root: '', nodeId: 'py:m.A' },
       compare: null,
       settings: EMPTY_GRAPH_MESSAGE.settings,
+      serial: 1,
+    });
+  });
+
+  it('records the first layout of the shown test document, not a late one of an earlier', () => {
+    register(TEST);
+    run(OPEN_GRAPH_VIEW_COMMAND);
+    const { webview } = onlyPanel();
+    webview.received.fire({ type: 'ready' });
+    expect(run(SHOW_DOCUMENT_COMMAND, DOCUMENT)).toBe(1);
+    webview.received.fire({ type: 'layoutDone', layoutMs: 5, cached: false, serial: 1 });
+    expect(run(SHOW_DOCUMENT_COMMAND, DOCUMENT)).toBe(2);
+    // The page finishes a layout of document 1 after the host sent document 2.
+    webview.received.fire({ type: 'layoutDone', layoutMs: 0, cached: true, serial: 1 });
+    expect(panelState()).toMatchObject({ layouts: 2, shownLayout: undefined });
+    webview.received.fire({ type: 'layoutDone', layoutMs: 0, cached: true, serial: 2 });
+    webview.received.fire({ type: 'layoutDone', layoutMs: 7, cached: false, serial: 2 });
+    expect(panelState()).toMatchObject({
+      layouts: 4,
+      lastLayout: { layoutMs: 7, cached: false, serial: 2 },
+      shownLayout: { layoutMs: 0, cached: true, serial: 2 },
     });
   });
 
@@ -477,6 +499,7 @@ describe('registerGraphPanel', () => {
       target: { root: '' },
       compare: null,
       settings: EMPTY_GRAPH_MESSAGE.settings,
+      serial: 1,
     };
     expect(webview.postMessage).toHaveBeenLastCalledWith(expected);
     webview.received.fire({ type: 'ready' });

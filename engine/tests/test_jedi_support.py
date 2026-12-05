@@ -356,7 +356,9 @@ def test_a_compared_call_graph_asks_jedi_about_working_code_only(
     monkeypatch.setattr(JediRequest, "resolve", spy)
     root = tmp_path / "w"
     root.mkdir()
-    (root / "m.py").write_text(working, encoding="utf-8")
+    # Line feeds as in the asserted text: the engine reads the file's bytes as they are, and text
+    # mode would write \r\n on Windows.
+    (root / "m.py").write_text(working, encoding="utf-8", newline="\n")
     revision = "1" * 40
     workspace = {
         "root": str(root),
@@ -946,13 +948,15 @@ def marker(folder: Path, name: str) -> str:
 
 
 def native_module() -> Path | None:
-    """An extension module of the interpreter, to copy into the workspace under another name."""
-    suffix = importlib.machinery.EXTENSION_SUFFIXES[0]
+    """An extension module of the interpreter, to copy into the workspace under another name. Any
+    suffix of this interpreter counts: Windows' DLLs folder holds _asyncio.pyd, not the
+    first suffix's _asyncio.cp310-win_amd64.pyd."""
     for entry in sys.path:
         if entry and Path(entry).is_dir() and "site-packages" not in Path(entry).parts:
-            found = sorted(Path(entry).glob(f"_*{suffix}"))
-            if found:
-                return found[0]
+            for suffix in importlib.machinery.EXTENSION_SUFFIXES:
+                found = sorted(Path(entry).glob(f"_*{suffix}"))
+                if found:
+                    return found[0]
     return None
 
 
@@ -1021,7 +1025,8 @@ def trap_workspace(tmp_path: Path) -> Path:
     source.unlink()
     native = native_module()
     if native is not None:
-        shutil.copy(native, root / f"nativemod{importlib.machinery.EXTENSION_SUFFIXES[0]}")
+        # The module's suffix, as found: everything from the first dot of its name.
+        shutil.copy(native, root / f"nativemod{native.name[native.name.index('.') :]}")
     return root
 
 
@@ -1165,6 +1170,107 @@ def test_a_second_engine_reuses_the_pickles(
     assert second_report["findClass"] > 0, "the second engine loaded pickles"
 
 
+# What sysconfig does on macOS when it first computes its configuration: read the system's version
+# from /System/Library/CoreServices/SystemVersion.plist (_osx_support._get_system_version(), which
+# keeps the answer, an empty one when the file cannot be opened). Elsewhere the prelude of the
+# sandboxed engine makes sysconfig do the same, and logs whether the file limits were active.
+MACOS_SYSCONFIG: Final = r"""
+import logging, sysconfig, _osx_support
+from hearback_engine import sandbox
+configuration = sysconfig.get_config_vars
+def get_config_vars(*args):
+    if _osx_support._SYSTEM_VERSION is None:
+        logging.getLogger("hearback.test").info(
+            "sysconfig reads the system's version, files guarded: %d.", sandbox._GUARD.depth
+        )
+        _osx_support._get_system_version()
+    return configuration(*args)
+sysconfig.get_config_vars = get_config_vars
+"""
+
+
+def test_the_system_version_is_read_before_the_file_limits_apply(
+    tmp_path: Path, vendored: Path
+) -> None:
+    """Importing Jedi imports pydoc, which asks sysconfig for the standard library's folder; on
+    macOS sysconfig's first call reads the system's version from a file outside the folders Jedi
+    may read. The engine lets sysconfig compute its configuration before the limits apply, so
+    nothing is refused and sysconfig keeps the right version."""
+    root = tmp_path / "ws"
+    shutil.copytree(WS_CALLS, root)
+    storage = tmp_path / "storage"
+    storage.mkdir()
+    messages = [
+        support.request(
+            "engine/initialize", support.initialize_params(storageDirectory=str(storage)), id=0
+        ),
+        support.request("python/callGraph", call_graph_request(root, "shop/orders.py", STATUS)),
+        support.request("engine/shutdown", id=2),
+        support.notification("engine/exit"),
+    ]
+    report, answers, stderr = support.engine_session(
+        messages, tmp_path, sandboxed=True, prelude=MACOS_SYSCONFIG
+    )
+    assert report["sandboxed"] is True
+    assert calls_from(answers[1]["result"], STATUS)[GET]["props"] == JEDI
+    assert "sysconfig reads the system's version, files guarded: 0." in stderr
+    assert "Sandbox refused" not in stderr
+
+
+# What platform.uname() does on Windows when it first runs (Python 3.10 and 3.11 always, later
+# versions when WMI fails): win32_ver() and uname() try the ver command through a shell, in three
+# spellings, for the system's version. Elsewhere the prelude gives platform a view of a Windows
+# without os.uname() and without WMI, so that it does the same, and logs what uname() answers the
+# first time and whether the file limits were active then.
+WINDOWS_UNAME: Final = r"""
+import logging, os, platform, sys, types
+from hearback_engine import sandbox
+platform.sys = types.SimpleNamespace(**{**vars(sys), "platform": "win32"})
+platform.os = types.SimpleNamespace(**{k: v for k, v in vars(os).items() if k != "uname"})
+def no_wmi(*args):
+    raise OSError("not supported")
+platform._wmi_query = no_wmi  # tried first from Python 3.12 on
+uname = platform.uname
+def first_uname():
+    platform.uname = uname
+    found = uname()
+    logging.getLogger("hearback.test").info(
+        "platform.uname() answers %s, files guarded: %d.", found.system, sandbox._GUARD.depth
+    )
+    return found
+platform.uname = first_uname
+"""
+
+
+def test_the_windows_version_probe_is_refused_quietly_before_the_file_limits_apply(
+    tmp_path: Path, vendored: Path
+) -> None:
+    """Importing Jedi asks platform.system() (parso.cache, jedi.settings), and on Windows
+    platform's first uname() tries the ver command, which the sandbox refuses. The engine computes
+    uname() before the limits apply and logs the expected refusal at debug level: no warning,
+    platform still answers Windows, and Jedi resolves."""
+    root = tmp_path / "ws"
+    shutil.copytree(WS_CALLS, root)
+    storage = tmp_path / "storage"
+    storage.mkdir()
+    params = support.initialize_params(storageDirectory=str(storage), logLevel="debug")
+    messages = [
+        support.request("engine/initialize", params, id=0),
+        support.request("python/callGraph", call_graph_request(root, "shop/orders.py", STATUS)),
+        support.request("engine/shutdown", id=2),
+        support.notification("engine/exit"),
+    ]
+    report, answers, stderr = support.engine_session(
+        messages, tmp_path, sandboxed=True, prelude=WINDOWS_UNAME
+    )
+    assert report["sandboxed"] is True
+    assert calls_from(answers[1]["result"], STATUS)[GET]["props"] == JEDI
+    assert "platform.uname() answers Windows, files guarded: 0." in stderr
+    assert "while platform.uname() probed the system, as expected." in stderr
+    assert "[warning] Sandbox blocked" not in stderr
+    assert "Sandbox refused" not in stderr
+
+
 def test_a_planted_pickle_is_refused_and_the_cache_heals(tmp_path: Path, vendored: Path) -> None:
     """A pickle that would run builtins.exec on load: the sandbox refuses the class, the request
     goes on without Jedi, the cache folder is cleaned, and the next request resolves again."""
@@ -1214,14 +1320,16 @@ def plant_pickle(module: Path, cache: Path, code: str) -> Path:
     return path
 
 
-@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs exist on POSIX only")
+@pytest.mark.skipif(sys.platform == "win32", reason="FIFOs exist on POSIX only")
 def test_a_fifo_cannot_block_jedi(
     tmp_path: Path, vendored: Path, graph_schema: dict[str, Any]
 ) -> None:
-    """A FIFO named client.pyi, where Jedi looks for a stub, would block its open() forever."""
-    root = trap_workspace(tmp_path)
-    os.mkfifo(root / "client.pyi")
-    os.mkfifo(root / "aaa.py")
+    """A FIFO named client.pyi, where Jedi looks for a stub, would block its open() forever. The
+    workspace's path is long, as below macOS's temporary folder: the log shortens it."""
+    root = trap_workspace(support.long_folder(tmp_path))
+    if sys.platform != "win32":  # the mark skips Windows; mypy only understands this test
+        os.mkfifo(root / "client.pyi")
+        os.mkfifo(root / "aaa.py")
     storage = tmp_path / "storage"
     storage.mkdir()
     _, answers, stderr = sandboxed_session(
@@ -1232,7 +1340,8 @@ def test_a_fifo_cannot_block_jedi(
     )
     assert markers(root) == []
     support.assert_valid(graph_schema, None, answers[1]["result"])
-    assert f"Sandbox refused open: {root / 'client.pyi'}, which is not a regular file" in stderr
+    fifo = sandbox.shown(str(root / "client.pyi"))
+    assert f"Sandbox refused open: {fifo}, which is not a regular file" in stderr
 
 
 def test_jedi_never_reads_withheld_or_too_large_files(
@@ -1240,8 +1349,9 @@ def test_jedi_never_reads_withheld_or_too_large_files(
 ) -> None:
     """The engine cannot use a file above its limit or one the host withholds, and parsing a large
     one would cost Jedi seconds: the sandbox refuses to open them while Jedi runs, and Jedi takes
-    them for missing modules."""
-    root = big_workspace(tmp_path / "ws", 1100)
+    them for missing modules. The workspace's path is long, as below macOS's temporary folder: the
+    log shortens it."""
+    root = big_workspace(support.long_folder(tmp_path) / "ws", 1100)
     (root / "helper.py").write_text("class Helper:\n    def help(self):\n        pass\n")
     (root / "app.py").write_text(
         "import big\nimport helper\n\n\ndef main():\n    t = big.Thing()\n    t.run()\n"
@@ -1262,9 +1372,10 @@ def test_jedi_never_reads_withheld_or_too_large_files(
     assert "jedi-budget-exceeded" not in codes(document), f"{elapsed:.1f} s"
     assert placeholders(document)["t.run"]["reasonCode"] == "unknown-receiver-type"
     assert placeholders(document)["h.help"]["reasonCode"] == "unknown-receiver-type"
-    big = root / "big.py"
-    assert f"Sandbox refused open: {big}, which has {big.stat().st_size} bytes" in stderr
-    assert f"Sandbox refused open: {root / 'helper.py'}, which the host withholds" in stderr
+    big, helper = root / "big.py", root / "helper.py"
+    size = big.stat().st_size
+    assert f"Sandbox refused open: {sandbox.shown(str(big))}, which has {size} bytes" in stderr
+    assert f"Sandbox refused open: {sandbox.shown(str(helper))}, which the host withholds" in stderr
     assert not pickled(storage / "jedi", big)
     assert not pickled(storage / "jedi", root / "helper.py")
 
@@ -1331,18 +1442,20 @@ def test_jedi_never_reads_through_a_link_out_of_the_workspace(
     """parso pickles the text of every file Jedi parses into global storage: a workspace module
     that links to a credentials file elsewhere, or to /proc/self/environ (an empty regular file
     to stat(), which holds the engine's environment), would land there in plain text. The sandbox
-    resolves links, so Jedi takes such a module for a missing one; the cache folder is private."""
+    resolves links, so Jedi takes such a module for a missing one; the cache folder is private.
+    The paths are long, as below macOS's temporary folder: the log shortens them."""
     marker_text = "hb-credentials-marker-4711"
     environ_text = "hb-environ-marker-0815"
     monkeypatch.setenv("HEARBACK_TEST_LINK_MARKER", environ_text)
-    outside = tmp_path / "outside"
+    base = support.long_folder(tmp_path)
+    outside = base / "outside"
     outside.mkdir()
     credentials = outside / "credentials.py"
     credentials.write_text(
         f'TOKEN = "{marker_text}"\n\n\nclass Thing:\n    def run(self):\n        pass\n'
     )
     credentials.chmod(0o600)
-    root = tmp_path / "ws"
+    root = base / "ws"
     root.mkdir()
     (root / "creds.py").symlink_to(credentials)
     environ = Path("/proc/self/environ")
@@ -1359,9 +1472,9 @@ def test_jedi_never_reads_through_a_link_out_of_the_workspace(
         ("python/callGraph", call_graph_request(root, "main.py", "py:main.run", hops=1)),
     )
     assert "jedi-unavailable" not in codes(answers[1]["result"])
-    real = os.path.realpath(credentials)  # /var is /private/var on macOS
-    shown = f"{root / 'creds.py'}, a link to {real} outside the folders Jedi may read"
-    assert f"Sandbox refused open: {shown}" in stderr
+    link = sandbox.shown(str(root / "creds.py"))
+    real = sandbox.shown(sandbox.real_path(credentials))  # /var is /private/var on macOS
+    assert f"Sandbox refused open: {link}, a link to {real} outside the folders" in stderr
     for pickle_file in storage.rglob("*.pkl"):
         content = pickle_file.read_bytes()
         assert marker_text.encode() not in content, pickle_file

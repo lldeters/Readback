@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import platform
 import re
 import stat
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -316,6 +319,73 @@ def test_probe_event_marks_the_hook_active() -> None:
     assert hook.active is True
 
 
+# --- settle_uname(), with platform.uname() replaced and the hook not installed ---
+
+SHELL_PROBE = ("/bin/sh", ["/bin/sh", "-c", "ver"], None, {"API_KEY": "secret"})
+
+
+def outcome(hook: sandbox.SandboxHook, event: str, args: tuple[object, ...]) -> str:
+    try:
+        hook(event, args)
+    except PermissionError:
+        return "refused"
+    return "allowed"
+
+
+def test_settle_uname_refuses_the_probe_of_platform_without_a_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """While settle_uname() runs platform.uname(), a process start on its thread is refused as
+    always but logged at debug level; a socket in the same call, a process on another thread and a
+    process after the call keep their warning."""
+    hook = sandbox.SandboxHook()
+    outcomes: list[str] = []
+
+    def probe() -> None:
+        outcomes.append(outcome(hook, "subprocess.Popen", SHELL_PROBE))
+
+    def uname() -> None:
+        probe()
+        outcomes.append(outcome(hook, "socket.connect", ("example.org",)))
+        other = threading.Thread(target=probe)
+        other.start()
+        other.join()
+
+    monkeypatch.setattr(platform, "uname", uname)
+    caplog.set_level(logging.DEBUG, logger="hearback.sandbox")
+    sandbox.settle_uname()
+    probe()
+    assert outcomes == ["refused"] * 4
+    logged = [
+        (record.levelname, record.getMessage())
+        for record in caplog.records
+        if record.name == "hearback.sandbox"
+    ]
+    assert logged == [
+        (
+            "DEBUG",
+            "Sandbox blocked subprocess.Popen ('/bin/sh') while platform.uname() probed the "
+            "system, as expected.",
+        ),
+        ("WARNING", "Sandbox blocked socket.connect ('example.org')."),
+        ("WARNING", "Sandbox blocked subprocess.Popen ('/bin/sh')."),
+        ("WARNING", "Sandbox blocked subprocess.Popen ('/bin/sh')."),
+    ]
+
+
+def test_settle_uname_ends_its_quiet_window_when_platform_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken() -> None:
+        msg = "no uname"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(platform, "uname", broken)
+    with pytest.raises(RuntimeError, match="no uname"):
+        sandbox.settle_uname()
+    assert sandbox._PROBE.thread is None
+
+
 # --- the fork_exec wrapper, with sys.audit replaced instead of a real hook ---
 
 # fork_exec(args, executable_list, close_fds, pass_fds, cwd, env, ...), shortened.
@@ -403,7 +473,7 @@ def test_imports_with_a_foreign_sys_path_are_refused(rules: sandbox.Rules, tmp_p
     assert rules.import_refusal(import_event("linecache", None, foreign)) is None
     assert rules.import_refusal(import_event("json.decoder", None, foreign)) is None
     absent = rules.import_refusal(import_event(ABSENT_STDLIB, None, foreign))
-    assert absent == f"{ABSENT_STDLIB!r} while sys.path holds {foreign[1]}"
+    assert absent == f"{ABSENT_STDLIB!r} while sys.path holds {sandbox.shown(foreign[1])}"
     assert rules.import_refusal(import_event("evil", None, [b"/bytes"])) is not None
     assert rules.import_refusal(import_event("evil", None, ["a\0b"])) is not None
 
@@ -482,9 +552,10 @@ def test_opening_what_is_no_regular_file_is_refused(tmp_path: Path) -> None:
     assert sandbox.open_refusal(()) is None
     assert sandbox.open_refusal((object(), "r", 0)) is None
     if hasattr(os, "mkfifo"):
-        os.mkfifo(tmp_path / "client.pyi")
-        refusal = sandbox.open_refusal((str(tmp_path / "client.pyi"), "rb", 0))
-        assert refusal == f"{tmp_path / 'client.pyi'}, which is not a regular file"
+        fifo = str(tmp_path / "client.pyi")
+        os.mkfifo(fifo)
+        refusal = sandbox.open_refusal((fifo, "rb", 0))
+        assert refusal == f"{sandbox.shown(fifo)}, which is not a regular file"
     device = character_device()
     assert sandbox.open_refusal((device, "rb", 0)) is not None, "read forever as a file"
     assert sandbox.open_refusal((device, None, 0)) is None, "a descriptor C code opens"
@@ -518,9 +589,10 @@ def test_file_limits_keep_jedi_inside_its_folders(tmp_path: Path) -> None:
     assert refusal(bytes(small)) is None
     assert refusal(pickle_file) is None, "the cache folder has no size limit"
     assert refusal(str(cache / "new.pkl"), "wb") is None, "parso writes its pickles there"
-    assert refusal(str(large)) == f"{large}, which has 101 bytes, more than 100"
-    assert refusal(str(withheld)) == f"{withheld}, which the host withholds"
-    assert refusal(str(secret)) == f"{secret}, outside the folders Jedi may read"
+    shown = sandbox.shown
+    assert refusal(str(large)) == f"{shown(str(large))}, which has 101 bytes, more than 100"
+    assert refusal(str(withheld)) == f"{shown(str(withheld))}, which the host withholds"
+    assert refusal(str(secret)) == f"{shown(str(secret))}, outside the folders Jedi may read"
     assert refusal(str(outside / "missing.py"), "wb") is not None
     assert refusal(str(workspace)) is None, "a folder entry itself (a zip file on sys.path)"
     assert refusal(object()) is not None, "no file path"
@@ -533,11 +605,13 @@ def test_file_limits_keep_jedi_inside_its_folders(tmp_path: Path) -> None:
 def test_file_limits_resolve_links(tmp_path: Path) -> None:
     """A path below Jedi's folders that links to a file outside them is refused: parso would
     pickle its text into the cache folder. Links inside the folders, and folders reached through
-    a link, stay readable; a link to a withheld file is withheld too."""
-    real_workspace, outside = tmp_path / "real-ws", tmp_path / "outside"
+    a link, stay readable; a link to a withheld file is withheld too. Below a long folder, so that
+    the log shortens both paths of a refusal (sandbox.shown()), as macOS's temporary folder does."""
+    base = support.long_folder(tmp_path)
+    real_workspace, outside = base / "real-ws", base / "outside"
     for folder in (real_workspace, outside):
         folder.mkdir()
-    workspace = tmp_path / "ws"
+    workspace = base / "ws"
     workspace.symlink_to(real_workspace, target_is_directory=True)
     secret = outside / "credentials.py"
     secret.write_text("TOKEN = 1\n", encoding="utf-8")
@@ -557,17 +631,59 @@ def test_file_limits_resolve_links(tmp_path: Path) -> None:
 
     assert refusal(workspace / "module.py") is None, "a folder reached through a link"
     assert refusal(workspace / "alias.py") is None, "a link inside the folders"
+    shown = sandbox.shown
+    link = str(workspace / "creds.py")
     assert refusal(workspace / "creds.py") == (
-        f"{workspace / 'creds.py'}, a link to {os.path.realpath(secret)} outside the folders"
+        f"{shown(link)}, a link to {shown(sandbox.real_path(secret))} outside the folders"
         " Jedi may read"
     )
-    assert refusal(workspace / "other.py") == f"{workspace / 'other.py'}, which the host withholds"
+    assert refusal(workspace / "other.py") == (
+        f"{shown(str(workspace / 'other.py'))}, which the host withholds"
+    )
     environ = Path("/proc/self/environ")
     if environ.exists():
         (real_workspace / "env.py").symlink_to(environ)
         found = refusal(workspace / "env.py")
         assert found is not None
         assert "outside the folders Jedi may read" in found
+
+
+def test_a_refusal_names_the_file_of_a_long_path(tmp_path: Path) -> None:
+    """A log line names at most 120 characters of a path: its start and its end, with the file
+    name, as for the files below macOS's temporary folder."""
+    folder = support.long_folder(tmp_path)
+    inside = folder / "inside"
+    inside.mkdir()
+    large, withheld = inside / "large_module.py", inside / "withheld_module.py"
+    large.write_text("#" * 101, encoding="utf-8")
+    withheld.write_text("y = 2\n", encoding="utf-8")
+    secret = folder / "secret.py"
+    secret.write_text("s = 3\n", encoding="utf-8")
+    limits = sandbox.FileLimits.of(
+        folders=[str(inside)], unlimited=[], max_bytes=100, refused=[str(withheld)]
+    )
+    cases: list[tuple[Path, sandbox.FileLimits | None, str]] = [
+        (large, limits, "which has 101 bytes, more than 100"),
+        (withheld, limits, "which the host withholds"),
+        (secret, limits, "outside the folders Jedi may read"),
+    ]
+    if sys.platform != "win32":
+        os.mkfifo(inside / "client.pyi")
+        cases.append((inside / "client.pyi", None, "which is not a regular file"))
+    for path, file_limits, reason in cases:
+        refusal = sandbox.open_refusal((str(path), "rb", 0), file_limits)
+        assert len(str(path)) > 120
+        assert refusal == f"{sandbox.shown(str(path))}, {reason}"
+        assert refusal.startswith(str(path)[:40])
+        assert refusal.endswith(f"{os.sep}{path.name}, {reason}"), "the file's name is kept"
+        assert len(refusal) == 120 + len(f", {reason}")
+
+
+def test_values_in_the_log_are_shortened_in_the_middle() -> None:
+    assert sandbox.shown("x" * 120) == "x" * 120
+    assert sandbox.shown(b"abc") == "b'abc'"
+    text = "a" * 40 + "b" * 100 + "c" * 77
+    assert sandbox.shown(text) == "a" * 40 + "..." + "c" * 77
 
 
 def character_device() -> str:

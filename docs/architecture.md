@@ -284,12 +284,16 @@ explains each measure:
   while `sys.path` holds a folder other than the trusted ones (the engine's, its vendored
   packages' and the standard library's); to load an extension module or run code from a file
   outside the trusted folders; and, while Jedi runs, to open a FIFO, a socket or a device, a file
-  outside the folders Jedi may read, a withheld file or a workspace file above the size limit.
-  The bootstrap installs it right after the version check and the `sys.path`
-  setup and before it imports the server, so the module-level code of the server and of everything
-  it imports already runs under it. The server claims stdout first and then asks the sandbox
-  again, which adds no second hook and returns the state verified by a probe event;
-  `InitializeResult.sandboxed` reports that state.
+  outside the folders Jedi may read (as spelled or with its links resolved), a withheld file or a
+  workspace file above the size limit. Every refusal is logged as a warning, with long paths
+  shortened in the middle so that the file name stays (`sandbox.shown()`), except the `ver`
+  command that `platform.uname()` tries on Windows when the engine computes it before importing
+  Jedi (`sandbox.settle_uname()`): that command is refused as well, but logged at debug level. The
+  bootstrap installs it right after the version check and the `sys.path` setup and before it
+  imports the server, so the module-level code of the server and of everything it imports already
+  runs under it. The server claims stdout first and then asks the sandbox again, which adds no
+  second hook and returns the state verified by a probe event; `InitializeResult.sandboxed`
+  reports that state.
 - `multiprocessing` (and with it `ProcessPoolExecutor`) starts spawn children, the fork server and
   its resource tracker through `_posixsubprocess.fork_exec` instead of `subprocess.Popen`, and only
   Python 3.14 and later raise an audit event there. On POSIX the sandbox therefore wraps that
@@ -314,7 +318,9 @@ executes user code. Jedi (resolution step 3 of the call graph) runs in-process w
 library and the workspace's source roots (not the folders the analyzed code adds to `sys.path`),
 no compiled modules from outside the engine's `sys.path`, no project files, no module imported
 instead of parsed, a budget of 1.5 s per request that interrupts a call running past it, and
-parso's pickles in `<storageDirectory>/jedi`.
+parso's pickles in `<storageDirectory>/jedi`, a folder only the user may read. `sysconfig` and
+`platform.uname()`, which importing Jedi asks for, compute their answers before Jedi's file limits
+apply.
 
 ## Graph model
 
@@ -382,7 +388,10 @@ View), opened beside the active editor ([ADR 008](adr/008-webview.md)).
   `layoutDone` and, in test mode only, `viewState`. Messages are closed: both sides validate them
   with type guards that reject unknown types, unknown keys and oversized values. The page sends
   node ids only, and it forwards every `securitypolicyviolation` event, so the integration test can
-  assert that there are none.
+  assert that there are none. `setGraph` may carry the host's serial for its document, which the
+  page's `layoutDone` repeats: a reloaded page lays the current document out again, and a page
+  may finish the layout of an earlier one after the host sent the next, so the host records the
+  first layout of the document it shows (`shownLayout`, which the integration tests wait for).
 - **Theme:** `theme.css` maps VS Code's `--vscode-*` variables onto the page and onto React Flow's
   `--xy-*` variables, each with a fallback, because VS Code defines a variable only if the theme has
   that color. High contrast themes (`vscode-high-contrast`, `vscode-high-contrast-light`) get

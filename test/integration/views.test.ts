@@ -12,8 +12,15 @@ import * as assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { GraphDocument, ViewKind } from '../../src/shared/generated/graph';
-import type { GraphPanelState, PanelView } from '../../src/shared/webviewProtocol';
-import { command, extension, waitFor } from './helpers';
+import type { PanelView } from '../../src/shared/webviewProtocol';
+import {
+  command,
+  extension,
+  graphPanelState,
+  showGraph as show,
+  waitFor,
+  type ShownState,
+} from './helpers';
 
 let documents = 0;
 
@@ -64,29 +71,18 @@ function compared(
   };
 }
 
-/** Asserts that the last layout came from the worker and the page reported no problem. */
-function assertCleanLayout(state: GraphPanelState): void {
-  assert.strictEqual(state.lastLayout?.cached, false);
+/**
+ * Asserts that the page laid the shown document out in the worker, not from its layout cache,
+ * and reported no problem.
+ */
+function assertCleanLayout(state: ShownState): void {
+  assert.strictEqual(
+    state.shownLayout.cached,
+    false,
+    `the first layout came from the cache: ${JSON.stringify(state.shownLayout)}`,
+  );
   assert.deepStrictEqual(state.cspViolations, []);
   assert.deepStrictEqual(state.errors, []);
-}
-
-async function panelState(): Promise<GraphPanelState> {
-  return command<GraphPanelState>('hearback._test.graphPanelState');
-}
-
-/** Shows a document and waits for the page's next layoutDone. */
-async function show(document: GraphDocument): Promise<GraphPanelState> {
-  const before = (await panelState()).layouts;
-  await command('hearback._test.showDocument', document);
-  return waitFor(
-    async () => {
-      const current = await panelState();
-      return current.layouts > before && current.lastLayout !== undefined ? current : undefined;
-    },
-    30_000,
-    'layoutDone from the page',
-  );
 }
 
 suite('Graph views', function () {
@@ -95,24 +91,18 @@ suite('Graph views', function () {
   suiteSetup(async () => {
     await command('hearback.openGraphView');
     await waitFor(
-      async () => ((await panelState()).ready ? true : undefined),
+      async () => ((await graphPanelState()).ready ? true : undefined),
       30_000,
       'the graph view to report ready',
     );
   });
 
   test('lays out the class anatomy of retrying_client.py without CSP violations', async () => {
-    const state = await show(snapshot('retrying_client'));
-    assert.strictEqual(state.lastLayout?.cached, false);
-    assert.deepStrictEqual(state.cspViolations, []);
-    assert.deepStrictEqual(state.errors, []);
+    assertCleanLayout(await show(snapshot('retrying_client')));
   });
 
   test('lays out the class anatomy cases: nested members, MRO conflicts, context cards', async () => {
-    const state = await show(snapshot('anatomy_cases'));
-    assert.strictEqual(state.lastLayout?.cached, false);
-    assert.deepStrictEqual(state.cspViolations, []);
-    assert.deepStrictEqual(state.errors, []);
+    assertCleanLayout(await show(snapshot('anatomy_cases')));
   });
 
   test('lays out a compared class anatomy, ghosts included, without errors', async () => {
@@ -129,17 +119,11 @@ suite('Graph views', function () {
         return node;
       }),
     };
-    const state = await show(marked);
-    assert.strictEqual(state.lastLayout?.cached, false);
-    assert.deepStrictEqual(state.cspViolations, []);
-    assert.deepStrictEqual(state.errors, []);
+    assertCleanLayout(await show(marked));
   });
 
   test('lays out the state matrix view', async () => {
-    const state = await show(snapshot('retrying_client', 'stateMatrix'));
-    assert.strictEqual(state.lastLayout?.cached, false);
-    assert.deepStrictEqual(state.cspViolations, []);
-    assert.deepStrictEqual(state.errors, []);
+    assertCleanLayout(await show(snapshot('retrying_client', 'stateMatrix')));
   });
 
   test('lays out call graphs: an unresolved target with its reason, external packages', async () => {

@@ -21,7 +21,13 @@ directory, so four further rules (ADR 015) guard what Jedi could be tricked into
 - ``open``, only while files_guarded() is active (around every call into Jedi): a FIFO, a socket
   or a device, such as a FIFO named ``client.pyi``, is refused instead of blocking the engine or
   being read forever (open_refusal()); with FileLimits, so is a file outside the folders Jedi may
-  read, a file the host withholds and a file above the engine's size limit (FileLimits.refusal()).
+  read (as spelled or with its links resolved), a file the host withholds and a file above the
+  engine's size limit (FileLimits.place_refusal() and size_refusal()).
+
+Every refusal is logged as a warning, its paths shortened in the middle when they are long
+(shown()), with one exception: settle_uname() computes platform.uname() before Jedi is imported,
+and on Windows platform tries the ``ver`` command for the system's version; the hook refuses that
+process like every other, but logs it at debug level.
 
 engine/run_engine.py installs the hook before it imports the server, so the module-level code of
 the server and of everything it imports already runs under it. The hook is defense in depth
@@ -37,8 +43,10 @@ import functools
 import importlib.machinery
 import logging
 import os
+import platform
 import stat
 import sys
+import threading
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -88,7 +96,11 @@ PICKLE_MODULES: Final = frozenset({"parso.cache", "parso.python.tree"})
 
 # Raised once after installation to prove the hook is really active (see install()).
 PROBE_EVENT: Final = "hearback.sandbox.probe"
+# A log line shows at most this many characters of a path, module or program (shown()): of a
+# longer one, its first _SHOWN_HEAD characters, _ELISION and its end.
 _MAX_ARGUMENT_REPR: Final = 120
+_SHOWN_HEAD: Final = 40
+_ELISION: Final = "..."
 
 
 @dataclass(frozen=True)
@@ -132,14 +144,14 @@ class Rules:
             return None
         module, filename, path = args[0], args[1], args[2]
         if filename is not None and not self.inside(filename):
-            return f"{module!r} from {_shown(filename)}, outside the engine's folders"
+            return f"{module!r} from {shown(filename)}, outside the engine's folders"
         if not isinstance(path, list) or not isinstance(module, str):
             return None
         if module.partition(".")[0] in self.stdlib:
             return None
         foreign = [entry for entry in path if not self._trusted_entry(entry)]
         if foreign:
-            return f"{module!r} while sys.path holds {_shown(foreign[0])}"
+            return f"{module!r} while sys.path holds {shown(foreign[0])}"
         return None
 
     def exec_refusal(self, args: tuple[object, ...]) -> str | None:
@@ -151,7 +163,7 @@ class Rules:
             return None
         if not os.path.isabs(filename):  # noqa: PTH117 - a str test, no Path per event
             return None
-        return f"code from {_shown(filename)}, outside the engine's folders"
+        return f"code from {shown(filename)}, outside the engine's folders"
 
     def _trusted_entry(self, entry: object) -> bool:
         try:
@@ -193,7 +205,7 @@ def pickle_refusal(args: tuple[object, ...]) -> str | None:
         found = None if loaded is None else vars(loaded).get(name)
         if isinstance(found, type) and found.__module__ == module:
             return None
-    return f"{_shown(module)}.{_shown(name)}, which parso's cache never pickles"
+    return f"{shown(module)}.{shown(name)}, which parso's cache never pickles"
 
 
 def open_refusal(args: tuple[object, ...], limits: FileLimits | None = None) -> str | None:
@@ -220,7 +232,7 @@ def open_refusal(args: tuple[object, ...], limits: FileLimits | None = None) -> 
         return None if checked is None else checked.size_refusal(path, status.st_size)
     if stat.S_ISDIR(status.st_mode) or (stat.S_ISCHR(status.st_mode) and mode is None):
         return None
-    return f"{_shown(path)}, which is not a regular file"
+    return f"{shown(path)}, which is not a regular file"
 
 
 @dataclass(frozen=True)
@@ -271,22 +283,22 @@ class FileLimits:
         try:
             normal = normal_path(path)
         except (TypeError, ValueError):
-            return f"{_shown(path)}, which is no file path"
+            return f"{shown(path)}, which is no file path"
         # A folder itself counts too: an entry such as python310.zip is a file.
         if not (normal + os.sep).startswith(self.folders):
-            return f"{_shown(path)}, outside the folders Jedi may read"
+            return f"{shown(path)}, outside the folders Jedi may read"
         real = real_path(path)
         if not (real + os.sep).startswith(self.real_folders):
-            return f"{_shown(path)}, a link to {_shown(real)} outside the folders Jedi may read"
+            return f"{shown(path)}, a link to {shown(real)} outside the folders Jedi may read"
         if normal in self.refused or real in self.refused:
-            return f"{_shown(path)}, which the host withholds"
+            return f"{shown(path)}, which the host withholds"
         return None
 
     def size_refusal(self, path: object, size: int) -> str | None:
         """Why opening the regular file ``path`` of ``size`` bytes is refused, or None."""
         if size <= self.max_bytes or (normal_path(path) + os.sep).startswith(self.unlimited):
             return None
-        return f"{_shown(path)}, which has {size} bytes, more than {self.max_bytes}"
+        return f"{shown(path)}, which has {size} bytes, more than {self.max_bytes}"
 
 
 def _prefixes(folders: Iterable[str], *, resolve: bool = False) -> tuple[str, ...]:
@@ -316,6 +328,15 @@ class _Guard:
 
 
 _GUARD: Final = _Guard()
+
+
+class _Probe:
+    """The thread on which settle_uname() runs platform.uname(), None outside the call."""
+
+    thread: int | None = None
+
+
+_PROBE: Final = _Probe()
 
 
 @contextmanager
@@ -355,7 +376,15 @@ class SandboxHook:
 
     def __call__(self, event: str, args: tuple[object, ...]) -> None:
         if event in BLOCKED_EVENTS:
-            log.warning("Sandbox blocked %s (%s).", event, _subject(event, args))
+            subject = _subject(event, args)
+            if event in PROCESS_EVENTS and _PROBE.thread == threading.get_ident():
+                log.debug(
+                    "Sandbox blocked %s (%s) while platform.uname() probed the system, as expected.",
+                    event,
+                    subject,
+                )
+            else:
+                log.warning("Sandbox blocked %s (%s).", event, subject)
             msg = f"Hearback engine sandbox: {event} is not allowed"
             raise PermissionError(msg)
         check = self._checks.get(event)
@@ -371,6 +400,26 @@ class SandboxHook:
 
 def _guarded_open_refusal(args: tuple[object, ...]) -> str | None:
     return open_refusal(args, _GUARD.limits) if _GUARD.depth else None
+
+
+def settle_uname() -> None:
+    """Let platform.uname() find the system's name and version, which platform keeps for the
+    process, while the hook refuses the processes it tries to start without a warning (ADR 015).
+
+    On Windows, platform.uname() asks win32_ver(), which on Python 3.10 and 3.11, and on later
+    versions when WMI fails, first runs the ``ver`` command through a shell (three spellings of
+    it); the hook refuses it like every process, and platform takes the version from
+    sys.getwindowsversion() and still answers ``Windows``. That refusal is expected, so the hook
+    logs it at debug level, but only for process events, only on the calling thread and only
+    during this call: everything else it blocks keeps its warning. jedi_support calls it before
+    it imports Jedi, whose import asks platform.system() (parso.cache, jedi.settings). Never call
+    it before install(): the command would run."""
+    previous = _PROBE.thread
+    _PROBE.thread = threading.get_ident()
+    try:
+        platform.uname()
+    finally:
+        _PROBE.thread = previous
 
 
 def install() -> bool:
@@ -418,10 +467,16 @@ def audited_fork_exec(original: Callable[..., int]) -> Callable[..., int]:
     return fork_exec
 
 
-def _shown(value: object) -> str:
-    """``value`` for the log, cut to _MAX_ARGUMENT_REPR characters."""
+def shown(value: object) -> str:
+    """``value`` as a refusal or a block names it in the log: its text (repr() unless it is a str)
+    of at most _MAX_ARGUMENT_REPR characters, so that a log line stays bounded. A longer text keeps
+    its start and its end, where a path has its file name: a file below macOS's temporary folder
+    (/private/var/folders/...) easily has a longer path."""
     text = value if isinstance(value, str) else repr(value)
-    return text if len(text) <= _MAX_ARGUMENT_REPR else f"{text[:_MAX_ARGUMENT_REPR]}..."
+    if len(text) <= _MAX_ARGUMENT_REPR:
+        return text
+    tail = _MAX_ARGUMENT_REPR - _SHOWN_HEAD - len(_ELISION)
+    return f"{text[:_SHOWN_HEAD]}{_ELISION}{text[-tail:]}"
 
 
 def _subject(event: str, args: tuple[object, ...]) -> str:
@@ -434,5 +489,4 @@ def _subject(event: str, args: tuple[object, ...]) -> str:
     if event == "subprocess.Popen" and subject is None and len(args) > 1:
         argv = args[1]  # (executable, args, cwd, env); executable is None unless given
         subject = argv[0] if isinstance(argv, list | tuple) and argv else argv
-    text = repr(subject)
-    return text if len(text) <= _MAX_ARGUMENT_REPR else f"{text[:_MAX_ARGUMENT_REPR]}..."
+    return shown(repr(subject))
