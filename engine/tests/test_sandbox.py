@@ -482,9 +482,10 @@ def test_opening_what_is_no_regular_file_is_refused(tmp_path: Path) -> None:
     assert sandbox.open_refusal(()) is None
     assert sandbox.open_refusal((object(), "r", 0)) is None
     if hasattr(os, "mkfifo"):
-        os.mkfifo(tmp_path / "client.pyi")
-        refusal = sandbox.open_refusal((str(tmp_path / "client.pyi"), "rb", 0))
-        assert refusal == f"{tmp_path / 'client.pyi'}, which is not a regular file"
+        fifo = str(tmp_path / "client.pyi")
+        os.mkfifo(fifo)
+        refusal = sandbox.open_refusal((fifo, "rb", 0))
+        assert refusal == f"{sandbox.shown(fifo)}, which is not a regular file"
     device = character_device()
     assert sandbox.open_refusal((device, "rb", 0)) is not None, "read forever as a file"
     assert sandbox.open_refusal((device, None, 0)) is None, "a descriptor C code opens"
@@ -518,15 +519,54 @@ def test_file_limits_keep_jedi_inside_its_folders(tmp_path: Path) -> None:
     assert refusal(bytes(small)) is None
     assert refusal(pickle_file) is None, "the cache folder has no size limit"
     assert refusal(str(cache / "new.pkl"), "wb") is None, "parso writes its pickles there"
-    assert refusal(str(large)) == f"{large}, which has 101 bytes, more than 100"
-    assert refusal(str(withheld)) == f"{withheld}, which the host withholds"
-    assert refusal(str(secret)) == f"{secret}, outside the folders Jedi may read"
+    shown = sandbox.shown
+    assert refusal(str(large)) == f"{shown(str(large))}, which has 101 bytes, more than 100"
+    assert refusal(str(withheld)) == f"{shown(str(withheld))}, which the host withholds"
+    assert refusal(str(secret)) == f"{shown(str(secret))}, outside the folders Jedi may read"
     assert refusal(str(outside / "missing.py"), "wb") is not None
     assert refusal(str(workspace)) is None, "a folder entry itself (a zip file on sys.path)"
     assert refusal(object()) is not None, "no file path"
     assert refusal(str(secret), None) is None, "descriptors that C code opens pass"
     assert refusal(3) is None
     assert sandbox.open_refusal((str(secret), "rb", 0)) is None, "only with limits"
+
+
+def test_a_refusal_names_the_file_of_a_long_path(tmp_path: Path) -> None:
+    """A log line names at most 120 characters of a path: its start and its end, with the file
+    name, as for the files below macOS's temporary folder."""
+    folder = support.long_folder(tmp_path)
+    inside = folder / "inside"
+    inside.mkdir()
+    large, withheld = inside / "large_module.py", inside / "withheld_module.py"
+    large.write_text("#" * 101, encoding="utf-8")
+    withheld.write_text("y = 2\n", encoding="utf-8")
+    secret = folder / "secret.py"
+    secret.write_text("s = 3\n", encoding="utf-8")
+    limits = sandbox.FileLimits.of(
+        folders=[str(inside)], unlimited=[], max_bytes=100, refused=[str(withheld)]
+    )
+    cases: list[tuple[Path, sandbox.FileLimits | None, str]] = [
+        (large, limits, "which has 101 bytes, more than 100"),
+        (withheld, limits, "which the host withholds"),
+        (secret, limits, "outside the folders Jedi may read"),
+    ]
+    if sys.platform != "win32":
+        os.mkfifo(inside / "client.pyi")
+        cases.append((inside / "client.pyi", None, "which is not a regular file"))
+    for path, file_limits, reason in cases:
+        refusal = sandbox.open_refusal((str(path), "rb", 0), file_limits)
+        assert len(str(path)) > 120
+        assert refusal == f"{sandbox.shown(str(path))}, {reason}"
+        assert refusal.startswith(str(path)[:40])
+        assert refusal.endswith(f"{os.sep}{path.name}, {reason}"), "the file's name is kept"
+        assert len(refusal) == 120 + len(f", {reason}")
+
+
+def test_values_in_the_log_are_shortened_in_the_middle() -> None:
+    assert sandbox.shown("x" * 120) == "x" * 120
+    assert sandbox.shown(b"abc") == "b'abc'"
+    text = "a" * 40 + "b" * 100 + "c" * 77
+    assert sandbox.shown(text) == "a" * 40 + "..." + "c" * 77
 
 
 def character_device() -> str:

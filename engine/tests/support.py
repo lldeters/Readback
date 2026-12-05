@@ -366,6 +366,16 @@ def engine_command(script: Path = BOOTSTRAP) -> list[str]:
     return [sys.executable, "-I", "-S", "-X", "utf8", str(script)]
 
 
+def long_folder(base: Path, length: int = 130) -> Path:
+    """A new folder below ``base`` whose path has at least ``length`` characters, as the folders
+    below macOS's temporary folder have, whose paths the sandbox's log shortens (sandbox.shown());
+    short enough for Windows' 260 characters."""
+    name = ("long-folder-" * 22)[: max(8, length - len(str(base)) - 1)]
+    folder = base / name
+    folder.mkdir()
+    return folder
+
+
 def isolated_python(code: str) -> list[str]:
     """Run ``code`` like the engine runs: isolated, without site, in UTF-8 mode."""
     return [sys.executable, "-I", "-S", "-X", "utf8", "-c", code]

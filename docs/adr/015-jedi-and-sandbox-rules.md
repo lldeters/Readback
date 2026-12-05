@@ -190,7 +190,8 @@ hook keeps refusing processes, sockets and `ctypes`, and applies four rules:
    is no audit event, so the hook may call it; a path it cannot check is left to `open()`.
 
 A refusal raises `PermissionError` and logs one line with the module, file or path, never the
-environment. Jedi turns some refusals into "nothing found" (a module it cannot load, a stub it
+environment; of a value longer than 120 characters the line shows the first 40 and the last 77,
+so that it stays bounded and still names the file (`sandbox.shown()`). Jedi turns some refusals into "nothing found" (a module it cannot load, a stub it
 cannot open) and passes others out of `goto()`, which ends its use for the request.
 
 The rules are tested in-process (the rule functions, and `SandboxHook` objects that are never

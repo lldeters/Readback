@@ -88,7 +88,11 @@ PICKLE_MODULES: Final = frozenset({"parso.cache", "parso.python.tree"})
 
 # Raised once after installation to prove the hook is really active (see install()).
 PROBE_EVENT: Final = "hearback.sandbox.probe"
+# A log line shows at most this many characters of a path, module or program (shown()): of a
+# longer one, its first _SHOWN_HEAD characters, _ELISION and its end.
 _MAX_ARGUMENT_REPR: Final = 120
+_SHOWN_HEAD: Final = 40
+_ELISION: Final = "..."
 
 
 @dataclass(frozen=True)
@@ -132,14 +136,14 @@ class Rules:
             return None
         module, filename, path = args[0], args[1], args[2]
         if filename is not None and not self.inside(filename):
-            return f"{module!r} from {_shown(filename)}, outside the engine's folders"
+            return f"{module!r} from {shown(filename)}, outside the engine's folders"
         if not isinstance(path, list) or not isinstance(module, str):
             return None
         if module.partition(".")[0] in self.stdlib:
             return None
         foreign = [entry for entry in path if not self._trusted_entry(entry)]
         if foreign:
-            return f"{module!r} while sys.path holds {_shown(foreign[0])}"
+            return f"{module!r} while sys.path holds {shown(foreign[0])}"
         return None
 
     def exec_refusal(self, args: tuple[object, ...]) -> str | None:
@@ -151,7 +155,7 @@ class Rules:
             return None
         if not os.path.isabs(filename):  # noqa: PTH117 - a str test, no Path per event
             return None
-        return f"code from {_shown(filename)}, outside the engine's folders"
+        return f"code from {shown(filename)}, outside the engine's folders"
 
     def _trusted_entry(self, entry: object) -> bool:
         try:
@@ -193,7 +197,7 @@ def pickle_refusal(args: tuple[object, ...]) -> str | None:
         found = None if loaded is None else vars(loaded).get(name)
         if isinstance(found, type) and found.__module__ == module:
             return None
-    return f"{_shown(module)}.{_shown(name)}, which parso's cache never pickles"
+    return f"{shown(module)}.{shown(name)}, which parso's cache never pickles"
 
 
 def open_refusal(args: tuple[object, ...], limits: FileLimits | None = None) -> str | None:
@@ -220,7 +224,7 @@ def open_refusal(args: tuple[object, ...], limits: FileLimits | None = None) -> 
         return None if checked is None else checked.size_refusal(path, status.st_size)
     if stat.S_ISDIR(status.st_mode) or (stat.S_ISCHR(status.st_mode) and mode is None):
         return None
-    return f"{_shown(path)}, which is not a regular file"
+    return f"{shown(path)}, which is not a regular file"
 
 
 @dataclass(frozen=True)
@@ -261,19 +265,19 @@ class FileLimits:
         try:
             normal = normal_path(path)
         except (TypeError, ValueError):
-            return f"{_shown(path)}, which is no file path"
+            return f"{shown(path)}, which is no file path"
         # A folder itself counts too: an entry such as python310.zip is a file.
         if not (normal + os.sep).startswith(self.folders):
-            return f"{_shown(path)}, outside the folders Jedi may read"
+            return f"{shown(path)}, outside the folders Jedi may read"
         if normal in self.refused:
-            return f"{_shown(path)}, which the host withholds"
+            return f"{shown(path)}, which the host withholds"
         return None
 
     def size_refusal(self, path: object, size: int) -> str | None:
         """Why opening the regular file ``path`` of ``size`` bytes is refused, or None."""
         if size <= self.max_bytes or (normal_path(path) + os.sep).startswith(self.unlimited):
             return None
-        return f"{_shown(path)}, which has {size} bytes, more than {self.max_bytes}"
+        return f"{shown(path)}, which has {size} bytes, more than {self.max_bytes}"
 
 
 def _prefixes(folders: Iterable[str]) -> tuple[str, ...]:
@@ -398,10 +402,16 @@ def audited_fork_exec(original: Callable[..., int]) -> Callable[..., int]:
     return fork_exec
 
 
-def _shown(value: object) -> str:
-    """``value`` for the log, cut to _MAX_ARGUMENT_REPR characters."""
+def shown(value: object) -> str:
+    """``value`` as a refusal or a block names it in the log: its text (repr() unless it is a str)
+    of at most _MAX_ARGUMENT_REPR characters, so that a log line stays bounded. A longer text keeps
+    its start and its end, where a path has its file name: a file below macOS's temporary folder
+    (/private/var/folders/...) easily has a longer path."""
     text = value if isinstance(value, str) else repr(value)
-    return text if len(text) <= _MAX_ARGUMENT_REPR else f"{text[:_MAX_ARGUMENT_REPR]}..."
+    if len(text) <= _MAX_ARGUMENT_REPR:
+        return text
+    tail = _MAX_ARGUMENT_REPR - _SHOWN_HEAD - len(_ELISION)
+    return f"{text[:_SHOWN_HEAD]}{_ELISION}{text[-tail:]}"
 
 
 def _subject(event: str, args: tuple[object, ...]) -> str:
@@ -414,5 +424,4 @@ def _subject(event: str, args: tuple[object, ...]) -> str:
     if event == "subprocess.Popen" and subject is None and len(args) > 1:
         argv = args[1]  # (executable, args, cwd, env); executable is None unless given
         subject = argv[0] if isinstance(argv, list | tuple) and argv else argv
-    text = repr(subject)
-    return text if len(text) <= _MAX_ARGUMENT_REPR else f"{text[:_MAX_ARGUMENT_REPR]}..."
+    return shown(repr(subject))

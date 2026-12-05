@@ -1099,8 +1099,9 @@ def plant_pickle(module: Path, cache: Path, code: str) -> Path:
 def test_a_fifo_cannot_block_jedi(
     tmp_path: Path, vendored: Path, graph_schema: dict[str, Any]
 ) -> None:
-    """A FIFO named client.pyi, where Jedi looks for a stub, would block its open() forever."""
-    root = trap_workspace(tmp_path)
+    """A FIFO named client.pyi, where Jedi looks for a stub, would block its open() forever. The
+    workspace's path is long, as below macOS's temporary folder: the log shortens it."""
+    root = trap_workspace(support.long_folder(tmp_path))
     if sys.platform != "win32":  # the mark skips Windows; mypy only understands this test
         os.mkfifo(root / "client.pyi")
         os.mkfifo(root / "aaa.py")
@@ -1114,7 +1115,8 @@ def test_a_fifo_cannot_block_jedi(
     )
     assert markers(root) == []
     support.assert_valid(graph_schema, None, answers[1]["result"])
-    assert f"Sandbox refused open: {root / 'client.pyi'}, which is not a regular file" in stderr
+    fifo = sandbox.shown(str(root / "client.pyi"))
+    assert f"Sandbox refused open: {fifo}, which is not a regular file" in stderr
 
 
 def test_jedi_never_reads_withheld_or_too_large_files(
@@ -1122,8 +1124,9 @@ def test_jedi_never_reads_withheld_or_too_large_files(
 ) -> None:
     """The engine cannot use a file above its limit or one the host withholds, and parsing a large
     one would cost Jedi seconds: the sandbox refuses to open them while Jedi runs, and Jedi takes
-    them for missing modules."""
-    root = big_workspace(tmp_path / "ws", 1100)
+    them for missing modules. The workspace's path is long, as below macOS's temporary folder: the
+    log shortens it."""
+    root = big_workspace(support.long_folder(tmp_path) / "ws", 1100)
     (root / "helper.py").write_text("class Helper:\n    def help(self):\n        pass\n")
     (root / "app.py").write_text(
         "import big\nimport helper\n\n\ndef main():\n    t = big.Thing()\n    t.run()\n"
@@ -1144,9 +1147,10 @@ def test_jedi_never_reads_withheld_or_too_large_files(
     assert "jedi-budget-exceeded" not in codes(document), f"{elapsed:.1f} s"
     assert placeholders(document)["t.run"]["reasonCode"] == "unknown-receiver-type"
     assert placeholders(document)["h.help"]["reasonCode"] == "unknown-receiver-type"
-    big = root / "big.py"
-    assert f"Sandbox refused open: {big}, which has {big.stat().st_size} bytes" in stderr
-    assert f"Sandbox refused open: {root / 'helper.py'}, which the host withholds" in stderr
+    big, helper = root / "big.py", root / "helper.py"
+    size = big.stat().st_size
+    assert f"Sandbox refused open: {sandbox.shown(str(big))}, which has {size} bytes" in stderr
+    assert f"Sandbox refused open: {sandbox.shown(str(helper))}, which the host withholds" in stderr
     assert not pickled(storage / "jedi", big)
     assert not pickled(storage / "jedi", root / "helper.py")
 
