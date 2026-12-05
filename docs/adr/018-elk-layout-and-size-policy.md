@@ -168,8 +168,9 @@ reject unknown types, unknown keys and oversized values.
   `setBusy{busy, progress?}` (also prewarms the worker); `setBanner{banner}` (the host's failure
   banner: kind, retry, selectInterpreter);
   `highlight{nodeId}` (null clears it), `focusNode{nodeId}`, `settings{settings}`, `focusSearch`,
-  `exportDone{format, outcome}` and `test{action}`, honored only with `testMode`; its one action so
-  far is `clickNode{nodeId, focusEditor}`, which does what a click does.
+  `exportDone{format, outcome}` and `test{action}`, honored only with `testMode`; its actions are
+  `clickNode{nodeId, focusEditor}`, which does what a click does, and since WP23 `setFilters` and
+  `setViewport` (see the WP23 block below).
 - Page to host: `ready`, `workerReady{roundTripMs}`, `workerError{message}`, `cspViolation`,
   `error`, `openNode{nodeId, focusEditor}`, `requestView{view, nodeId?, hops?}` (one of the five
   Python views, 1 to 10 hops), `navigate{direction}` (back or forward), `retry`,
@@ -177,8 +178,9 @@ reject unknown types, unknown keys and oversized values.
   `exportFile{format, suggestedName, data}` (text up to 32 MB as UTF-16 code units, PNG bytes as a
   `Uint8Array` up to 64 MB; the name is a file name without a directory part, so no `/`, `\`,
   control characters, `.` or `..`, and the host still makes it valid on its platform), `copyText`
-  (up to 1 MB), `compareWithLanguageServer` and
-  `layoutDone{layoutMs, cached, firstViewMs?, longTasks?}`. The page sends node ids only. Texts stay
+  (up to 1 MB), `compareWithLanguageServer`,
+  `layoutDone{layoutMs, cached, firstViewMs?, longTasks?}` and, in test mode only, `viewState`
+  (WP23), which reports the saved view state. The page sends node ids only. Texts stay
   capped at 2,000 characters.
 - `layoutDone` reports every layout, also one from the cache (`cached`, `layoutMs` 0), once the
   frame that shows it has been drawn. Animation frame callbacks run before that frame's style,
@@ -216,7 +218,8 @@ latest `setGraph` or `settings` message (`hopsOf`), so that a change of the sett
 (P1-123) without overriding a choice. A reloaded page lays out from the cache without starting the
 worker.
 
-**Performance gate.** A Vitest project `perf` (`npm run test:perf`) lays out four pinned corpora
+**Performance gate.** A Vitest project `perf` (`npm run test:perf`) lays out pinned corpora (four
+at first; the blocks below add more) plus the label placement gates
 from `scripts/gen-perf-graphs.mjs` through the worker's request loop with real ELK and the shipped
 options: the class anatomy, the call DAG and the control flow must have a median in-worker
 `layoutMs` of at most 1.3 s after a warm-up (five runs, up to three rounds), on Linux; other systems
@@ -570,8 +573,9 @@ confirmation:
   would cover marks with the same number, as for the two edges of a two-module cycle between
   adjacent boxes, one mark stands for both. An edge that stands for several imports (into a
   collapsed package) shows a hard cycle before a soft one, else the first.
-- The legend of the marker is a list in the top-left corner, for the kinds of cycle among the
-  drawn edges, hard before soft ("Import cycle", "Import cycle through deferred or type-only
+- The legend of the marker was a list in the top-left corner until WP23, whose legend took the
+  entries over (`CycleLegendEntry` in `Legend.tsx`; the corner list is gone), for the kinds of
+  cycle among the drawn edges, hard before soft ("Import cycle", "Import cycle through deferred or type-only
   imports"), each with a sample drawn with the edges' own classes. Its entries sit in one line
   where they fit, inside the room the fitted view leaves above the graph. WP23's legend can take
   the entries over (`CycleLegendEntry`).
@@ -582,8 +586,8 @@ confirmation:
 - A summary box says what expanding shows: the modules of a package, the statements of a block of
   the control flow, the members of anything else ("Show the members of with lock" became "Show the
   statements of with lock").
-- Nested package boxes stay a builder option without a control (`LayoutInputOptions.nested`, up to
-  100 boxes). A package that contains boxes is a frame with its name in the room `PACKAGE_PADDING`
+- Nested package boxes were a builder option without a control (`LayoutInputOptions.nested`, up to
+  100 boxes) until WP23 added the toolbar's "Package boxes" control. A package that contains boxes is a frame with its name in the room `PACKAGE_PADDING`
   leaves on top, without fill. React Flow raises the edges of boxes inside a frame above the edge
   labels (`zIndexMode` basic), so where frames exist the labels go up to the same level
   (`.react-flow:has(.module-box--container)`); a flat graph keeps React Flow's order.
@@ -626,6 +630,10 @@ confirmation:
   view is centered first, without animation under reduced motion (`vscode-reduce-motion` or the
   media query). Above 300 boxes (`onlyRenderVisibleElements`) the focus waits up to 30 frames for
   the box to be rendered; the fix rounds (below) keep such a graph in the tab order.
+  In the repository, P1-115's "Tab reaches a node" is proven by the roving tab index in jsdom
+  (`webview/test/Keyboard.test.tsx`: exactly one box has `tabIndex` 0, and the keys move it);
+  jsdom does not move the focus on Tab, so real Tab presses are checked only outside the
+  repository (the Chromium check of the High Contrast bullet below). WP26 covers it end to end.
 - Search (P1-104): the APG combobox with `aria-activedescendant` and a list of at most 20 matches;
   the canvas highlights all of them, and the list marks the matched part, as text. Enter moves to
   the active match, or the first: the groups that hide it expand, the view centers it and the
@@ -788,9 +796,9 @@ keys):
   (`ViewTarget.root`; Windows paths compare without case), bidi controls escaped ("pkg/a.py: …").
   `file-too-large` groups its byte counts in the page's language (`<html lang>`, VS Code's display
   language). "Show N more messages" applies to the document it was chosen for. Since the
-  integration of milestone 4 the host's texts for tree messages and notifications do the same
-  (`diagnosticMessage()` in `src/views/diagnosticText.ts`, `vscode.env.language`), through the
-  helpers both share in `src/shared/text.ts`.
+  integration of milestone 4 the host's `diagnosticMessage()` (`src/views/diagnosticText.ts`,
+  `vscode.env.language`) formats them the same way, through the helpers both share in
+  `src/shared/text.ts`, for the tree messages and notifications that WP16 and WP19 add.
 - Tab order (P1-115): the buttons inside boxes (an external package's names, a summary's count, a
   collapsed card's members, the +N badges) leave the tab order (`tabindex="-1"`) and stay
   clickable; the details pane lists the names and offers the same expand button. Above 300 boxes,
