@@ -54,8 +54,11 @@ smoke test with vscode-jsonrpc and a 47-line Python server, and later a 174-line
   dependency.
 - Serial processing keeps the engine simple, but one slow request delays the next. The client
   cancels superseded requests (from Phase 1) and kills an engine that hangs.
-- Cancellation is cooperative: a single long sqlglot or Jedi call cannot be interrupted except by
-  killing the process.
+- Cancellation is cooperative: a single long sqlglot call cannot be interrupted except by killing
+  the process. A long Jedi call can be since milestone 4 of Phase 1: parso's tokenizer checks the
+  request's deadline and its cancellation every 512 tokens and stops the call
+  ([ADR 015](015-jedi-and-sandbox-rules.md), "Budget and failures"); Jedi's inference beyond
+  parsing keeps its own limits.
 - Any incompatible change needs a new protocol version on both sides.
 
 ## Alternatives considered
