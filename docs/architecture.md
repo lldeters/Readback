@@ -220,12 +220,14 @@ The analysis requests are defined in the schema: `python/classAnatomy`, `python/
 `python/controlFlow` and `python/moduleGraph` return a `GraphDocument`, `python/indexFiles` an
 `IndexResult` and `diff/compare` a `ChangeSummary`. Each one arrives with the package that
 implements its engine handler; until then the engine answers it with -32601, and
-`capabilities.methods` lists the methods it implements. The requests are stateless: the host sends
-the file list and the texts of dirty documents (only the size of one above the engine's 1 MiB
-limit), and the engine reads every other file itself. Between requests the engine keeps only
-caches: parsed files, the workspace index, Jedi's, and the comparisons of changed files, so that
-the requests after one that ran out of time for comparing compare what it left out
-([ADR 016](adr/016-change-detection.md)).
+`capabilities.methods` lists the methods it implements. Each request carries its inputs: the host
+sends the file list and the texts of dirty documents (only the size of one above the engine's 1 MiB
+limit), and the engine reads every other file itself. Between requests the engine keeps caches
+(parsed files, the workspace index, Jedi's answers) and the comparisons of changed files. The kept
+comparisons and the files earlier requests took decide which changed files a compared module or
+call graph compares anew within its time budget, so a request after one that ran out of that time
+compares what it left out, and two equal requests can differ in their change information
+([ADR 016](adr/016-change-detection.md), which amends ADR 012's "stateless" (D04)).
 Analysis problems are diagnostics in the result, never JSON-RPC errors. The SQL requests come with
 Phase 2.
 

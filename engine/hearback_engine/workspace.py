@@ -1,7 +1,8 @@
 """The engine's file access: a bounded reader for regular files, and the host's texts first.
 
-Requests are stateless (ADR 012): the host sends the file list and the texts of dirty documents,
-and the engine reads every other file itself. A dirty document larger than the engine reads is
+Each request carries its inputs (ADR 012): the host sends the file list and the texts of dirty
+documents, and the engine reads every other file itself; between requests the engine keeps caches
+and, for compared views, the comparisons that decide what a later request compares (ADR 016). A dirty document larger than the engine reads is
 withheld: the host sends its size instead of its text, and the engine reports file-too-large for
 it without opening the file, as for a saved file above the limit. A workspace may hold hostile
 files (D15): a FIFO, /dev/zero, a symlink to either or a Windows device name such as NUL would hang

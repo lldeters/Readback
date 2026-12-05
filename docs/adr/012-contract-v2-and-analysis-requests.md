@@ -1,6 +1,6 @@
 # ADR 012: Contract v2 and the analysis requests
 
-- Status: Accepted
+- Status: Accepted, amended by [ADR 016](016-change-detection.md)
 - Date: 2026-11-08
 
 ## Context
@@ -160,7 +160,9 @@ params:
 | `diff/compare`        | `DiffCompareParams`  | `ChangeSummary`                      |
 
 - Requests are stateless. The host sends the file list and the text of dirty documents; the engine
-  reads every other file itself with its safe reader. `python/classAnatomy`, which reads base
+  reads every other file itself with its safe reader. ([ADR 016](016-change-detection.md) amends
+  this: the comparisons an engine session keeps decide which changed files a compared module or
+  call graph compares within its time budget.) `python/classAnatomy`, which reads base
   classes in other files, takes `WorkspaceFiles` like `python/callGraph`; `python/controlFlow` and
   `diff/compare` need only the `WorkspaceRoot`. For the source file, `source.text` and `base` take
   precedence over its entries in `workspace.overlays` and `workspace.bases`.

@@ -263,8 +263,10 @@ To be reported to the owner for confirmation:
   occur once on each side anchor the comparison first, and a gap that is still too large is one
   hunk; 20,000 lines with every other one changed take 0.08 s instead of 19 s. Below the limit
   the hunks are difflib's, as before.
-- **Comparisons kept between requests and a budget for new ones.** The plan keeps no state for
-  the comparison. Without it, a module graph of 500 changed files of 7 KB took 33 s on every
+- **Comparisons kept between requests and a budget for new ones.** This amends
+  [ADR 012](012-contract-v2-and-analysis-requests.md) (D04, "requests are stateless"): the result of
+  a compared module or call graph depends on the comparisons the engine session kept and the files
+  its earlier requests took. The plan keeps no state for the comparison. Without it, a module graph of 500 changed files of 7 KB took 33 s on every
   request (the source cache holds 64 parsed files), and 2,000 files passed the host's timeout on
   every refresh, so the host killed the engine each time. With the session's records, the same
   module graph answers in 0.03 to 0.4 s once compared; the first requests compare anew for at

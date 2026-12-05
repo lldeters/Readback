@@ -20,7 +20,9 @@ working version of a file.
 - Spec 6.1.3 and D05: call targets are resolved in a fixed order, local scopes first.
 - D22: a definition's range starts at its first decorator; its name is the navigation target.
 - D04 and D21: requests are stateless, the host sends the file list (at most 5,000 files per
-  folder) and the texts of dirty documents, and workspace-wide work runs in index batches.
+  folder) and the texts of dirty documents, and workspace-wide work runs in index batches. (The
+  comparisons that an engine session keeps make compared views an exception since milestone 4:
+  [ADR 016](016-change-detection.md) amends ADR 012 there.)
 
 What CPython gives: `ast` columns are UTF-8 byte offsets, `SyntaxError` columns are 1-based code
 points, and VS Code counts UTF-16 code units ([ADR 006](006-graph-schema.md)). `str.splitlines()`
