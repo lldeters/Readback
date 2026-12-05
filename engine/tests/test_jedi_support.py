@@ -1095,14 +1095,15 @@ def plant_pickle(module: Path, cache: Path, code: str) -> Path:
     return path
 
 
-@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFOs exist on POSIX only")
+@pytest.mark.skipif(sys.platform == "win32", reason="FIFOs exist on POSIX only")
 def test_a_fifo_cannot_block_jedi(
     tmp_path: Path, vendored: Path, graph_schema: dict[str, Any]
 ) -> None:
     """A FIFO named client.pyi, where Jedi looks for a stub, would block its open() forever."""
     root = trap_workspace(tmp_path)
-    os.mkfifo(root / "client.pyi")
-    os.mkfifo(root / "aaa.py")
+    if sys.platform != "win32":  # the mark skips Windows; mypy only understands this test
+        os.mkfifo(root / "client.pyi")
+        os.mkfifo(root / "aaa.py")
     storage = tmp_path / "storage"
     storage.mkdir()
     _, answers, stderr = sandboxed_session(
