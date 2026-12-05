@@ -711,6 +711,14 @@ configuration and the sandbox rules are in [ADR 015](015-jedi-and-sandbox-rules.
 - `source.on_deep_stack()` is the parse thread of Python 3.10 and 3.11, generalized: Jedi
   runs on it as well.
 
+Integration of milestone 4, to be reported to the owner for confirmation:
+
+- A source without a syntax tree (`syntax-error`, `newer-syntax`, `file-too-large`,
+  `file-unreadable`) focuses nothing in the class anatomy and the call graph and reports only its
+  own problem, as the control flow already did. Before, both added `symbol-not-found`, so the page,
+  which keeps the last graph over a broken file (P1-025), showed "The symbol … was not found" over
+  the graph of that very symbol.
+
 ## Consequences
 
 - Ids survive reformatting, reordering and inserted lines, so the change detection can match nodes

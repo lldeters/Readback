@@ -3,7 +3,8 @@
 
 The focus is the function or method that params.symbol names (a symbol inside one, such as a
 nested class, focuses it), else the innermost one at params.position; without one the document is
-empty and carries symbol-not-found.
+empty and carries symbol-not-found, unless the source has no syntax tree: then its own problem
+(syntax-error, newer-syntax, file-too-large, file-unreadable) says why.
 
 - outgoing: the calls in the focus's code and, hop by hop, in the code of the workspace functions
   they reach, up to ``hops`` levels. The resolver parses the files they lead to on demand.
@@ -429,8 +430,11 @@ def _focus(
 ) -> tuple[Function | None, list[Diagnostic]]:
     """The function that params.symbol names or contains, else the innermost one at
     params.position; symbol-not-found for each that finds none. ``tag`` is the suffix of the
-    source file's ids, which params.symbol may carry."""
+    source file's ids, which params.symbol may carry. A source without a syntax tree finds none
+    and reports only its own problem (source_diagnostics()), as the control flow does."""
     diagnostics: list[Diagnostic] = []
+    if module.source.tree is None:
+        return None, diagnostics
     symbol_id = params.get("symbol")
     if symbol_id is not None:
         plain = symbol_id

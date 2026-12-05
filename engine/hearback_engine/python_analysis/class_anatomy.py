@@ -1046,7 +1046,11 @@ def _focus(
     function, focuses its class or method; a symbol the file does not define gets
     symbol-not-found, and the position decides. With ``tag``, the suffix of the file's ids, the
     symbol may come with or without it. A compared document holds the ghosts of the symbols that
-    only the base has, so their ids focus them."""
+    only the base has, so their ids focus them. A source without a syntax tree (a syntax error,
+    newer syntax, a file the engine could not read) focuses nothing and reports only its own
+    problem, as the control flow does: the symbol may well be there."""
+    if module is not None and module.source.tree is None:
+        return
     parents = {node["id"]: node.get("parent") for node in document["nodes"]}
     kinds = {node["id"]: node["kind"] for node in document["nodes"]}
 

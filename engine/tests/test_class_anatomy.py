@@ -8,6 +8,7 @@ anatomy_bases.py hold the other cases. Lines are zero-based, as in the facts.
 from __future__ import annotations
 
 import json
+import sys
 import time
 from pathlib import Path
 from typing import Any, Final
@@ -693,6 +694,16 @@ def test_files_without_classes_deleted_files_and_syntax_errors(
     broken = anatomy({"file": "/w/broken.py", "text": "class A(:\n"})
     assert broken["nodes"] == []
     assert [d["code"] for d in broken["diagnostics"]] == ["syntax-error"]
+    # A symbol in a file that does not parse is no symbol-not-found: the syntax error says why
+    # nothing is focused (P1-025), as in the control flow and the call graph.
+    named = anatomy({"file": "/w/broken.py", "text": "class A(:\n"}, symbol="py:broken.A")
+    assert [d["code"] for d in named["diagnostics"]] == ["syntax-error"]
+    if sys.version_info < (3, 12):
+        newer = anatomy(
+            {"file": "/w/newer.py", "text": "type Alias = int\n\n\nclass A:\n    pass\n"},
+            symbol="py:newer.A",
+        )
+        assert [d["code"] for d in newer["diagnostics"]] == ["newer-syntax"]
     plain = anatomy({"file": "/w/plain.py", "text": "def f():\n    return 1\n"})
     assert (plain["nodes"], plain["diagnostics"]) == ([], [])
     for document in (deleted, broken, plain):

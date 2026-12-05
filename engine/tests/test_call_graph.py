@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 import time
 from pathlib import Path
 from typing import Any, Final
@@ -685,7 +686,30 @@ def test_a_syntax_error_in_the_source_is_a_diagnostic(graph_schema: dict[str, An
         ),
         graph_schema,
     )
-    assert [d["code"] for d in document["diagnostics"]] == ["syntax-error", "symbol-not-found"]
+    # The file's own problem says why nothing is focused (as in the control flow): no
+    # symbol-not-found beside it, which would claim the symbol is missing (P1-025).
+    assert [d["code"] for d in document["diagnostics"]] == ["syntax-error"]
+    at = valid(
+        graph(
+            Path("/w"),
+            "m.py",
+            files=[],
+            position={"line": 0, "character": 4},
+            source={"file": "/w/m.py", "text": "def f(:\n"},
+        ),
+        graph_schema,
+    )
+    assert [d["code"] for d in at["diagnostics"]] == ["syntax-error"]
+
+
+@pytest.mark.skipif(sys.version_info >= (3, 12), reason="type aliases parse from Python 3.12 on")
+def test_newer_syntax_in_the_source_is_its_only_diagnostic() -> None:
+    text = "type Alias = int\n\n\ndef f():\n    return 1\n"
+    for request in ({"symbol": "py:m.f"}, {"position": {"line": 4, "character": 4}}):
+        document = graph(
+            Path("/w"), "m.py", files=[], source={"file": "/w/m.py", "text": text}, **request
+        )
+        assert [d["code"] for d in document["diagnostics"]] == ["newer-syntax"]
 
 
 def test_files_without_a_text_that_the_graph_needs_are_diagnostics(
