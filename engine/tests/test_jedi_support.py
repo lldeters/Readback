@@ -827,13 +827,15 @@ def marker(folder: Path, name: str) -> str:
 
 
 def native_module() -> Path | None:
-    """An extension module of the interpreter, to copy into the workspace under another name."""
-    suffix = importlib.machinery.EXTENSION_SUFFIXES[0]
+    """An extension module of the interpreter, to copy into the workspace under another name. Any
+    suffix of this interpreter counts: Windows' DLLs folder holds _asyncio.pyd, not the
+    first suffix's _asyncio.cp310-win_amd64.pyd."""
     for entry in sys.path:
         if entry and Path(entry).is_dir() and "site-packages" not in Path(entry).parts:
-            found = sorted(Path(entry).glob(f"_*{suffix}"))
-            if found:
-                return found[0]
+            for suffix in importlib.machinery.EXTENSION_SUFFIXES:
+                found = sorted(Path(entry).glob(f"_*{suffix}"))
+                if found:
+                    return found[0]
     return None
 
 
@@ -902,7 +904,8 @@ def trap_workspace(tmp_path: Path) -> Path:
     source.unlink()
     native = native_module()
     if native is not None:
-        shutil.copy(native, root / f"nativemod{importlib.machinery.EXTENSION_SUFFIXES[0]}")
+        # The module's suffix, as found: everything from the first dot of its name.
+        shutil.copy(native, root / f"nativemod{native.name[native.name.index('.') :]}")
     return root
 
 
