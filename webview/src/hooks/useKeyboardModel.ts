@@ -67,10 +67,12 @@ function enclosing(box: PlacedBox, byId: ReadonlyMap<string, PlacedBox>): Set<st
  * Down never within a row; the distance along the direction runs from edge to edge, and the
  * distance across it, between the centers, weighs twice, so that the box straight ahead wins over
  * a closer one off to the side. A box that encloses the start box, or that the start box encloses
- * (a package box and its modules), lies beyond no edge of it, so it counts when its center lies
- * ahead of the start box's center, measured between the centers: the keys move into a package box
- * and out to it again. Without a box ahead the focus moves to the box around the start box, if
- * any, else it stays.
+ * (a package box and its modules), lies beyond no edge of it. A box the start box encloses counts
+ * when its center lies ahead of the start box's center, measured between the centers: the keys
+ * move into a package box. A box that encloses the start box counts in every direction, measured
+ * from the start box's edge to its own edge in the key's direction: the keys move out to the
+ * package box, but a sibling that lies ahead inside the package box is nearer. Without a box ahead
+ * the focus moves to the box around the start box, if any, else it stays.
  */
 export function neighborOf(
   boxes: readonly PlacedBox[],
@@ -94,8 +96,19 @@ export function neighborOf(
     const offsetX = box.x + box.width / 2 - centerX;
     const offsetY = box.y + box.height / 2 - centerY;
     let along: number;
-    if (outer.has(box.id) || enclosing(box, byId).has(from)) {
-      // Between the centers: one box lies inside the other.
+    if (outer.has(box.id)) {
+      // Out to a box around the start: from the start's edge in the key's direction to the
+      // enclosing box's edge on the same side.
+      along =
+        dx > 0
+          ? box.x + box.width - (start.x + start.width)
+          : dx < 0
+            ? start.x - box.x
+            : dy > 0
+              ? box.y + box.height - (start.y + start.height)
+              : start.y - box.y;
+    } else if (enclosing(box, byId).has(from)) {
+      // Into a box inside the start: between the centers.
       along = offsetX * dx + offsetY * dy;
       if (along < 1) {
         continue;

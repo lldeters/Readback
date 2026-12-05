@@ -787,12 +787,19 @@ keys):
   centers, Left and Right moved within a column of boxes of different widths, and Left from the
   last column of a call graph never reached the caller. Since the second round two exceptions
   apply to package boxes, which enclose their modules, so that with the edge rule alone no key
-  entered a package box or left a module for it: a box that encloses the focused box, or that the
-  focused box encloses, counts when its center lies ahead of the focused box's center, measured
-  between the centers; and where no box lies ahead, the key moves to the box around the focused
-  one. In the nested module graph of `ws_modgraph`, checked in Chromium, every package box reaches
-  one of its modules, every box stays reachable (21 of 21), and a module whose package box lies
-  ahead of none of its keys, such as `shop.models`, reaches it through another module.
+  entered a package box or left a module for it: a box that the focused box encloses counts when
+  its center lies ahead of the focused box's center, measured between the centers; and where no
+  box lies ahead, the key moves to the box around the focused one. A box that encloses the focused
+  box counts in every direction, measured from the focused box's edge to its own edge in the key's
+  direction, since the integration of milestone 4: measured between the centers as well, it beat
+  the sibling straight ahead inside the package (12.5 px against 42 px), and in the nested module
+  graph of `ws_modgraph` no module of `shop` reached `shop.orders`. Now a sibling ahead wins and a
+  module at the package box's edge moves out to the box, also where a box beyond the edge lies
+  straight ahead; the package box's own keys enter its modules where a module's center lies ahead
+  and leave it otherwise. Checked in Chromium on `ws_modgraph`: every box stays reachable (21 of
+  21), and every box of each package reaches every other one without leaving the package (the
+  page test in `Keyboard.test.tsx` checks the same in jsdom); the price is fewer ways out of a
+  package (`shop` is left from `py:shop` and `shop.orders` only).
 - The viewport keeper waits for React Flow's pan and zoom instance and repeats its step (the saved
   viewport or the fit) for a new instance: in React's StrictMode, which the development bundle
   uses (F5, the integration tests), the instance was replaced and a cached layout on a new canvas

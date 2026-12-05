@@ -6,7 +6,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
 import german from '../../l10n/bundle.l10n.de.json';
-import { neighborOf, placedBoxes } from '../src/hooks/useKeyboardModel';
+import { neighborOf, placedBoxes, type PlacedBox } from '../src/hooks/useKeyboardModel';
 import { nextLayout, renderLaidOut } from './app';
 import { anatomyDocument, callGraphSnapshot, id, moduleGraphSnapshot } from './graph/fixtures';
 
@@ -191,19 +191,40 @@ describe('the keyboard model of the canvas', () => {
     // From the package box into its modules, measured between the centers.
     expect(neighborOf(boxes, 'shop', 'ArrowRight')).toBe('shop.pricing');
     expect(neighborOf(boxes, 'shop', 'ArrowDown')).toBe('shop.audit');
-    // From a module out to the box around it, also where nothing else lies ahead.
-    expect(neighborOf(boxes, 'shop.pricing', 'ArrowLeft')).toBe('shop');
-    expect(neighborOf(boxes, 'shop.audit', 'ArrowLeft')).toBe('shop');
+    // A sibling ahead inside the package box is nearer than the box's edge (50 px against 196).
+    expect(neighborOf(boxes, 'shop.pricing', 'ArrowLeft')).toBe('shop.orders');
+    expect(neighborOf(boxes, 'shop.audit', 'ArrowLeft')).toBe('shop.orders');
+    // From a module at the package box's edge out to the box, measured edge to edge, also where
+    // a box beyond it lies straight ahead (16 px to the package box's edge against 69 to ujson).
+    expect(neighborOf(boxes, 'shop.orders', 'ArrowLeft')).toBe('shop');
     expect(neighborOf(boxes, 'shop.models', 'ArrowUp')).toBe('shop');
+    expect(neighborOf(boxes, 'shop.models', 'ArrowRight')).toBe('shop');
     expect(neighborOf(boxes, 'ujson', 'ArrowRight')).toBeUndefined();
     // Other boxes keep the edge rule, inside the package box and beyond it.
     expect(neighborOf(boxes, 'shop.pricing', 'ArrowRight')).toBe('shop.models');
-    expect(neighborOf(boxes, 'shop.models', 'ArrowRight')).toBe('ujson');
+    expect(neighborOf(boxes, 'ujson', 'ArrowLeft')).toBe('shop');
     expect(neighborOf(boxes, 'shop', 'ArrowLeft')).toBe('ring');
     expect(neighborOf(boxes, 'ring', 'ArrowRight')).toBe('shop');
   });
 
-  it('reaches the modules of a package box and the box from them on the page', async () => {
+  it('moves between two modules side by side in a package box, not out to it', () => {
+    // The package box's center lies between the modules, nearer to each of them than the other
+    // module: measured between the centers, the box would win.
+    const boxes: PlacedBox[] = [
+      { id: 'pkg', x: 0, y: 0, width: 300, height: 100 },
+      { id: 'pkg.left', x: 40, y: 40, width: 60, height: 36, parent: 'pkg' },
+      { id: 'pkg.right', x: 200, y: 40, width: 60, height: 36, parent: 'pkg' },
+    ];
+    expect(neighborOf(boxes, 'pkg.right', 'ArrowLeft')).toBe('pkg.left');
+    expect(neighborOf(boxes, 'pkg.left', 'ArrowRight')).toBe('pkg.right');
+    expect(neighborOf(boxes, 'pkg.left', 'ArrowLeft')).toBe('pkg');
+    expect(neighborOf(boxes, 'pkg.right', 'ArrowRight')).toBe('pkg');
+    expect(neighborOf(boxes, 'pkg.left', 'ArrowUp')).toBe('pkg');
+    expect(neighborOf(boxes, 'pkg', 'ArrowLeft')).toBe('pkg.left');
+    expect(neighborOf(boxes, 'pkg', 'ArrowRight')).toBe('pkg.right');
+  });
+
+  it('reaches every box of a package from every other one without leaving it, on the page', async () => {
     const page = await renderLaidOut(moduleGraphSnapshot('workspace'));
     await nextLayout(page.host, () => {
       page.layout.updateViewState({ nested: true });
@@ -223,16 +244,22 @@ describe('the keyboard model of the canvas', () => {
       'py:shop': ['py:shop.audit', 'py:shop.models', 'py:shop.orders', 'py:shop.pricing'],
     };
     for (const [box, modules] of Object.entries(packages)) {
-      expect(
-        movesFrom(box).some((target) => modules.includes(target ?? '')),
-        box,
-      ).toBe(true);
-      // A module whose box lies ahead of none of its keys, behind other boxes, reaches it
-      // through another module (shop.models, shop.orders).
-      expect(
-        modules.filter((id) => movesFrom(id).includes(box)),
-        box,
-      ).not.toEqual([]);
+      // Every box of the package reaches every other one by the arrow keys without leaving it.
+      const inside = [box, ...modules];
+      const moves = new Map(inside.map((id) => [id, movesFrom(id)]));
+      for (const from of inside) {
+        const reached = new Set([from]);
+        const queue = [from];
+        for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+          for (const target of moves.get(next) ?? []) {
+            if (target !== undefined && inside.includes(target) && !reached.has(target)) {
+              reached.add(target);
+              queue.push(target);
+            }
+          }
+        }
+        expect([...reached].sort(), from).toEqual([...inside].sort());
+      }
     }
     expect(movesFrom('py:plugins.loader')).toContain('py:plugins');
   });
