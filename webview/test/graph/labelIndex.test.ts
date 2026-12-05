@@ -1,28 +1,24 @@
 // The grid index of placeLabelsInOrder() (ADR 018): with the labels placed so far indexed in a
 // uniform grid, each step tests only the labels near it, and the placements stay those of the
 // algorithm without the index, which tested every label placed before at every step and is kept
-// here as the reference. Compared on the routes toReactFlow() builds for the engine's control flow
-// snapshots and the module graphs, and on synthetic fans whose labels all leave one point. The
-// timing gate is in webview/test/perf/labels.perf.test.ts.
-import type { XYPosition } from '@xyflow/react';
+// as the reference (labelReference.ts). Compared on the routes toReactFlow() builds for the
+// engine's control flow snapshots and the module graphs, on small synthetic fans whose labels all
+// leave one point, and on labels placed on the grid's lines. The reference grows with the square of
+// the labels, so the large fans are compared, and timed, in webview/test/perf/labels.perf.test.ts.
 import { describe, expect, it, vi } from 'vitest';
 import type { GraphDocument } from '../../../src/shared/generated/graph';
 import {
-  ARROW_LENGTH,
-  LABEL_DISTANCE,
   LABEL_HEIGHT,
   LABEL_MAX_WIDTH,
-  LABEL_STEP,
   labelWidth,
   placeLabelsInOrder,
-  pointAlong,
-  routeLength,
   type LabeledRoute,
 } from '../../src/graph/edgeLabels';
 import { toReactFlow } from '../../src/graph/toReactFlow';
 import { laidOut, type AnatomyState } from '../anatomy';
-import { cycleMarks, radialFan, trunkFan } from './fans';
+import { cycleMarks, gridLines, radialFan, trunkFan } from './fans';
 import { moduleGraphSnapshot } from './fixtures';
+import { labelRect, placeWithoutIndex } from './labelReference';
 
 /** The routes toReactFlow() passed to placeLabelsInOrder(), recorded by the mock below. */
 const recorded: LabeledRoute[][] = [];
@@ -37,69 +33,6 @@ vi.mock('../../src/graph/edgeLabels', async (importOriginal) => {
     },
   };
 });
-
-interface Rect {
-  readonly left: number;
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-}
-
-/** placeLabelsInOrder() without the index, as it was before: every step tests every label. */
-function placeWithoutIndex(routes: readonly LabeledRoute[]): (XYPosition | null | undefined)[] {
-  const rectAt = (point: XYPosition, width: number): Rect => ({
-    left: point.x - width / 2,
-    top: point.y - LABEL_HEIGHT / 2,
-    right: point.x + width / 2,
-    bottom: point.y + LABEL_HEIGHT / 2,
-  });
-  const overlaps = (a: Rect, b: Rect) =>
-    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-  const placed: { readonly rect: Rect; readonly label: string; readonly shareable: boolean }[] = [];
-  return routes.map(({ points, label, at = 'start', extraWidth = 0, shareable = false }) => {
-    if (points.length < 2 || label === '') {
-      return undefined;
-    }
-    const width = Math.min(LABEL_MAX_WIDTH, labelWidth(label) + extraWidth);
-    const length = routeLength(points);
-    const start = at === 'middle' ? length / 2 : Math.min(LABEL_DISTANCE, length / 2);
-    const first = pointAlong(points, start);
-    if (first === undefined) {
-      return undefined;
-    }
-    const covered = (point: XYPosition) =>
-      placed.filter((other) => overlaps(other.rect, rectAt(point, width)));
-    let chosen = covered(first).length === 0 ? first : undefined;
-    const lowest = at === 'middle' ? LABEL_HEIGHT / 2 : start;
-    const last = length - ARROW_LENGTH - LABEL_HEIGHT / 2;
-    for (let step = 1; chosen === undefined; step++) {
-      const forward = start + step * LABEL_STEP;
-      const back = start - step * LABEL_STEP;
-      const candidates = at === 'middle' ? [forward, back] : [forward];
-      const inRange = candidates.filter((distance) => distance >= lowest && distance <= last);
-      if (inRange.length === 0) {
-        break;
-      }
-      for (const distance of inRange) {
-        const point = pointAlong(points, distance);
-        if (point !== undefined && covered(point).length === 0) {
-          chosen = point;
-          break;
-        }
-      }
-    }
-    if (
-      chosen === undefined &&
-      shareable &&
-      covered(first).every((other) => other.shareable && other.label === label)
-    ) {
-      return null;
-    }
-    chosen ??= first;
-    placed.push({ rect: rectAt(chosen, width), label, shareable });
-    return chosen;
-  });
-}
 
 /** The routes with labels that toReactFlow() places for a document laid out by ELK. */
 async function labeledRoutes(
@@ -157,12 +90,14 @@ describe('the label index', () => {
   });
 
   it('places fans of labels that leave one point as without the index', () => {
+    // Small enough for the reference: crowded where the labels leave their point, with labels
+    // that step far along their routes, run out of room (the short fan) or share a place.
     const fans = {
-      radial: radialFan(400, 900),
-      shortRadial: radialFan(200, 40),
-      trunk: trunkFan(250),
-      cycles: cycleMarks(160),
-      mixed: [...trunkFan(60), ...cycleMarks(60), ...radialFan(60, 300)],
+      radial: radialFan(120, 900),
+      shortRadial: radialFan(60, 40),
+      trunk: trunkFan(80),
+      cycles: cycleMarks(60),
+      mixed: [...trunkFan(20), ...cycleMarks(20), ...radialFan(20, 300)],
     };
     for (const [name, routes] of Object.entries(fans)) {
       const placed = placeLabelsInOrder(routes);
@@ -171,6 +106,38 @@ describe('the label index', () => {
       expect(new Set(placed.map((point) => JSON.stringify(point))).size, name).toBeGreaterThan(1);
     }
     expect(placeLabelsInOrder(fans.cycles)).toContain(null);
+  });
+
+  it("places labels on the grid's lines as without the index", () => {
+    const routes = gridLines();
+    const placed = placeLabelsInOrder(routes);
+    expect(placed).toEqual(placeWithoutIndex(routes));
+    // The edge cases the routes are made for happen: rectangles whose edges lie on a column or a
+    // row line, on both sides of 0, and labels that moved off their first place.
+    const onLine = (value: number, size: number) => Number.isInteger(value / size);
+    const rects = routes.flatMap((route, index) => {
+      const point = placed[index];
+      return point === null || point === undefined
+        ? []
+        : [labelRect(point, labelWidth(route.label))];
+    });
+    expect(rects).toHaveLength(routes.length);
+    const edges = {
+      leftOnLine: rects.filter((rect) => onLine(rect.left, LABEL_MAX_WIDTH)),
+      rightOnLine: rects.filter((rect) => onLine(rect.right, LABEL_MAX_WIDTH)),
+      topOnLine: rects.filter((rect) => onLine(rect.top, LABEL_HEIGHT)),
+      topOffLine: rects.filter((rect) => !onLine(rect.top, LABEL_HEIGHT)),
+      negative: rects.filter((rect) => rect.left < 0 && rect.top < 0),
+      wide: rects.filter((rect) => rect.right - rect.left === LABEL_MAX_WIDTH),
+    };
+    for (const [name, found] of Object.entries(edges)) {
+      expect(found.length, name).toBeGreaterThan(2);
+    }
+    const moved = routes.filter(
+      (route, index) =>
+        JSON.stringify(placeLabelsInOrder([route])[0]) !== JSON.stringify(placed[index]),
+    );
+    expect(moved.length).toBeGreaterThan(routes.length / 2);
   });
 
   it('places labels on routes with points that are not finite as without the index', () => {
