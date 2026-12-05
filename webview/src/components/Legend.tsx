@@ -1,6 +1,6 @@
 // The legend of the shown graph (WP23, P1-108): the kinds of nodes and edges it draws, the line
-// styles of the confidences, the change statuses and the import cycles among them, so it never
-// explains what the graph does not show. The samples use the classes of the graph itself where
+// styles of the confidences, the change statuses, the mark of collapsed groups that hide changes
+// and the import cycles among them, so it never explains what the graph does not show. The samples use the classes of the graph itself where
 // they can (the cycle marker), so they look like it in every theme. Edges of every kind look
 // alike, so the kinds of edges are listed without a sample, with a note that the details pane
 // names the kind of each edge.
@@ -23,8 +23,8 @@ import {
 } from '../graph/aria';
 import type { DerivedGraph } from '../graph/derive';
 import { changeOf } from '../graph/documentIndex';
-import type { EdgeModel } from '../graph/elk/layoutModel';
-import { changeClass, changeSymbol } from './ChangeMark';
+import type { BoxModel, LayoutInput } from '../graph/elk/layoutModel';
+import { HIDDEN_CHANGES_SYMBOL, changeClass, changeSymbol, slotHiddenChanges } from './ChangeMark';
 import { CycleLegendEntry } from './CycleLegend';
 import { KindIcon } from './icons/KindIcon';
 
@@ -56,20 +56,44 @@ export interface LegendContent {
   readonly edges: readonly EdgeKind[];
   readonly confidences: readonly Confidence[];
   readonly changes: readonly Exclude<ChangeStatus, 'unchanged'>[];
+  /** A collapsed group shows the mark of the changes it hides (HiddenChangesMark). */
+  readonly hiddenChanges: boolean;
   readonly cycles: readonly CycleKind[];
   /** The control flow draws exception edges dashed. */
   readonly exceptional: boolean;
 }
 
+/** Whether a drawn box shows the mark of the changes a collapsed group hides, as the views do. */
+function showsHiddenChanges(box: BoxModel): boolean {
+  if (box.type === 'summary') {
+    return slotHiddenChanges(changeOf(box.node), box.changedInside) !== undefined;
+  }
+  if (box.type !== 'classCard') {
+    return false;
+  }
+  // A collapsed card shows it in its summary row, a collapsed method row in its change slot.
+  return (
+    box.changedInside !== undefined ||
+    box.sections.some((section) =>
+      section.rows.some((row) => {
+        // As MemberRow: an inherited row shows no status of its own.
+        const change = row.inheritedFrom === undefined ? changeOf(row.node) : undefined;
+        return slotHiddenChanges(change, row.changedInside) !== undefined;
+      }),
+    )
+  );
+}
+
 /**
- * The legend's entries for a derived graph and the edges its layout draws; `omitted` are the
- * nodes the layout leaves out (LayoutInput.omitted).
+ * The legend's entries for a derived graph and its layout input: the edges and boxes it draws,
+ * without the nodes it leaves out (LayoutInput.omitted).
  */
 export function legendContent(
   derived: DerivedGraph,
-  edges: readonly EdgeModel[],
-  omitted: ReadonlySet<string> = new Set(),
+  input: Pick<LayoutInput, 'edges' | 'boxes' | 'omitted'>,
 ): LegendContent {
+  const { edges, boxes } = input;
+  const omitted = input.omitted ?? new Set<string>();
   const byKind = new Map<string, Node>();
   const changes = new Set<string>();
   for (const node of derived.nodes) {
@@ -107,6 +131,7 @@ export function legendContent(
     edges: EDGE_KIND_ORDER.filter((kind) => edgeKinds.has(kind)),
     confidences: CONFIDENCE_ORDER.filter((confidence) => confidences.has(confidence)),
     changes: CHANGE_ORDER.filter((change) => changes.has(change)),
+    hiddenChanges: boxes.some((box) => !omitted.has(box.id) && showsHiddenChanges(box)),
     cycles: CYCLE_ORDER.filter((kind) => cycles.has(kind)),
     exceptional,
   };
@@ -127,7 +152,7 @@ export interface LegendProps {
 
 export function Legend({ content }: LegendProps) {
   const headingId = useId();
-  const { nodes, edges, confidences, changes, cycles, exceptional } = content;
+  const { nodes, edges, confidences, changes, hiddenChanges, cycles, exceptional } = content;
   return (
     <section className="legend details__section" aria-labelledby={headingId}>
       <h2 className="details__heading" id={headingId}>
@@ -181,7 +206,7 @@ export function Legend({ content }: LegendProps) {
           ) : null}
         </ul>
       )}
-      {changes.length === 0 ? null : (
+      {changes.length === 0 && !hiddenChanges ? null : (
         <ul className="legend__list" aria-label={l10n.t('Changes')}>
           {changes.map((change) => (
             <li key={change} className="legend__entry">
@@ -191,6 +216,17 @@ export function Legend({ content }: LegendProps) {
               <span>{changeText(change)}</span>
             </li>
           ))}
+          {hiddenChanges ? (
+            <li className="legend__entry">
+              <span
+                className="legend__change legend__change--inside change--modified"
+                aria-hidden="true"
+              >
+                {HIDDEN_CHANGES_SYMBOL}
+              </span>
+              <span>{l10n.t('Changes inside a collapsed group')}</span>
+            </li>
+          ) : null}
         </ul>
       )}
       {cycles.length === 0 ? null : (

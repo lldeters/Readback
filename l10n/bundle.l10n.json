@@ -414,6 +414,7 @@
   "Edges of every kind are drawn alike; the details pane names the kind of each edge.": "Edges of every kind are drawn alike; the details pane names the kind of each edge.",
   "Line styles": "Line styles",
   "Changes": "Changes",
+  "Changes inside a collapsed group": "Changes inside a collapsed group",
   "Import cycles": "Import cycles",
   "node": "node",
   "edge": "edge",

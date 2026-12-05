@@ -872,10 +872,16 @@ keys):
   1 hidden node". `deriveGraph()` now counts, for every drawn collapsed group, the added, modified
   and deleted nodes it hides (`DerivedGraph.changedInside`). A collapsed class card, a collapsed
   method row and a summary box (a package, a class or function of the call graph, a block of the
-  control flow) whose own status shows no symbol put a `~` in the change symbol's slot, with
-  "N hidden changes" as its tooltip and for screen readers, and the group's aria label ends in
-  "N hidden changes". The slot exists already, so the boxes keep their size and layout. The size
-  policy itself is unchanged: groups that hide changes may still collapse.
+  control flow) whose own status shows no symbol put a dot `•` in the color of a modification in
+  the change symbol's slot (a collapsed card in its summary row), with "N hidden changes" as its
+  tooltip and for screen readers, and the group's aria label ends in "N hidden changes". The slot
+  exists already, so the boxes keep their size and layout. The size policy itself is unchanged:
+  groups that hide changes may still collapse. The integration's verification found that a first
+  version put a `~` there, the symbol of a modification of the group itself, and that the legend
+  did not explain it: an unchanged collapsed class read as modified, and a graph whose every
+  change was hidden had no change entry in its legend. The dot is VS Code's own mark of a folder
+  that contains changed files, and the legend lists "Changes inside a collapsed group" with it
+  whenever a drawn group shows it (`legendContent()` reads the layout input's boxes).
 
 ## Consequences
 

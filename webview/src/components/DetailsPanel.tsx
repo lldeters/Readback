@@ -469,7 +469,7 @@ export function DetailsPanel({
           {classDetails}
         </>
       )}
-      <Legend content={legendContent(derived, input.edges, input.omitted)} />
+      <Legend content={legendContent(derived, input)} />
     </aside>
   );
 }

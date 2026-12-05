@@ -1395,6 +1395,11 @@ span.graph-box__count {
   outline-offset: -2px;
 }
 
+/* The mark of a collapsed group that hides changes frames nothing: the group keeps its own frame. */
+.legend__change--inside {
+  outline: none;
+}
+
 .legend__cycles .cycle-legend__entry {
   gap: 6px;
 }

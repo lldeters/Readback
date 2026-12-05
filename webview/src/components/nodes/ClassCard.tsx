@@ -27,8 +27,8 @@ import {
   ChangeMark,
   HiddenChangesMark,
   changeClass,
-  changeSymbol,
   classNames,
+  slotHiddenChanges,
 } from '../ChangeMark';
 import { ContextIcon } from '../icons/BadgeIcons';
 import { ClassIcon, KindIcon } from '../icons/KindIcon';
@@ -89,6 +89,7 @@ function MemberRow({ row }: { readonly row: CardRow }) {
   const interaction = useGraphInteraction();
   // An inherited row stands for the base's member; its own row in the base's card shows changes.
   const change = row.inheritedFrom === undefined ? changeOf(row.node) : undefined;
+  const hiddenChanges = slotHiddenChanges(change, row.changedInside);
   const note = rowNote(content);
   const member = row.node.id;
   // A click selects the member and shows it in the editor, not the card (the card's own click
@@ -139,10 +140,10 @@ function MemberRow({ row }: { readonly row: CardRow }) {
         className="row-handle row-handle--west"
         isConnectable={false}
       />
-      {changeSymbol(change) === undefined && row.changedInside !== undefined ? (
-        <HiddenChangesMark count={row.changedInside} />
-      ) : (
+      {hiddenChanges === undefined ? (
         <ChangeMark change={change} keepSlot />
+      ) : (
+        <HiddenChangesMark count={hiddenChanges} />
       )}
       <KindIcon node={row.node} className="icon--kind" />
       <span className="class-card__text">

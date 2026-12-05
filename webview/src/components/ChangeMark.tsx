@@ -48,14 +48,31 @@ export function ChangeMark({ change, keepSlot = false }: ChangeMarkProps) {
 }
 
 /**
- * The mark of a collapsed group that hides changes (P1-046): the symbol of a modification in the
- * change symbol's slot, with the number of hidden changes for screen readers and as its tooltip.
+ * The symbol of a collapsed group that hides changes: a dot, as VS Code's explorer marks a folder
+ * that contains changed files, so that it never reads as the group's own modification (~).
+ */
+export const HIDDEN_CHANGES_SYMBOL = '•';
+
+/**
+ * The number of hidden changes whose mark a collapsed group shows in its change symbol's slot, or
+ * undefined: only a group whose own status shows no symbol there shows it.
+ */
+export function slotHiddenChanges(
+  change: string | undefined,
+  changedInside: number | undefined,
+): number | undefined {
+  return changeSymbol(change) === undefined ? changedInside : undefined;
+}
+
+/**
+ * The mark of a collapsed group that hides changes (P1-046): a dot in the color of a modification,
+ * with the number of hidden changes for screen readers and as its tooltip; the legend explains it.
  */
 export function HiddenChangesMark({ count }: { readonly count: number }) {
   const text = hiddenChangesText(count);
   return (
     <span className="change-mark change--modified change-mark--inside" title={text}>
-      <span aria-hidden="true">{SYMBOLS.modified}</span>
+      <span aria-hidden="true">{HIDDEN_CHANGES_SYMBOL}</span>
       <span className="visually-hidden">{text}</span>
     </span>
   );

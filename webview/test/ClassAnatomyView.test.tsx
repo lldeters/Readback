@@ -47,7 +47,9 @@ describe('ClassAnatomyView', () => {
     const mark = card.querySelector('.class-card__summary .change-mark');
     expect(mark?.classList.contains('change--modified')).toBe(true);
     expect(mark?.getAttribute('title')).toBe('1 hidden change');
-    expect(mark?.querySelector('[aria-hidden="true"]')?.textContent).toBe('~');
+    // A dot, which the legend explains: never the ~ of the card's own modification.
+    expect(mark?.classList.contains('change-mark--inside')).toBe(true);
+    expect(mark?.querySelector('[aria-hidden="true"]')?.textContent).toBe('•');
     // A collapsed card that hides no change keeps an empty slot.
     const shape = flowNode(page.container, 'py:anatomy_cases.Shape');
     expect(shape.querySelector('.class-card__summary .change-mark')?.textContent).toBe('');

@@ -13,8 +13,8 @@ import {
   ChangeMark,
   HiddenChangesMark,
   changeClass,
-  changeSymbol,
   classNames,
+  slotHiddenChanges,
 } from '../ChangeMark';
 import { KindIcon } from '../icons/KindIcon';
 
@@ -33,6 +33,7 @@ export function SummaryNode({ data }: NodeProps<SummaryFlowNode>) {
   const { node, hidden, changedInside } = data.model;
   const actions = useGraphActions();
   const change = changeOf(node);
+  const hiddenChanges = slotHiddenChanges(change, changedInside);
   const count = `+${String(hidden)}`;
   const expand = expandText(node);
   return (
@@ -43,10 +44,10 @@ export function SummaryNode({ data }: NodeProps<SummaryFlowNode>) {
         className="node-handle node-handle--left"
         isConnectable={false}
       />
-      {changeSymbol(change) === undefined && changedInside !== undefined ? (
-        <HiddenChangesMark count={changedInside} />
-      ) : (
+      {hiddenChanges === undefined ? (
         <ChangeMark change={change} keepSlot />
+      ) : (
+        <HiddenChangesMark count={hiddenChanges} />
       )}
       <KindIcon node={node} className="icon--kind" />
       <span className="graph-box__label">{node.label}</span>

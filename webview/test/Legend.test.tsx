@@ -1,15 +1,16 @@
 // The legend of the details pane (WP23, P1-108): every kind of node and edge the shown graph has is
 // listed, with the line styles of its confidences, its change statuses and its import cycles, in
 // English and German; nothing the graph does not show.
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
 import german from '../../l10n/bundle.l10n.de.json';
 import type { GraphDocument } from '../../src/shared/generated/graph';
 import { Legend, legendContent } from '../src/components/Legend';
 import { confidenceText, cycleKindText, edgeKindText, nodeKindText } from '../src/graph/aria';
-import { laidOut } from './anatomy';
+import { laidOut, type AnatomyState } from './anatomy';
 import {
+  anatomyCasesDocument,
   anatomyDocument,
   callGraphSnapshot,
   controlFlowSnapshot,
@@ -21,9 +22,10 @@ afterEach(() => {
   l10n.config({ contents: {} });
 });
 
-async function renderLegend(document: GraphDocument) {
-  const snapshot = await laidOut(document);
-  return render(<Legend content={legendContent(snapshot.derived, snapshot.input.edges)} />);
+async function renderLegend(document: GraphDocument, state: AnatomyState = {}) {
+  const snapshot = await laidOut(document, state);
+  render(<Legend content={legendContent(snapshot.derived, snapshot.input)} />);
+  return snapshot;
 }
 
 function entries(name: string): string[] {
@@ -42,8 +44,11 @@ const DOCUMENTS: readonly (readonly [string, () => GraphDocument])[] = [
 describe('the legend', () => {
   it.each(DOCUMENTS)('lists every kind of node and edge of %s (P1-108)', async (_name, make) => {
     const document = make();
-    await renderLegend(document);
-    const nodeKinds = new Set(document.nodes.map((node) => node.kind));
+    const { input } = await renderLegend(document);
+    // Without the nodes the layout leaves out: the exits of the control flow that only returns
+    // and raises reach.
+    const drawn = document.nodes.filter((node) => input.omitted?.has(node.id) !== true);
+    const nodeKinds = new Set(drawn.map((node) => node.kind));
     const edgeKinds = new Set(document.edges.map((edge) => edge.kind));
     expect(new Set(entries('Kinds of nodes'))).toEqual(
       new Set([...nodeKinds].map((kind) => nodeKindText(kind))),
@@ -105,6 +110,27 @@ describe('the legend', () => {
     );
     await renderLegend(document);
     expect(entries('Changes')).toEqual(['+added', '−deleted']);
+  });
+
+  // P1-046: a collapsed card whose member changed shows a dot, not the ~ of its own modification.
+  it('explains the mark of a collapsed group that hides changes', async () => {
+    const document = anatomyCasesDocument();
+    const point = 'py:anatomy_cases.Point';
+    for (const node of document.nodes) {
+      node.change = node.id === `${point}.norm` ? 'modified' : 'unchanged';
+    }
+    await renderLegend(document, { maxNodes: 50 });
+    expect(entries('Changes')).toEqual(['•Changes inside a collapsed group']);
+    const sample = screen.getByRole('list', { name: 'Changes' }).querySelector('.legend__change');
+    expect(sample?.classList.contains('legend__change--inside')).toBe(true);
+    cleanup();
+    // Drawn, the modified member has its own entry, and no group hides a change.
+    await renderLegend(document);
+    expect(entries('Changes')).toEqual(['~modified']);
+    cleanup();
+    l10n.config({ contents: german });
+    await renderLegend(document, { maxNodes: 50 });
+    expect(entries(german.Changes)).toEqual([`•${german['Changes inside a collapsed group']}`]);
   });
 
   it('speaks German', async () => {

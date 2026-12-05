@@ -414,6 +414,7 @@
   "Edges of every kind are drawn alike; the details pane names the kind of each edge.": "Kanten aller Arten werden gleich gezeichnet; der Detailbereich nennt die Art jeder Kante.",
   "Line styles": "Linienstile",
   "Changes": "Änderungen",
+  "Changes inside a collapsed group": "Änderungen in einer eingeklappten Gruppe",
   "Import cycles": "Importzyklen",
   "node": "Knoten",
   "edge": "Kante",
