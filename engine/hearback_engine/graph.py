@@ -1003,30 +1003,37 @@ def node_cap(max_nodes: int | None, view: ViewKind) -> int:
     return min(_CAP_FACTOR * limit, ceiling)
 
 
-def truncate(
+def truncate(  # noqa: PLR0913 - the options of one cut
     document: GraphDocument,
     limit: int,
     *,
     keep: Sequence[str] = (),
     edge_limit: int | None = None,
     changes_first: bool = False,
+    within: str | None = None,
 ) -> set[str]:
     """Cut ``document`` to at most ``limit`` nodes and ``edge_limit`` edges, set meta.truncated
     and add graph-truncated; return the ids of the nodes it removed.
 
     The nodes in ``keep`` stay first, then the others in document order; a node stays only with
     its parent, so the containment stays whole. With ``changes_first`` (a compared document), the
-    added, modified and deleted nodes, in document order, follow the first node of ``keep`` (the
-    focus) and come before the rest, and among edges of the same rank the changed ones come first:
-    the ghosts, which a merge appends, would otherwise go first (ADR 016). Edges and nodeIds of
-    diagnostics that refer to a removed node go with it. Above ``edge_limit`` (EDGE_FACTOR x the
-    node cap), the edges stay in the order of the first of their ends in ``keep`` (the focus's
-    edges first), then the others in document order. Props that list node ids are the caller's
-    to clean up.
+    added, modified and deleted nodes come before the unchanged ones that ``keep`` does not hold,
+    in document order, and among edges of the same rank the changed ones come first: the ghosts,
+    which a merge appends, would otherwise go last (ADR 016). The order is then the first node of
+    ``keep`` (the focus), the changed nodes inside ``within`` (whose chain of parents reaches it:
+    the members of the focus's card, its ghosts among them), the rest of ``keep``, then the other
+    changed nodes and the rest. Edges and nodeIds of diagnostics that refer to a removed node go
+    with it. Above ``edge_limit`` (EDGE_FACTOR x the node cap), the edges stay in the order of the
+    first of their ends in ``keep`` (the focus's edges first), then the others in document order.
+    Props that list node ids are the caller's to clean up.
     """
     if changes_first:
         changed = [node["id"] for node in document["nodes"] if node.get("change") in _CHANGES]
-        keep = [*keep[:1], *changed, *keep[1:]]
+        inside: list[str] = []
+        if within is not None:
+            parents = {node["id"]: node.get("parent") for node in document["nodes"]}
+            inside = [node_id for node_id in changed if _reaches(node_id, within, parents)]
+        keep = [*keep[:1], *inside, *keep[1:], *changed]
     nodes = document["nodes"]
     removed: set[str] = set()
     cut_nodes = len(nodes) > limit
@@ -1059,6 +1066,18 @@ def truncate(
         {"severity": "warning", "code": "graph-truncated", "message": message, "args": args}
     )
     return removed
+
+
+def _reaches(node_id: str, ancestor: str, parents: dict[str, str | None]) -> bool:
+    """Whether ``ancestor`` is on the chain of parents of ``node_id`` (the node itself not)."""
+    seen: set[str] = set()
+    current = parents.get(node_id)
+    while current is not None and current not in seen:
+        if current == ancestor:
+            return True
+        seen.add(current)
+        current = parents.get(current)
+    return False
 
 
 def _cut_nodes(document: GraphDocument, limit: int, keep: Sequence[str]) -> set[str]:

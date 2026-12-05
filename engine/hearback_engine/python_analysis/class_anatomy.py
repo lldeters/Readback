@@ -166,10 +166,26 @@ def analyze(params: ClassAnatomyParams, job: Job) -> GraphDocument:
         keep=keep,
         edge_limit=graph.EDGE_FACTOR * cap,
         changes_first=versions is not None,
+        within=_card_of(document, focus),
     )
     if removed:
         _drop_ids(document, removed)
     return document
+
+
+def _card_of(document: GraphDocument, focus: str | None) -> str | None:
+    """The class whose card holds the focus: the focus itself or its nearest class on its chain
+    of parents. A compared document cut at its cap keeps the changes on that card first."""
+    nodes = {node["id"]: node for node in document["nodes"]}
+    seen: set[str] = set()
+    current = focus
+    while current is not None and current in nodes and current not in seen:
+        node = nodes[current]
+        if node["kind"] == "class":
+            return current
+        seen.add(current)
+        current = node.get("parent")
+    return None
 
 
 def _tag(resolver: Resolver, module: Module, root: str | None) -> str | None:

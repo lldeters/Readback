@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import copy
+from typing import cast
+
 import pytest
 
 from hearback_engine import ENGINE_VERSION, graph
@@ -162,6 +165,27 @@ def test_truncate_drops_references_to_removed_nodes() -> None:
     assert document["edges"] == []
     assert "nodeId" not in document["diagnostics"][0]
     assert "focus" not in document
+
+
+def test_changes_first_keeps_the_changes_inside_the_focus_s_card_before_its_rest() -> None:
+    """A compared document: the focus, the changes inside ``within``, the rest of ``keep``,
+    then the other changes and the rest in document order (ADR 016)."""
+    document = graph.empty_document("classAnatomy")
+    parents = {"A": None, "A.x": "A", "A.y": "A", "B": None, "B.p": "B", "B.q": "B", "A.g": "A"}
+    changes = {"A.y": "added", "B.p": "added", "B.q": "added", "A.g": "deleted"}
+    for node_id, parent in parents.items():
+        node: graph.Node = {"id": node_id, "kind": "method", "label": node_id}
+        if parent is not None:
+            node["parent"] = parent
+        node["change"] = cast("graph.ChangeStatus", changes.get(node_id, "unchanged"))
+        document["nodes"].append(node)
+    keep = ["A", "A", "A.x", "A.y"]
+    first = copy.deepcopy(document)
+    graph.truncate(first, 4, keep=keep, changes_first=True, within="A")
+    assert [node["id"] for node in first["nodes"]] == ["A", "A.x", "A.y", "A.g"]
+    # Without a card (a call graph, a module graph: ``keep`` is the focus), every change follows.
+    graph.truncate(document, 4, keep=["A"], changes_first=True)
+    assert [node["id"] for node in document["nodes"]] == ["A", "A.y", "B", "B.p"]
 
 
 def test_a_node_stays_only_with_its_parents() -> None:

@@ -1908,6 +1908,30 @@ def test_a_truncated_compared_document_keeps_its_changes_first() -> None:
     assert changes.count("deleted") == 60
 
 
+def test_a_truncated_class_anatomy_keeps_the_focus_s_card_before_other_changes() -> None:
+    """The focus's class is unchanged, and another class of the file has more added methods than
+    the cap leaves room for: the focus's card stays whole, as without a base, and the other
+    class's changes fill the rest. The changes on the card itself come first (the q9 case)."""
+    big = "class Big:\n" + "".join(f"    def m{i}(self):\n        return {i}\n" for i in range(100))
+    new = "class New:\n" + "".join(f"    def n{i}(self):\n        return {i}\n" for i in range(450))
+    for symbol in ("py:big.Big", "py:big.Big.m7"):
+        request: Any = {
+            "source": {"file": "/w/big.py", "text": big + "\n\n" + new},
+            "symbol": symbol,
+            "base": {"revision": REVISION, "text": big},
+            "options": {"maxNodes": 50},
+        }
+        document = class_anatomy.analyze(request, support.analysis_job("python/classAnatomy"))
+        _valid(document)
+        assert len(document["nodes"]) == 500
+        assert document["meta"]["truncated"] is True
+        statuses = _statuses(document)
+        assert sum(node_id.startswith("py:big.Big.") for node_id in statuses) == 100, symbol
+        assert sum(node_id.startswith("py:big.New.") for node_id in statuses) == 398, symbol
+        assert {statuses[f"py:big.Big.m{i}"] for i in range(100)} == {"unchanged"}
+        assert statuses["py:big.New"] == "added"
+
+
 def test_renamed_from_names_the_old_node_as_the_document_does() -> None:
     """shop.py is shadowed by the package src/shop, so its ids carry ~shop.py (ADR 013), and so
     does the old id that ChangeDetail.renamedFrom names; diff/compare has no suffixes."""

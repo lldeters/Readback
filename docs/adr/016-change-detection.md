@@ -343,10 +343,17 @@ To be reported to the owner for confirmation:
   order, and the merge appends the ghosts, so a compared document cut at its safety cap
   (10 × `maxNodes`) lost its deleted nodes first, and only `graph-truncated` was reported: 620
   modules and 60 deleted files at `maxNodes` 50 kept 500 unchanged modules, and a class of 560
-  methods lost its three deleted ones. A compared class anatomy, call graph and module graph now
-  keep the focus, then every added, modified and deleted node in document order (with its
-  parents), then the rest as before; among edges of the same rank the changed ones go first. Only
-  more changes than the cap are cut. The control flow keeps its entry and exits first, as before.
+  methods lost its three deleted ones. A compared call graph and module graph now keep the
+  focus, then every added, modified and deleted node in document order (with its parents), then
+  the rest as before; among edges of the same rank the changed ones go first. A compared class
+  anatomy keeps the focus, then the changes on the focus's card (the nodes whose chain of parents
+  reaches the focus's class, its ghost members among them), then the rest of the card in the
+  order a document without a base keeps it, then the file's other changes and the rest: a first
+  version put every change of the file before the card, so a file with more added methods in
+  another class than the cap leaves room for showed none of the focused class's unchanged
+  members (an unchanged class of 300 methods beside a new one of 600 kept 0 of its own at
+  `maxNodes` 50, and keeps all 300 now). Only more changes than the cap are cut. The control flow
+  keeps its entry and exits first, as before.
 - **`renamedFrom` in the document's namespace.** In a class anatomy or call graph, the ids of a
   file that imports cannot reach carry its `~<path>` suffix (ADR 013), and now so does the old id
   that `ChangeDetail.renamedFrom` names (a rename stays in its file); `diff/compare`, whose ids
