@@ -6,6 +6,9 @@
 // args come from the engine unchecked, so every text function checks each value it shows and
 // looks up nested tables by their own keys only (src/shared/localized.ts): args that do not fit
 // show the English message, never "[object Object]", a placeholder or a value of another type.
+// The texts follow the webview's (webview/src/l10n/diagnostics.ts): byte counts in the display
+// language's digits, bidirectional controls escaped, and the file a diagnostic names relative to
+// its workspace folder (diagnosticMessage(), like the page's banners).
 import * as vscode from 'vscode';
 import type { RulesFileProblem, RulesFileProblemReason } from '../engine/analysis/rulesFile';
 import type {
@@ -29,6 +32,12 @@ import {
   stringsArg,
   type Texts,
 } from '../shared/localized';
+import { countIn, diagnosticFile, escapeBidi, relativePath } from '../shared/text';
+
+/** A count in the digits and grouping of VS Code's display language: 2,000,000, in German 2.000.000. */
+function countText(value: number): string {
+  return countIn(vscode.env.language, value);
+}
 
 /** The syntax features of newer-syntax; the names keep Python's keywords and the PEP numbers. */
 const NEWER_SYNTAX_FEATURES: Readonly<Record<NewerSyntaxFeature, () => string>> = {
@@ -197,7 +206,7 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
   'file-too-large': ({ size, limit }) =>
     vscode.l10n.t(
       'The file has {size} bytes, more than the limit of {limit} bytes, and was skipped.',
-      { size: numberArg(size, 'size'), limit: numberArg(limit, 'limit') },
+      { size: countText(numberArg(size, 'size')), limit: countText(numberArg(limit, 'limit')) },
     ),
   'file-unreadable': ({ reason }) =>
     vscode.l10n.t('The file could not be read: {reason}.', {
@@ -317,9 +326,40 @@ function entryText<Key extends string>(
   return Object.hasOwn(table, key) ? table[key]() : key;
 }
 
-/** The diagnostic in the display language; the English message when its args are unusable. */
+/**
+ * The diagnostic in the display language, its bidirectional controls escaped; the English message
+ * when its args are unusable.
+ */
 export function diagnosticText(diagnostic: Pick<Diagnostic, 'code' | 'args' | 'message'>): string {
-  return localized(DIAGNOSTICS, diagnostic.code, diagnostic.args, diagnostic.message);
+  return escapeBidi(localized(DIAGNOSTICS, diagnostic.code, diagnostic.args, diagnostic.message));
+}
+
+/** Where a diagnostic is shown: in a tree message or a notification about a view. */
+export interface DiagnosticPlace {
+  /** The workspace folder of the view's file (ViewTarget.root); empty outside every folder. */
+  readonly root: string;
+  /** The file the view was opened for, whose diagnostics need no file name. */
+  readonly shownFile?: string | undefined;
+}
+
+/**
+ * The diagnostic for a tree message or a notification: diagnosticText(), after the file it
+ * concerns (Diagnostic.file, else range.file) relative to the workspace folder, its bidirectional
+ * controls escaped, unless that is the file the view was opened for, as the page's banners name
+ * it (webview/src/components/Banner.tsx).
+ */
+export function diagnosticMessage(
+  diagnostic: Pick<Diagnostic, 'code' | 'args' | 'message' | 'file' | 'range'>,
+  place: DiagnosticPlace,
+): string {
+  const text = diagnosticText(diagnostic);
+  const file = diagnosticFile(diagnostic);
+  return file === undefined || file === place.shownFile
+    ? text
+    : vscode.l10n.t('{file}: {message}', {
+        file: escapeBidi(relativePath(file, place.root)),
+        message: text,
+      });
 }
 
 /** Why an unresolved node could not be resolved, in the display language. */

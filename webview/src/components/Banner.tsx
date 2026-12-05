@@ -11,6 +11,7 @@ import type { Diagnostic, DiagnosticCode, Severity } from '../../../src/shared/g
 import type { FailureBanner } from '../../../src/shared/webviewProtocol';
 import type { GraphSize } from '../graph/derive';
 import { diagnosticText } from '../l10n/diagnostics';
+import { diagnosticFile } from '../../../src/shared/text';
 import { escapeBidi, relativePath } from '../text';
 
 /**
@@ -149,15 +150,6 @@ function isDocumentLevel(diagnostic: Diagnostic, place: DiagnosticPlace): boolea
   );
 }
 
-/** The file a diagnostic concerns: the whole file's, else its range's. */
-function fileOf(diagnostic: Diagnostic): string | undefined {
-  if (typeof diagnostic.file === 'string' && diagnostic.file !== '') {
-    return diagnostic.file;
-  }
-  const file: unknown = (diagnostic.range as { readonly file?: unknown } | undefined)?.file;
-  return typeof file === 'string' && file !== '' ? file : undefined;
-}
-
 /**
  * The diagnostics of a document that concern the whole view, or a node it does not have, with
  * their actions.
@@ -188,7 +180,7 @@ export function diagnosticBanners(
     if (diagnostic.code === 'newer-syntax') {
       actions.push({ label: l10n.t('Select Interpreter…'), run: handlers.selectInterpreter });
     }
-    const file = fileOf(diagnostic);
+    const file = diagnosticFile(diagnostic);
     const text = diagnosticText(diagnostic);
     banners.push({
       key: `diagnostic:${String(position)}`,

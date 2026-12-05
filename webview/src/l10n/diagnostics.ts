@@ -28,6 +28,7 @@ import {
   stringsArg,
   type Texts,
 } from '../../../src/shared/localized';
+import { countIn } from '../../../src/shared/text';
 import { escapeBidi } from '../text';
 
 /**
@@ -35,13 +36,7 @@ import { escapeBidi } from '../text';
  * display language), English when the page names none.
  */
 export function countText(value: number): string {
-  const lang = typeof document === 'undefined' ? '' : document.documentElement.lang;
-  try {
-    return new Intl.NumberFormat(lang === '' ? 'en' : lang).format(value);
-  } catch {
-    // A language tag that Intl does not accept.
-    return String(value);
-  }
+  return countIn(typeof document === 'undefined' ? '' : document.documentElement.lang, value);
 }
 
 /** The syntax features of newer-syntax; the names keep Python's keywords and the PEP numbers. */

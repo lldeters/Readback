@@ -26,8 +26,10 @@ vi.mock('vscode', async () => {
   };
 });
 
+const vscode = await import('vscode');
 const {
   baseUnavailableText,
+  diagnosticMessage,
   diagnosticText,
   gitUnavailableReasonText,
   newerSyntaxFeatureText,
@@ -314,6 +316,39 @@ describe('diagnosticText', () => {
     ).toBe('English reason');
   });
 
+  it("shows byte counts in the display language's digits, as the webview does", () => {
+    const tooLarge = {
+      code: 'file-too-large',
+      args: { size: 2_000_000, limit: 1_048_576 },
+    } as const;
+    const env = vscode.env as { language: string };
+    try {
+      expect(diagnosticText({ ...tooLarge, message: '' })).toBe(
+        '«The file has 2,000,000 bytes, more than the limit of 1,048,576 bytes, and was skipped.»',
+      );
+      env.language = 'de';
+      expect(diagnosticText({ ...tooLarge, message: '' })).toBe(
+        '«The file has 2.000.000 bytes, more than the limit of 1.048.576 bytes, and was skipped.»',
+      );
+      // A language tag that Intl does not accept: the plain digits.
+      env.language = 'not a language';
+      expect(diagnosticText({ ...tooLarge, message: '' })).toBe(
+        '«The file has 2000000 bytes, more than the limit of 1048576 bytes, and was skipped.»',
+      );
+    } finally {
+      env.language = 'en';
+    }
+  });
+
+  it('escapes bidirectional controls, as the webview does', () => {
+    expect(
+      diagnosticText({ code: 'self-unused', args: { method: 'get\u202Eevil' }, message: '' }),
+    ).toBe('«get⟨U+202E⟩evil does not use self.»');
+    expect(diagnosticText({ code: 'self-unused', args: {}, message: 'English\u2066' })).toBe(
+      'English⟨U+2066⟩',
+    );
+  });
+
   it('shows a reason or feature that its table lacks as it is', () => {
     expect(newerSyntaxFeatureText('toString' as NewerSyntaxFeature)).toBe('toString');
     expect(unreadableReasonText('constructor' as UnreadableReason)).toBe('constructor');
@@ -409,5 +444,67 @@ describe('unresolvedReasonText', () => {
     expect(
       unresolvedReasonText({ reasonCode: 'new-reason' as UnresolvedReasonCode }, 'English reason'),
     ).toBe('English reason');
+  });
+});
+
+describe('diagnosticMessage', () => {
+  const tooLarge = {
+    code: 'file-too-large',
+    args: { size: 2_000_000, limit: 1_048_576 },
+    message: 'English',
+  } as const;
+  const text =
+    '«The file has 2,000,000 bytes, more than the limit of 1,048,576 bytes, and was skipped.»';
+
+  it('names the file relative to its workspace folder, as the banners do', () => {
+    expect(diagnosticMessage({ ...tooLarge, file: '/ws/pkg/big.py' }, { root: '/ws' })).toBe(
+      `«pkg/big.py: ${text}»`,
+    );
+    // The file of a diagnostic with a range is the range's.
+    const range = {
+      file: '/ws/pkg/a.py',
+      start: { line: 0, character: 0 },
+      end: { line: 0, character: 1 },
+    };
+    expect(
+      diagnosticMessage(
+        { code: 'syntax-error', args: { detail: 'invalid syntax' }, message: '', range },
+        { root: '/ws/', shownFile: '/ws/app.py' },
+      ),
+    ).toBe('«pkg/a.py: «Syntax error: invalid syntax»»');
+    // Outside the folder, or without one, the whole path.
+    expect(diagnosticMessage({ ...tooLarge, file: '/other/big.py' }, { root: '/ws' })).toBe(
+      `«/other/big.py: ${text}»`,
+    );
+    expect(diagnosticMessage({ ...tooLarge, file: '/ws/big.py' }, { root: '' })).toBe(
+      `«/ws/big.py: ${text}»`,
+    );
+    // Windows paths compare without case and separators, and keep the file's own separators.
+    expect(
+      diagnosticMessage({ ...tooLarge, file: 'c:\\WS\\pkg\\big.py' }, { root: 'C:\\ws' }),
+    ).toBe(`«pkg\\big.py: ${text}»`);
+  });
+
+  it('leaves out the file the view was opened for, and a file a diagnostic does not name', () => {
+    expect(
+      diagnosticMessage(
+        { ...tooLarge, file: '/ws/app.py' },
+        { root: '/ws', shownFile: '/ws/app.py' },
+      ),
+    ).toBe(text);
+    expect(
+      diagnosticMessage(
+        { code: 'changes-partial', args: { files: 3 }, message: '' },
+        { root: '/ws', shownFile: '/ws/app.py' },
+      ),
+    ).toBe('«Change information is missing for 3 files.»');
+    // A file that is not a string is no file.
+    expect(diagnosticMessage({ ...tooLarge, file: 7 as never }, { root: '/ws' })).toBe(text);
+  });
+
+  it("escapes bidirectional controls in the file's path", () => {
+    expect(diagnosticMessage({ ...tooLarge, file: '/ws/a\u202Eyp.py' }, { root: '/ws' })).toBe(
+      `«a⟨U+202E⟩yp.py: ${text}»`,
+    );
   });
 });

@@ -785,7 +785,10 @@ keys):
   view was opened for starts with that file's path relative to the workspace folder
   (`ViewTarget.root`; Windows paths compare without case), bidi controls escaped ("pkg/a.py: …").
   `file-too-large` groups its byte counts in the page's language (`<html lang>`, VS Code's display
-  language). "Show N more messages" applies to the document it was chosen for.
+  language). "Show N more messages" applies to the document it was chosen for. Since the
+  integration of milestone 4 the host's texts for tree messages and notifications do the same
+  (`diagnosticMessage()` in `src/views/diagnosticText.ts`, `vscode.env.language`), through the
+  helpers both share in `src/shared/text.ts`.
 - Tab order (P1-115): the buttons inside boxes (an external package's names, a summary's count, a
   collapsed card's members, the +N badges) leave the tab order (`tabindex="-1"`) and stay
   clickable; the details pane lists the names and offers the same expand button. Above 300 boxes,
