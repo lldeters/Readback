@@ -7,8 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import german from '../../l10n/bundle.l10n.de.json';
 import type { EdgeKind } from '../../src/shared/generated/graph';
 import { CLASS_ANATOMY_EDGE_KINDS } from '../src/views/ClassAnatomyView';
-import { laidOut, renderAnatomy } from './anatomy';
-import { anatomyDocument } from './graph/fixtures';
+import { flowNode, laidOut, renderAnatomy } from './anatomy';
+import { anatomyCasesDocument, anatomyDocument } from './graph/fixtures';
 
 afterEach(() => {
   l10n.config({ contents: {} });
@@ -33,6 +33,27 @@ function toggle(kind: EdgeKind): HTMLElement {
 }
 
 describe('ClassAnatomyView', () => {
+  // P1-046: a collapsed card still says that its members changed; the class itself, whose own
+  // statements did not change, stays unchanged (D06).
+  it('marks a collapsed card whose members changed', async () => {
+    const document = anatomyCasesDocument();
+    const point = 'py:anatomy_cases.Point';
+    for (const node of document.nodes) {
+      node.change = node.id === `${point}.norm` ? 'modified' : 'unchanged';
+    }
+    const page = renderAnatomy(await laidOut(document, { maxNodes: 50 }));
+    const card = flowNode(page.container, point);
+    expect(card.getAttribute('aria-label')).toBe('Class Point, 5 hidden nodes, 1 hidden change');
+    const mark = card.querySelector('.class-card__summary .change-mark');
+    expect(mark?.classList.contains('change--modified')).toBe(true);
+    expect(mark?.getAttribute('title')).toBe('1 hidden change');
+    expect(mark?.querySelector('[aria-hidden="true"]')?.textContent).toBe('~');
+    // A collapsed card that hides no change keeps an empty slot.
+    const shape = flowNode(page.container, 'py:anatomy_cases.Shape');
+    expect(shape.querySelector('.class-card__summary .change-mark')?.textContent).toBe('');
+    expect(shape.getAttribute('aria-label')).not.toContain('change');
+  });
+
   it('offers the edge kinds of the class anatomy in a fixed order', async () => {
     renderAnatomy(await laidOut(anatomyDocument()));
     const group = screen.getByRole('group', { name: 'Edge kinds' });

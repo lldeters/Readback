@@ -357,6 +357,8 @@
   "{count} lines removed": "{count} lines removed",
   "1 hidden node": "1 hidden node",
   "{count} hidden nodes": "{count} hidden nodes",
+  "1 hidden change": "1 hidden change",
+  "{count} hidden changes": "{count} hidden changes",
   "1 hidden member": "1 hidden member",
   "{count} hidden members": "{count} hidden members",
   "{kind} {name}": "{kind} {name}",

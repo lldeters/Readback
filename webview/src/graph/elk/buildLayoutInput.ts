@@ -6,7 +6,7 @@ import { buildCallGraph, buildFlat } from './buildCallGraph';
 import { buildClassAnatomy } from './buildClassAnatomy';
 import { buildControlFlow } from './buildControlFlow';
 import { buildModuleGraph, type ModuleGraphOptions } from './buildModuleGraph';
-import type { LayoutInput } from './layoutModel';
+import type { BoxModel, LayoutInput } from './layoutModel';
 
 export type LayoutInputOptions = ModuleGraphOptions;
 
@@ -15,6 +15,29 @@ export function buildLayoutInput(
   derived: DerivedGraph,
   measure: MeasureText,
   options: LayoutInputOptions = {},
+): LayoutInput {
+  const input = buildForView(derived, measure, options);
+  if (derived.changedInside.size === 0) {
+    return input;
+  }
+  return { ...input, boxes: input.boxes.map((box) => withChangedInside(box, derived)) };
+}
+
+/**
+ * A collapsed group's box with the number of changes it hides (P1-046), which its mark and aria
+ * label show; the mark takes the change symbol's slot, so the box keeps its size.
+ */
+function withChangedInside(box: BoxModel, derived: DerivedGraph): BoxModel {
+  const changed = derived.changedInside.get(box.id);
+  const collapsed =
+    box.type === 'summary' || (box.type === 'classCard' && box.collapsed !== undefined);
+  return changed === undefined || !collapsed ? box : { ...box, changedInside: changed };
+}
+
+function buildForView(
+  derived: DerivedGraph,
+  measure: MeasureText,
+  options: LayoutInputOptions,
 ): LayoutInput {
   switch (derived.view) {
     case 'classAnatomy':

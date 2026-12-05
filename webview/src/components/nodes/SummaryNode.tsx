@@ -9,7 +9,13 @@ import { FLOW_NODE_KINDS } from '../../graph/aria';
 import { changeOf, hasKind } from '../../graph/documentIndex';
 import type { SummaryNode as SummaryFlowNode } from '../../graph/toReactFlow';
 import { useGraphActions } from '../../views/graphActions';
-import { ChangeMark, changeClass, classNames } from '../ChangeMark';
+import {
+  ChangeMark,
+  HiddenChangesMark,
+  changeClass,
+  changeSymbol,
+  classNames,
+} from '../ChangeMark';
 import { KindIcon } from '../icons/KindIcon';
 
 /** What expanding the group shows: the modules of a package, the statements of a block, members. */
@@ -24,7 +30,7 @@ export function expandText(node: Node): string {
 }
 
 export function SummaryNode({ data }: NodeProps<SummaryFlowNode>) {
-  const { node, hidden } = data.model;
+  const { node, hidden, changedInside } = data.model;
   const actions = useGraphActions();
   const change = changeOf(node);
   const count = `+${String(hidden)}`;
@@ -37,7 +43,11 @@ export function SummaryNode({ data }: NodeProps<SummaryFlowNode>) {
         className="node-handle node-handle--left"
         isConnectable={false}
       />
-      <ChangeMark change={change} keepSlot />
+      {changeSymbol(change) === undefined && changedInside !== undefined ? (
+        <HiddenChangesMark count={changedInside} />
+      ) : (
+        <ChangeMark change={change} keepSlot />
+      )}
       <KindIcon node={node} className="icon--kind" />
       <span className="graph-box__label">{node.label}</span>
       {actions === undefined ? (

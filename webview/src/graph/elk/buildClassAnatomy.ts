@@ -396,9 +396,15 @@ function buildCard(
   };
 }
 
-function collapsedOf(derived: DerivedGraph, id: string): { collapsed?: number } {
+function collapsedOf(
+  derived: DerivedGraph,
+  id: string,
+): { collapsed?: number; changedInside?: number } {
   const hidden = derived.collapsed.get(id);
-  return hidden === undefined ? {} : { collapsed: hidden };
+  const changed = derived.changedInside.get(id);
+  return hidden === undefined
+    ? {}
+    : { collapsed: hidden, ...(changed === undefined ? {} : { changedInside: changed }) };
 }
 
 function portAt(id: string, side: 'WEST' | 'EAST', y: number, index: number): ElkPort {

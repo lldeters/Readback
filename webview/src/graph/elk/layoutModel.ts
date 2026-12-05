@@ -39,6 +39,8 @@ export interface CardRow {
   readonly inheritedFrom?: string;
   /** For a collapsed method: the number of visible nodes it hides (its nested functions). */
   readonly collapsed?: number;
+  /** For a collapsed method: the changed nodes among them (DerivedGraph.changedInside). */
+  readonly changedInside?: number;
   /** What the row shows besides its geometry: text, note and badges (measured for the width). */
   readonly content: RowContent;
   /** Top edge of the row, relative to the card. */
@@ -79,6 +81,8 @@ export interface ClassCardModel extends BoxBase {
   readonly sections: readonly CardSection[];
   /** For a collapsed card: the number of visible nodes it hides. */
   readonly collapsed?: number;
+  /** For a collapsed card: the changed nodes among them (DerivedGraph.changedInside). */
+  readonly changedInside?: number;
 }
 
 /** A function, method or any other single node drawn as one box. */
@@ -95,6 +99,8 @@ export interface FunctionBoxModel extends BoxBase {
 export interface SummaryBoxModel extends BoxBase {
   readonly type: 'summary';
   readonly hidden: number;
+  /** The changed nodes among them (DerivedGraph.changedInside). */
+  readonly changedInside?: number;
 }
 
 /** decision: condition, match, case; terminal: entry, exit, return, raise, break, continue. */

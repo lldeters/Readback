@@ -234,7 +234,12 @@ function nodeOf(box: BoxModel, position: XYPosition, size: Placed | undefined): 
         handles: cardHandles(box),
         ariaLabel: nodeAriaLabel(
           box.node,
-          box.collapsed === undefined ? {} : { hidden: box.collapsed },
+          box.collapsed === undefined
+            ? {}
+            : {
+                hidden: box.collapsed,
+                ...(box.changedInside === undefined ? {} : { changedInside: box.changedInside }),
+              },
         ),
       };
     case 'function':
@@ -251,7 +256,10 @@ function nodeOf(box: BoxModel, position: XYPosition, size: Placed | undefined): 
         type: 'summary',
         data: { model: box },
         handles: boxHandles(width, height, false),
-        ariaLabel: nodeAriaLabel(box.node, { hidden: box.hidden }),
+        ariaLabel: nodeAriaLabel(box.node, {
+          hidden: box.hidden,
+          ...(box.changedInside === undefined ? {} : { changedInside: box.changedInside }),
+        }),
       };
     case 'flow':
       return {

@@ -23,7 +23,13 @@ import { sectionTitle } from '../../l10n/facts';
 import { useGraphActions } from '../../views/graphActions';
 import { interactionClasses, useGraphInteraction } from '../../views/interaction';
 import { Badge } from '../Badge';
-import { ChangeMark, changeClass, classNames } from '../ChangeMark';
+import {
+  ChangeMark,
+  HiddenChangesMark,
+  changeClass,
+  changeSymbol,
+  classNames,
+} from '../ChangeMark';
 import { ContextIcon } from '../icons/BadgeIcons';
 import { ClassIcon, KindIcon } from '../icons/KindIcon';
 
@@ -133,7 +139,11 @@ function MemberRow({ row }: { readonly row: CardRow }) {
         className="row-handle row-handle--west"
         isConnectable={false}
       />
-      <ChangeMark change={change} keepSlot />
+      {changeSymbol(change) === undefined && row.changedInside !== undefined ? (
+        <HiddenChangesMark count={row.changedInside} />
+      ) : (
+        <ChangeMark change={change} keepSlot />
+      )}
       <KindIcon node={row.node} className="icon--kind" />
       <span className="class-card__text">
         <span className="class-card__member">{content.name}</span>
@@ -194,7 +204,11 @@ function CollapsedRow({
   const text = hiddenMembersText(hidden);
   return (
     <div className="class-card__row class-card__summary">
-      <span className="change-mark" aria-hidden="true" />
+      {model.changedInside === undefined ? (
+        <span className="change-mark" aria-hidden="true" />
+      ) : (
+        <HiddenChangesMark count={model.changedInside} />
+      )}
       {actions === undefined ? (
         <span className="class-card__text">{text}</span>
       ) : (

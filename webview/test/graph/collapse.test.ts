@@ -2,6 +2,7 @@
 // focused symbol's group stays open, and the user's choices win.
 import { describe, expect, it } from 'vitest';
 import type { Node } from '../../../src/shared/generated/graph';
+import { nodeAriaLabel } from '../../src/graph/aria';
 import { collapseGroups } from '../../src/graph/collapse';
 import { deriveGraph } from '../../src/graph/derive';
 import { DocumentIndex } from '../../src/graph/documentIndex';
@@ -102,6 +103,44 @@ describe('collapsing large graphs', () => {
     expect(
       graph.edges.every((shown) => graph.nodes.some((drawn) => drawn.id === shown.source)),
     ).toBe(true);
+  });
+
+  // P1-046: a group's own status counts only its own statements (D06), so collapsing must not hide
+  // the changes of its members.
+  it('counts the changes that each collapsed group hides, and its box and label show them', () => {
+    const document = generated();
+    const changes: Readonly<Record<string, 'added' | 'modified' | 'deleted'>> = {
+      'py:m0.C0.m0.inner': 'modified',
+      'py:m1.C3.m5': 'added',
+      'py:m1.C3.m6': 'deleted',
+    };
+    for (const shown of document.nodes) {
+      shown.change = changes[shown.id] ?? 'unchanged';
+    }
+    const graph = deriveGraph({
+      document,
+      filters: DEFAULT_FILTERS,
+      hops: 1,
+      collapsed: {},
+      maxNodes: 300,
+    });
+    const groupOf = (id: string): string => graph.shownAs.get(id) ?? id;
+    expect(groupOf('py:m1.C3.m5')).toBe('py:m1.C3');
+    expect(graph.changedInside.get('py:m1.C3')).toBe(2);
+    expect(graph.changedInside.get(groupOf('py:m0.C0.m0.inner'))).toBe(1);
+    // Groups that hide no change are left out.
+    expect(graph.changedInside.size).toBe(2);
+    const input = buildLayoutInput(graph, estimateTextWidth);
+    const box = input.boxes.find((candidate) => candidate.id === 'py:m1.C3');
+    if (box?.type !== 'classCard') {
+      throw new Error('py:m1.C3 is no collapsed card');
+    }
+    expect(box.changedInside).toBe(2);
+    expect(nodeAriaLabel(box.node, { hidden: 24, changedInside: 2 })).toBe(
+      'Class C3, 24 hidden nodes, 2 hidden changes',
+    );
+    // A plain document has no changes to hide.
+    expect(derive().changedInside.size).toBe(0);
   });
 
   it('collapses no more than needed', () => {

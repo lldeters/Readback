@@ -315,6 +315,13 @@ function hiddenText(count: number): string {
     : l10n.t('{count} hidden nodes', { count: String(count) });
 }
 
+/** The changed nodes that a collapsed group hides (DerivedGraph.changedInside). */
+export function hiddenChangesText(count: number): string {
+  return count === 1
+    ? l10n.t('1 hidden change')
+    : l10n.t('{count} hidden changes', { count: String(count) });
+}
+
 /** The summary row of a collapsed class card or method. */
 export function hiddenMembersText(count: number): string {
   return count === 1
@@ -325,6 +332,8 @@ export function hiddenMembersText(count: number): string {
 export interface NodeLabelExtras {
   /** The number of visible nodes a collapsed group hides. */
   readonly hidden?: number;
+  /** The number of added, modified or deleted nodes among them. */
+  readonly changedInside?: number;
   /** The name of the class an inherited row comes from. */
   readonly inheritedFrom?: string;
 }
@@ -332,7 +341,8 @@ export interface NodeLabelExtras {
 /**
  * The aria label of a node: its kind and name, then the change status, a context card's origin,
  * an unresolved target's reason, a control-flow node's flags and the nodes a collapsed group
- * hides, e.g. "Class RetryingClient, modified, 10 hidden nodes".
+ * hides with the changes among them, e.g. "Class RetryingClient, modified, 10 hidden nodes, 2
+ * hidden changes".
  */
 export function nodeAriaLabel(node: Node, extras: NodeLabelExtras = {}): string {
   // An exit's localized name says what it is; "Exit exit" would only repeat it.
@@ -381,6 +391,9 @@ export function nodeAriaLabel(node: Node, extras: NodeLabelExtras = {}): string 
   }
   if (extras.hidden !== undefined) {
     parts.push(hiddenText(extras.hidden));
+  }
+  if (extras.changedInside !== undefined && extras.changedInside > 0) {
+    parts.push(hiddenChangesText(extras.changedInside));
   }
   return parts.join(', ');
 }

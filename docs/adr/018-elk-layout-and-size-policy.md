@@ -864,6 +864,19 @@ keys):
   error and sees the banner") needs the commands that drive the engine into the panel and follows
   with WP16; the page's side is covered by `Banner.test.tsx`.
 
+**Refinements of the integration of milestone 4**, to be reported to the owner for confirmation:
+
+- **Changes inside a collapsed group (P1-046).** A group's own status counts only its own
+  statements (D06), so a class whose method changed is unchanged, and once the size policy or the
+  user collapsed its card the view drew no change mark and the aria label said only "Class Point,
+  1 hidden node". `deriveGraph()` now counts, for every drawn collapsed group, the added, modified
+  and deleted nodes it hides (`DerivedGraph.changedInside`). A collapsed class card, a collapsed
+  method row and a summary box (a package, a class or function of the call graph, a block of the
+  control flow) whose own status shows no symbol put a `~` in the change symbol's slot, with
+  "N hidden changes" as its tooltip and for screen readers, and the group's aria label ends in
+  "N hidden changes". The slot exists already, so the boxes keep their size and layout. The size
+  policy itself is unchanged: groups that hide changes may still collapse.
+
 ## Consequences
 
 - elkjs ships as published, its license and the code it embeds are listed, and a new elkjs version

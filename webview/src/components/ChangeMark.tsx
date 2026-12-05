@@ -2,7 +2,7 @@
 // for screen readers, and the change--* class that gives the element its color and line style. The
 // status never depends on color alone.
 import type { ChangeStatus } from '../../../src/shared/generated/graph';
-import { changeText } from '../graph/aria';
+import { changeText, hiddenChangesText } from '../graph/aria';
 
 const SYMBOLS: Readonly<Record<Exclude<ChangeStatus, 'unchanged'>, string>> = {
   added: '+',
@@ -43,6 +43,20 @@ export function ChangeMark({ change, keepSlot = false }: ChangeMarkProps) {
     <span className={`change-mark ${changeClass(change)}`}>
       <span aria-hidden="true">{symbol}</span>
       <span className="visually-hidden">{changeText(String(change))}</span>
+    </span>
+  );
+}
+
+/**
+ * The mark of a collapsed group that hides changes (P1-046): the symbol of a modification in the
+ * change symbol's slot, with the number of hidden changes for screen readers and as its tooltip.
+ */
+export function HiddenChangesMark({ count }: { readonly count: number }) {
+  const text = hiddenChangesText(count);
+  return (
+    <span className="change-mark change--modified change-mark--inside" title={text}>
+      <span aria-hidden="true">{SYMBOLS.modified}</span>
+      <span className="visually-hidden">{text}</span>
     </span>
   );
 }

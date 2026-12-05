@@ -14,7 +14,7 @@ import type {
 } from '../../../src/shared/generated/graph';
 import type { ViewFilters } from '../state/viewState';
 import { collapseGroups, hidingGroups } from './collapse';
-import { CONFIDENCE_RANK, DocumentIndex, changeOf } from './documentIndex';
+import { CONFIDENCE_RANK, DocumentIndex, changeOf, isChanged } from './documentIndex';
 import { changedNeighborhood, filterEdges, filterNodes } from './filters';
 import { focusNeighborhood, withAncestors } from './focus';
 import { inheritedCounts, inheritedMembers, type InheritedMember } from './inherited';
@@ -86,6 +86,12 @@ export interface DerivedGraph {
    */
   readonly collapsed: ReadonlyMap<string, number>;
   /**
+   * The collapsed groups that hide added, modified or deleted nodes, with their number: a group's
+   * own status counts only its own statements (D06), so without it collapsing would hide changes
+   * (P1-046). Groups that hide no change are left out.
+   */
+  readonly changedInside: ReadonlyMap<string, number>;
+  /**
    * The inherited rows of the drawn class cards that are not collapsed, in the views with class
    * cards (inherited.ts). The size policy counts the rows of every visible class, but only these
    * cards list them.
@@ -146,6 +152,7 @@ export function deriveGraph(input: DeriveInput): DerivedGraph {
     attached,
   });
   const shownAs = new Map<string, string>();
+  const changedInside = new Map<string, number>();
   for (const node of index.nodes) {
     if (!visible.has(node.id)) {
       continue;
@@ -158,6 +165,9 @@ export function deriveGraph(input: DeriveInput): DerivedGraph {
       }
     }
     shownAs.set(node.id, shownBy);
+    if (shownBy !== node.id && isChanged(node)) {
+      changedInside.set(shownBy, (changedInside.get(shownBy) ?? 0) + 1);
+    }
   }
   const nodes = index.nodes.filter((node) => shownAs.get(node.id) === node.id);
   // Only the open cards list their inherited rows.
@@ -176,6 +186,7 @@ export function deriveGraph(input: DeriveInput): DerivedGraph {
     edges: mergeEdges(edges, shownAs, new Set(index.nodes.map((node) => node.id))),
     shownAs,
     collapsed: collapse.collapsed,
+    changedInside,
     inherited,
     autoCollapsed: collapse.automatic,
     choices: input.collapsed,

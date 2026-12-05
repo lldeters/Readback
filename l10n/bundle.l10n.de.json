@@ -357,6 +357,8 @@
   "{count} lines removed": "{count} Zeilen entfernt",
   "1 hidden node": "1 ausgeblendeter Knoten",
   "{count} hidden nodes": "{count} ausgeblendete Knoten",
+  "1 hidden change": "1 ausgeblendete Änderung",
+  "{count} hidden changes": "{count} ausgeblendete Änderungen",
   "1 hidden member": "1 ausgeblendetes Mitglied",
   "{count} hidden members": "{count} ausgeblendete Mitglieder",
   "{kind} {name}": "{kind} {name}",
