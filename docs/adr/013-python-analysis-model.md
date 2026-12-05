@@ -687,6 +687,15 @@ Module graph (milestone 4, WP09), to be reported to the owner for confirmation:
   [ADR 016](016-change-detection.md)).
 - Measured on a generated workspace of 5,000 modules (4-vCPU sandbox): cold 9 to 15 s (the index
   batches do this work before), warm 0.3 to 1.6 s; a cancel on 2,000 files answers in 3 to 12 ms.
+  Those modules were tiny. The integration review measured realistic ones (about 5.5 KB with 30
+  functions each): cold about 11 ms per module, 8.6 s for 1,010 files, 18 s for 2,020 and 56 s for
+  4,949, about twice the host's default `engine.timeoutMs` of 30 s; warm 1.6, 2.3 and 4.2 s. Most
+  of the cold time is the summary's call part (`workspace_index` via `scope_code`, 5.3 of 14 s
+  under the profiler for 1,010 files), which the module graph does not use, and the parse. A
+  module graph cancelled at its timeout keeps the summaries it built, so a second request answers
+  (21 s for 4,949 files). The host therefore runs the folder's `python/indexFiles` batches before
+  `python/moduleGraph` (WP16, as the plan's risk "Large workspaces" foresees); a cheaper summary
+  path for the module graph is a performance task for WP27's cold report.
 
 Call graph with Jedi (milestone 4, WP07), to be reported to the owner for confirmation; the
 configuration and the sandbox rules are in [ADR 015](015-jedi-and-sandbox-rules.md):
