@@ -160,7 +160,13 @@ def analyze(params: ClassAnatomyParams, job: Job) -> GraphDocument:
     keep = [] if focus is None else [focus]
     if anatomy is not None and focus is not None and focus in anatomy.nodes:
         keep = anatomy.group_of(focus)
-    removed = graph.truncate(document, cap, keep=keep, edge_limit=graph.EDGE_FACTOR * cap)
+    removed = graph.truncate(
+        document,
+        cap,
+        keep=keep,
+        edge_limit=graph.EDGE_FACTOR * cap,
+        changes_first=versions is not None,
+    )
     if removed:
         _drop_ids(document, removed)
     return document

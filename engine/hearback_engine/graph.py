@@ -991,6 +991,10 @@ def empty_document(view: ViewKind, *, duration_ms: float = 0.0) -> GraphDocument
 CHAIN_VIEWS: Final[frozenset[ViewKind]] = frozenset({"callGraph", "controlFlow"})
 
 
+# The change statuses that a truncated compared document keeps first (truncate()).
+_CHANGES: Final = frozenset({"added", "modified", "deleted"})
+
+
 def node_cap(max_nodes: int | None, view: ViewKind) -> int:
     """The most nodes a result of ``view`` may have for ``hearback.graph.maxNodes`` (ADR 018):
     10 x maxNodes, at most MAX_RESULT_NODES, and at most MAX_CHAIN_VIEW_NODES for CHAIN_VIEWS."""
@@ -1005,16 +1009,24 @@ def truncate(
     *,
     keep: Sequence[str] = (),
     edge_limit: int | None = None,
+    changes_first: bool = False,
 ) -> set[str]:
     """Cut ``document`` to at most ``limit`` nodes and ``edge_limit`` edges, set meta.truncated
     and add graph-truncated; return the ids of the nodes it removed.
 
     The nodes in ``keep`` stay first, then the others in document order; a node stays only with
-    its parent, so the containment stays whole. Edges and nodeIds of diagnostics that refer to a
-    removed node go with it. Above ``edge_limit`` (EDGE_FACTOR x the node cap), the edges stay in
-    the order of the first of their ends in ``keep`` (the focus's edges first), then the others in
-    document order. Props that list node ids are the caller's to clean up.
+    its parent, so the containment stays whole. With ``changes_first`` (a compared document), the
+    added, modified and deleted nodes, in document order, follow the first node of ``keep`` (the
+    focus) and come before the rest, and among edges of the same rank the changed ones come first:
+    the ghosts, which a merge appends, would otherwise go first (ADR 016). Edges and nodeIds of
+    diagnostics that refer to a removed node go with it. Above ``edge_limit`` (EDGE_FACTOR x the
+    node cap), the edges stay in the order of the first of their ends in ``keep`` (the focus's
+    edges first), then the others in document order. Props that list node ids are the caller's
+    to clean up.
     """
+    if changes_first:
+        changed = [node["id"] for node in document["nodes"] if node.get("change") in _CHANGES]
+        keep = [*keep[:1], *changed, *keep[1:]]
     nodes = document["nodes"]
     removed: set[str] = set()
     cut_nodes = len(nodes) > limit
@@ -1027,9 +1039,10 @@ def truncate(
         place = {node_id: position for position, node_id in reversed(list(enumerate(keep)))}
         last = len(place)
 
-        def rank(i: int) -> tuple[int, int]:
+        def rank(i: int) -> tuple[int, bool, int]:
             edge = edges[i]
-            return min(place.get(edge["source"], last), place.get(edge["target"], last)), i
+            ends = min(place.get(edge["source"], last), place.get(edge["target"], last))
+            return ends, not (changes_first and edge.get("change") in _CHANGES), i
 
         chosen = set(sorted(range(len(edges)), key=rank)[:edge_limit])
         document["edges"] = [edge for i, edge in enumerate(edges) if i in chosen]

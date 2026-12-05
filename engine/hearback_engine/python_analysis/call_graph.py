@@ -200,6 +200,7 @@ def analyze(params: CallGraphParams, job: Job) -> GraphDocument:
         cap,
         keep=[] if focus_id is None else [focus_id],
         edge_limit=graph.EDGE_FACTOR * cap,
+        changes_first=versions is not None,
     )
     return document
 

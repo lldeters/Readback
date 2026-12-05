@@ -44,7 +44,8 @@ a file only when its summary is missing or stale, and never resolves a name.
   and their problem is a diagnostic with Diagnostic.file or a range and the module's nodeId.
 - Order and size: workspace nodes sorted by module name, then the external nodes by id, then the
   placeholders; edges by importing module, in source order. graph.truncate() cuts the document at
-  graph.node_cap() and the edge budget, keeping the focus module.
+  graph.node_cap() and the edge budget, keeping the focus module, and in a compared document its
+  changes next.
 
 - Comparison (workspace.baseRevision, WP10, ADR 016): the module graph of the base version is
   built the same way, its files with a base from their base texts, and compared with it. A module
@@ -149,6 +150,7 @@ def analyze(params: ModuleGraphParams, job: Job) -> GraphDocument:
         cap,
         keep=[] if focus is None else [focus],
         edge_limit=graph.EDGE_FACTOR * cap,
+        changes_first=versions is not None,
     )
     return document
 

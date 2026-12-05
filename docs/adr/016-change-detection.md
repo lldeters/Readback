@@ -331,6 +331,14 @@ To be reported to the owner for confirmation:
   and as the parent of its ghost members. So the import of the deleted module is deleted and the
   import of the external is added. The same holds for a new module that takes an external
   package's name and for a package whose `__init__.py` was deleted (a namespace package now).
+- **Changes first at the cap.** `graph.truncate()` kept the focus's nodes and then document
+  order, and the merge appends the ghosts, so a compared document cut at its safety cap
+  (10 × `maxNodes`) lost its deleted nodes first, and only `graph-truncated` was reported: 620
+  modules and 60 deleted files at `maxNodes` 50 kept 500 unchanged modules, and a class of 560
+  methods lost its three deleted ones. A compared class anatomy, call graph and module graph now
+  keep the focus, then every added, modified and deleted node in document order (with its
+  parents), then the rest as before; among edges of the same rank the changed ones go first. Only
+  more changes than the cap are cut. The control flow keeps its entry and exits first, as before.
 
 ## Consequences
 

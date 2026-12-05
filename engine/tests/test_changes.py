@@ -1733,3 +1733,52 @@ def test_a_reformatted_module_is_unchanged_in_the_module_graph() -> None:
     document = module_graph.analyze(request, support.analysis_job("python/moduleGraph"))
     module = next(node for node in document["nodes"] if node["id"] == "py:a")
     assert (module["change"], module.get("changeDetail")) == ("unchanged", {"formattingOnly": True})
+
+
+def test_a_truncated_compared_document_keeps_its_changes_first() -> None:
+    """The merge appends the ghosts after the working nodes, and the class anatomy keeps the
+    focus's card first: at the cap, a class of 560 methods kept 499 unchanged ones and lost
+    its three deleted methods. A compared document keeps the focus, then every change."""
+    method = "    def m{0}(self):\n        return self.m{1}()\n"
+    base = "class Big:\n" + "".join(method.format(i, (i + 1) % 560) for i in range(560))
+    working = "class Big:\n" + "".join(
+        method.format(i, (i + 1) % 560) for i in range(560) if i not in (3, 4, 5)
+    )
+    request: Any = {
+        "source": {"file": "/w/big.py", "text": working},
+        "symbol": "py:big.Big",
+        "base": {"revision": REVISION, "text": base},
+        "options": {"maxNodes": 50},
+    }
+    document = class_anatomy.analyze(request, support.analysis_job("python/classAnatomy"))
+    _valid(document)
+    assert len(document["nodes"]) == 500
+    assert document["meta"]["truncated"] is True
+    statuses = _statuses(document)
+    assert [node_id for node_id, change in statuses.items() if change == "deleted"] == [
+        "py:big.Big.m3",
+        "py:big.Big.m4",
+        "py:big.Big.m5",
+    ]
+    assert statuses["py:big.Big"] == "modified"
+    # The module graph: 60 deleted files beside 520 unchanged ones, cut at 500 nodes.
+    files = {f"u{i:03}.py": "X = 1\n" for i in range(520)}
+    graph_document = module_graph.analyze(
+        {
+            "workspace": {
+                "root": "/w",
+                "files": sorted(f"/w/{name}" for name in files),
+                "overlays": [{"file": f"/w/{name}", "text": text} for name, text in files.items()],
+                "baseRevision": REVISION,
+                "bases": [
+                    {"file": f"/w/gone{i:02}.py", "base": {"revision": REVISION, "text": "Y = 2\n"}}
+                    for i in range(60)
+                ],
+            },
+            "options": {"maxNodes": 50},
+        },
+        support.analysis_job("python/moduleGraph"),
+    )
+    assert len(graph_document["nodes"]) == 500
+    changes = [node.get("change") for node in graph_document["nodes"]]
+    assert changes.count("deleted") == 60
