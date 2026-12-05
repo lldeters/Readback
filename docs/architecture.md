@@ -371,7 +371,10 @@ View), opened beside the active editor ([ADR 008](adr/008-webview.md)).
   `layoutDone` and, in test mode only, `viewState`. Messages are closed: both sides validate them
   with type guards that reject unknown types, unknown keys and oversized values. The page sends
   node ids only, and it forwards every `securitypolicyviolation` event, so the integration test can
-  assert that there are none.
+  assert that there are none. `setGraph` may carry the host's serial for its document, which the
+  page's `layoutDone` repeats: a reloaded page lays the current document out again, and a page
+  may finish the layout of an earlier one after the host sent the next, so the host records the
+  first layout of the document it shows (`shownLayout`, which the integration tests wait for).
 - **Theme:** `theme.css` maps VS Code's `--vscode-*` variables onto the page and onto React Flow's
   `--xy-*` variables, each with a fallback, because VS Code defines a variable only if the theme has
   that color. High contrast themes (`vscode-high-contrast`, `vscode-high-contrast-light`) get
