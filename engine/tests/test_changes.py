@@ -894,6 +894,41 @@ def _flow(working: str | None, base: str | None, symbol: str) -> GraphDocument:
     return document
 
 
+def test_an_unchanged_source_is_compared_when_its_text_is_its_base() -> None:
+    """ControlFlowParams and DiffCompareParams take only params.base (their workspace has no
+    baseRevision): for a source that Git reports as unchanged, the host sends its own text as the
+    base, so these views are compared like the class anatomy and the call graph of the same file
+    (ADR 016). Equal texts compare without a second parse."""
+    text = "def f(x):\n    if x:\n        return 1\n    return 2\n"
+    document = _flow(text, text, "py:m.f")
+    assert document["meta"]["baseRevision"] == REVISION
+    assert {node.get("change") for node in document["nodes"]} == {"unchanged"}
+    assert {edge.get("change") for edge in document["edges"]} == {"unchanged"}
+    summary = changes.analyze(
+        {
+            "language": "python",
+            "source": {"file": "/w/m.py", "text": text},
+            "base": {"revision": REVISION, "text": text},
+            "workspace": {"root": "/w"},
+        },
+        support.analysis_job("diff/compare"),
+    )
+    assert summary["baseRevision"] == REVISION
+    assert summary["hunks"] == []
+    assert {node.get("change") for node in summary["symbols"]} == {"unchanged"}
+    # Without the base the same requests are not compared at all.
+    plain = control_flow.analyze(
+        {
+            "source": {"file": "/w/m.py", "text": text},
+            "symbol": "py:m.f",
+            "workspace": {"root": "/w"},
+        },
+        support.analysis_job("python/controlFlow"),
+    )
+    assert "baseRevision" not in plain["meta"]
+    assert {node.get("change") for node in plain["nodes"]} == {None}
+
+
 def _paths(document: GraphDocument) -> dict[str, tuple[str | None, object]]:
     found: dict[str, tuple[str | None, object]] = {}
     for node in document["nodes"]:

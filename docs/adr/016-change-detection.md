@@ -351,6 +351,15 @@ To be reported to the owner for confirmation:
   which needs Python 3.12; the engine runs Python 3.10.20, so its changes cannot be shown"). Before,
   it read "This file uses …", over a working file that parses and is drawn. The schema's text of
   `newer-syntax` says so; `base-syntax-error` keeps its meaning, a base that does not parse.
+- **An unchanged source in the single-file requests.** `python/controlFlow` and `diff/compare`
+  take only `params.base`; their workspace is a `WorkspaceRoot` without `baseRevision`. For a
+  source that Git reports as unchanged (`ChangeTracker.baseFor()` answers `unchanged` with the
+  revision and no text), the host (WP16) sends `base: {revision, text}` with the text it sends as
+  `source.text`, or the saved text: two equal texts are unchanged without a second parse, and the
+  document carries `meta.baseRevision`. Without it, the control flow of that file had no
+  statuses and no base revision while its class anatomy and call graph, compared through
+  `WorkspaceFiles.baseRevision`, had both, so the changes-only filter and the legend behaved
+  differently between the views of one panel. The contract does not change.
 
 ## Consequences
 

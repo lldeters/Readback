@@ -328,6 +328,35 @@ describe('the host builds params that the protocol schema accepts', () => {
       client.dispose();
     });
 
+    // ADR 016: ControlFlowParams and DiffCompareParams have no baseRevision; for a source that Git
+    // reports as unchanged (BaseLookup 'unchanged'), the host sends its own text as the base.
+    it('sends an unchanged source with its own text as its base', async () => {
+      const { client, sent } = await recordingClient();
+      const text = 'def f():\n    return 1\n';
+      const outcome = await client.request({
+        type: ControlFlowRequest,
+        key: { owner: 'panel', view: 'controlFlow' },
+        priority: 'foreground',
+        userAction: true,
+        folder: root,
+        params: () => ({
+          source: { file: '/ws/a.py', text },
+          symbol: 'py:a.f',
+          base: { revision, text },
+          workspace: { root },
+        }),
+      }).outcome;
+      expect(outcome.status).toBe('ok');
+      expectValid('ControlFlowParams', sent[0]?.params);
+      expectValid('DiffCompareParams', {
+        language: 'python',
+        source: { file: '/ws/a.py', text },
+        base: { revision, text },
+        workspace: { root },
+      });
+      client.dispose();
+    });
+
     it('sends diff/compare params with a base of a renamed file that the schema accepts', async () => {
       const { client, sent } = await recordingClient();
       const outcome = await client.request({
