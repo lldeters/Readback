@@ -42,6 +42,9 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 │   └── vendor/: sqlglot, jedi, parso (generated, not committed)
 │
 ├── Webview: React 19, @xyflow/react 12, dist/webview/main.js + main.css  webview/src/
+│   ├── Views: class anatomy, state matrix, call graph, control flow,
+│   │   module graph; toolbar, search, filters, legend, details pane,
+│   │   banners, keyboard model                                           views/, components/, hooks/
 │   └── Layout worker: ELK in a long-lived blob: URL worker               webview/worker/
 │
 └── Contracts                                                             shared/, src/shared/
@@ -53,25 +56,26 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 
 ## Components
 
-| Component                 | Location                                                          | Responsibility                                                                                                                                          |
-| ------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Entry point               | `src/extension.ts`                                                | Creates the "Hearback" log output channel and registers the commands. Starts nothing else; `deactivate()` stops the engine.                             |
-| Engine commands           | `src/engine/commands.ts`, `selectInterpreter.ts`, `messages.ts`   | Status report, interpreter picker, restart, log; error notifications with the actions that fix them.                                                    |
-| EngineService             | `src/engine/engineService.ts`, `restartPolicy.ts`                 | Owns the window's engine: lazy start, automatic restart with backoff, crash-loop stop, restart on interpreter changes, status snapshot.                 |
-| EngineConnection          | `src/engine/engineConnection.ts`, `stderrLog.ts`                  | One engine process: spawn, JSON-RPC connection, handshake, requests with timeouts, stderr parsing, orderly shutdown.                                    |
-| Interpreter resolution    | `src/engine/interpreter/`                                         | Sources (setting, Python extension, PATH), PATH search, probe, Restricted Mode path rules. The core is free of `vscode` imports so it is unit-testable. |
-| Analysis client           | `src/engine/analysis/`                                            | Schedules the analysis requests (one in flight, foreground first), builds the file set within its budgets, reads the rules file, indexes the workspace. |
-| Change detection          | `src/changes/`                                                    | Diff base (HEAD or merge base) and changed Python files of every repository, through a read-only subset of the Git extension's API.                     |
-| Graph panel               | `src/views/graphPanel.ts`, `graphPanelState.ts`, `webviewHtml.ts` | Creates the webview panel, renders the HTML with CSP and boot data, validates and records webview messages.                                             |
-| Definition scanner        | `src/views/pythonDefinitions.ts`                                  | Finds the classes, functions and properties of a Python text on the host without the engine, with the engine's ids, for CodeLenses and Quick Picks.     |
-| Webview app               | `webview/src/`                                                    | React app with the React Flow canvas, theme mapping, CSP and error reporting, and the view state with its cache of finished layouts.                    |
-| Graph model               | `webview/src/graph/`                                              | Indexes and checks the engine's document, applies filters, focus and the size policy, and builds the ELK input and the React Flow graph of each view.   |
-| Layout worker             | `webview/worker/layout.worker.ts`, `webview/src/layout/`          | Runs the ELK layout off the UI thread in a long-lived worker started from a blob, one layout at a time.                                                 |
-| Engine bootstrap          | `engine/run_engine.py`                                            | Stays parseable by old Pythons, checks the version, sets `sys.path`, installs the sandbox, then imports and starts the server.                          |
-| Engine package            | `engine/hearback_engine/`                                         | JSON-RPC server, the analysis registry, the parse cache and the bounded file reader. Version constants in `__init__.py`.                                |
-| Python analysis           | `engine/hearback_engine/python_analysis/`                         | Positions, parsing, newer syntax, symbols, ids, module resolution; class anatomy, call graph with Jedi, control flow, module graph, change detection.   |
-| Contracts                 | `shared/`, `src/engine/protocol.ts`, `src/shared/`                | JSON Schemas (source of truth), generated TypeScript types, protocol constants, the webview message contract.                                           |
-| Build and release scripts | `esbuild.mjs`, `scripts/`                                         | Bundling, schema type generation, vendoring, license gate and notices, the Restricted Mode test launcher.                                               |
+| Component                 | Location                                                          | Responsibility                                                                                                                                                                                                                        |
+| ------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Entry point               | `src/extension.ts`                                                | Creates the "Hearback" log output channel and registers the commands. Starts nothing else; `deactivate()` stops the engine.                                                                                                           |
+| Engine commands           | `src/engine/commands.ts`, `selectInterpreter.ts`, `messages.ts`   | Status report, interpreter picker, restart, log; error notifications with the actions that fix them.                                                                                                                                  |
+| EngineService             | `src/engine/engineService.ts`, `restartPolicy.ts`                 | Owns the window's engine: lazy start, automatic restart with backoff, crash-loop stop, restart on interpreter changes, status snapshot.                                                                                               |
+| EngineConnection          | `src/engine/engineConnection.ts`, `stderrLog.ts`                  | One engine process: spawn, JSON-RPC connection, handshake, requests with timeouts, stderr parsing, orderly shutdown.                                                                                                                  |
+| Interpreter resolution    | `src/engine/interpreter/`                                         | Sources (setting, Python extension, PATH), PATH search, probe, Restricted Mode path rules. The core is free of `vscode` imports so it is unit-testable.                                                                               |
+| Analysis client           | `src/engine/analysis/`                                            | Schedules the analysis requests (one in flight, foreground first), builds the file set within its budgets, reads the rules file, indexes the workspace.                                                                               |
+| Change detection          | `src/changes/`                                                    | Diff base (HEAD or merge base) and changed Python files of every repository, through a read-only subset of the Git extension's API.                                                                                                   |
+| Graph panel               | `src/views/graphPanel.ts`, `graphPanelState.ts`, `webviewHtml.ts` | Creates the webview panel, renders the HTML with CSP and boot data, validates and records webview messages.                                                                                                                           |
+| Definition scanner        | `src/views/pythonDefinitions.ts`                                  | Finds the classes, functions and properties of a Python text on the host without the engine, with the engine's ids, for CodeLenses and Quick Picks.                                                                                   |
+| Webview app               | `webview/src/`                                                    | React app with the React Flow canvas, theme mapping, CSP and error reporting, and the view state with its cache of finished layouts.                                                                                                  |
+| Views and interaction     | `webview/src/views/`, `components/`, `hooks/`, `l10n/`            | The views (class anatomy, state matrix, call graph, control flow, module graph), the toolbar, search, filters, legend, details pane and banners, the keyboard model and screen reader names, the localized diagnostic and fact texts. |
+| Graph model               | `webview/src/graph/`                                              | Indexes and checks the engine's document, applies filters, focus and the size policy, and builds the ELK input and the React Flow graph of each view.                                                                                 |
+| Layout worker             | `webview/worker/layout.worker.ts`, `webview/src/layout/`          | Runs the ELK layout off the UI thread in a long-lived worker started from a blob, one layout at a time.                                                                                                                               |
+| Engine bootstrap          | `engine/run_engine.py`                                            | Stays parseable by old Pythons, checks the version, sets `sys.path`, installs the sandbox, then imports and starts the server.                                                                                                        |
+| Engine package            | `engine/hearback_engine/`                                         | JSON-RPC server, the analysis registry, the parse cache and the bounded file reader. Version constants in `__init__.py`.                                                                                                              |
+| Python analysis           | `engine/hearback_engine/python_analysis/`                         | Positions, parsing, newer syntax, symbols, ids, module resolution; class anatomy, call graph with Jedi (`jedi_support.py`), control flow, module graph (`module_graph.py`), change detection and `diff/compare` (`changes.py`).       |
+| Contracts                 | `shared/`, `src/engine/protocol.ts`, `src/shared/`                | JSON Schemas (source of truth), generated TypeScript types, protocol constants, the webview message contract, and the text helpers host and webview share.                                                                            |
+| Build and release scripts | `esbuild.mjs`, `scripts/`                                         | Bundling, schema type generation, vendoring, license gate and notices, the Restricted Mode test launcher.                                                                                                                             |
 
 ## Process model
 
@@ -218,7 +222,10 @@ The analysis requests are defined in the schema: `python/classAnatomy`, `python/
 implements its engine handler; until then the engine answers it with -32601, and
 `capabilities.methods` lists the methods it implements. The requests are stateless: the host sends
 the file list and the texts of dirty documents (only the size of one above the engine's 1 MiB
-limit), and the engine reads every other file itself.
+limit), and the engine reads every other file itself. Between requests the engine keeps only
+caches: parsed files, the workspace index, Jedi's, and the comparisons of changed files, so that
+the requests after one that ran out of time for comparing compare what it left out
+([ADR 016](adr/016-change-detection.md)).
 Analysis problems are diagnostics in the result, never JSON-RPC errors. The SQL requests come with
 Phase 2.
 
@@ -271,10 +278,10 @@ explains each measure:
   descriptor 1 at stderr, so a stray `print()` in a library cannot corrupt the framing.
 - An audit hook (`sys.addaudithook`) refuses to create processes, open sockets or load native code
   through `ctypes`. Since [ADR 015](adr/015-jedi-and-sandbox-rules.md) it also refuses to unpickle
-  anything but the classes of parso's cache, to import anything but the standard library
-  modules those folders hold while `sys.path` holds a folder other than the engine's, its
-  vendored packages and the standard library, to load an extension module or run code from a
-  file outside those folders, and, while Jedi runs, to open a FIFO, a socket or a device, a file
+  anything but the classes of parso's cache; to import anything but a standard library module
+  while `sys.path` holds a folder other than the trusted ones (the engine's, its vendored
+  packages' and the standard library's); to load an extension module or run code from a file
+  outside the trusted folders; and, while Jedi runs, to open a FIFO, a socket or a device, a file
   outside the folders Jedi may read, a withheld file or a workspace file above the size limit.
   The bootstrap installs it right after the version check and the `sys.path`
   setup and before it imports the server, so the module-level code of the server and of everything
@@ -336,7 +343,9 @@ source of truth for analysis results ([ADR 006](adr/006-graph-schema.md)).
 TypeScript types are generated with `npm run schema:generate` (`scripts/gen-schema-types.mjs`,
 json-schema-to-typescript) into `src/shared/generated/`; CI fails when they are out of date. The
 engine uses hand-written standard-library `TypedDict`s that conformance tests check against the
-schema. The examples in `shared/examples/` are validated by both test suites.
+schema. The examples in `shared/examples/` are validated by both test suites; all but the
+handshake's are the engine's results for the fixture `retrying_client.py` and equal its snapshots
+(`npm run snapshots:update` writes both, [ADR 012](adr/012-contract-v2-and-analysis-requests.md)).
 
 ## Webview
 
@@ -444,7 +453,7 @@ English is the base language and German is complete (spec sections 0 and 8).
 | --------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- | -------------------------- |
 | Extension host  | Vitest (node); `vscode` aliased to `test/stubs/vscode.ts`                | `src/**/*.test.ts`                                                                                 | `npm run test:unit`        |
 | Webview         | Vitest (jsdom) and Testing Library; polyfills in `webview/test/setup.ts` | `webview/**/*.test.{ts,tsx}`                                                                       | `npm run test:unit`        |
-| Layout gate     | Vitest (node); real ELK through the worker's request loop                | `webview/test/perf/`: pinned corpora, median in-worker layout time (Linux)                         | `npm run test:perf`        |
+| Layout gate     | Vitest (node); real ELK through the worker's request loop                | `webview/test/perf/`: pinned corpora, median in-worker layout time, label placement time (Linux)   | `npm run test:perf`        |
 | Repository      | Vitest (node)                                                            | `test/repo/`: manifest rules, l10n parity, version sync, schemas and generated types, license gate | `npm run test:unit`        |
 | Engine          | pytest with coverage (at least 85 %), ruff, mypy (strict)                | `engine/tests/`                                                                                    | `npm run test:engine`      |
 | Integration     | `@vscode/test-cli`, `@vscode/test-electron`, Mocha (TDD)                 | `test/integration/` in `test/fixtures/workspace`, `test/changes/` in a temporary Git repository    | `npm run test:integration` |
@@ -457,14 +466,16 @@ English is the base language and German is complete (spec sections 0 and 8).
   extension is therefore absent and the PATH fallback is exercised, as the Phase 0 acceptance
   criteria require. Hidden `hearback._test.*` commands expose engine and panel state to the tests.
   The graph view test lays out a document in the real blob worker and expects no CSP violations;
-  the views test (`test/integration/views.test.ts`) does the same for the engine's class anatomy
-  snapshots, also as the state matrix.
+  the views test (`test/integration/views.test.ts`) does the same for the engine's snapshots of
+  every view, compared ones included, and for every view of the panel on the fixture.
   The `changes` label opens a temporary Git repository that `scripts/git-fixture.mjs` builds
   hermetically (fixed identity and dates, no user or system configuration); VS Code's Git extension
   reads it with the same environment. Without `git` on PATH the label is skipped with a warning.
 - **Layout gate:** `npm run test:perf` lays out pinned corpora with the shipped ELK options through
-  the worker's request loop. On Linux the median in-worker time must stay at or under 1.3 s; other
-  systems report ([ADR 018](adr/018-elk-layout-and-size-policy.md)). It is not part of `test:unit`,
+  the worker's request loop. On Linux the median in-worker time must stay at or under 1.3 s, and
+  1,401 edge labels must be placed within 100 ms when they fan out from one point and within
+  500 ms when they leave down one trunk, as a match's do; other systems report
+  ([ADR 018](adr/018-elk-layout-and-size-policy.md)). It is not part of `test:unit`,
   and CI does not run it yet: run it locally after changing the layout options or the worker.
 - **Restricted Mode launcher:** `@vscode/test-electron` always passes `--disable-workspace-trust`,
   so every workspace it opens is trusted. `scripts/test-untrusted.mjs` downloads VS Code through
