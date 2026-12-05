@@ -208,6 +208,35 @@ describe('the banners', () => {
     expect(drawnNodes(page.container)).toEqual(['py:m.f', 'py:m.g']);
   });
 
+  // ADR 016: a base version that needs a newer Python is a problem of the base, not of the file.
+  it('says that the base version needs the newer syntax, and still offers Select Interpreter…', async () => {
+    const page = renderApp();
+    await shown(page, {
+      ...IN_FILE,
+      diagnostics: [
+        {
+          severity: 'error',
+          code: 'newer-syntax',
+          message: 'The base version uses type aliases (PEP 695).',
+          args: { feature: 'type-aliases', requiredVersion: '3.12', runningVersion: '3.10.20' },
+          range: {
+            file: '/work/m.py',
+            start: { line: 0, character: 0 },
+            end: { line: 0, character: 4 },
+            revision: '3f2c1d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e',
+          },
+        },
+      ],
+    });
+    const base = banner(
+      page.container,
+      'The base version uses type aliases (PEP 695), which needs Python 3.12; the engine runs Python 3.10.20, so its changes cannot be shown.',
+    );
+    fireEvent.click(within(base).getByRole('button', { name: 'Select Interpreter…' }));
+    expect(page.host.ofType('selectInterpreter')).toHaveLength(1);
+    expect(drawnNodes(page.container)).toEqual(['py:m.f', 'py:m.g']);
+  });
+
   it('shows why Git is unavailable, a cut-off graph, and more messages on request', async () => {
     const page = renderApp();
     const diagnostics: Diagnostic[] = [

@@ -234,12 +234,40 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
 };
 
 /**
+ * The codes that the engine also reports for a base version, with range.revision set: their text
+ * then speaks of the base version, whose changes cannot be shown, not of the open file.
+ */
+const BASE_VERSION_DIAGNOSTICS: Texts<Pick<DiagnosticArgsByCode, 'newer-syntax'>> = {
+  'newer-syntax': ({ feature, requiredVersion, runningVersion }) =>
+    l10n.t(
+      'The base version uses {feature}, which needs Python {requiredVersion}; the engine runs Python {runningVersion}, so its changes cannot be shown.',
+      {
+        feature: entryOf(NEWER_SYNTAX_FEATURES, feature, 'feature')(),
+        requiredVersion: stringArg(requiredVersion, 'requiredVersion'),
+        runningVersion: stringArg(runningVersion, 'runningVersion'),
+      },
+    ),
+};
+
+/** The diagnostic concerns a base version's text (range.revision), not the working file. */
+export function inBaseVersion(diagnostic: Pick<Diagnostic, 'range'>): boolean {
+  const revision: unknown = diagnostic.range?.revision;
+  return typeof revision === 'string' && revision !== '';
+}
+
+/**
  * The diagnostic in the display language; the English message when the code is unknown or its
  * args do not match the schema.
  */
-export function diagnosticText(diagnostic: Pick<Diagnostic, 'code' | 'args' | 'message'>): string {
+export function diagnosticText(
+  diagnostic: Pick<Diagnostic, 'code' | 'args' | 'message' | 'range'>,
+): string {
+  const table =
+    inBaseVersion(diagnostic) && Object.hasOwn(BASE_VERSION_DIAGNOSTICS, diagnostic.code)
+      ? BASE_VERSION_DIAGNOSTICS
+      : DIAGNOSTICS;
   // Args and messages can quote analyzed code (a syntax error's detail, a symbol).
-  return escapeBidi(localized(DIAGNOSTICS, diagnostic.code, diagnostic.args, diagnostic.message));
+  return escapeBidi(localized(table, diagnostic.code, diagnostic.args, diagnostic.message));
 }
 
 /** The name of a syntax feature of newer-syntax, in the display language; else the feature. */

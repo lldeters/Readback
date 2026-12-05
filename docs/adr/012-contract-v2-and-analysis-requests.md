@@ -417,6 +417,13 @@ compares every file it needs (ADR 016, "Every request makes progress past the bu
 promise "a later request compares them" was corrected by the integration of milestone 4). The
 schema changes in its text only, and `schemaVersion` stays 2.
 
+**`newer-syntax` of a base version**, refined by the integration of milestone 4
+([ADR 016](016-change-detection.md), "A base that needs a newer Python"), to be reported to the
+owner for confirmation: with `range.revision` set, the code reports that the base version uses
+syntax newer than the engine's interpreter, so its changes cannot be computed while the working
+file parses; host and webview word it as the base's problem. The schema changes in its text only,
+and `schemaVersion` stays 2.
+
 **The shared examples from the fixture's snapshots**, refined by the fixture package (milestone 4,
 WP11), to be reported to the owner for confirmation. The contract itself does not change:
 

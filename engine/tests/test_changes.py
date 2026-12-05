@@ -7,6 +7,7 @@ from __future__ import annotations
 import difflib
 import itertools
 import random
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -663,6 +664,24 @@ def test_a_base_that_does_not_parse_leaves_its_file_without_status() -> None:
     problems = [d for d in document["diagnostics"] if d["code"] == "base-syntax-error"]
     assert [d["range"]["revision"] for d in problems] == [REVISION]
     assert document["meta"]["baseRevision"] == REVISION
+
+
+@pytest.mark.skipif(sys.version_info >= (3, 12), reason="type aliases parse from Python 3.12 on")
+def test_a_base_with_newer_syntax_is_reported_as_the_base_s_problem() -> None:
+    """The working file parses and is drawn; the base needs a newer Python. newer-syntax keeps
+    its code (Select Interpreter is the remedy) and carries the revision, and its message speaks
+    of the base version, never of the open file (ADR 016)."""
+    request: Any = {
+        "source": {"file": "/w/m.py", "text": FOO},
+        "base": {"revision": REVISION, "text": "type Alias = int\n\n\n" + FOO},
+    }
+    document = class_anatomy.analyze(request, support.analysis_job("python/classAnatomy"))
+    _valid(document)
+    [problem] = [d for d in document["diagnostics"] if d["code"] == "newer-syntax"]
+    assert problem["range"]["revision"] == REVISION
+    assert problem["message"].startswith("The base version uses type aliases (PEP 695)")
+    assert "so its changes cannot be shown" in problem["message"]
+    assert document["nodes"], "the working file is drawn"
 
 
 def _calls(sources: dict[str, str], bases: dict[str, str | None], **params: Any) -> GraphDocument:

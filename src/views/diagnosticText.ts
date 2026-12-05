@@ -327,11 +327,37 @@ function entryText<Key extends string>(
 }
 
 /**
+ * The codes that the engine also reports for a base version, with range.revision set: their text
+ * then speaks of the base version, whose changes cannot be shown, not of the open file (as the
+ * webview's diagnosticText() does).
+ */
+const BASE_VERSION_DIAGNOSTICS: Texts<Pick<DiagnosticArgsByCode, 'newer-syntax'>> = {
+  'newer-syntax': ({ feature, requiredVersion, runningVersion }) =>
+    vscode.l10n.t(
+      'The base version uses {feature}, which needs Python {requiredVersion}; the engine runs Python {runningVersion}, so its changes cannot be shown.',
+      {
+        feature: entryOf(NEWER_SYNTAX_FEATURES, feature, 'feature')(),
+        requiredVersion: stringArg(requiredVersion, 'requiredVersion'),
+        runningVersion: stringArg(runningVersion, 'runningVersion'),
+      },
+    ),
+};
+
+/**
  * The diagnostic in the display language, its bidirectional controls escaped; the English message
  * when its args are unusable.
  */
-export function diagnosticText(diagnostic: Pick<Diagnostic, 'code' | 'args' | 'message'>): string {
-  return escapeBidi(localized(DIAGNOSTICS, diagnostic.code, diagnostic.args, diagnostic.message));
+export function diagnosticText(
+  diagnostic: Pick<Diagnostic, 'code' | 'args' | 'message' | 'range'>,
+): string {
+  const revision: unknown = diagnostic.range?.revision;
+  const table =
+    typeof revision === 'string' &&
+    revision !== '' &&
+    Object.hasOwn(BASE_VERSION_DIAGNOSTICS, diagnostic.code)
+      ? BASE_VERSION_DIAGNOSTICS
+      : DIAGNOSTICS;
+  return escapeBidi(localized(table, diagnostic.code, diagnostic.args, diagnostic.message));
 }
 
 /** Where a diagnostic is shown: in a tree message or a notification about a view. */

@@ -71,6 +71,7 @@
   "Syntax error: {detail}": "Syntaxfehler: {detail}",
   "This file uses {feature}, which needs Python {requiredVersion}; the engine runs Python {runningVersion}.": "Diese Datei verwendet {feature}, wofür Python {requiredVersion} nötig ist; die Engine läuft mit Python {runningVersion}.",
   "The base version has a syntax error, so its changes cannot be shown: {detail}": "Die Basisversion enthält einen Syntaxfehler, daher können ihre Änderungen nicht angezeigt werden: {detail}",
+  "The base version uses {feature}, which needs Python {requiredVersion}; the engine runs Python {runningVersion}, so its changes cannot be shown.": "Die Basisversion verwendet {feature}, wofür Python {requiredVersion} nötig ist; die Engine läuft mit Python {runningVersion}, daher können ihre Änderungen nicht angezeigt werden.",
   "{method} does not use self.": "{method} verwendet self nicht.",
   "The instance attribute {attribute} is first assigned in {method}, outside the initializer.": "Das Instanzattribut {attribute} wird zuerst in {method} zugewiesen, außerhalb des Initialisierers.",
   "The bases of {className} allow no consistent method resolution order.": "Die Basisklassen von {className} erlauben keine widerspruchsfreie Reihenfolge der Methodenauflösung.",

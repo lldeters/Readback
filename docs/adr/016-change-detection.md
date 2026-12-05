@@ -344,6 +344,13 @@ To be reported to the owner for confirmation:
   that `ChangeDetail.renamedFrom` names (a rename stays in its file); `diff/compare`, whose ids
   have no suffix, names the plain id. The page's change note drops the suffix before it takes the
   name, which before read "renamed from py" for such an id.
+- **A base that needs a newer Python** stays `newer-syntax` with its args, because selecting a
+  newer interpreter is the remedy, and carries the revision on its range like
+  `base-syntax-error`; but its text, the engine's message and the host's and the page's
+  localized texts, speaks of the base version ("The base version uses type aliases (PEP 695),
+  which needs Python 3.12; the engine runs Python 3.10.20, so its changes cannot be shown"). Before,
+  it read "This file uses …", over a working file that parses and is drawn. The schema's text of
+  `newer-syntax` says so; `base-syntax-error` keeps its meaning, a base that does not parse.
 
 ## Consequences
 

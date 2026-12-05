@@ -104,6 +104,7 @@
   "No workspace file provides the module {module}.": "No workspace file provides the module {module}.",
   "The module {module} could not be read or parsed, so {name} cannot be resolved.": "The module {module} could not be read or parsed, so {name} cannot be resolved.",
   "The class depends on a value computed at run time.": "The class depends on a value computed at run time.",
+  "The base version uses {feature}, which needs Python {requiredVersion}; the engine runs Python {runningVersion}, so its changes cannot be shown.": "The base version uses {feature}, which needs Python {requiredVersion}; the engine runs Python {runningVersion}, so its changes cannot be shown.",
   "{file}: {message}": "{file}: {message}",
   "Python {0}": "Python {0}",
   "Python (inside the workspace)": "Python (inside the workspace)",

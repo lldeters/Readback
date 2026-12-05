@@ -135,6 +135,33 @@ describe('diagnosticText', () => {
     }
   });
 
+  // ADR 016: the engine reports a base version that needs a newer Python with range.revision.
+  it('speaks of the base version when newer syntax is in the base', () => {
+    const args: DiagnosticArgsByCode['newer-syntax'] = {
+      feature: 'type-aliases',
+      requiredVersion: '3.12',
+      runningVersion: '3.10.20',
+    };
+    const range = {
+      file: '/ws/m.py',
+      start: { line: 0, character: 0 },
+      end: { line: 0, character: 4 },
+    };
+    expect(
+      diagnosticText({
+        code: 'newer-syntax',
+        args,
+        message: '',
+        range: { ...range, revision: '3f2c1d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e' },
+      }),
+    ).toBe(
+      '«The base version uses «type aliases (PEP 695)», which needs Python 3.12; the engine runs Python 3.10.20, so its changes cannot be shown.»',
+    );
+    expect(diagnosticText({ code: 'newer-syntax', args, message: '', range })).toBe(
+      '«This file uses «type aliases (PEP 695)», which needs Python 3.12; the engine runs Python 3.10.20.»',
+    );
+  });
+
   it('localizes the enum args too', () => {
     expect(
       diagnosticText({ code: 'file-unreadable', args: { reason: 'notFound' }, message: '' }),

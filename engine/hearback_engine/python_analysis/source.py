@@ -83,14 +83,21 @@ class ParsedSource:
         where = text_range(self.file, start, end, revision=revision)
         if problem.feature is not None:
             feature, running = problem.feature, platform.python_version()
+            # A base version's text (``revision``): its changes cannot be shown, while the open
+            # file parses (ADR 016).
+            subject, after = (
+                ("This file", "")
+                if revision is None
+                else ("The base version", ", so its changes cannot be shown")
+            )
             return [
                 {
                     "severity": "error",
                     "code": "newer-syntax",
                     "message": (
-                        f"This file uses {feature.name}, which needs Python {feature.required} "
-                        f"or newer, but the engine runs on Python {running}. Select a newer "
-                        "interpreter."
+                        f"{subject} uses {feature.name}, which needs Python {feature.required} "
+                        f"or newer, but the engine runs on Python {running}{after}. Select a "
+                        "newer interpreter."
                     ),
                     "args": {
                         "feature": feature.code,
