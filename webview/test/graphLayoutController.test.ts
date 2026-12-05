@@ -8,9 +8,8 @@ import {
 } from '../../src/shared/webviewProtocol';
 import type { WebviewToHostMessage } from '../../src/shared/webviewProtocol';
 import { estimateTextWidth } from '../src/graph/measure';
+import { ENGINE_EDGE_FACTOR, ENGINE_NODE_FACTOR, engineNodeCap } from '../src/layout/engineCaps';
 import {
-  ENGINE_EDGE_FACTOR,
-  ENGINE_NODE_FACTOR,
   GraphLayoutController,
   afterNextPaint,
   buildGraph,
@@ -346,22 +345,15 @@ describe('GraphLayoutController', () => {
     expect(snapshots.at(-1)).toEqual({ status: 'failed', document: flow, reason: 'tooLarge' });
   });
 
-  it("uses the factors of the engine's cap", async () => {
-    // engine/hearback_engine/graph.py: node_cap() is _CAP_FACTOR × maxNodes, the edge budget
-    // EDGE_FACTOR × the node cap. webview/ is compiled without Node types: an untyped import.
-    const specifier = 'node:fs/promises';
-    const fs = (await import(/* @vite-ignore */ specifier)) as {
-      readFile(path: URL, encoding: 'utf8'): Promise<string>;
-    };
-    const base = import.meta.url;
-    const source = await fs.readFile(
-      new URL('../../engine/hearback_engine/graph.py', base),
-      'utf8',
-    );
-    const constant = (name: string) =>
-      Number(new RegExp(`^${name}: Final = (\\d+)$`, 'm').exec(source)?.[1]);
-    expect(constant('_CAP_FACTOR')).toBe(ENGINE_NODE_FACTOR);
-    expect(constant('EDGE_FACTOR')).toBe(ENGINE_EDGE_FACTOR);
+  it("caps a result where the engine's node_cap() does", () => {
+    // The constants themselves are read from engine/hearback_engine/graph.py in
+    // test/repo/limits.test.ts.
+    expect(engineNodeCap(50, 'controlFlow')).toBe(500);
+    expect(engineNodeCap(300, 'callGraph')).toBe(3000);
+    expect(engineNodeCap(1000, 'controlFlow')).toBe(3000);
+    expect(engineNodeCap(1000, 'classAnatomy')).toBe(10_000);
+    expect(engineNodeCap(300, 'moduleGraph')).toBe(3000);
+    expect(engineNodeCap(5000, 'moduleGraph')).toBe(10_000);
   });
 
   it('leaves the report of a failed worker to the worker client', async () => {

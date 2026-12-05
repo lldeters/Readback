@@ -758,8 +758,10 @@ keys):
   and reached the 10 s timeout in Chromium. The `tooLarge` state therefore suggests a lower
   `hearback.graph.maxNodes` only where that makes the graph smaller: when the document has more
   nodes or edges than the engine keeps at the lowest setting (500 nodes and 2,000 edges at
-  maxNodes 50; `ENGINE_NODE_FACTOR` and `ENGINE_EDGE_FACTOR` in `graphLayoutController.ts`, which a
-  unit test compares with the engine's `_CAP_FACTOR` and `EDGE_FACTOR`), or when the size policy
+  maxNodes 50; the engine's caps as `webview/src/layout/engineCaps.ts` states them, which
+  `test/repo/limits.test.ts` compares with `_CAP_FACTOR`, `EDGE_FACTOR`, `MAX_RESULT_NODES`,
+  `MAX_CHAIN_VIEW_NODES` and `CHAIN_VIEWS` in the engine's `graph.py` since the integration of
+  milestone 4), or when the size policy
   closes more groups at that setting (the page derives and builds the graph again with maxNodes 50
   and compares the boxes, ports and edges). Otherwise it says only that the graph is too large.
   The chain of 600 branches gets the suggestion: at maxNodes 50 the engine keeps 500 nodes, which

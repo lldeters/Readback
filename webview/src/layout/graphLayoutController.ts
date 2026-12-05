@@ -25,6 +25,7 @@ import {
   type ViewStateStore,
 } from '../state/viewState';
 import { describeError, truncate } from '../text';
+import { ENGINE_EDGE_FACTOR, engineNodeCap } from './engineCaps';
 import type { LayoutClient } from './layoutClient';
 
 /** What the graph of a document depends on besides the document. */
@@ -183,14 +184,6 @@ export function isLarge(document: GraphDocument, input: LayoutInput): boolean {
   );
 }
 
-/**
- * The engine's cap on a result for hearback.graph.maxNodes m: ENGINE_NODE_FACTOR × m nodes (and at
- * most 3,000 or 10,000, by view) and ENGINE_EDGE_FACTOR times as many edges as nodes
- * (`_CAP_FACTOR` and `EDGE_FACTOR` in engine/hearback_engine/graph.py; ADR 018).
- */
-export const ENGINE_NODE_FACTOR = 10;
-export const ENGINE_EDGE_FACTOR = 4;
-
 function sizeOf(cost: LayoutCost): number {
   return cost.boxes + cost.ports + cost.edges;
 }
@@ -210,7 +203,8 @@ export function lowerMaxNodesShrinks(
   if (settings.maxNodes <= MIN_MAX_NODES) {
     return false;
   }
-  const nodeCap = ENGINE_NODE_FACTOR * MIN_MAX_NODES;
+  // The engine's cap at the lowest setting (engineCaps.ts).
+  const nodeCap = engineNodeCap(MIN_MAX_NODES, document.view);
   if (document.nodes.length > nodeCap || document.edges.length > ENGINE_EDGE_FACTOR * nodeCap) {
     return true;
   }
