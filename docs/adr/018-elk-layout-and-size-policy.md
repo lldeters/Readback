@@ -490,11 +490,19 @@ owner for confirmation:
   `graph/edgeLabels.ts`) on its route, 20 px after the start (halfway along a shorter route), and
   moves a label in steps of 8 px along its route while it would overlap one placed before it, as
   long as it stays clear of the arrowhead; where no place is clear it keeps the first one (three
-  parallel edges of 48 px, the layer spacing, can still overlap). Widths are estimated from the UI
-  font, which errs on the wide side. The labels are HTML in React Flow's `EdgeLabelRenderer`,
-  positioned through the CSSOM (no change to the Content Security Policy), at most 160 px wide with
-  an ellipsis and the full text as their tooltip, and hidden from screen readers, since the edge's
-  aria label already names the branch.
+  parallel edges of 48 px, the layer spacing, can still overlap). The labels placed so far are
+  indexed in a uniform grid of 160 x 16 px cells (the widest label by its height), so a step tests
+  only the labels in the cells it touches, with the same placements (since the integration of
+  milestone 4: before, every step tested every label placed before it, and the 1,401 labels of a
+  match of 1,400 cases took about 7 s on the main thread; `labelIndex.test.ts` compares the
+  placements with that algorithm, and `npm run test:perf` gates 1,401 labels fanning out from one
+  point at 100 ms and 1,401 labels down one trunk at 500 ms). Labels that leave one box down a
+  shared trunk still step past those placed before them, so their steps grow with the square of
+  their number (about 150 ms in Node for 1,401). Widths are estimated from the UI font, which errs
+  on the wide side. The labels are HTML in React Flow's `EdgeLabelRenderer`, positioned through
+  the CSSOM (no change to the Content Security Policy), at most 160 px wide with an ellipsis and
+  the full text as their tooltip, and hidden from screen readers, since the edge's aria label
+  already names the branch.
 - Plain, summary and control-flow boxes get their two handles as `node.handles` (`boxHandles()`),
   like the cards: React Flow draws an edge only between handles it knows, which otherwise come from
   measuring the DOM after the first render. Plain and summary boxes take edges on the left and give
@@ -757,7 +765,15 @@ keys):
   The chain of 600 branches gets the suggestion: at maxNodes 50 the engine keeps 500 nodes, which
   lay out in about 3 s. Options: accept this (recommended: such chains are rare, and the state
   names the remedy), or lower the control flow's cap below 3,000 nodes, which would also cut
-  large control flows that lay out well (1,400 cases in 2.8 s).
+  large control flows that lay out well (1,400 cases in 2.8 s). The layout is not all the page
+  waits for: the time to the first view of a match of 1,400 cases was 9.4 to 10.7 s in Chromium
+  (development build), most of it one task of 6.8 to 7.6 s on the main thread that placed the
+  branch labels, each of which tested every label placed before it at every step. Since the
+  integration of milestone 4 the placed labels are indexed in a grid ("Branch labels" above), and
+  the first view takes 3.1 to 3.5 s (layout 2.0 to 2.3 s), with the longest task on the main
+  thread at about 0.6 s, mostly React rendering the 2,805 boxes (placing the labels takes about
+  0.14 s of it); 600 cases take 1.3 to 1.7 s to the first view, with tasks of at most 0.35 s
+  (before: 2.2 to 2.3 s and 0.8 to 1.0 s). A short freeze of about 0.6 s remains at 1,400 cases.
 - The control flow's merged edge for the implicit exceptions of a try body takes the merged change
   status of the edges it stands for, by the generic merge's rule (P1-046): an added `except` clause
   has an added edge into it.
