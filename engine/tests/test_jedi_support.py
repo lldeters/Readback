@@ -1098,6 +1098,60 @@ def test_the_system_version_is_read_before_the_file_limits_apply(
     assert "Sandbox refused" not in stderr
 
 
+# What platform.uname() does on Windows when it first runs (Python 3.10 and 3.11 always, later
+# versions when WMI fails): win32_ver() and uname() try the ver command through a shell, in three
+# spellings, for the system's version. Elsewhere the prelude gives platform a view of a Windows
+# without os.uname() and without WMI, so that it does the same, and logs what uname() answers the
+# first time and whether the file limits were active then.
+WINDOWS_UNAME: Final = r"""
+import logging, os, platform, sys, types
+from hearback_engine import sandbox
+platform.sys = types.SimpleNamespace(**{**vars(sys), "platform": "win32"})
+platform.os = types.SimpleNamespace(**{k: v for k, v in vars(os).items() if k != "uname"})
+def no_wmi(*args):
+    raise OSError("not supported")
+platform._wmi_query = no_wmi  # tried first from Python 3.12 on
+uname = platform.uname
+def first_uname():
+    platform.uname = uname
+    found = uname()
+    logging.getLogger("hearback.test").info(
+        "platform.uname() answers %s, files guarded: %d.", found.system, sandbox._GUARD.depth
+    )
+    return found
+platform.uname = first_uname
+"""
+
+
+def test_the_windows_version_probe_is_refused_quietly_before_the_file_limits_apply(
+    tmp_path: Path, vendored: Path
+) -> None:
+    """Importing Jedi asks platform.system() (parso.cache, jedi.settings), and on Windows
+    platform's first uname() tries the ver command, which the sandbox refuses. The engine computes
+    uname() before the limits apply and logs the expected refusal at debug level: no warning,
+    platform still answers Windows, and Jedi resolves."""
+    root = tmp_path / "ws"
+    shutil.copytree(WS_CALLS, root)
+    storage = tmp_path / "storage"
+    storage.mkdir()
+    params = support.initialize_params(storageDirectory=str(storage), logLevel="debug")
+    messages = [
+        support.request("engine/initialize", params, id=0),
+        support.request("python/callGraph", call_graph_request(root, "shop/orders.py", STATUS)),
+        support.request("engine/shutdown", id=2),
+        support.notification("engine/exit"),
+    ]
+    report, answers, stderr = support.engine_session(
+        messages, tmp_path, sandboxed=True, prelude=WINDOWS_UNAME
+    )
+    assert report["sandboxed"] is True
+    assert calls_from(answers[1]["result"], STATUS)[GET]["props"] == JEDI
+    assert "platform.uname() answers Windows, files guarded: 0." in stderr
+    assert "while platform.uname() probed the system, as expected." in stderr
+    assert "[warning] Sandbox blocked" not in stderr
+    assert "Sandbox refused" not in stderr
+
+
 def test_a_planted_pickle_is_refused_and_the_cache_heals(tmp_path: Path, vendored: Path) -> None:
     """A pickle that would run builtins.exec on load: the sandbox refuses the class, the request
     goes on without Jedi, the cache folder is cleaned, and the next request resolves again."""

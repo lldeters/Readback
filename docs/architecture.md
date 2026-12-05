@@ -276,6 +276,9 @@ explains each measure:
   vendored packages and the standard library, to load an extension module or run code from a
   file outside those folders, and, while Jedi runs, to open a FIFO, a socket or a device, a file
   outside the folders Jedi may read, a withheld file or a workspace file above the size limit.
+  Every refusal is logged as a warning, except the `ver` command that `platform.uname()` tries
+  on Windows when the engine computes it before importing Jedi (`sandbox.settle_uname()`): that
+  command is refused as well, but logged at debug level.
   The bootstrap installs it right after the version check and the `sys.path`
   setup and before it imports the server, so the module-level code of the server and of everything
   it imports already runs under it. The server claims stdout first and then asks the sandbox

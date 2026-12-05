@@ -23,6 +23,10 @@ directory, so four further rules (ADR 015) guard what Jedi could be tricked into
   being read forever (open_refusal()); with FileLimits, so is a file outside the folders Jedi may
   read, a file the host withholds and a file above the engine's size limit (FileLimits.refusal()).
 
+Every refusal is logged as a warning, with one exception: settle_uname() computes
+platform.uname() before Jedi is imported, and on Windows platform tries the ``ver`` command for
+the system's version; the hook refuses that process like every other, but logs it at debug level.
+
 engine/run_engine.py installs the hook before it imports the server, so the module-level code of
 the server and of everything it imports already runs under it. The hook is defense in depth
 against libraries that try such operations (jedi spawns an interpreter unless it is configured
@@ -37,8 +41,10 @@ import functools
 import importlib.machinery
 import logging
 import os
+import platform
 import stat
 import sys
+import threading
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -302,6 +308,15 @@ class _Guard:
 _GUARD: Final = _Guard()
 
 
+class _Probe:
+    """The thread on which settle_uname() runs platform.uname(), None outside the call."""
+
+    thread: int | None = None
+
+
+_PROBE: Final = _Probe()
+
+
 @contextmanager
 def files_guarded(limits: FileLimits | None = None) -> Iterator[None]:
     """While active, the installed hook refuses to open what is neither a regular file nor a
@@ -339,7 +354,15 @@ class SandboxHook:
 
     def __call__(self, event: str, args: tuple[object, ...]) -> None:
         if event in BLOCKED_EVENTS:
-            log.warning("Sandbox blocked %s (%s).", event, _subject(event, args))
+            subject = _subject(event, args)
+            if event in PROCESS_EVENTS and _PROBE.thread == threading.get_ident():
+                log.debug(
+                    "Sandbox blocked %s (%s) while platform.uname() probed the system, as expected.",
+                    event,
+                    subject,
+                )
+            else:
+                log.warning("Sandbox blocked %s (%s).", event, subject)
             msg = f"Hearback engine sandbox: {event} is not allowed"
             raise PermissionError(msg)
         check = self._checks.get(event)
@@ -355,6 +378,26 @@ class SandboxHook:
 
 def _guarded_open_refusal(args: tuple[object, ...]) -> str | None:
     return open_refusal(args, _GUARD.limits) if _GUARD.depth else None
+
+
+def settle_uname() -> None:
+    """Let platform.uname() find the system's name and version, which platform keeps for the
+    process, while the hook refuses the processes it tries to start without a warning (ADR 015).
+
+    On Windows, platform.uname() asks win32_ver(), which on Python 3.10 and 3.11, and on later
+    versions when WMI fails, first runs the ``ver`` command through a shell (three spellings of
+    it); the hook refuses it like every process, and platform takes the version from
+    sys.getwindowsversion() and still answers ``Windows``. That refusal is expected, so the hook
+    logs it at debug level, but only for process events, only on the calling thread and only
+    during this call: everything else it blocks keeps its warning. jedi_support calls it before
+    it imports Jedi, whose import asks platform.system() (parso.cache, jedi.settings). Never call
+    it before install(): the command would run."""
+    previous = _PROBE.thread
+    _PROBE.thread = threading.get_ident()
+    try:
+        platform.uname()
+    finally:
+        _PROBE.thread = previous
 
 
 def install() -> bool:

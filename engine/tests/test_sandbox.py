@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import platform
 import re
 import stat
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -314,6 +317,73 @@ def test_probe_event_marks_the_hook_active() -> None:
     hook = sandbox.SandboxHook()
     hook(sandbox.PROBE_EVENT, ())
     assert hook.active is True
+
+
+# --- settle_uname(), with platform.uname() replaced and the hook not installed ---
+
+SHELL_PROBE = ("/bin/sh", ["/bin/sh", "-c", "ver"], None, {"API_KEY": "secret"})
+
+
+def outcome(hook: sandbox.SandboxHook, event: str, args: tuple[object, ...]) -> str:
+    try:
+        hook(event, args)
+    except PermissionError:
+        return "refused"
+    return "allowed"
+
+
+def test_settle_uname_refuses_the_probe_of_platform_without_a_warning(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """While settle_uname() runs platform.uname(), a process start on its thread is refused as
+    always but logged at debug level; a socket in the same call, a process on another thread and a
+    process after the call keep their warning."""
+    hook = sandbox.SandboxHook()
+    outcomes: list[str] = []
+
+    def probe() -> None:
+        outcomes.append(outcome(hook, "subprocess.Popen", SHELL_PROBE))
+
+    def uname() -> None:
+        probe()
+        outcomes.append(outcome(hook, "socket.connect", ("example.org",)))
+        other = threading.Thread(target=probe)
+        other.start()
+        other.join()
+
+    monkeypatch.setattr(platform, "uname", uname)
+    caplog.set_level(logging.DEBUG, logger="hearback.sandbox")
+    sandbox.settle_uname()
+    probe()
+    assert outcomes == ["refused"] * 4
+    logged = [
+        (record.levelname, record.getMessage())
+        for record in caplog.records
+        if record.name == "hearback.sandbox"
+    ]
+    assert logged == [
+        (
+            "DEBUG",
+            "Sandbox blocked subprocess.Popen ('/bin/sh') while platform.uname() probed the "
+            "system, as expected.",
+        ),
+        ("WARNING", "Sandbox blocked socket.connect ('example.org')."),
+        ("WARNING", "Sandbox blocked subprocess.Popen ('/bin/sh')."),
+        ("WARNING", "Sandbox blocked subprocess.Popen ('/bin/sh')."),
+    ]
+
+
+def test_settle_uname_ends_its_quiet_window_when_platform_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken() -> None:
+        msg = "no uname"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(platform, "uname", broken)
+    with pytest.raises(RuntimeError, match="no uname"):
+        sandbox.settle_uname()
+    assert sandbox._PROBE.thread is None
 
 
 # --- the fork_exec wrapper, with sys.audit replaced instead of a real hook ---
