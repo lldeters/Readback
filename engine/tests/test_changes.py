@@ -1312,6 +1312,76 @@ def test_a_new_module_that_takes_the_name_of_an_external_package() -> None:
     }
 
 
+def _class_anatomy(working: str, base: str) -> GraphDocument:
+    request: Any = {
+        "source": {"file": "/w/m.py", "text": working},
+        "base": {"revision": REVISION, "text": base},
+        "symbol": "py:m.A",
+    }
+    document = class_anatomy.analyze(request, support.analysis_job("python/classAnatomy"))
+    _valid(document)
+    return document
+
+
+def test_a_symbol_whose_kind_changed_stays_one_node() -> None:
+    """A method that became a property is one symbol that still exists, modified, as
+    diff/compare has it: one node, never a second one apart with the working ranges, and the
+    call to it compares as one edge. So is a function replaced by a class of its name."""
+    method = "class A:\n    def size(self):\n        return 1\n\n    def use(self):\n"
+    document = _class_anatomy(
+        method.replace("    def size", "    @property\n    def size")
+        + "        return self.size\n",
+        method + "        return self.size()\n",
+    )
+    assert [(node["id"], node["kind"], node.get("change")) for node in document["nodes"]] == [
+        ("py:m.A", "class", "unchanged"),
+        ("py:m.A.size", "property", "modified"),
+        ("py:m.A.use", "method", "modified"),
+    ]
+    assert _edges(document) == {"e:calls:py:m.A.use->py:m.A.size": "unchanged"}
+    calls = _calls(
+        {"a.py": "class Config:\n    pass\n\n\ndef main():\n    return Config()\n"},
+        {"a.py": "def Config():\n    return 1\n\n\ndef main():\n    return Config()\n"},
+        symbol="py:a.main",
+    )
+    assert [(node["id"], node["kind"], node.get("change")) for node in calls["nodes"]] == [
+        ("py:a.main", "function", "unchanged"),
+        ("py:a.Config", "class", "modified"),
+    ]
+    assert _edges(calls) == {"e:calls:py:a.main->py:a.Config": "unchanged"}
+
+
+def test_an_attribute_replaced_by_a_property_comes_back_apart() -> None:
+    """The attribute is deleted, and the property that takes its id is a new symbol: the
+    attribute comes back as a ghost under its kind's suffix with its deleted edges."""
+    base = "class A:\n    def __init__(self):\n        self.size = 1\n\n    def use(self):\n"
+    working = (
+        "class A:\n    def __init__(self):\n        self._size = 1\n\n"
+        "    @property\n    def size(self):\n        return self._size\n\n    def use(self):\n"
+    )
+    document = _class_anatomy(
+        working + "        return self.size\n", base + "        return self.size\n"
+    )
+    nodes = {node["id"]: node for node in document["nodes"]}
+    assert {node_id: (node["kind"], node.get("change")) for node_id, node in nodes.items()} == {
+        "py:m.A": ("class", "modified"),
+        "py:m.A._size": ("attribute", "added"),
+        "py:m.A.__init__": ("method", "modified"),
+        "py:m.A.size": ("property", "added"),
+        "py:m.A.use": ("method", "unchanged"),
+        "py:m.A.size~attribute": ("attribute", "deleted"),
+    }
+    ghost = nodes["py:m.A.size~attribute"]
+    assert (ghost["parent"], ghost["range"]["revision"]) == ("py:m.A", REVISION)
+    assert _edges(document) == {
+        "e:writes:py:m.A.__init__->py:m.A._size": "added",
+        "e:reads:py:m.A.size->py:m.A._size": "added",
+        "e:calls:py:m.A.use->py:m.A.size": "added",
+        "e:writes:py:m.A.__init__->py:m.A.size~attribute": "deleted",
+        "e:reads:py:m.A.use->py:m.A.size~attribute": "deleted",
+    }
+
+
 def _changed_package(count: int) -> tuple[dict[str, str], dict[str, str | None]]:
     """``count`` modules that import each other in a ring, each with one edit against its base."""
     files: dict[str, str] = {}

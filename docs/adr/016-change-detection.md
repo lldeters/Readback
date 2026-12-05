@@ -331,7 +331,14 @@ To be reported to the owner for confirmation:
   `py:utils~external`), which no `~<path>` suffix of ADR 013 ends with, as a ghost with its edges
   and as the parent of its ghost members. So the import of the deleted module is deleted and the
   import of the external is added. The same holds for a new module that takes an external
-  package's name and for a package whose `__init__.py` was deleted (a namespace package now).
+  package's name, for a package whose `__init__.py` was deleted (a namespace package now) and for
+  an attribute replaced by a property of its name (`py:a.A.size~attribute`). The rule's limit: a
+  pair is kept apart only when the base node is deleted, so a node kept apart is always a ghost
+  with the base's ranges. A symbol whose kind changed but that its file still has, a method that
+  became a property or a function replaced by a class of its name, is one symbol that the change
+  detection finds `modified`, as `diff/compare` has it, so it stays one node and the calls to it
+  compare as one edge; a first version of this rule had kept it apart too, which drew such a
+  member twice and split its calls into an added and a deleted edge.
 - **Changes first at the cap.** `graph.truncate()` kept the focus's nodes and then document
   order, and the merge appends the ghosts, so a compared document cut at its safety cap
   (10 × `maxNodes`) lost its deleted nodes first, and only `graph-truncated` was reported: 620

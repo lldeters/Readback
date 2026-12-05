@@ -56,10 +56,12 @@ same in both versions. A view builds its document of both versions and merges th
   deleted; their ranges, and those in their props and in the evidence of deleted edges, are
   positions in the base revision. A node that still exists joins only as the end of a deleted
   edge, with its ranges in the working text (its props stay the base document's).
-- Nodes of the two versions with one id but different kinds are different nodes (a deleted
-  module whose import finds an external package now): the working node is compared as if the
-  base lacked it, and the base node keeps its id with the suffix ``~<kind>`` (apart_id()),
-  in its edges and as its members' parent.
+- Nodes of the two versions with one id but different kinds are different nodes when the base
+  node is deleted (a deleted module whose import finds an external package now, an attribute
+  replaced by a property): the working node is compared as if the base lacked it, and the base
+  node comes back as a ghost with its id and the suffix ``~<kind>`` (apart_id()), in its edges
+  and as its members' parent. A symbol whose kind changed but that its file still has (a method
+  that became a property) stays one node, as diff/compare has it.
 - An edge is compared by id; one only one document has is added or deleted when the other
   version's analysis looked at its source's code (each view says what it looked at), so that an
   edge the other version never searched for gets the status of its source.
@@ -1566,24 +1568,34 @@ class _Merge:
         self.file_status = file_status
         self.mapped = {} if base is None else versions.map_base_ids(base)
         self.nodes: dict[str, Node] = {node["id"]: node for node in working["nodes"]}
-        # The base's nodes whose id the working version gives a node of another kind (a deleted
-        # module whose import now finds an external package): their ids apart, each with the
-        # id it shares.
+        self._examined = examined
+        # The base's nodes that are deleted although the working version gives their id a node
+        # of another kind (a deleted module whose import now finds an external package): their
+        # ids apart, each with the id it shares.
         self._apart: dict[str, str] = {}
         self.base_nodes: dict[str, Node] = {}
         if base is not None:
-            for node in base["nodes"]:
+            apart = [node for node in base["nodes"] if self._deleted_apart(node)]
+            for node in apart:
                 mapped = self.mapped[node["id"]]
-                other = self.nodes.get(mapped)
-                if other is not None and other["kind"] != node["kind"]:
-                    apart = apart_id(mapped, node["kind"])
-                    self.mapped[node["id"]] = apart
-                    self._apart[apart] = mapped
-                    mapped = apart
-                self.base_nodes.setdefault(mapped, node)
-        self._examined = examined
+                self.mapped[node["id"]] = apart_id(mapped, node["kind"])
+                self._apart[self.mapped[node["id"]]] = mapped
+            for node in base["nodes"]:
+                self.base_nodes.setdefault(self.mapped[node["id"]], node)
         # The base's nodes that still exist and that a deleted edge leads to.
         self._used: set[str] = set()
+
+    def _deleted_apart(self, node: Node) -> bool:
+        """Whether a base node is another node than the working node of its id: their kinds
+        differ, and the base node is deleted. A symbol whose kind changed (a method that became
+        a property, a function replaced by a class of its name) is one symbol of its file that
+        still exists, modified, so the two stay one node, as diff/compare has them; a node
+        kept apart is always a ghost, never the end of a deleted edge that still exists."""
+        mapped = self.mapped[node["id"]]
+        other = self.nodes.get(mapped)
+        if other is None or other["kind"] == node["kind"]:
+            return False
+        return self._fate(node, mapped)[0] == "deleted"
 
     def examined(self, edge: Edge, *, in_base: bool) -> bool:
         if self._examined is not None:
@@ -1730,7 +1742,7 @@ class _Merge:
         changed = path is not None and self.versions.changed(path)
         revision = self.versions.revision if changed else None
         endpoint = cast("Node", _from_base(node, self.mapped, revision))
-        endpoint["id"] = self._apart.get(mapped, mapped)  # the id its symbol has
+        endpoint["id"] = mapped
         if changed:
             assert path is not None  # noqa: S101 - changed only with a path
             endpoint.pop("range", None)
@@ -1740,7 +1752,6 @@ class _Merge:
                 endpoint["range"], selection = place
                 if selection is not None:
                     endpoint["selectionRange"] = selection
-        endpoint["id"] = mapped
         self._mark(endpoint, change)
         return endpoint
 
