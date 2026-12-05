@@ -231,14 +231,19 @@ class FileLimits:
     standard library, the vendored packages and the cache folder) no file above ``max_bytes``,
     the engine's own limit: the engine cannot use a module it cannot read, and parsing a large
     one would cost Jedi seconds. Jedi takes the refusal for a module or stub that does not
-    exist. Links are not resolved, as the engine's own reader follows them too."""
+    exist. A path must lie below the folders both as spelled and with its links resolved
+    (real_path()): parso pickles the text of every file Jedi parses into the cache folder, so a
+    workspace file that links to a file elsewhere (a credentials file, /proc/self/environ, which
+    stat() reports as an empty regular file) would otherwise be copied to disk."""
 
     # Normalized folders with a trailing separator (normal_path()).
     folders: tuple[str, ...]
     unlimited: tuple[str, ...]
     max_bytes: int
-    # Normalized paths.
+    # Normalized paths, as given and with their links resolved.
     refused: frozenset[str]
+    # The folders with their links resolved (real_path()), with a trailing separator.
+    real_folders: tuple[str, ...]
 
     @classmethod
     def of(
@@ -249,11 +254,16 @@ class FileLimits:
         max_bytes: int,
         refused: Iterable[str] = (),
     ) -> FileLimits:
+        folders = list(folders)
+        refused = list(refused)
         return cls(
             _prefixes(folders),
             _prefixes(unlimited),
             max_bytes,
-            frozenset(normal_path(path) for path in refused),
+            frozenset(
+                [*(normal_path(path) for path in refused), *(real_path(path) for path in refused)]
+            ),
+            _prefixes(folders, resolve=True),
         )
 
     def place_refusal(self, path: object) -> str | None:
@@ -265,7 +275,10 @@ class FileLimits:
         # A folder itself counts too: an entry such as python310.zip is a file.
         if not (normal + os.sep).startswith(self.folders):
             return f"{_shown(path)}, outside the folders Jedi may read"
-        if normal in self.refused:
+        real = real_path(path)
+        if not (real + os.sep).startswith(self.real_folders):
+            return f"{_shown(path)}, a link to {_shown(real)} outside the folders Jedi may read"
+        if normal in self.refused or real in self.refused:
             return f"{_shown(path)}, which the host withholds"
         return None
 
@@ -276,8 +289,8 @@ class FileLimits:
         return f"{_shown(path)}, which has {size} bytes, more than {self.max_bytes}"
 
 
-def _prefixes(folders: Iterable[str]) -> tuple[str, ...]:
-    found = {normal_path(folder) for folder in folders}
+def _prefixes(folders: Iterable[str], *, resolve: bool = False) -> tuple[str, ...]:
+    found = {(real_path if resolve else normal_path)(folder) for folder in folders}
     return tuple(sorted(f if f.endswith(os.sep) else f + os.sep for f in found))
 
 
@@ -286,6 +299,13 @@ def normal_path(path: object) -> str:
     # Links are not resolved: an import finds a module under the entry as it is spelled.
     text = os.fsdecode(path)  # type: ignore[arg-type]  # str, bytes or path-like, else TypeError
     return os.path.normcase(os.path.abspath(text))  # noqa: PTH100
+
+
+def real_path(path: object) -> str:
+    """normal_path() of ``path`` with its links resolved, where the file really is. Resolving
+    raises no audit event (os.lstat(), os.readlink())."""
+    text = os.fsdecode(path)  # type: ignore[arg-type]  # str, bytes or path-like, else TypeError
+    return os.path.normcase(os.path.realpath(text))
 
 
 class _Guard:

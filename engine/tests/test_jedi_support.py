@@ -19,6 +19,7 @@ import os
 import pickle
 import py_compile
 import shutil
+import stat
 import sys
 import time
 from pathlib import Path
@@ -1203,3 +1204,49 @@ def test_the_rules_hold_even_with_unsafe_extensions(tmp_path: Path, vendored: Pa
     assert f"Sandbox refused import: {ABSENT_STDLIB!r}" in result.stderr
     if native_module() is not None:
         assert "Sandbox refused import: 'nativemod'" in result.stderr
+
+
+@pytest.mark.skipif(not hasattr(os, "symlink") or sys.platform == "win32", reason="POSIX links")
+def test_jedi_never_reads_through_a_link_out_of_the_workspace(
+    tmp_path: Path, vendored: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """parso pickles the text of every file Jedi parses into global storage: a workspace module
+    that links to a credentials file elsewhere, or to /proc/self/environ (an empty regular file
+    to stat(), which holds the engine's environment), would land there in plain text. The sandbox
+    resolves links, so Jedi takes such a module for a missing one; the cache folder is private."""
+    marker_text = "hb-credentials-marker-4711"
+    environ_text = "hb-environ-marker-0815"
+    monkeypatch.setenv("HEARBACK_TEST_LINK_MARKER", environ_text)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    credentials = outside / "credentials.py"
+    credentials.write_text(
+        f'TOKEN = "{marker_text}"\n\n\nclass Thing:\n    def run(self):\n        pass\n'
+    )
+    credentials.chmod(0o600)
+    root = tmp_path / "ws"
+    root.mkdir()
+    (root / "creds.py").symlink_to(credentials)
+    environ = Path("/proc/self/environ")
+    if environ.exists():
+        (root / "env.py").symlink_to(environ)
+    (root / "main.py").write_text(
+        "import creds\nimport env\n\n\ndef run():\n    creds.Thing().run()\n    env.Thing().run()\n"
+    )
+    storage = tmp_path / "storage"
+    storage.mkdir()
+    _, answers, stderr = sandboxed_session(
+        tmp_path,
+        storage,
+        ("python/callGraph", call_graph_request(root, "main.py", "py:main.run", hops=1)),
+    )
+    assert "jedi-unavailable" not in codes(answers[1]["result"])
+    real = os.path.realpath(credentials)  # /var is /private/var on macOS
+    shown = f"{root / 'creds.py'}, a link to {real} outside the folders Jedi may read"
+    assert f"Sandbox refused open: {shown}" in stderr
+    for pickle_file in storage.rglob("*.pkl"):
+        content = pickle_file.read_bytes()
+        assert marker_text.encode() not in content, pickle_file
+        assert environ_text.encode() not in content, pickle_file
+    assert not pickled(storage / "jedi", root / "creds.py")
+    assert stat.S_IMODE((storage / "jedi").stat().st_mode) == 0o700

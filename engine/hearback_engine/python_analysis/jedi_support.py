@@ -22,13 +22,13 @@ The configuration (ADR 015):
 - jedi.settings: ``auto_import_modules = []``, so no module is imported instead of parsed;
   ``cache_directory = <storageDirectory>/jedi``, where parso keeps its pickles (the parse trees of
   the files Jedi read; without a storageDirectory Jedi does not run, rather than write to the
-  user's home); ``dynamic_params_for_other_modules = False``, so Jedi's search for the arguments of
+  user's home), a folder only its owner may read (private_folder()); ``dynamic_params_for_other_modules = False``, so Jedi's search for the arguments of
   a parameter stays in its module instead of walking the workspace folder from disk.
 - Every call into Jedi runs under ``warnings.catch_warnings()`` with warnings ignored, inside
   sandbox.files_guarded() with the request's sandbox.FileLimits (no FIFO or device can block it;
   it may open files only below the standard library, the vendored packages, its cache folder and
-  the source roots, never a file the host withholds, and no workspace file above the engine's
-  size limit), and on Python 3.10 and 3.11 on the deep-stack thread of source.on_deep_stack(),
+  the source roots, as spelled and with links resolved, never a file the host withholds, and no
+  workspace file above the engine's size limit), and on Python 3.10 and 3.11 on the deep-stack thread of source.on_deep_stack(),
   because Jedi raises the recursion limit to 3,000.
 - ``goto(line, column, follow_imports=True)`` on the method's name gives the definitions the call
   can reach, also for a method that a decorator wraps. A function or class in a file of the request
@@ -349,6 +349,7 @@ class JediRequest:
             msg = "the engine has no storage directory for Jedi's cache"
             raise _Unavailable(msg)
         cache = os.path.join(storage, CACHE_FOLDER)  # noqa: PTH118
+        private_folder(cache)
         stable_folders = [*standard_library(), str(runtime_info.VENDOR_DIR), cache]
         self._limits = sandbox.FileLimits.of(
             folders=[*stable_folders, *self._search_path],
@@ -578,6 +579,15 @@ def _stable_prefixes() -> tuple[str, ...]:
 
 def _normal(path: str) -> str:
     return os.path.normcase(os.path.abspath(path))  # noqa: PTH100 - links are not resolved
+
+
+def private_folder(folder: str) -> None:
+    """Create ``folder`` (Jedi's cache) readable by its owner only, and make an existing one so:
+    parso's pickles hold the text of every file Jedi parsed, and the umask would let other users
+    of a shared machine read them. On Windows the mode sets only the read-only flag."""
+    path = Path(folder)
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.chmod(0o700)
 
 
 def clean_cache(folder: Path) -> None:

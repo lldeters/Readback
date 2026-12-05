@@ -186,8 +186,11 @@ hook keeps refusing processes, sockets and `ctypes`, and applies four rules:
    outside the standard library, `engine/vendor/` and the cache folder. Jedi takes such a refusal
    for a module or stub that does not exist. Descriptors that C code opens with mode `None` pass
    (`os.urandom()` opens `/dev/urandom` on some builds); Jedi and parso open files as file
-   objects only. Links are not resolved, as the engine's own reader follows them too. `os.stat()`
-   is no audit event, so the hook may call it; a path it cannot check is left to `open()`.
+   objects only. A path must lie below the folders both as spelled and with its links resolved
+   (`sandbox.real_path()`, against the folders' resolved paths, so a workspace below a linked
+   folder keeps working), and a link to a withheld file is withheld too. `os.stat()` and
+   resolving links raise no audit event, so the hook may call them; a path it cannot check is
+   left to `open()`.
 
 A refusal raises `PermissionError` and logs one line with the module, file or path, never the
 environment. Jedi turns some refusals into "nothing found" (a module it cannot load, a stub it
@@ -256,6 +259,15 @@ To be reported to the owner for confirmation:
   reads; the engine cannot use a module above its limit anyway.
 - **No `sys.path` modifications.** Jedi ignores the folders the analyzed code adds to
   `sys.path`; the plan's search path is the standard library and the source roots only.
+- **Links and the cache folder** (integration of milestone 4). The `open` rule resolved no links,
+  because the engine's own reader follows them; but the engine keeps a text in memory, while
+  parso pickles the text of every file Jedi parses into the cache folder, with the default umask
+  (0644 files, a 0755 folder). The review found that a workspace file linking to a credentials
+  file elsewhere, or to `/proc/self/environ` (an empty regular file to `stat()`, which holds the
+  engine's environment), passed the folder and size checks and landed in a pickle in plain text,
+  also in Restricted Mode once a call graph was opened. Now a path must lie below the folders
+  with its links resolved as well, and `<storageDirectory>/jedi` is created with mode 0700 (an
+  existing one is set to it; on Windows the mode sets only the read-only flag).
 - **The import rule's exemption** covers the standard library modules this interpreter has, not
   every name of `sys.stdlib_module_names`; the plan says "stdlib module names stay exempt".
 
@@ -273,7 +285,8 @@ To be reported to the owner for confirmation:
   that shadows a standard library name is invisible to Jedi, while steps 1 and 2 prefer it
   (ADR 013).
 - parso's pickles hold the parse trees, and so the text, of the workspace files Jedi read, in the
-  extension's global storage (`engine/jedi`). parso deletes pickles not used for 30 days.
+  extension's global storage (`engine/jedi`, readable by the user only). parso deletes pickles not
+  used for 30 days.
 - The audit hook stays defense in depth (ADR 003): native code can bypass it, and the real
   guarantee is the configuration, which never imports or runs workspace code.
 

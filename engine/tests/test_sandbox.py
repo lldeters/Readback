@@ -529,6 +529,47 @@ def test_file_limits_keep_jedi_inside_its_folders(tmp_path: Path) -> None:
     assert sandbox.open_refusal((str(secret), "rb", 0)) is None, "only with limits"
 
 
+@pytest.mark.skipif(not hasattr(os, "symlink") or sys.platform == "win32", reason="POSIX links")
+def test_file_limits_resolve_links(tmp_path: Path) -> None:
+    """A path below Jedi's folders that links to a file outside them is refused: parso would
+    pickle its text into the cache folder. Links inside the folders, and folders reached through
+    a link, stay readable; a link to a withheld file is withheld too."""
+    real_workspace, outside = tmp_path / "real-ws", tmp_path / "outside"
+    for folder in (real_workspace, outside):
+        folder.mkdir()
+    workspace = tmp_path / "ws"
+    workspace.symlink_to(real_workspace, target_is_directory=True)
+    secret = outside / "credentials.py"
+    secret.write_text("TOKEN = 1\n", encoding="utf-8")
+    module = real_workspace / "module.py"
+    module.write_text("x = 1\n", encoding="utf-8")
+    withheld = real_workspace / "withheld.py"
+    withheld.write_text("y = 2\n", encoding="utf-8")
+    (real_workspace / "creds.py").symlink_to(secret)
+    (real_workspace / "alias.py").symlink_to(module)
+    (real_workspace / "other.py").symlink_to(withheld)
+    limits = sandbox.FileLimits.of(
+        folders=[str(workspace)], unlimited=[], max_bytes=100, refused=[str(withheld)]
+    )
+
+    def refusal(path: Path) -> str | None:
+        return sandbox.open_refusal((str(path), "rb", 0), limits)
+
+    assert refusal(workspace / "module.py") is None, "a folder reached through a link"
+    assert refusal(workspace / "alias.py") is None, "a link inside the folders"
+    assert refusal(workspace / "creds.py") == (
+        f"{workspace / 'creds.py'}, a link to {os.path.realpath(secret)} outside the folders"
+        " Jedi may read"
+    )
+    assert refusal(workspace / "other.py") == f"{workspace / 'other.py'}, which the host withholds"
+    environ = Path("/proc/self/environ")
+    if environ.exists():
+        (real_workspace / "env.py").symlink_to(environ)
+        found = refusal(workspace / "env.py")
+        assert found is not None
+        assert "outside the folders Jedi may read" in found
+
+
 def character_device() -> str:
     """os.devnull, where os.stat() reports it as a character device (not on every Windows)."""
     try:
