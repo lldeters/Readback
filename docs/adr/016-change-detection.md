@@ -267,13 +267,14 @@ To be reported to the owner for confirmation:
 - **Comparisons kept between requests and a budget for new ones.** This amends
   [ADR 012](012-contract-v2-and-analysis-requests.md) (D04, "requests are stateless"): the result of
   a compared module or call graph depends on the comparisons the engine session kept and the files
-  its earlier requests took. The plan keeps no state for the comparison. Without it, a module graph of 500 changed files of 7 KB took 33 s on every
-  request (the source cache holds 64 parsed files), and 2,000 files passed the host's timeout on
-  every refresh, so the host killed the engine each time. With the session's records, the same
-  module graph answers in 0.03 to 0.4 s once compared; the first requests compare anew for at
-  most 15 s each and report the rest as `changes-partial` (the plan's code for bases the host
-  left out), so 500 such files need three requests. A call graph still loads the base version of
-  every candidate caller's module per request, about twice the plain view's cost.
+  its earlier requests took. The plan keeps no state for the comparison. Without it, a module
+  graph of 500 changed files of 7 KB took 33 s on every request (the source cache holds 64 parsed
+  files), and 2,000 files passed the host's timeout on every refresh, so the host killed the
+  engine each time. With the session's records, the same module graph answers in 0.03 to 0.4 s
+  once compared; the first requests compare anew for at most 15 s each and report the rest as
+  `changes-partial` (the plan's code for bases the host left out), so 500 such files need three
+  requests. A call graph still loads the base version of every candidate caller's module per
+  request, about twice the plain view's cost.
 - **Every request makes progress past the budget.** The review of the fix round found that the
   working call graph, which no cache keeps, could use up the 15 s before the first comparison: an
   incoming call graph over a common method name in 1,000 files of 7 KB takes 27 s cold and 17 s
@@ -387,9 +388,10 @@ To be reported to the owner for confirmation:
 ## Consequences
 
 - Reformatting (P1-042) leaves every symbol unchanged, with `formattingOnly` where its own lines
-  changed; a docstring edit is modified with `docstringOnly`; and an added or removed call is an added or deleted edge in the
-  class anatomy and the call graph (P1-045). `diff/compare` and every view report the scenario of
-  P1-157 (edit `_send`, delete `_log_retry`, reformat `get`) and never an attribution (P1-047).
+  changed; a docstring edit is modified with `docstringOnly`; and an added or removed call is an
+  added or deleted edge in the class anatomy and the call graph (P1-045). `diff/compare` and every
+  view report the scenario of P1-157 (edit `_send`, delete `_log_retry`, reformat `get`) and never
+  an attribution (P1-047).
 - Black-style reformatting that removes `u` prefixes or re-indents a docstring is modified
   (`docstringOnly` for the docstring), because the trees differ.
 - A compared view builds both versions, so it costs about twice as much as the plain view on its

@@ -2,15 +2,15 @@
 
 Each request carries its inputs (ADR 012): the host sends the file list and the texts of dirty
 documents, and the engine reads every other file itself; between requests the engine keeps caches
-and, for compared views, the comparisons that decide what a later request compares (ADR 016). A dirty document larger than the engine reads is
-withheld: the host sends its size instead of its text, and the engine reports file-too-large for
-it without opening the file, as for a saved file above the limit. A workspace may hold hostile
-files (D15): a FIFO, /dev/zero, a symlink to either or a Windows device name such as NUL would hang
-or flood a naive reader. read_file() therefore checks with os.stat() that the path is a regular
-file (following symlinks) of at most MAX_FILE_BYTES, opens it with O_NONBLOCK where the platform
-has it, checks the open descriptor again with os.fstat() and reads at most MAX_FILE_BYTES + 1
-bytes. Failures are FileErrors that become file-too-large or file-unreadable diagnostics. The
-engine never writes: every open is read-only.
+and, for compared views, the comparisons that decide what a later request compares (ADR 016). A
+dirty document larger than the engine reads is withheld: the host sends its size instead of its
+text, and the engine reports file-too-large for it without opening the file, as for a saved file
+above the limit. A workspace may hold hostile files (D15): a FIFO, /dev/zero, a symlink to either or
+a Windows device name such as NUL would hang or flood a naive reader. read_file() therefore checks
+with os.stat() that the path is a regular file (following symlinks) of at most MAX_FILE_BYTES, opens
+it with O_NONBLOCK where the platform has it, checks the open descriptor again with os.fstat() and
+reads at most MAX_FILE_BYTES + 1 bytes. Failures are FileErrors that become file-too-large or
+file-unreadable diagnostics. The engine never writes: every open is read-only.
 """
 
 from __future__ import annotations

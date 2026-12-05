@@ -33,9 +33,9 @@ Python 3.10 and 3.15 found these ways in which Jedi could run, read or write wha
   walks the project folder from disk, hidden folders included, and reads up to 400 files that are
   not in the host's file set and ignore its unsaved texts.
 - `infer()` on a method that a decorator wraps returns the wrapper's result: on
-  `@functools.lru_cache` it took about a second to answer `NoneType`. `goto(..., follow_imports=True)`
-  answered `Client.cached` in under a millisecond, and the same definitions as `infer()` for the
-  other calls.
+  `@functools.lru_cache` it took about a second to answer `NoneType`.
+  `goto(..., follow_imports=True)` answered `Client.cached` in under a millisecond, and the same
+  definitions as `infer()` for the other calls.
 - Jedi's columns are code points; ast's are UTF-8 bytes (`größe.get()` resolves only with the
   code point column).
 - Jedi raises the recursion limit to 3,000 while it runs, which on Python 3.10 and 3.11 can
@@ -142,20 +142,18 @@ Jedi finds nothing for is `unknown-receiver-type`, one it did not examine
   the rest of the request does not. `Job.checkpoint()` runs before every call. Once the budget is
   spent, the remaining calls stay `type-resolution-skipped`, and the document gets one
   `jedi-budget-exceeded` (warning) with the budget and the number of calls left out.
-- A call in progress is interrupted once it runs `GRACE_MS` (250 ms) past the rest of the budget,
-  or when the request is cancelled: parso's tokenizer (`parso.grammar.tokenize_lines`, wrapped
-  when Jedi is imported) checks the clock and the cancellation every `CHECK_TOKENS` (512) tokens,
-  and four functions of Jedi's inference (`infer_node()`, `tree_name_to_values()`,
-  `_AbstractUsedNamesFilter._filter()` and `LazyTreeValue.infer()`, wrapped the same way) check
-  them on every call, and the check raises a private `BaseException`, which Jedi's
-  `except Exception` handlers let pass. Parsing is where a cold call spends its seconds, but a
-  module that parso has pickled is not tokenized again, and the inference over a large literal in
-  it (`ITEMS = [A(), ...]` with 40,000 entries) took 3 to 5 s per call before it was watched. An
-  interrupted
-  call leaves its site `type-resolution-skipped` and counted in `jedi-budget-exceeded`, without
-  `jedi-unavailable` and without cleaning the cache; a cancelled one ends the request with -32800.
-  The Script and parso's in-memory trees are dropped, because the diff parser may have stopped
-  halfway.
+- A call in progress is interrupted once it runs `GRACE_MS` (250 ms) past the rest of the budget, or
+  when the request is cancelled: parso's tokenizer (`parso.grammar.tokenize_lines`, wrapped when
+  Jedi is imported) checks the clock and the cancellation every `CHECK_TOKENS` (512) tokens, and
+  four functions of Jedi's inference (`infer_node()`, `tree_name_to_values()`,
+  `_AbstractUsedNamesFilter._filter()` and `LazyTreeValue.infer()`, wrapped the same way) check them
+  on every call, and the check raises a private `BaseException`, which Jedi's `except Exception`
+  handlers let pass. Parsing is where a cold call spends its seconds, but a module that parso has
+  pickled is not tokenized again, and the inference over a large literal in it (`ITEMS = [A(), ...]`
+  with 40,000 entries) took 3 to 5 s per call before it was watched. An interrupted call leaves its
+  site `type-resolution-skipped` and counted in `jedi-budget-exceeded`, without `jedi-unavailable`
+  and without cleaning the cache; a cancelled one ends the request with -32800. The Script and
+  parso's in-memory trees are dropped, because the diff parser may have stopped halfway.
 - Any exception from Jedi ends its use for the request: the remaining calls stay
   `type-resolution-skipped`, and the document gets one `jedi-unavailable` (warning) with the
   exception as `detail`. The first failure of an engine session also deletes
@@ -177,10 +175,10 @@ each request; its pickles reload them in about 40 ms.
 
 ### The sandbox rules
 
-**This record amends [ADR 003](003-engine-sandbox.md):** the audit hook refuses more than
-processes, sockets and `ctypes`. `sandbox.install()` builds `Rules` from `sys.path` as it finds it: `engine/`, `engine/vendor/` and
-the standard library (run_engine.py puts the first two there, `-S` leaves out site-packages). The
-hook keeps refusing processes, sockets and `ctypes`, and applies four rules:
+**This record amends [ADR 003](003-engine-sandbox.md):** the audit hook refuses more than processes,
+sockets and `ctypes`. `sandbox.install()` builds `Rules` from `sys.path` as it finds it: `engine/`,
+`engine/vendor/` and the standard library (run_engine.py puts the first two there, `-S` leaves out
+site-packages). The hook keeps refusing processes, sockets and `ctypes`, and applies four rules:
 
 1. **`pickle.find_class`:** only a class defined in `parso.cache` or `parso.python.tree` (the
    module is loaded and the name is a class whose `__module__` is that module); `builtins.exec`,

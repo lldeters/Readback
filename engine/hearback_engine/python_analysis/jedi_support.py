@@ -22,8 +22,9 @@ The configuration (ADR 015):
 - jedi.settings: ``auto_import_modules = []``, so no module is imported instead of parsed;
   ``cache_directory = <storageDirectory>/jedi``, where parso keeps its pickles (the parse trees of
   the files Jedi read; without a storageDirectory Jedi does not run, rather than write to the
-  user's home), a folder only its owner may read (private_folder()); ``dynamic_params_for_other_modules = False``, so Jedi's search for the arguments of
-  a parameter stays in its module instead of walking the workspace folder from disk.
+  user's home), a folder only its owner may read (private_folder());
+  ``dynamic_params_for_other_modules = False``, so Jedi's search for the arguments of a parameter
+  stays in its module instead of walking the workspace folder from disk.
 - Every call into Jedi runs under ``warnings.catch_warnings()`` with warnings ignored, inside
   sandbox.files_guarded() with the request's sandbox.FileLimits (no FIFO or device can block it;
   it may open files only below the standard library, the vendored packages, its cache folder and
@@ -46,12 +47,12 @@ Job.checkpoint() before every call. The sites after it is spent stay unexamined
 runs past the rest of the budget plus GRACE_MS, or past a cancellation, is interrupted: parso's
 tokenizer checks the clock and the request's cancellation every CHECK_TOKENS tokens, and so do
 four functions of Jedi's inference on every call (_adapt()), since a module parso has pickled is
-not tokenized again and the inference over a large literal in it can take seconds. An interrupted call leaves
-its site unexamined like the budget, or ends the request with the cancellation. On any exception the
-request continues without Jedi (a Script that raised once answers nothing afterwards): the
-remaining sites stay unexamined and the document gets jedi-unavailable with the exception. The
-first failure of an engine session also deletes ``<cache>/CPython-3XY-*``, so a damaged or planted
-pickle cannot fail every later request.
+not tokenized again and the inference over a large literal in it can take seconds. An interrupted
+call leaves its site unexamined like the budget, or ends the request with the cancellation. On any
+exception the request continues without Jedi (a Script that raised once answers nothing
+afterwards): the remaining sites stay unexamined and the document gets jedi-unavailable with the
+exception. The first failure of an engine session also deletes ``<cache>/CPython-3XY-*``, so a
+damaged or planted pickle cannot fail every later request.
 
 Answers are kept per engine session, keyed by (folder, file, SHA-256 of the text, site), only when
 Jedi found something, and reused while every workspace file that Jedi read in the request that

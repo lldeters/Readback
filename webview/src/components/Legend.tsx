@@ -1,9 +1,9 @@
 // The legend of the shown graph (WP23, P1-108): the kinds of nodes and edges it draws, the line
 // styles of the confidences, the change statuses, the mark of collapsed groups that hide changes
-// and the import cycles among them, so it never explains what the graph does not show. The samples use the classes of the graph itself where
-// they can (the cycle marker), so they look like it in every theme. Edges of every kind look
-// alike, so the kinds of edges are listed without a sample, with a note that the details pane
-// names the kind of each edge.
+// and the import cycles among them, so it never explains what the graph does not show. The
+// samples use the classes of the graph itself where they can (the cycle marker), so they look like
+// it in every theme. Edges of every kind look alike, so the kinds of edges are listed without a
+// sample, with a note that the details pane names the kind of each edge.
 import * as l10n from '@vscode/l10n';
 import { useId } from 'react';
 import type {

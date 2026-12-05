@@ -200,23 +200,23 @@ reject unknown types, unknown keys and oversized values.
 node id), filters, hops, focus, collapse choices and viewport, plus a cache of finished layouts, in
 `setState`, at most every 500 ms: a change of the view state as soon as that interval allows, a new
 layout when the page is idle as well (fix round of milestone 4, below); a page that is hidden also
-tries to save at once (`pagehide`, `visibilitychange`), which does not reach VS Code 1.149. A layout is cached under a hash of its ELK input including the options, and the
-whole cache stays under 512 KB of JSON: the least recently used layouts go first, and one that
-alone is larger is not cached. Adding a layout serializes it and every kept layout once:
-rejecting a 1.9 MB layout (5,000 nodes) next to 45 cached ones took 308 ms while shorter and
-shorter lists were tried, and takes 23 ms this way (Vitest). The page keeps the cache as a string
-and serializes it only after a layout, so a viewport change does not serialize the layouts again in
-the page. VS Code's `setState` still runs `JSON.stringify` on the whole state with every call and
-posts the text to the workbench (`pre/index.html` of VS Code 1.105), so every save copies the cache
-string with its quotes escaped: with three 300-node layouts cached (419,000 characters), a save
-stringifies 496,000 characters, 1.2 ms in Node, at most every 500 ms. If
-the measurements in VS Code of the toolbar package (WP23) show a cost, the cache leaves the
-viewport saves, for example to the host or to a less frequent save. For another target the focus,
-collapse choices and viewport start over, while filters and hops stay. The hops are stored only
-once the user chooses a number; until then the views follow `hearback.graph.defaultHops` from the
-latest `setGraph` or `settings` message (`hopsOf`), so that a change of the setting applies at once
-(P1-123) without overriding a choice. A reloaded page lays out from the cache without starting the
-worker.
+tries to save at once (`pagehide`, `visibilitychange`), which does not reach VS Code 1.149. A layout
+is cached under a hash of its ELK input including the options, and the whole cache stays under 512
+KB of JSON: the least recently used layouts go first, and one that alone is larger is not cached.
+Adding a layout serializes it and every kept layout once: rejecting a 1.9 MB layout (5,000 nodes)
+next to 45 cached ones took 308 ms while shorter and shorter lists were tried, and takes 23 ms this
+way (Vitest). The page keeps the cache as a string and serializes it only after a layout, so a
+viewport change does not serialize the layouts again in the page. VS Code's `setState` still runs
+`JSON.stringify` on the whole state with every call and posts the text to the workbench
+(`pre/index.html` of VS Code 1.105), so every save copies the cache string with its quotes escaped:
+with three 300-node layouts cached (419,000 characters), a save stringifies 496,000 characters, 1.2
+ms in Node, at most every 500 ms. If the measurements in VS Code of the toolbar package (WP23) show
+a cost, the cache leaves the viewport saves, for example to the host or to a less frequent save. For
+another target the focus, collapse choices and viewport start over, while filters and hops stay. The
+hops are stored only once the user chooses a number; until then the views follow
+`hearback.graph.defaultHops` from the latest `setGraph` or `settings` message (`hopsOf`), so that a
+change of the setting applies at once (P1-123) without overriding a choice. A reloaded page lays out
+from the cache without starting the worker.
 
 **Performance gate.** A Vitest project `perf` (`npm run test:perf`) lays out pinned corpora (four
 at first; the blocks below add more) plus the label placement gates
@@ -586,10 +586,11 @@ confirmation:
   the control flow, the members of anything else ("Show the members of with lock" became "Show the
   statements of with lock").
 - Nested package boxes were a builder option without a control (`LayoutInputOptions.nested`, up to
-  100 boxes) until WP23 added the toolbar's "Package boxes" control. A package that contains boxes is a frame with its name in the room `PACKAGE_PADDING`
-  leaves on top, without fill. React Flow raises the edges of boxes inside a frame above the edge
-  labels (`zIndexMode` basic), so where frames exist the labels go up to the same level
-  (`.react-flow:has(.module-box--container)`); a flat graph keeps React Flow's order.
+  100 boxes) until WP23 added the toolbar's "Package boxes" control. A package that contains boxes
+  is a frame with its name in the room `PACKAGE_PADDING` leaves on top, without fill. React Flow
+  raises the edges of boxes inside a frame above the edge labels (`zIndexMode` basic), so where
+  frames exist the labels go up to the same level (`.react-flow:has(.module-box--container)`); a
+  flat graph keeps React Flow's order.
 - `toReactFlow()` gives every node its laid-out size as `measured` too. React Flow takes a
   controlled node's size from `measured` only, and its ResizeObserver reports only boxes whose size
   changed, so after a new layout (expanding a package, a class card, another k) the view was fitted
@@ -597,8 +598,9 @@ confirmation:
 - `test/integration/views.test.ts` lays out the module graph snapshots, a compared copy, and every
   panel view on the fixture `retrying_client.py` (since the merge with WP11 the control flow too,
   from the fixture's own snapshot of `RetryingClient._request_with_retry`; before, it took
-  `Gateway._request_with_retry` of `cfg_cases.py`), in the real webview with zero CSP violations. The documents are the engine's snapshots shown through
-  `hearback._test.showDocument`; showing the views through the engine follows with WP16's commands.
+  `Gateway._request_with_retry` of `cfg_cases.py`), in the real webview with zero CSP violations.
+  The documents are the engine's snapshots shown through `hearback._test.showDocument`; showing the
+  views through the engine follows with WP16's commands.
 
 **Refinements of the interaction layer (WP23)**, to be reported to the owner for confirmation:
 
@@ -615,23 +617,22 @@ confirmation:
   Flow's "node" and "edge" are English, P1-116) through `domAttributes`, copying only the nodes
   whose decoration changed. React Flow never changes the selection by itself either way.
   `nodesFocusable` is on and `edgesFocusable` off, as planned.
-- Keyboard (P1-115): React Flow's own keyboard handling is off (`disableKeyboardA11y`: it selects
-  on Enter, and unselects and blurs on Escape), and so are its selection, pan and delete keys and
-  its focus autopan. One box is in the tab order: the selected one, else the one the view was
-  opened for, else the first. The plan's "arrow keys to neighbors" move to the nearest box in the
-  key's direction (beyond the focused box's edge, and into and out of package boxes, since the fix
-  rounds, below), with the distance
-  across the direction counted twice, rather than to graph neighbors, so they work the same in every view and over
-  collapsed groups; Home and End go to the first and the last box. Enter opens the node in the
-  editor and leaves the focus in the graph, Shift+Enter moves the focus to the editor, Space
-  selects, Escape leaves the focus mode. A click selects and opens without moving the focus, a
-  double-click opens and moves it (zooming on double-click is off). A box that is not entirely in
-  view is centered first, without animation under reduced motion (`vscode-reduce-motion` or the
-  media query). Above 300 boxes (`onlyRenderVisibleElements`) the focus waits up to 30 frames for
-  the box to be rendered; the fix rounds (below) keep such a graph in the tab order.
-  In the repository, P1-115's "Tab reaches a node" is proven by the roving tab index in jsdom
-  (`webview/test/Keyboard.test.tsx`: exactly one box has `tabIndex` 0, and the keys move it);
-  jsdom does not move the focus on Tab, so real Tab presses are checked only outside the
+- Keyboard (P1-115): React Flow's own keyboard handling is off (`disableKeyboardA11y`: it selects on
+  Enter, and unselects and blurs on Escape), and so are its selection, pan and delete keys and its
+  focus autopan. One box is in the tab order: the selected one, else the one the view was opened
+  for, else the first. The plan's "arrow keys to neighbors" move to the nearest box in the key's
+  direction (beyond the focused box's edge, and into and out of package boxes, since the fix rounds,
+  below), with the distance across the direction counted twice, rather than to graph neighbors, so
+  they work the same in every view and over collapsed groups; Home and End go to the first and the
+  last box. Enter opens the node in the editor and leaves the focus in the graph, Shift+Enter moves
+  the focus to the editor, Space selects, Escape leaves the focus mode. A click selects and opens
+  without moving the focus, a double-click opens and moves it (zooming on double-click is off). A
+  box that is not entirely in view is centered first, without animation under reduced motion
+  (`vscode-reduce-motion` or the media query). Above 300 boxes (`onlyRenderVisibleElements`) the
+  focus waits up to 30 frames for the box to be rendered; the fix rounds (below) keep such a graph
+  in the tab order. In the repository, P1-115's "Tab reaches a node" is proven by the roving tab
+  index in jsdom (`webview/test/Keyboard.test.tsx`: exactly one box has `tabIndex` 0, and the keys
+  move it); jsdom does not move the focus on Tab, so real Tab presses are checked only outside the
   repository (the Chromium check of the High Contrast bullet below). WP26 covers it end to end.
 - Search (P1-104): the APG combobox with `aria-activedescendant` and a list of at most 20 matches;
   the canvas highlights all of them, and the list marks the matched part, as text. Enter moves to
@@ -704,11 +705,11 @@ confirmation:
 - Inherited rows are listed only for the open cards that are drawn; the size policy counts the
   others without making row objects.
 - Test hooks (D19): in test mode only, the page reports its filters and viewport (the viewport its
-  canvas shows, since the fix round, below) after it loaded and after every change (`viewState`, page to host), the panel keeps them in
-  `GraphPanelState.viewState`, and `hearback._test.webviewAction` (registered only in
-  ExtensionMode.Test) takes `setFilters` and `setViewport` besides `clickNode`.
-  `test/integration/viewState.test.ts` sets both, hides the panel behind an editor and finds both
-  again in the new page.
+  canvas shows, since the fix round, below) after it loaded and after every change (`viewState`,
+  page to host), the panel keeps them in `GraphPanelState.viewState`, and
+  `hearback._test.webviewAction` (registered only in ExtensionMode.Test) takes `setFilters` and
+  `setViewport` besides `clickNode`. `test/integration/viewState.test.ts` sets both, hides the panel
+  behind an editor and finds both again in the new page.
 - High contrast and forced colors (P1-044, P1-098): forced colors (Windows High Contrast) force the
   colors of HTML but not the strokes and fills of SVG, so edges, arrowheads, rails, flow shapes and
   legend samples take `CanvasText` and `Canvas`, changed edges included. Forced colors also drop
