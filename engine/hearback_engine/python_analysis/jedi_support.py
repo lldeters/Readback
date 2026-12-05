@@ -41,8 +41,9 @@ The budget: BUDGET_MS of Jedi time per request (the import, the Scripts and the 
 Job.checkpoint() before every call. The sites after it is spent stay unexamined
 (type-resolution-skipped), and the document gets one jedi-budget-exceeded. A single call that
 runs past the rest of the budget plus GRACE_MS, or past a cancellation, is interrupted: parso's
-tokenizer checks the clock and the request's cancellation every CHECK_TOKENS tokens (parsing is
-where Jedi spends its seconds; its inference has limits of its own). An interrupted call leaves
+tokenizer checks the clock and the request's cancellation every CHECK_TOKENS tokens, and so do
+four functions of Jedi's inference on every call (_adapt()), since a module parso has pickled is
+not tokenized again and the inference over a large literal in it can take seconds. An interrupted call leaves
 its site unexamined like the budget, or ends the request with the cancellation. On any exception the
 request continues without Jedi (a Script that raised once answers nothing afterwards): the
 remaining sites stay unexamined and the document gets jedi-unavailable with the exception. The
@@ -472,18 +473,34 @@ def _import_jedi() -> Any:
 
 
 def _adapt(jedi: Any) -> None:
-    """Jedi's changes for the engine, made once: parso's tokenizer checks _WATCH, and the folders
-    that the analyzed code adds to sys.path are ignored. Jedi would otherwise search them (they
-    can be any folder the user can read) and keep the parse trees of what it found there in its
-    cache, whatever smart_sys_path says (jedi.inference.imports reads them through
-    jedi.inference.sys_path.check_sys_path_modifications on every import)."""
+    """Jedi's changes for the engine, made once: parso's tokenizer and Jedi's inference check
+    _WATCH, and the folders that the analyzed code adds to sys.path are ignored. Jedi would
+    otherwise search them (they can be any folder the user can read) and keep the parse trees of
+    what it found there in its cache, whatever smart_sys_path says (jedi.inference.imports reads
+    them through jedi.inference.sys_path.check_sys_path_modifications on every import).
+
+    The inference needs checks of its own: once parso has pickled a module, a goto() on a receiver
+    whose type comes from a large literal there (ITEMS = [A(), ...] with 40,000 entries) spends
+    seconds in infer_node(), tree_name_to_values(), the name filters and LazyTreeValue.infer()
+    without tokenizing anything. Jedi's own code calls these through their module or class at
+    run time (most imports of them are local), so replacing the attributes reaches it."""
     import parso.grammar  # noqa: PLC0415 - imported with jedi
-    from jedi.inference import sys_path  # noqa: PLC0415
+    from jedi.inference import filters, lazy_value, syntax_tree, sys_path  # noqa: PLC0415
 
     sys_path.check_sys_path_modifications = _no_sys_path_modifications
     grammar: Any = parso.grammar
     if not getattr(grammar.tokenize_lines, "hearback_watched", False):
         grammar.tokenize_lines = _watched(grammar.tokenize_lines)
+    inference: tuple[tuple[Any, str], ...] = (
+        (syntax_tree, "infer_node"),
+        (syntax_tree, "tree_name_to_values"),
+        (filters._AbstractUsedNamesFilter, "_filter"),
+        (lazy_value.LazyTreeValue, "infer"),
+    )
+    for owner, name in inference:
+        function = getattr(owner, name)
+        if not getattr(function, "hearback_watched", False):
+            setattr(owner, name, _checked(function))
 
 
 def _no_sys_path_modifications(_module_context: object) -> list[str]:
@@ -509,6 +526,20 @@ def _watched(tokenize_lines: Callable[..., Iterator[T]]) -> Callable[..., Iterat
 
     watched.hearback_watched = True  # type: ignore[attr-defined]
     return watched
+
+
+def _checked(function: Callable[..., T]) -> Callable[..., T]:
+    """A function of Jedi's inference that checks _WATCH before each call while a call is
+    watched: one read of the deadline outside calls, and the clock and the cancellation inside."""
+
+    @functools.wraps(function)
+    def checked(*args: Any, **kwargs: Any) -> T:
+        if _WATCH.deadline is not None:
+            _WATCH.check()
+        return function(*args, **kwargs)
+
+    checked.hearback_watched = True  # type: ignore[attr-defined]
+    return checked
 
 
 def _guarded(action: Callable[[], T], limits: sandbox.FileLimits | None = None) -> T:

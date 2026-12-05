@@ -638,6 +638,112 @@ def test_a_cancellation_interrupts_a_call(fresh_session: Session, tmp_path: Path
     assert request.diagnostics() == []
 
 
+def literal_workspace(root: Path, entries: int) -> Path:
+    """data.py holds ITEMS, a list literal of ``entries`` A() calls, and app.py's f() calls a.m()
+    on each item: Jedi infers the type of ``a`` over the whole literal."""
+    root.mkdir(parents=True)
+    (root / "data.py").write_text(
+        "class A:\n    def m(self):\n        pass\n\n\nITEMS = [" + "A(), " * entries + "]\n"
+    )
+    literal_app(root, 0)
+    return root
+
+
+def literal_app(root: Path, version: int) -> None:
+    """app.py in its ``version``-th text, so that no answer of an earlier request applies."""
+    (root / "app.py").write_text(
+        f"from data import ITEMS\n\n\ndef f():\n    for a in ITEMS:\n        a.m()\n# {version}\n"
+    )
+
+
+def literal_site(root: Path) -> tuple[Any, ast.Attribute]:
+    from hearback_engine.python_analysis.modules import Module, ModuleName  # noqa: PLC0415
+
+    sources = Session(support.AnalysisSettings()).sources
+    module = Module(ModuleName("app"), sources.load(str(root / "app.py")), root=str(root))
+    callee = next(
+        node.func
+        for node in ast.walk(module.source.tree)  # type: ignore[arg-type]
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+    )
+    assert isinstance(callee, ast.Attribute)
+    return module, callee
+
+
+def literal_request(session: Session, root: Path, job_: Job, **options: Any) -> JediRequest:
+    return JediRequest(
+        session.jedi,
+        job_,
+        root=str(root),
+        files=files_of(root),
+        search_path=[str(root)],
+        storage=session.settings.storage_directory,
+        **options,
+    )
+
+
+def warm_literal(session: Session, root: Path) -> None:
+    """One request that parses and pickles data.py, as after an earlier request: later requests
+    load its tree from the pickle and never tokenize it."""
+    request = literal_request(session, root, job(session))
+    try:
+        answer = request.resolve(*literal_site(root))
+    finally:
+        request.close()
+    assert answer is not None
+    assert [target.name for target in answer] == ["A.m"]
+    assert pickled(Path(str(session.settings.storage_directory), "jedi"), root / "data.py")
+
+
+def test_a_cancellation_interrupts_jedi_inference(fresh_session: Session, tmp_path: Path) -> None:
+    """With data.py pickled, a.m() spends its time in Jedi's inference over the literal, which
+    tokenizes nothing: the inference checks the cancellation itself (ADR 015)."""
+    from hearback_engine.rpc import RequestCancelledError, RequestContext  # noqa: PLC0415
+
+    root = literal_workspace(tmp_path / "ws", 2_000)
+    warm_literal(fresh_session, root)
+    literal_app(root, 1)
+    token: Any = _CancelledLater()
+    cancelled = Job(RequestContext(1, "python/callGraph", token), fresh_session)
+    request = literal_request(fresh_session, root, cancelled)
+    try:
+        with pytest.raises(RequestCancelledError):
+            request.resolve(*literal_site(root))
+    finally:
+        request.close()
+    assert token.looks >= 2, "the inference looked at the cancellation"
+    assert jedi_support._WATCH.deadline is None
+
+
+def test_jedi_inference_past_the_deadline_is_interrupted(
+    fresh_session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same inference against the real budget and grace, with a clock that moves 10 ms at
+    each look: the call ends once it is GRACE_MS past the rest of the budget, at about
+    (BUDGET_MS + GRACE_MS) / 10 looks, and its site counts as left out by the budget."""
+    monkeypatch.setattr(jedi_support, "GRACE_MS", 250)
+    root = literal_workspace(tmp_path / "ws", 2_000)
+    warm_literal(fresh_session, root)
+    literal_app(root, 1)
+    looks = itertools.count()
+
+    def clock() -> float:
+        return next(looks) / 100
+
+    request = literal_request(fresh_session, root, job(fresh_session), budget_ms=1500, clock=clock)
+    try:
+        assert request.resolve(*literal_site(root)) is None
+    finally:
+        request.close()
+    assert codes_of(request.diagnostics()) == ["jedi-budget-exceeded"]
+    assert 1500 <= request.spent_ms <= 1500 + 250 + 100
+    assert not fresh_session.jedi.cleaned
+
+
+def codes_of(diagnostics: list[Any]) -> list[str]:
+    return [diagnostic["code"] for diagnostic in diagnostics]
+
+
 def test_the_tokenizer_is_watched_only_during_a_call() -> None:
     import parso.grammar  # noqa: PLC0415
 
@@ -649,6 +755,18 @@ def test_the_tokenizer_is_watched_only_during_a_call() -> None:
     assert not getattr(tokenize_lines.__wrapped__, "hearback_watched", False), "wrapped once"
     tokens = list(tokenize_lines(["x = 1\n"], version_info=parso.utils.parse_version_string()))
     assert [token.string for token in tokens][:3] == ["x", "=", "1"]
+    # The inference functions are wrapped once as well, and they run unchecked between calls.
+    from jedi.inference import filters, lazy_value, syntax_tree  # noqa: PLC0415
+
+    watched: list[Any] = [
+        syntax_tree.infer_node,
+        syntax_tree.tree_name_to_values,
+        filters._AbstractUsedNamesFilter._filter,
+        lazy_value.LazyTreeValue.infer,
+    ]
+    for function in watched:
+        assert function.hearback_watched is True
+        assert not getattr(function.__wrapped__, "hearback_watched", False), "wrapped once"
 
 
 def test_folders_that_the_code_adds_to_sys_path_are_ignored(

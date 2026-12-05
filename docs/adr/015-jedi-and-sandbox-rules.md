@@ -131,9 +131,14 @@ Jedi finds nothing for is `unknown-receiver-type`, one it did not examine
   `jedi-budget-exceeded` (warning) with the budget and the number of calls left out.
 - A call in progress is interrupted once it runs `GRACE_MS` (250 ms) past the rest of the budget,
   or when the request is cancelled: parso's tokenizer (`parso.grammar.tokenize_lines`, wrapped
-  when Jedi is imported) checks the clock and the cancellation every `CHECK_TOKENS` (512) tokens
-  and raises a private `BaseException`, which Jedi's `except Exception` handlers let pass.
-  Parsing is where Jedi spends its seconds; its inference has limits of its own. An interrupted
+  when Jedi is imported) checks the clock and the cancellation every `CHECK_TOKENS` (512) tokens,
+  and four functions of Jedi's inference (`infer_node()`, `tree_name_to_values()`,
+  `_AbstractUsedNamesFilter._filter()` and `LazyTreeValue.infer()`, wrapped the same way) check
+  them on every call, and the check raises a private `BaseException`, which Jedi's
+  `except Exception` handlers let pass. Parsing is where a cold call spends its seconds, but a
+  module that parso has pickled is not tokenized again, and the inference over a large literal in
+  it (`ITEMS = [A(), ...]` with 40,000 entries) took 3 to 5 s per call before it was watched. An
+  interrupted
   call leaves its site `type-resolution-skipped` and counted in `jedi-budget-exceeded`, without
   `jedi-unavailable` and without cleaning the cache; a cancelled one ends the request with -32800.
   The Script and parso's in-memory trees are dropped, because the diff parser may have stopped
@@ -143,6 +148,9 @@ Jedi finds nothing for is `unknown-receiver-type`, one it did not examine
   exception as `detail`. The first failure of an engine session also deletes
   `<storageDirectory>/jedi/CPython-3XY-*` (the pickles of the running Python), without following
   links, so that a damaged or planted pickle cannot fail every later request.
+
+This record amends [ADR 005](005-engine-protocol.md): a long Jedi call is interrupted through
+these checks; only a long sqlglot call still needs the process to be killed.
 
 ### Answers kept between requests
 
@@ -251,8 +259,12 @@ To be reported to the owner for confirmation:
 
 - **Interrupting a call.** The plan's budget is checked between calls; a call that runs past the
   rest of the budget by `GRACE_MS` (250 ms), or past a cancellation, is now interrupted through
-  parso's tokenizer, and its site counts as left out by the budget. Jedi's time per request is
-  thus at most about `BUDGET_MS` + `GRACE_MS`.
+  parso's tokenizer and, since the integration of milestone 4, through four functions of Jedi's
+  inference, and its site counts as left out by the budget. Jedi's time per request is thus at
+  most about `BUDGET_MS` + `GRACE_MS`. The integration review found the tokenizer alone
+  insufficient: with a 200 KB module pickled, one `goto()` ran 3.3 to 5.3 s against a 1.75 s
+  deadline and a cancellation waited 1.5 to 3.6 s; with the inference checks the call ends at
+  the deadline and a cancellation is answered in milliseconds.
 - **The `open` rule's limits.** While Jedi runs, it may open files only below the standard
   library, the vendored packages, its cache folder and the source roots, never a withheld file,
   and no file above 1 MiB outside the first three. The plan's rules name no limits on what Jedi
