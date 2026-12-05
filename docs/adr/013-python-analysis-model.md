@@ -144,6 +144,15 @@ between files and functions ends a cancelled request with -32800.
   assigns it: in its body, or through the receiver of one of its methods (`self.x = ...`,
   `cls.x = ...`). When the owner also has a method, property or nested class of that name, the
   attribute's id ends in `~attr`.
+- Two more suffixes follow an id, each after the ones before it. In every view, the ids of a file
+  that imports cannot reach end in `~<path>`, its path relative to the workspace folder
+  (`py:shop.helper~shop.py`, see the call graph below); a path ends in `.py`, `.pyw` or `.pyi`. In a
+  compared document ([ADR 016](016-change-detection.md)), a deleted node of the base whose id the
+  working version gives a node of another kind ends in `~<kind>`, its own kind as `NodeKind` names
+  it: `py:utils~module` for a deleted module whose import now finds an external package,
+  `py:utils~external` for the reverse, `py:a.A.size~attribute` for an attribute replaced by a
+  property. A kind is never `attr` and never ends like a path, so a host that reads an id tells the
+  three suffixes apart by their text.
 - Placeholders are `unresolved:<source id>/<expression>`, one per source and expression. The
   expression is its `ast.unparse()` text, which ignores blanks, line breaks, parentheses and the
   quote style, so a reformat keeps the id; beyond 200 characters it is cut and ends in 12 hex
@@ -724,6 +733,10 @@ configuration and the sandbox rules are in [ADR 015](015-jedi-and-sandbox-rules.
 
 Integration of milestone 4, to be reported to the owner for confirmation:
 
+- The id of a ghost kept apart from a working node of another kind takes the suffix `~<kind>`
+  (Symbols and ids above, ADR 016's "One id, two kinds of node"); the plan's id scheme has no such
+  form. WP16's `requestView` and WP17's `openNode` take such an id like any other: it names a
+  ghost, whose range lies in the base revision.
 - A source without a syntax tree (`syntax-error`, `newer-syntax`, `file-too-large`,
   `file-unreadable`) focuses nothing in the class anatomy and the call graph and reports only its
   own problem, as the control flow already did. Before, both added `symbol-not-found`, so the page,
