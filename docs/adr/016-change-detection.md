@@ -317,6 +317,18 @@ To be reported to the owner for confirmation:
   paths that follow the code, so a flow of the base comes back deleted between the working nodes
   that correspond to its ends (the last for its source, the first for its target), when both
   still exist and no working edge stands for it. Before, only a ghost function had deleted edges.
+- **One id, two kinds of node.** The integration review of milestone 4 found that a deleted
+  module that another file still imports vanished from the compared module graph: the import now
+  finds an external package with the same id (`py:utils`), the merge took the two for one node,
+  and the external was `modified`, its import `unchanged`, the module's own imports gone, and with
+  package boxes the external framed the deleted package's modules. Nodes of the two versions with
+  one id but different kinds are different nodes now: the working node is compared as if the base
+  lacked it (an external or a namespace package is added; a module takes its file's status), and
+  the base node comes back under its id with the suffix `~<kind>` (`py:utils~module`,
+  `py:utils~external`), which no `~<path>` suffix of ADR 013 ends with, as a ghost with its edges
+  and as the parent of its ghost members. So the import of the deleted module is deleted and the
+  import of the external is added. The same holds for a new module that takes an external
+  package's name and for a package whose `__init__.py` was deleted (a namespace package now).
 
 ## Consequences
 

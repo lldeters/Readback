@@ -56,6 +56,10 @@ same in both versions. A view builds its document of both versions and merges th
   deleted; their ranges, and those in their props and in the evidence of deleted edges, are
   positions in the base revision. A node that still exists joins only as the end of a deleted
   edge, with its ranges in the working text (its props stay the base document's).
+- Nodes of the two versions with one id but different kinds are different nodes (a deleted
+  module whose import finds an external package now): the working node is compared as if the
+  base lacked it, and the base node keeps its id with the suffix ``~<kind>`` (apart_id()),
+  in its edges and as its members' parent.
 - An edge is compared by id; one only one document has is added or deleted when the other
   version's analysis looked at its source's code (each view says what it looked at), so that an
   edge the other version never searched for gets the status of its source.
@@ -1467,6 +1471,13 @@ class Versions:
         return strip_suffix(node_id, file, self.root)
 
 
+def apart_id(node_id: str, kind: str) -> str:
+    """The id of a base node whose id ``node_id`` the working version gives a node of another
+    kind: ``node_id`` with the suffix ``~<kind>`` (``py:utils~module`` beside the external
+    ``py:utils``), which no file's ``~<path>`` suffix ends with, as paths end in ``.py``."""
+    return f"{node_id}~{kind}"
+
+
 def _in_base(problem: Diagnostic, revision: str) -> Diagnostic:
     """A copy of a problem of a base text, its range in the base revision."""
     found = copy.deepcopy(problem)
@@ -1554,11 +1565,22 @@ class _Merge:
         self.base = base
         self.file_status = file_status
         self.mapped = {} if base is None else versions.map_base_ids(base)
+        self.nodes: dict[str, Node] = {node["id"]: node for node in working["nodes"]}
+        # The base's nodes whose id the working version gives a node of another kind (a deleted
+        # module whose import now finds an external package): their ids apart, each with the
+        # id it shares.
+        self._apart: dict[str, str] = {}
         self.base_nodes: dict[str, Node] = {}
         if base is not None:
             for node in base["nodes"]:
-                self.base_nodes.setdefault(self.mapped[node["id"]], node)
-        self.nodes: dict[str, Node] = {node["id"]: node for node in working["nodes"]}
+                mapped = self.mapped[node["id"]]
+                other = self.nodes.get(mapped)
+                if other is not None and other["kind"] != node["kind"]:
+                    apart = apart_id(mapped, node["kind"])
+                    self.mapped[node["id"]] = apart
+                    self._apart[apart] = mapped
+                    mapped = apart
+                self.base_nodes.setdefault(mapped, node)
         self._examined = examined
         # The base's nodes that still exist and that a deleted edge leads to.
         self._used: set[str] = set()
@@ -1578,7 +1600,7 @@ class _Merge:
         for mapped, node in self.base_nodes.items():
             if mapped in self.nodes:
                 continue
-            fate, change = self._fate(node, mapped)
+            fate, change = self._fate(node, self._apart.get(mapped, mapped))
             if fate == "deleted":
                 ghost = cast("Node", _from_base(node, self.mapped, self.versions.revision))
                 ghost["id"] = mapped
@@ -1701,7 +1723,7 @@ class _Merge:
         changed = path is not None and self.versions.changed(path)
         revision = self.versions.revision if changed else None
         endpoint = cast("Node", _from_base(node, self.mapped, revision))
-        endpoint["id"] = mapped
+        endpoint["id"] = self._apart.get(mapped, mapped)  # the id its symbol has
         if changed:
             assert path is not None  # noqa: S101 - changed only with a path
             endpoint.pop("range", None)
@@ -1711,6 +1733,7 @@ class _Merge:
                 endpoint["range"], selection = place
                 if selection is not None:
                     endpoint["selectionRange"] = selection
+        endpoint["id"] = mapped
         self._mark(endpoint, change)
         return endpoint
 

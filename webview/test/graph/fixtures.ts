@@ -14,6 +14,7 @@ import locked from '../../../engine/tests/snapshots/test_control_flow/locked.jso
 import release from '../../../engine/tests/snapshots/test_control_flow/release.json';
 import retryingModules from '../../../engine/tests/snapshots/test_module_graph/retrying_client.json';
 import modules from '../../../engine/tests/snapshots/test_module_graph/ws_modgraph.json';
+import shopDeleted from '../../../engine/tests/snapshots/test_module_graph/ws_modgraph_shop_deleted.json';
 
 /** A fresh copy of python/classAnatomy for retrying_client.py, focused on RetryingClient.get. */
 export function anatomyDocument(): GraphDocument {
@@ -49,10 +50,14 @@ export function controlFlowSnapshot(
  * fixture, focused on app.py (the shop package with a type-only import and a soft cycle through a
  * deferred import, the namespace package ring with the hard cycle ring.a → ring.b → ring.c →
  * ring.a, plugins with a dynamic, a computed and a missing import, and the external packages
- * json, os, requests, typing, ujson and importlib), retryingClient for retrying_client.py alone.
+ * json, os, requests, typing, ujson and importlib), retryingClient for retrying_client.py alone,
+ * shopDeleted for the fixture compared with a base that still has the shop package, which app.py
+ * still imports (the external py:shop added, the ghost py:shop~module around the deleted modules).
  */
-export function moduleGraphSnapshot(name: 'workspace' | 'retryingClient'): GraphDocument {
-  const snapshots = { workspace: modules, retryingClient: retryingModules };
+export function moduleGraphSnapshot(
+  name: 'workspace' | 'retryingClient' | 'shopDeleted',
+): GraphDocument {
+  const snapshots = { workspace: modules, retryingClient: retryingModules, shopDeleted };
   return structuredClone(snapshots[name]) as unknown as GraphDocument;
 }
 

@@ -306,6 +306,39 @@ describe('ModuleGraphView', () => {
     expect(unchanged?.className).not.toMatch(/change--/);
   });
 
+  // P1-046 and ADR 016: a deleted package that app.py still imports, as the engine compares it.
+  it('frames the ghosts of a deleted package in its own ghost, not in the external package', async () => {
+    const document = moduleGraphSnapshot('shopDeleted');
+    const members = ['py:shop.audit', 'py:shop.models', 'py:shop.orders', 'py:shop.pricing'];
+    for (const nested of [false, true]) {
+      const page = renderModuleGraph(await laidOut(document, { layout: { nested } }));
+      const ghost = flowNode(page.container, 'py:shop~module');
+      const external = flowNode(page.container, 'py:shop');
+      expect(ghost.getAttribute('aria-label')).toContain('deleted');
+      expect(external.getAttribute('aria-label')).toContain('added');
+      expect(external.querySelector('.module-box--container')).toBeNull();
+      expect(ghost.querySelector('.module-box--container') !== null).toBe(nested);
+      for (const member of members) {
+        const box = flowNode(page.container, member).querySelector('.module-box');
+        expect(box?.classList.contains('change--deleted')).toBe(true);
+      }
+      for (const edgeId of [
+        'e:imports:py:app->py:shop~module',
+        importEdge('shop.orders', 'shop.pricing'),
+        importEdge('shop.pricing', 'ujson'),
+      ]) {
+        const path = flowEdge(page.container, edgeId).querySelector('.react-flow__edge-path');
+        expect(path?.classList.contains('change--deleted')).toBe(true);
+      }
+      const added = flowEdge(page.container, importEdge('app', 'shop'));
+      expect(
+        added.querySelector('.react-flow__edge-path')?.classList.contains('change--added'),
+      ).toBe(true);
+      expect(page.flowErrors).toEqual([]);
+      page.unmount();
+    }
+  });
+
   it('expands a collapsed package from its summary box', async () => {
     const document = moduleGraphSnapshot('workspace');
     const page = renderModuleGraph(await laidOut(document, { collapsed: { 'py:shop': true } }));

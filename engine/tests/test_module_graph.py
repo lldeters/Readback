@@ -746,6 +746,55 @@ def test_the_snapshot_of_the_fixture(snapshot: support.Snapshot) -> None:
     snapshot("ws_modgraph", graph(WS, focusFile=str(WS / "app.py")))
 
 
+def test_the_snapshot_of_a_deleted_package_that_is_still_imported(
+    snapshot: support.Snapshot,
+) -> None:
+    """The fixture with the shop package deleted while app.py still imports it (ADR 016): the
+    import finds an external package py:shop now, and the package's modules come back as ghosts
+    inside the ghost py:shop~module of its __init__.py. The webview lays it out flat and with
+    package boxes (ModuleGraphView.test.tsx)."""
+    shop = sorted((WS / "shop").glob("*.py"))
+    revision = "3f2c1d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e"
+    document = graph(
+        WS,
+        workspace={
+            "root": str(WS),
+            "files": [path for path in files_of(WS) if Path(path) not in shop],
+            "baseRevision": revision,
+            "bases": [
+                {
+                    "file": str(path),
+                    "base": {"revision": revision, "text": path.read_text(encoding="utf-8")},
+                }
+                for path in shop
+            ],
+        },
+        focusFile=str(WS / "app.py"),
+    )
+    nodes = {item["id"]: item for item in document["nodes"]}
+    assert (nodes["py:shop"]["kind"], nodes["py:shop"]["change"]) == ("external", "added")
+    assert (nodes["py:shop~module"]["kind"], nodes["py:shop~module"]["change"]) == (
+        "module",
+        "deleted",
+    )
+    members = sorted(node_id for node_id, item in nodes.items() if item.get("parent"))
+    assert members == [
+        "py:plugins.csv_export",
+        "py:plugins.loader",
+        "py:ring.a",
+        "py:ring.b",
+        "py:ring.c",
+        "py:shop.audit",
+        "py:shop.models",
+        "py:shop.orders",
+        "py:shop.pricing",
+    ]
+    assert {nodes[node_id]["parent"] for node_id in members if node_id.startswith("py:shop.")} == {
+        "py:shop~module"
+    }
+    snapshot("ws_modgraph_shop_deleted", document)
+
+
 def test_the_snapshot_of_the_retrying_client(snapshot: support.Snapshot) -> None:
     client = str(PYTHON / "retrying_client.py")
     document = graph(PYTHON, files=[client], focusFile=client)

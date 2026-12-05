@@ -1173,6 +1173,91 @@ def test_a_deleted_file_whose_base_does_not_parse_reports_it() -> None:
     assert problem["range"]["revision"] == REVISION
 
 
+def test_a_deleted_module_that_is_still_imported_comes_back_apart_from_the_external() -> None:
+    """main.py still imports utils.py, which was deleted: the import now finds an external
+    package of the same id. The two are different nodes: the external is added, the module comes
+    back as a ghost under the id with its kind's suffix, with its own imports, and the import of
+    the module is deleted while the import of the external is added."""
+    document = _module_graph(
+        {"main.py": "import utils\n\n\ndef run():\n    return utils.helper()\n"},
+        {"utils.py": "import json\n\n\ndef helper():\n    return json.dumps(1)\n"},
+    )
+    assert [(node["id"], node["kind"], node.get("change")) for node in document["nodes"]] == [
+        ("py:main", "module", "unchanged"),
+        ("py:utils", "external", "added"),
+        ("py:utils~module", "module", "deleted"),
+        ("py:json", "external", "deleted"),
+    ]
+    assert _edges(document) == {
+        "e:imports:py:main->py:utils": "added",
+        "e:imports:py:main->py:utils~module": "deleted",
+        "e:imports:py:utils~module->py:json": "deleted",
+    }
+    ghost = _node(document, "py:utils~module")
+    assert (ghost["label"], ghost["range"]["file"], ghost["range"]["revision"]) == (
+        "utils",
+        "/w/utils.py",
+        REVISION,
+    )
+
+
+def test_a_deleted_package_that_is_still_imported_frames_its_own_ghosts() -> None:
+    """The deleted package shop is still imported: its modules come back inside the ghost of
+    its __init__.py, never inside the external package that the import finds now."""
+    document = _module_graph(
+        {"main.py": "from shop import orders\n"},
+        {"shop/__init__.py": "import json\n", "shop/orders.py": "import os\n"},
+    )
+    nodes = {node["id"]: node for node in document["nodes"]}
+    assert {node_id: (node["kind"], node.get("change")) for node_id, node in nodes.items()} == {
+        "py:main": ("module", "unchanged"),
+        "py:shop": ("external", "added"),
+        "py:shop~module": ("module", "deleted"),
+        "py:shop.orders": ("module", "deleted"),
+        "py:json": ("external", "deleted"),
+        "py:os": ("external", "deleted"),
+    }
+    assert nodes["py:shop.orders"]["parent"] == "py:shop~module"
+    assert not [node for node in nodes.values() if node.get("parent") == "py:shop"]
+    assert _edges(document) == {
+        "e:imports:py:main->py:shop": "added",
+        "e:imports:py:main->py:shop.orders": "deleted",
+        "e:imports:py:shop~module->py:json": "deleted",
+        "e:imports:py:shop.orders->py:os": "deleted",
+    }
+
+
+def test_a_new_module_that_takes_the_name_of_an_external_package() -> None:
+    """utils.py is new, and the import that found an external package finds it now: the
+    external comes back deleted under its kind's suffix, the module and its import are added."""
+    document = _module_graph(
+        {"main.py": "import utils\n", "utils.py": "import os\n"}, {"utils.py": None}
+    )
+    assert _statuses(document) == {
+        "py:main": "unchanged",
+        "py:utils": "added",
+        "py:os": "added",
+        "py:utils~external": "deleted",
+    }
+    assert _edges(document) == {
+        "e:imports:py:main->py:utils": "added",
+        "e:imports:py:utils->py:os": "added",
+        "e:imports:py:main->py:utils~external": "deleted",
+    }
+    # A package whose __init__.py was deleted is a namespace package now.
+    namespace = _module_graph(
+        {"main.py": "from shop import orders\n", "shop/orders.py": "X = 1\n"},
+        {"shop/__init__.py": "import json\n"},
+    )
+    assert {node["id"]: (node["kind"], node.get("change")) for node in namespace["nodes"]} == {
+        "py:main": ("module", "unchanged"),
+        "py:shop": ("package", "added"),
+        "py:shop.orders": ("module", "unchanged"),
+        "py:shop~module": ("module", "deleted"),
+        "py:json": ("external", "deleted"),
+    }
+
+
 def _changed_package(count: int) -> tuple[dict[str, str], dict[str, str | None]]:
     """``count`` modules that import each other in a ring, each with one edit against its base."""
     files: dict[str, str] = {}
