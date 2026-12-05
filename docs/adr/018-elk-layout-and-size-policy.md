@@ -592,9 +592,9 @@ confirmation:
   changed, so after a new layout (expanding a package, a class card, another k) the view was fitted
   to the boxes that changed size and zoomed in on them. This applies to every view.
 - `test/integration/views.test.ts` lays out the module graph snapshots, a compared copy, and every
-  panel view on the fixture `retrying_client.py` (the control flow on `Gateway._request_with_retry`
-  of `cfg_cases.py`, since the engine keeps no control-flow snapshot of `retrying_client.py`), in
-  the real webview with zero CSP violations. The documents are the engine's snapshots shown through
+  panel view on the fixture `retrying_client.py` (since the merge with WP11 the control flow too,
+  from the fixture's own snapshot of `RetryingClient._request_with_retry`; before, it took
+  `Gateway._request_with_retry` of `cfg_cases.py`), in the real webview with zero CSP violations. The documents are the engine's snapshots shown through
   `hearback._test.showDocument`; showing the views through the engine follows with WP16's commands.
 
 **Refinements of the interaction layer (WP23)**, to be reported to the owner for confirmation:

@@ -166,15 +166,20 @@ suite('Graph views', function () {
     }
   });
 
-  // WP22: every view of the panel reaches layoutDone on the fixture retrying_client.py (the
-  // control flow on its counterpart in cfg_cases.py, Gateway._request_with_retry) with zero CSP
-  // violations. The record type makes a new panel view fail to compile until it is added here.
+  // WP22: every view of the panel reaches layoutDone on the fixture retrying_client.py with zero
+  // CSP violations, each from the engine's snapshot of the fixture (the control flow of
+  // RetryingClient._request_with_retry from WP11's fixture snapshots). The record type makes a new
+  // panel view fail to compile until it is added here.
   test('lays out every view of the panel on the fixture without CSP violations', async () => {
     const views: Readonly<Record<PanelView, GraphDocument>> = {
       classAnatomy: snapshot('retrying_client'),
       stateMatrix: snapshot('retrying_client', 'stateMatrix'),
       callGraph: snapshot('retrying_client_get_both_2', 'callGraph', 'test_call_graph'),
-      controlFlow: snapshot('gateway-_request_with_retry', 'controlFlow', 'test_control_flow'),
+      controlFlow: snapshot(
+        'control_flow-_request_with_retry',
+        'controlFlow',
+        'test_fixture_retrying_client',
+      ),
       moduleGraph: snapshot('retrying_client', 'moduleGraph', 'test_module_graph'),
     };
     for (const [view, document] of Object.entries(views)) {
