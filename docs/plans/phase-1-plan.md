@@ -807,14 +807,14 @@ Before WP01, the owner approves this plan with its defaults, in particular D06, 
 - The Git extension is acquired lazily (Changes view visible, or a view request), never in activate(). No extensionDependencies: Git declares untrustedWorkspaces.supported false, so a dependency would disable Hearback in Restricted Mode.
 - Unavailable reasons: untrusted, extensionDisabled, gitDisabled, gitMissing, noRepository, notOpened (parent or unsafe repository). Retry on a trust grant, on extension changes and on onDidChangeEnablement.
 - After onDidOpenRepository, wait for api.state 'initialized' and a HEAD.
-- Allowed API: show, getMergeBase, getConfig (read only), diffWith(ref), the state groups and toGitUri. Never called: getBranchBase, setConfig, fetch, hashObject, status() and state.refs.
+- Allowed API: show, getMergeBase, getConfig (read only), diffBetween(mergeBase, HEAD) instead of diffWith(ref) (owner decision of 2026-12-03, ADR 016), the state groups and toGitUri. Never called: getBranchBase, setConfig, fetch, hashObject, status(), state.refs and, since that decision, diffWith, which rewrites .git/index.
 - mainBranch detection; the first candidate that has a merge base wins:
 - 1. hearback.diff.mainBranch (validated);
 - 2. branch.<HEAD>.vscode-merge-base, read only. VS Code's own history provider writes this key (extensions/git/src/historyProvider.ts, release/1.105).
 - 3. origin/HEAD, origin/main, origin/master, main, master.
 - Changed files:
 - base HEAD: the index, working-tree and untracked groups;
-- base mergeBase: diffWith(sha) plus untracked files;
+- base mergeBase: diffBetween(mergeBase, HEAD), the commits' changes, composed path by path with the state groups, untracked files included (owner decision of 2026-12-03, ADR 016);
 - untracked files count as added; deleted files give ghosts; renames use originalUri;
 - paths are compared repo-relative, case-insensitively on win32 and darwin.
 - Snapshot debounce 500 ms. Base texts are cached by (sha, path). Settings are read per repository root.
@@ -1785,7 +1785,7 @@ Alternatives:
 
 ### D07 Git access (ADR 016)
 
-vscode.git getAPI(1), acquired lazily, without extensionDependencies (a dependency would disable Hearback in Restricted Mode). Hearback never spawns git and uses a read-only subset: show, getMergeBase, getConfig, diffWith(ref), the state groups and toGitUri. getBranchBase, setConfig, fetch, hashObject, status() and state.refs are never called; getBranchBase writes .git/config.
+vscode.git getAPI(1), acquired lazily, without extensionDependencies (a dependency would disable Hearback in Restricted Mode). Hearback never spawns git and uses a read-only subset: show, getMergeBase, getConfig, diffBetween(mergeBase, HEAD) plus the state groups instead of diffWith(ref) (owner decision of 2026-12-03, ADR 016), and toGitUri. getBranchBase, setConfig, fetch, hashObject, status(), state.refs and diffWith are never called; getBranchBase writes .git/config, and diffWith rewrites .git/index.
 
 The main-branch chain is: the setting; the key branch.<HEAD>.vscode-merge-base, read only; then origin/HEAD, origin/main, origin/master, main and master. VS Code's own history provider writes that key, Hearback only reads it.
 
