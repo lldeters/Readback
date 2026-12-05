@@ -1351,6 +1351,59 @@ def test_a_symbol_whose_kind_changed_stays_one_node() -> None:
     assert _edges(calls) == {"e:calls:py:a.main->py:a.Config": "unchanged"}
 
 
+def test_a_class_replaced_by_a_function_holds_its_deleted_methods() -> None:
+    """The class anatomy draws no function, so the class that became a function of its name is
+    missing from the working document, while its symbol still exists, modified, as diff/compare
+    has it. Its deleted method keeps it as its card: the class joins with that status and its
+    working range, as the end of a deleted edge does. Before, the method was a ghost without its
+    class. The new function's id focuses the card."""
+    base = (
+        "class A:\n    def use(self):\n        return 1\n\n\n"
+        "class Helper:\n    def run(self):\n        return 2\n"
+    )
+    working = "class A:\n    def use(self):\n        return 1\n\n\ndef Helper():\n    return 2\n"
+    for symbol, focus in (("py:m.A", "py:m.A"), ("py:m.Helper", "py:m.Helper")):
+        request: Any = {
+            "source": {"file": "/w/m.py", "text": working},
+            "base": {"revision": REVISION, "text": base},
+            "symbol": symbol,
+        }
+        document = class_anatomy.analyze(request, support.analysis_job("python/classAnatomy"))
+        _valid(document)
+        assert document.get("focus") == focus
+        assert "symbol-not-found" not in [d["code"] for d in document["diagnostics"]]
+        nodes = {node["id"]: node for node in document["nodes"]}
+        assert {node_id: (node["kind"], node.get("change")) for node_id, node in nodes.items()} == {
+            "py:m.A": ("class", "unchanged"),
+            "py:m.A.use": ("method", "unchanged"),
+            "py:m.Helper.run": ("method", "deleted"),
+            "py:m.Helper": ("class", "modified"),
+        }
+        card, ghost = nodes["py:m.Helper"], nodes["py:m.Helper.run"]
+        assert ghost["parent"] == "py:m.Helper"
+        assert ghost["range"]["revision"] == REVISION
+        assert "parent" not in card
+        assert "revision" not in card["range"]
+        assert card["range"]["start"]["line"] == 5, "the working function's line"
+        assert card.get("changeDetail") == {"changedDescendants": 1}
+    summary = changes.analyze(
+        {
+            "language": "python",
+            "source": {"file": "/w/m.py", "text": working},
+            "base": {"revision": REVISION, "text": base},
+            "workspace": {"root": "/w"},
+        },
+        support.analysis_job("diff/compare"),
+    )
+    symbols = {node["id"]: node for node in summary["symbols"]}
+    assert (symbols["py:m.Helper"]["kind"], symbols["py:m.Helper"]["change"]) == (
+        "function",
+        "modified",
+    )
+    assert symbols["py:m.Helper.run"]["change"] == "deleted"
+    assert symbols["py:m.Helper.run"]["parent"] == "py:m.Helper"
+
+
 def test_an_attribute_replaced_by_a_property_comes_back_apart() -> None:
     """The attribute is deleted, and the property that takes its id is a new symbol: the
     attribute comes back as a ghost under its kind's suffix with its deleted edges."""

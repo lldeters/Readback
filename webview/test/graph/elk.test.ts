@@ -145,6 +145,45 @@ describe('class anatomy', () => {
     ]);
   });
 
+  it('draws the deleted method of a class replaced by a function on that class card', () => {
+    // The engine's compared class anatomy of a.py after `class Helper` with its method `run`
+    // became `def Helper()`: the class anatomy draws no function, so the class joins as the
+    // card of its ghost member, with the status the symbol has (ADR 016). Without its card the
+    // deleted method was a box of its own.
+    const revision = '1'.repeat(40);
+    const pos = (line: number, character: number) => ({ line, character });
+    const document = documentOf(
+      [
+        node('py:a.A', 'class', { change: 'unchanged' }),
+        node('py:a.A.use', 'method', { parent: 'py:a.A', change: 'unchanged' }),
+        node('py:a.Helper.run', 'method', {
+          parent: 'py:a.Helper',
+          change: 'deleted',
+          range: { file: '/w/a.py', start: pos(9, 4), end: pos(10, 16), revision },
+        }),
+        node('py:a.Helper', 'class', {
+          change: 'modified',
+          changeDetail: { changedDescendants: 1 },
+          range: { file: '/w/a.py', start: pos(8, 0), end: pos(9, 12) },
+        }),
+      ],
+      [],
+      'classAnatomy',
+    );
+    const input = build(document);
+    expect(input.boxes.map((box) => [box.type, box.id])).toEqual([
+      ['classCard', 'py:a.A'],
+      ['classCard', 'py:a.Helper'],
+    ]);
+    expect(sectionsOf(card(input, 'py:a.Helper'))).toEqual([['methods:public', ['run']]]);
+    const orphan = { ...document, nodes: document.nodes.slice(0, 3).map((each) => ({ ...each })) };
+    delete orphan.nodes[2]?.parent;
+    expect(build(orphan).boxes.map((box) => [box.type, box.id])).toEqual([
+      ['classCard', 'py:a.A'],
+      ['function', 'py:a.Helper.run'],
+    ]);
+  });
+
   it('gives every row one fixed port per side, and the handles the same ids (P1-059)', async () => {
     const input = build(anatomyDocument());
     const ids = elkIds(input.graph);

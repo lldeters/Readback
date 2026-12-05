@@ -55,7 +55,8 @@ same in both versions. A view builds its document of both versions and merges th
 - Nodes that only the base document has come back as ghosts when their symbol (or file) was
   deleted; their ranges, and those in their props and in the evidence of deleted edges, are
   positions in the base revision. A node that still exists joins only as the end of a deleted
-  edge, with its ranges in the working text (its props stay the base document's).
+  edge or as the container of a ghost, with its ranges in the working text (its props stay the
+  base document's).
 - Nodes of the two versions with one id but different kinds are different nodes when the base
   node is deleted (a deleted module whose import finds an external package now, an attribute
   replaced by a property): the working node is compared as if the base lacked it, and the base
@@ -1623,6 +1624,7 @@ class _Merge:
                 waiting[mapped] = self._endpoint(node, mapped, change)
         self.nodes.update(ghosts)
         edges = self._edges(waiting)
+        self._hold_ghosts(ghosts, waiting)
         used = [node for node_id, node in waiting.items() if node_id in self._used]
         document["nodes"] = [*document["nodes"], *ghosts.values(), *used]
         present = {node["id"] for node in document["nodes"]}
@@ -1632,6 +1634,17 @@ class _Merge:
                 del node["parent"]
         document["edges"] = edges
         return document
+
+    def _hold_ghosts(self, ghosts: dict[str, Node], waiting: dict[str, Node]) -> None:
+        """The nodes that still exist and hold a ghost, or a node that does, join the document,
+        so that a deleted member keeps its container: the class of a deleted method that the
+        working document does not draw, such as a class replaced by a function of its name in
+        the class anatomy. They join with their status, as the end of a deleted edge does."""
+        for node in (*ghosts.values(), *(waiting[end] for end in list(self._used))):
+            parent = node.get("parent")  # mapped by _from_base()
+            while parent is not None and parent in waiting and parent not in self._used:
+                self._used.add(parent)
+                parent = waiting[parent].get("parent")
 
     def _mark(self, node: Node, change: tuple[ChangeStatus, ChangeDetail] | None) -> None:
         node.pop("change", None)

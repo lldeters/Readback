@@ -112,9 +112,10 @@ view builds its document of both versions the same way and merges them
   node of the same id is missing, equal or different, its positions left out and the ids it names
   mapped into the working namespace.
 - A node that only the base document has comes back as a ghost when its symbol or file was
-  deleted; one whose symbol still exists joins the document only as the end of a deleted edge, with
-  its status and its own ranges in the working text (`Versions.working_place()`), as every node of
-  the working version has them; its props stay the base document's. Ghosts' ranges, the ranges in
+  deleted; one whose symbol still exists joins the document only as the end of a deleted edge or as
+  the container of a ghost (the parent on its chain of parents), with its status and its own ranges
+  in the working text (`Versions.working_place()`), as every node of the working version has them;
+  its props stay the base document's. Ghosts' ranges, the ranges in
   props copied from the base document and the evidence of deleted edges are positions in the base
   revision.
 - Edges compare by id. An edge only one document has is added or deleted when the other version's
@@ -340,6 +341,15 @@ To be reported to the owner for confirmation:
   detection finds `modified`, as `diff/compare` has it, so it stays one node and the calls to it
   compare as one edge; a first version of this rule had kept it apart too, which drew such a
   member twice and split its calls into an added and a deleted edge.
+- **The container of a ghost.** A node that still exists joined a compared document only as the
+  end of a deleted edge, so a ghost whose container the working document does not draw lost its
+  parent: in the class anatomy, which draws no functions, the deleted method of a class replaced
+  by a function of its name was a box of its own beside the file's cards. Such a container now
+  joins as well, with its symbol's status and its working range (the class `py:m.Helper`,
+  `modified`, at `def Helper()`, holding the ghost `py:m.Helper.run`), as `diff/compare` lists the
+  method under `py:m.Helper`. It is not kept apart as a deleted class: its symbol still exists, so by the rule
+  above it stays one node, and the call graph, which draws the new function, nests the ghost
+  method in the function's node, as `diff/compare` does.
 - **Changes first at the cap.** `graph.truncate()` kept the focus's nodes and then document
   order, and the merge appends the ghosts, so a compared document cut at its safety cap
   (10 × `maxNodes`) lost its deleted nodes first, and only `graph-truncated` was reported: 620
