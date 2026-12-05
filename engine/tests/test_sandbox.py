@@ -403,7 +403,7 @@ def test_imports_with_a_foreign_sys_path_are_refused(rules: sandbox.Rules, tmp_p
     assert rules.import_refusal(import_event("linecache", None, foreign)) is None
     assert rules.import_refusal(import_event("json.decoder", None, foreign)) is None
     absent = rules.import_refusal(import_event(ABSENT_STDLIB, None, foreign))
-    assert absent == f"{ABSENT_STDLIB!r} while sys.path holds {foreign[1]}"
+    assert absent == f"{ABSENT_STDLIB!r} while sys.path holds {sandbox.shown(foreign[1])}"
     assert rules.import_refusal(import_event("evil", None, [b"/bytes"])) is not None
     assert rules.import_refusal(import_event("evil", None, ["a\0b"])) is not None
 
