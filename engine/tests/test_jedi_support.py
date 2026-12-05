@@ -355,7 +355,9 @@ def test_a_compared_call_graph_asks_jedi_about_working_code_only(
     monkeypatch.setattr(JediRequest, "resolve", spy)
     root = tmp_path / "w"
     root.mkdir()
-    (root / "m.py").write_text(working, encoding="utf-8")
+    # Line feeds as in the asserted text: the engine reads the file's bytes as they are, and text
+    # mode would write \r\n on Windows.
+    (root / "m.py").write_text(working, encoding="utf-8", newline="\n")
     revision = "1" * 40
     workspace = {
         "root": str(root),
