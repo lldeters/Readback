@@ -27,6 +27,7 @@ describe('panel states', () => {
       errors: [],
       layouts: 0,
       lastLayout: undefined,
+      shownLayout: undefined,
     });
     expect(Object.isFrozen(CLOSED_PANEL_STATE)).toBe(true);
   });
@@ -127,6 +128,27 @@ describe('handleWebviewMessage', () => {
       handleWebviewMessage(readyState(), { type: 'layoutDone', layoutMs: 8.25, cached: false }).log
         .message,
     ).toBe('Graph view: laid out in 8.3 ms.');
+  });
+
+  it('keeps the first layout of the shown document, on any page', () => {
+    const shown: SetGraphMessage = { ...EMPTY_GRAPH_MESSAGE, serial: 4 };
+    const done = (serial: number | undefined, cached: boolean) => ({
+      type: 'layoutDone',
+      layoutMs: cached ? 0 : 12,
+      cached,
+      ...(serial === undefined ? {} : { serial }),
+    });
+    // A late layout of document 3, then the first of document 4, then a reload lays 4 out again.
+    let state = handleWebviewMessage(readyState(), done(3, true), shown).state;
+    expect(state.shownLayout).toBeUndefined();
+    state = handleWebviewMessage(state, done(4, false), shown).state;
+    state = handleWebviewMessage(state, { type: 'ready' }, shown).state;
+    state = handleWebviewMessage(state, done(4, true), shown).state;
+    expect(state.shownLayout).toEqual({ layoutMs: 12, cached: false, serial: 4 });
+    expect(state.lastLayout).toEqual({ layoutMs: 0, cached: true, serial: 4 });
+    expect(state.layouts).toBe(3);
+    // A document without a serial has no first layout to record.
+    expect(handleWebviewMessage(state, done(undefined, false)).state.shownLayout).toBeUndefined();
   });
 
   it.each([

@@ -1,4 +1,6 @@
 import * as vscode from 'vscode';
+import type { GraphDocument } from '../../src/shared/generated/graph';
+import type { GraphPanelState, LayoutReport } from '../../src/shared/webviewProtocol';
 
 export const EXTENSION_ID = 'lldeters.hearback';
 
@@ -39,6 +41,42 @@ export async function waitFor<T>(
   }
   const reason = last instanceof Error ? `: ${last.message}` : '';
   throw new Error(`Timed out waiting for ${description}${reason}`);
+}
+
+/** The state of the graph panel (hearback._test.graphPanelState). */
+export async function graphPanelState(): Promise<GraphPanelState> {
+  return command<GraphPanelState>('hearback._test.graphPanelState');
+}
+
+/** The panel's state once the page has laid out the document that a test showed. */
+export type ShownState = GraphPanelState & { readonly shownLayout: LayoutReport };
+
+/**
+ * Shows a document (hearback._test.showDocument, which reveals a hidden panel) and waits for the
+ * page's first layout of it, matched by the serial the hook returns. Layouts of earlier documents
+ * that a page finishes late, such as those of a page that was reloaded (React's StrictMode
+ * announces a development build's page twice, and the host answers both with its document), and
+ * further layouts of this document, do not count.
+ */
+export async function showGraph(document: GraphDocument): Promise<ShownState> {
+  const serial = await command<number>('hearback._test.showDocument', document);
+  let last: GraphPanelState | undefined;
+  try {
+    return await waitFor(
+      async () => {
+        last = await graphPanelState();
+        const shown = last.shownLayout;
+        return shown?.serial === serial ? { ...last, shownLayout: shown } : undefined;
+      },
+      30_000,
+      `the page's layout of document ${String(serial)}`,
+    );
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`${reason}; the panel's last state: ${JSON.stringify(last)}`, {
+      cause: error,
+    });
+  }
 }
 
 /** Minimal shapes of the hidden test commands' JSON results. */

@@ -180,6 +180,12 @@ export interface SetGraphMessage {
   /** null when the document was not compared with a base. */
   readonly compare: CompareInfo | null;
   readonly settings: WebviewSettings;
+  /**
+   * The host's number for the document it shows, which the page's layoutDone repeats: a page
+   * may lay out an earlier document, or the same one again after a reload, while the host
+   * already shows the next.
+   */
+  readonly serial?: number;
 }
 
 /** An analysis is running (or finished); busy also starts the layout worker early. */
@@ -314,6 +320,8 @@ export interface LayoutDoneMessage {
    * drawn, the receiving task and the frame's rendering included; at most MAX_LONG_TASKS.
    */
   readonly longTasks?: readonly number[];
+  /** The serial of the setGraph message whose document was laid out, if it had one. */
+  readonly serial?: number;
 }
 
 /**
@@ -418,6 +426,10 @@ function isIntegerIn(value: unknown, min: number, max: number): value is number 
   return Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max;
 }
 
+function isSerial(value: unknown): value is number {
+  return isIntegerIn(value, 0, Number.MAX_SAFE_INTEGER);
+}
+
 function isOneOf<T extends string>(table: Readonly<Record<T, true>>, value: unknown): value is T {
   return typeof value === 'string' && Object.hasOwn(table, value);
 }
@@ -511,11 +523,12 @@ export function isGraphDocument(value: unknown): value is GraphDocument {
 }
 
 function isLayoutDone(value: UnknownRecord): boolean {
-  const { layoutMs, cached, firstViewMs, longTasks } = value;
+  const { layoutMs, cached, firstViewMs, longTasks, serial } = value;
   return (
-    hasOnlyKeys(value, ['type', 'layoutMs', 'cached', 'firstViewMs', 'longTasks']) &&
+    hasOnlyKeys(value, ['type', 'layoutMs', 'cached', 'firstViewMs', 'longTasks', 'serial']) &&
     isDuration(layoutMs) &&
     typeof cached === 'boolean' &&
+    (serial === undefined || isSerial(serial)) &&
     (firstViewMs === undefined || isDuration(firstViewMs)) &&
     (longTasks === undefined ||
       (Array.isArray(longTasks) &&
@@ -670,9 +683,10 @@ function isTestAction(value: unknown): value is TestAction {
 }
 
 function isSetGraph(value: UnknownRecord): boolean {
-  const { document, target, compare, settings } = value;
+  const { document, target, compare, settings, serial } = value;
   return (
-    hasOnlyKeys(value, ['type', 'document', 'target', 'compare', 'settings']) &&
+    hasOnlyKeys(value, ['type', 'document', 'target', 'compare', 'settings', 'serial']) &&
+    (serial === undefined || isSerial(serial)) &&
     (document === null || isGraphDocument(document)) &&
     (target === null || isViewTarget(target)) &&
     // A document always comes with its target, the empty state without one.
@@ -789,6 +803,8 @@ export interface LayoutReport {
   readonly cached: boolean;
   readonly firstViewMs?: number;
   readonly longTasks?: readonly number[];
+  /** The serial of the document the page laid out (SetGraphMessage.serial). */
+  readonly serial?: number;
 }
 
 /** State the host records per graph panel; exposed to integration tests via a hidden command. */
@@ -804,6 +820,12 @@ export interface GraphPanelState {
   readonly layouts: number;
   /** The last layoutDone of the current page. */
   readonly lastLayout: LayoutReport | undefined;
+  /**
+   * The first layoutDone for the document the host shows (the serial of its setGraph), on any
+   * page: later layouts of it (a reloaded page, new filters) and late ones of earlier documents
+   * do not replace it.
+   */
+  readonly shownLayout: LayoutReport | undefined;
   /** Test mode: the filters and viewport the current page reported last (viewState). */
   readonly viewState: Omit<ViewStateMessage, 'type'> | undefined;
 }

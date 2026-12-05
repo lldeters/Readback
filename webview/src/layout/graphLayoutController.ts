@@ -377,9 +377,10 @@ export class GraphLayoutController {
     }
     const key = layoutCacheKey(built.input.graph);
     const cached = this.options.store.layout(key);
+    const { serial } = message;
     if (cached !== undefined) {
       this.set({ status: 'done', document, ...built, graph: cached, cached: true });
-      this.reportDone(sequence, receivedAt, 0, true);
+      this.reportDone(sequence, receivedAt, serial, 0, true);
       return;
     }
     this.set({ status: 'pending', document, ...built });
@@ -391,7 +392,7 @@ export class GraphLayoutController {
         case 'done':
           this.options.store.putLayout(key, outcome.graph);
           this.set({ status: 'done', document, ...built, graph: outcome.graph, cached: false });
-          this.reportDone(sequence, receivedAt, outcome.layoutMs, false);
+          this.reportDone(sequence, receivedAt, serial, outcome.layoutMs, false);
           return;
         case 'superseded':
           return;
@@ -471,9 +472,16 @@ export class GraphLayoutController {
 
   /**
    * Reports the layout once the frame that shows it has been drawn: the first view then includes
-   * the rendering, and the long tasks include the frame's own (style, layout and paint).
+   * the rendering, and the long tasks include the frame's own (style, layout and paint). `serial`
+   * is that of the setGraph message whose document was laid out.
    */
-  private reportDone(sequence: number, receivedAt: number, layoutMs: number, cached: boolean) {
+  private reportDone(
+    sequence: number,
+    receivedAt: number,
+    serial: number | undefined,
+    layoutMs: number,
+    cached: boolean,
+  ) {
     this.options.afterNextPaint(() => {
       if (sequence !== this.sequence || this.disposed) {
         return;
@@ -487,6 +495,7 @@ export class GraphLayoutController {
         cached,
         ...(firstView ? { firstViewMs: Math.max(0, this.options.now() - receivedAt) } : {}),
         ...(longTasks === undefined ? {} : { longTasks }),
+        ...(serial === undefined ? {} : { serial }),
       };
       this.options.report(report);
     });

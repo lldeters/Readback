@@ -3,8 +3,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import type { GraphDocument } from '../../src/shared/generated/graph';
-import type { GraphPanelState } from '../../src/shared/webviewProtocol';
-import { command, extension, waitFor } from './helpers';
+import {
+  command,
+  extension,
+  graphPanelState as panelState,
+  showGraph as show,
+  waitFor,
+} from './helpers';
 
 let documents = 0;
 
@@ -23,10 +28,6 @@ function uniqueDocument(): GraphDocument {
   documents += 1;
   const id = `py:graph_view_test.f${String(documents)}_${String(Date.now())}`;
   return { ...example, nodes: [...example.nodes, { id, kind: 'function', label: id }] };
-}
-
-async function panelState(): Promise<GraphPanelState> {
-  return command<GraphPanelState>('hearback._test.graphPanelState');
 }
 
 /** A tab of the Hearback graph panel; VS Code prefixes the view type of extension panels. */
@@ -49,24 +50,6 @@ async function closeGraphPanel(): Promise<void> {
   );
 }
 
-/**
- * Shows a document (hearback._test.showDocument exists only in ExtensionMode.Test) and waits for
- * the next layout. The hook reveals a hidden panel, whose page VS Code destroyed, and the layout
- * count goes on across reloads of the page.
- */
-async function show(document: GraphDocument): Promise<GraphPanelState> {
-  const before = (await panelState()).layouts;
-  await command('hearback._test.showDocument', document);
-  return waitFor(
-    async () => {
-      const current = await panelState();
-      return current.layouts > before && current.lastLayout !== undefined ? current : undefined;
-    },
-    30_000,
-    'layoutDone from the page',
-  );
-}
-
 suite('Graph view', function () {
   this.timeout(60_000);
 
@@ -83,10 +66,10 @@ suite('Graph view', function () {
     // The worker started from the blob of elk.bundled.js and layout.worker.js and laid out.
     assert.strictEqual(state.workerReady, true);
     assert.ok((state.workerRoundTripMs ?? -1) >= 0);
-    assert.strictEqual(state.lastLayout?.cached, false);
-    assert.ok(state.lastLayout.layoutMs >= 0);
+    assert.strictEqual(state.shownLayout.cached, false);
+    assert.ok(state.shownLayout.layoutMs >= 0);
     // The first graph of a page reports its first view, the worker start included.
-    assert.ok((state.lastLayout.firstViewMs ?? -1) >= 0);
+    assert.ok((state.shownLayout.firstViewMs ?? -1) >= 0);
     assert.deepStrictEqual(state.cspViolations, []);
     assert.deepStrictEqual(state.errors, []);
   });
@@ -94,10 +77,10 @@ suite('Graph view', function () {
   test('takes a document it has laid out before from the layout cache', async () => {
     const document = uniqueDocument();
     const first = await show(document);
-    assert.strictEqual(first.lastLayout?.cached, false);
+    assert.strictEqual(first.shownLayout.cached, false);
     const again = await show(document);
-    assert.strictEqual(again.lastLayout?.cached, true);
-    assert.strictEqual(again.lastLayout.layoutMs, 0);
+    assert.strictEqual(again.shownLayout.cached, true);
+    assert.strictEqual(again.shownLayout.layoutMs, 0);
     assert.deepStrictEqual(again.cspViolations, []);
     assert.deepStrictEqual(again.errors, []);
   });
@@ -122,7 +105,7 @@ suite('Graph view', function () {
     );
     const state = await show(uniqueDocument());
     assert.strictEqual(state.ready, true);
-    assert.strictEqual(state.lastLayout?.cached, false);
+    assert.strictEqual(state.shownLayout.cached, false);
     assert.deepStrictEqual(state.cspViolations, []);
     assert.deepStrictEqual(state.errors, []);
     // The editor now lies behind the panel; close it without touching other editors.

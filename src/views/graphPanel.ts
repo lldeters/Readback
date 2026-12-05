@@ -58,9 +58,9 @@ export function registerGraphPanel(
   ];
   if (testMode) {
     registrations.push(
-      vscode.commands.registerCommand(SHOW_DOCUMENT_COMMAND, (document: unknown) => {
-        panel.showDocument(document);
-      }),
+      vscode.commands.registerCommand(SHOW_DOCUMENT_COMMAND, (document: unknown) =>
+        panel.showDocument(document),
+      ),
       vscode.commands.registerCommand(WEBVIEW_ACTION_COMMAND, (action: unknown) =>
         panel.testAction(action),
       ),
@@ -79,6 +79,8 @@ class GraphPanel implements vscode.Disposable {
   private recorded: GraphPanelState = CLOSED_PANEL_STATE;
   /** What the page shows; a (re)loaded page receives it in reply to 'ready'. */
   private graph: SetGraphMessage = EMPTY_GRAPH_MESSAGE;
+  /** The serial of the last document shown (SetGraphMessage.serial). */
+  private serials = 0;
   /** The search was asked for while the page was loading: focus it once the page is ready. */
   private focusSearchWhenReady = false;
 
@@ -135,17 +137,22 @@ class GraphPanel implements vscode.Disposable {
     this.log.info('Graph view opened.');
   }
 
-  /** Test hook: shows the given document, opening or revealing the panel as needed. */
-  showDocument(document: unknown): void {
+  /**
+   * Test hook: shows the given document, opening or revealing the panel as needed. Returns the
+   * document's serial, which the page's layoutDone for it repeats (GraphPanelState.shownLayout).
+   */
+  showDocument(document: unknown): number {
     if (!isGraphDocument(document)) {
       throw new Error(`${SHOW_DOCUMENT_COMMAND} needs a GraphDocument (schema version 2).`);
     }
+    this.serials += 1;
     this.graph = {
       type: 'setGraph',
       document,
       target: { root: '', ...(document.focus === undefined ? {} : { nodeId: document.focus }) },
       compare: null,
       settings: DEFAULT_WEBVIEW_SETTINGS,
+      serial: this.serials,
     };
     if (this.current) {
       // A hidden panel has no page: revealing it loads one. A page that is still loading gets
@@ -157,6 +164,7 @@ class GraphPanel implements vscode.Disposable {
     } else {
       this.show();
     }
+    return this.serials;
   }
 
   /**

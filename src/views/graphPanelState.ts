@@ -28,6 +28,7 @@ export const CLOSED_PANEL_STATE: GraphPanelState = Object.freeze({
   errors: Object.freeze([]),
   layouts: 0,
   lastLayout: undefined,
+  shownLayout: undefined,
   viewState: undefined,
 });
 
@@ -150,12 +151,18 @@ export function handleWebviewMessage(
         cached: message.cached,
         ...(message.firstViewMs === undefined ? {} : { firstViewMs: message.firstViewMs }),
         ...(message.longTasks === undefined ? {} : { longTasks: [...message.longTasks] }),
+        ...(message.serial === undefined ? {} : { serial: message.serial }),
       };
       const how = message.cached
         ? 'from the layout cache'
         : `in ${formatMilliseconds(message.layoutMs)} ms`;
       return {
-        state: { ...state, layouts: state.layouts + 1, lastLayout: report },
+        state: {
+          ...state,
+          layouts: state.layouts + 1,
+          lastLayout: report,
+          shownLayout: shownLayout(state.shownLayout, report, current.serial),
+        },
         reply: undefined,
         log: { level: 'debug', message: `Graph view: laid out ${how}.` },
       };
@@ -189,6 +196,24 @@ export function handleWebviewMessage(
         log: { level: 'debug', message: `Graph view: '${message.type}' is not handled yet.` },
       };
   }
+}
+
+/**
+ * The first layout of the document the host shows: the one recorded for its serial, else this
+ * report if it is for that serial. A document without a serial has none.
+ */
+function shownLayout(
+  recorded: LayoutReport | undefined,
+  report: LayoutReport,
+  serial: number | undefined,
+): LayoutReport | undefined {
+  if (serial === undefined) {
+    return undefined;
+  }
+  if (recorded?.serial === serial) {
+    return recorded;
+  }
+  return report.serial === serial ? report : undefined;
 }
 
 function append<T>(entries: readonly T[], entry: T): readonly T[] {
