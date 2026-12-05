@@ -188,6 +188,60 @@ def test_changes_first_keeps_the_changes_inside_the_focus_s_card_before_its_rest
     assert [node["id"] for node in document["nodes"]] == ["A", "A.y", "B", "B.p"]
 
 
+def test_the_edge_budget_keeps_edges_in_the_order_of_their_ends() -> None:
+    """Above the edge budget an edge ranks by the earlier of its ends in the order of the kept
+    nodes (the focus, the changes on its card, the rest of the card, the other changes), an edge
+    with no end among them last, and among edges of one rank the changed ones first. The card's
+    ``keep`` repeats ids (group_of() starts with the focus, and the changes on the card come
+    twice), which must not push the file's other changes behind the nodes outside ``keep``."""
+    document = graph.empty_document("classAnatomy")
+    parents = {
+        "F": None,
+        "F.a": "F",
+        "F.c1": "F",
+        "F.c2": "F",
+        "X": None,
+        "X.x1": "X",
+        "X.x2": "X",
+        "X.r1": "X",
+        "X.r2": "X",
+    }
+    changes = {"F.c1": "added", "F.c2": "added", "X.x1": "added", "X.x2": "added"}
+    for node_id, parent in parents.items():
+        node: graph.Node = {"id": node_id, "kind": "method", "label": node_id}
+        if parent is not None:
+            node["parent"] = parent
+        node["change"] = cast("graph.ChangeStatus", changes.get(node_id, "unchanged"))
+        document["nodes"].append(node)
+    ends = {
+        "r1-r2": ("X.r1", "X.r2", "unchanged"),
+        "x1-x2": ("X.x1", "X.x2", "added"),
+        "r2-r1": ("X.r2", "X.r1", "added"),
+        "a-r1": ("F.a", "X.r1", "unchanged"),
+        "c2-x1": ("F.c2", "X.x1", "added"),
+        "x2-r1": ("X.x2", "X.r1", "unchanged"),
+        "F-a": ("F", "F.a", "unchanged"),
+    }
+    for edge_id, (source, target, change) in ends.items():
+        edge: graph.Edge = {
+            "id": edge_id,
+            "kind": "calls",
+            "source": source,
+            "target": target,
+            "confidence": "certain",
+        }
+        edge["change"] = cast("graph.ChangeStatus", change)
+        document["edges"].append(edge)
+    # The kept nodes: F, F.c1, F.c2, F.a, X.x1, X.x2; X, X.r1 and X.r2 are outside.
+    ranked = ["F-a", "c2-x1", "a-r1", "x1-x2", "x2-r1", "r2-r1", "r1-r2"]
+    for budget in range(1, len(ranked)):
+        cut = copy.deepcopy(document)
+        keep = ["F", "F", "F.a", "F.c1", "F.c2"]
+        graph.truncate(cut, 100, keep=keep, edge_limit=budget, changes_first=True, within="F")
+        assert {edge["id"] for edge in cut["edges"]} == set(ranked[:budget]), budget
+        assert cut["diagnostics"][-1]["args"] == {"limit": 100, "edges": budget}
+
+
 def test_a_node_stays_only_with_its_parents() -> None:
     document = tree_document()
     # a11 needs a1 and a, which do not fit; the document order fills the cap instead.

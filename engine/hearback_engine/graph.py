@@ -1024,7 +1024,8 @@ def truncate(  # noqa: PLR0913 - the options of one cut
     the members of the focus's card, its ghosts among them), the rest of ``keep``, then the other
     changed nodes and the rest. Edges and nodeIds of diagnostics that refer to a removed node go
     with it. Above ``edge_limit`` (EDGE_FACTOR x the node cap), the edges stay in the order of the
-    first of their ends in ``keep`` (the focus's edges first), then the others in document order.
+    first of their ends in that order (each id at its first place; the focus's edges first), then
+    the others in document order.
     Props that list node ids are the caller's to clean up.
     """
     if changes_first:
@@ -1034,6 +1035,8 @@ def truncate(  # noqa: PLR0913 - the options of one cut
             parents = {node["id"]: node.get("parent") for node in document["nodes"]}
             inside = [node_id for node_id in changed if _reaches(node_id, within, parents)]
         keep = [*keep[:1], *inside, *keep[1:], *changed]
+    # Each id once, at its first place: the edge ranking below counts places.
+    keep = list(dict.fromkeys(keep))
     nodes = document["nodes"]
     removed: set[str] = set()
     cut_nodes = len(nodes) > limit
@@ -1042,9 +1045,10 @@ def truncate(  # noqa: PLR0913 - the options of one cut
     edges = document["edges"]
     cut_edges = edge_limit is not None and len(edges) > edge_limit
     if edge_limit is not None and cut_edges:
-        # An edge ranks by the earlier of its ends in ``keep``, so the focus's edges come first.
-        place = {node_id: position for position, node_id in reversed(list(enumerate(keep)))}
-        last = len(place)
+        # An edge ranks by the earlier of its ends in ``keep``, so the focus's edges come first;
+        # an end outside ``keep`` ranks after every end in it.
+        place = {node_id: position for position, node_id in enumerate(keep)}
+        last = len(keep)
 
         def rank(i: int) -> tuple[int, bool, int]:
             edge = edges[i]

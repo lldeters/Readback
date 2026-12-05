@@ -1932,6 +1932,47 @@ def test_a_truncated_class_anatomy_keeps_the_focus_s_card_before_other_changes()
         assert statuses["py:big.New"] == "added"
 
 
+def test_a_class_anatomy_over_its_edge_budget_keeps_the_other_changes_edges_first() -> None:
+    """Above the edge budget (4 x the cap) the edges among the file's other changes rank before
+    those among unchanged nodes outside the focus's card: a new class X of 10 methods that call
+    each other keeps its 90 added calls, and the calls among the 46 methods of an unchanged class
+    R (2,070) fill the rest of the budget."""
+
+    def calling(name: str, prefix: str, count: int) -> str:
+        methods = "".join(
+            f"    def {prefix}{i}(self):\n"
+            + "".join(f"        self.{prefix}{j}()\n" for j in range(count) if j != i)
+            + "        return 0\n"
+            for i in range(count)
+        )
+        return f"class {name}:\n{methods}"
+
+    focus = "class F:\n    def a(self):\n        return 1\n"
+    added = "".join(f"    def c{i}(self):\n        return {i}\n" for i in range(3))
+    unchanged = calling("R", "r", 46)
+    request: Any = {
+        "source": {
+            "file": "/w/m.py",
+            "text": f"{focus}{added}\n\n{unchanged}\n\n{calling('X', 'x', 10)}",
+        },
+        "symbol": "py:m.F",
+        "base": {"revision": REVISION, "text": f"{focus}\n\n{unchanged}"},
+        "options": {"maxNodes": 50},
+    }
+    document = class_anatomy.analyze(request, support.analysis_job("python/classAnatomy"))
+    _valid(document)
+    assert document["meta"]["truncated"] is True
+    [cut] = [d for d in document["diagnostics"] if d["code"] == "graph-truncated"]
+    assert cut["args"] == {"limit": 500, "edges": 2000}
+    calls = [edge for edge in document["edges"] if edge["kind"] == "calls"]
+    among_x = [
+        e for e in calls if e["source"].startswith("py:m.X.") and e["target"].startswith("py:m.X.")
+    ]
+    assert len(among_x) == 90
+    assert {edge["change"] for edge in among_x} == {"added"}
+    assert len(document["edges"]) == 2000
+
+
 def test_renamed_from_names_the_old_node_as_the_document_does() -> None:
     """shop.py is shadowed by the package src/shop, so its ids carry ~shop.py (ADR 013), and so
     does the old id that ChangeDetail.renamedFrom names; diff/compare has no suffixes."""
