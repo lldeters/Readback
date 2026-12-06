@@ -1,6 +1,7 @@
-// placeLabelsInOrder() as it was before the grid index (ADR 018): every step tests every label placed
-// before it. labelIndex.test.ts compares the index with it on small inputs that cover the grid's
-// edge cases; webview/test/perf/labels.perf.test.ts on the large fans, where it takes seconds.
+// placeLabelsInOrder() as it was before the grid index (ADR 018): every step tests every label
+// placed before it. labelIndex.test.ts compares the index with it on small inputs that cover the
+// grid's edge cases, and webview/test/perf/labels.perf.test.ts on the large fans, where the
+// reference takes seconds.
 import type { XYPosition } from '@xyflow/react';
 import {
   ARROW_LENGTH,

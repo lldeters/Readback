@@ -379,7 +379,8 @@ class SandboxHook:
             subject = _subject(event, args)
             if event in PROCESS_EVENTS and _PROBE.thread == threading.get_ident():
                 log.debug(
-                    "Sandbox blocked %s (%s) while platform.uname() probed the system, as expected.",
+                    "Sandbox blocked %s (%s) while platform.uname() probed the system, "
+                    "as expected.",
                     event,
                     subject,
                 )

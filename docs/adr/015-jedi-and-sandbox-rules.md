@@ -211,17 +211,17 @@ site-packages). The hook keeps refusing processes, sockets and `ctypes`, and app
    resolving links raise no audit event, so the hook may call them; a path it cannot check is
    left to `open()`.
 
-A refusal raises `PermissionError` and logs one line with the module, file or path (for a link
-out of the folders also the path it resolves to), never the environment; of each value longer
-than 120 characters the line shows the first 40 and the last 77 characters, so that it stays
-bounded and still names the file (`sandbox.shown()`). The line is a warning,
-with one exception: while `sandbox.settle_uname()` runs `platform.uname()` before Jedi is
-imported, a process start on its thread is refused as always but logged at debug level, as the
-expected refusal of `platform`'s version probe. A socket or `ctypes` in that call, a process on
-another thread and every process start at any other time keep their warning, and
-`settle_uname()` never runs before the hook is installed, where the command would really start.
-Jedi turns some refusals into "nothing found" (a module it cannot load, a stub it cannot open) and
-passes others out of `goto()`, which ends its use for the request.
+A refusal raises `PermissionError` and logs one line with the module, file or path (for a link out
+of the folders also the path it resolves to), never the environment; of each value longer than 120
+characters the line shows the first 40 and the last 77 characters, so that it stays bounded and
+still names the file (`sandbox.shown()`). The line is a warning, with one exception: while
+`sandbox.settle_uname()` runs `platform.uname()` before Jedi is imported, a process start on its
+thread is refused as always but logged at debug level, as the expected refusal of `platform`'s
+version probe. A socket or `ctypes` in that call, a process on another thread and every process
+start at any other time keep their warning, and `settle_uname()` never runs before the hook is
+installed, where the command would really start. Jedi turns some refusals into "nothing found" (a
+module it cannot load, a stub it cannot open) and passes others out of `goto()`, which ends its use
+for the request.
 
 The rules are tested in-process (the rule functions, and `SandboxHook` objects that are never
 installed), and end to end in fresh processes with the real hook: the traps of the plan written
