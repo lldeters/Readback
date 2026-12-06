@@ -1721,23 +1721,29 @@ class _Merge:
 
     def _attribute_fate(self, node: Node) -> tuple[Fate, tuple[ChangeStatus, ChangeDetail] | None]:
         """A file class draws every attribute it has, so one the working document lacks is
-        deleted; a context card draws only the used ones, so its attribute may still exist."""
+        deleted; a context card draws only the used ones, so its attribute may still exist. The
+        card is the working document's, or the base document's when the working version no
+        longer draws it (a class that stopped inheriting from the card's class): either way the
+        card's class in the working version decides, in its file's working path."""
         parent = node.get("parent")
-        owner = None if parent is None else self.nodes.get(self.mapped.get(parent, parent))
-        if owner is None:
+        if parent is None:
             return "deleted", ("deleted", {})
+        owner_id = self.mapped.get(parent, parent)
+        owner = self.nodes.get(owner_id)
+        in_base = owner is None
+        if owner is None:
+            owner = self.base_nodes.get(owner_id)
+            if owner is None:
+                return "deleted", ("deleted", {})
         props = cast("dict[str, object]", owner.get("props", {}))
         if not props.get("context"):
             return "deleted", ("deleted", {})
         where = owner.get("range")
         if where is None:
             return "unknown", None
-        module = self.versions.working_resolver.module_at(where["file"])
-        cls = (
-            None
-            if module is None
-            else module.symbols.get(self.versions.plain_id(owner["id"], where["file"]))
-        )
+        path = self.versions.working_path(where["file"]) if in_base else where["file"]
+        module = self.versions.working_resolver.module_at(path)
+        cls = None if module is None else module.symbols.get(self.versions.plain_id(owner_id, path))
         if cls is None or node["label"] not in assigned_names(cls):
             return "deleted", ("deleted", {})
         return "exists", ("unchanged", {})

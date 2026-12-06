@@ -350,6 +350,15 @@ To be reported to the owner for confirmation:
   method under `py:m.Helper`. It is not kept apart as a deleted class: its symbol still exists, so by the rule
   above it stays one node, and the call graph, which draws the new function, nests the ghost
   method in the function's node, as `diff/compare` does.
+- **The attributes of a card the working version no longer draws.** A context card draws only the
+  attributes the file uses, so whether an attribute that the working document lacks still exists
+  is for its class in the working version to say. When the working version drew no card at all (a
+  class that stopped inheriting from the card's class), the merge took the attribute for one of a
+  file class, which draws every attribute it has, and drew it deleted although its file was
+  unchanged and still assigned it. The base document's card now stands in: its class in the
+  working version, found in its file's working path (a renamed file too), still assigns the
+  attribute, so it is the unchanged end of the deleted read, and only the inheritance and the read
+  are deleted.
 - **Changes first at the cap.** `graph.truncate()` kept the focus's nodes and then document
   order, and the merge appends the ghosts, so a compared document cut at its safety cap
   (10 × `maxNodes`) lost its deleted nodes first, and only `graph-truncated` was reported: 620

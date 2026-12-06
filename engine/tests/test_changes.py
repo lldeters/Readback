@@ -652,6 +652,74 @@ def test_context_cards_compare_the_attributes_either_version_uses() -> None:
     }
 
 
+X_MODULE = "class X:\n    def __init__(self):\n        self.a = 1\n"
+
+
+def _without_card(module: str, x_working: str, x_base: dict[str, Any] | None) -> GraphDocument:
+    """The class anatomy of a.py, whose A inherited from X and read its attribute a in the base
+    and does neither now, so the working version draws no card for X; X is in ``module``."""
+    a_base = "from b import X\n\n\nclass A(X):\n    def run(self):\n        return self.a\n"
+    a_working = f"from {module} import X\n\n\nclass A:\n    def run(self):\n        return 1\n"
+    bases: list[dict[str, Any]] = [
+        {"file": "/w/a.py", "base": {"revision": REVISION, "text": a_base}}
+    ]
+    if x_base is not None:
+        bases.append({"file": f"/w/{module}.py", "base": {"revision": REVISION, **x_base}})
+    request: Any = {
+        "source": {"file": "/w/a.py", "text": a_working},
+        "base": {"revision": REVISION, "text": a_base},
+        "symbol": "py:a.A",
+        "workspace": {
+            "root": "/w",
+            "files": ["/w/a.py", f"/w/{module}.py"],
+            "overlays": [{"file": f"/w/{module}.py", "text": x_working}],
+            "baseRevision": REVISION,
+            "bases": bases,
+        },
+    }
+    document = class_anatomy.analyze(request, support.analysis_job("python/classAnatomy"))
+    _valid(document)
+    return document
+
+
+@pytest.mark.parametrize(
+    ("module", "x_working", "x_base", "status"),
+    [
+        ("b", X_MODULE, None, "unchanged"),
+        ("c", X_MODULE, {"file": "/w/b.py", "text": X_MODULE}, "unchanged"),
+        ("b", X_MODULE.replace("self.a", "self.z"), {"text": X_MODULE}, "deleted"),
+    ],
+    ids=["unchanged-file", "renamed-file", "no-longer-assigned"],
+)
+def test_the_attributes_of_a_card_the_working_version_no_longer_draws(
+    module: str, x_working: str, x_base: dict[str, Any] | None, status: str
+) -> None:
+    """The working version draws no card for X, so the base's card decides whether its attribute
+    still exists: X in the working version (in c.py, which b.py was renamed to) still assigns a,
+    so a is the unchanged end of the deleted read, in its working file; it is deleted only when X
+    no longer assigns it. Before, a context card that the working document lacked counted as a
+    file class, and a was deleted although its file was unchanged."""
+    document = _without_card(module, x_working, x_base)
+    x = f"py:{module}.X"
+    assert _statuses(document) == {
+        "py:a.A": "modified",
+        "py:a.A.run": "modified",
+        x: "unchanged",
+        f"{x}.a": status,
+    }
+    assert _edges(document) == {
+        f"e:inherits:py:a.A->{x}": "deleted",
+        f"e:reads:py:a.A.run->{x}.a": "deleted",
+    }
+    attribute = {node["id"]: node for node in document["nodes"]}[f"{x}.a"]
+    assert attribute["parent"] == x
+    if status == "unchanged":
+        assert attribute["range"]["file"] == f"/w/{module}.py"
+        assert "revision" not in attribute["range"]
+    else:
+        assert attribute["range"]["revision"] == REVISION
+
+
 def test_a_base_that_does_not_parse_leaves_its_file_without_status() -> None:
     request: Any = {
         "source": {"file": "/w/m.py", "text": FOO},
