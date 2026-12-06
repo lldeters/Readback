@@ -720,6 +720,45 @@ def test_the_attributes_of_a_card_the_working_version_no_longer_draws(
         assert attribute["range"]["revision"] == REVISION
 
 
+def test_the_end_of_a_deleted_edge_keeps_its_container() -> None:
+    """A stopped inheriting from Y, whose base class X assigns the attribute a that A read. The
+    attribute still exists and is the end of the deleted read; its card X is the end of no
+    deleted edge, as the working version never looks at Y's inheritance from X, but X holds the
+    attribute, so it joins as its container, unchanged. Before, the attribute lost its parent
+    and was a box of its own."""
+    b = "class X:\n    def __init__(self):\n        self.a = 1\n\n\nclass Y(X):\n    pass\n"
+    a_base = "from b import Y\n\n\nclass A(Y):\n    def run(self):\n        return self.a\n"
+    a_working = "from b import Y\n\n\nclass A:\n    def run(self):\n        return 1\n"
+    request: Any = {
+        "source": {"file": "/w/a.py", "text": a_working},
+        "base": {"revision": REVISION, "text": a_base},
+        "symbol": "py:a.A",
+        "workspace": {
+            "root": "/w",
+            "files": ["/w/a.py", "/w/b.py"],
+            "overlays": [{"file": "/w/b.py", "text": b}],
+            "baseRevision": REVISION,
+        },
+    }
+    document = class_anatomy.analyze(request, support.analysis_job("python/classAnatomy"))
+    _valid(document)
+    assert _statuses(document) == {
+        "py:a.A": "modified",
+        "py:a.A.run": "modified",
+        "py:b.Y": "unchanged",
+        "py:b.X": "unchanged",
+        "py:b.X.a": "unchanged",
+    }
+    assert _edges(document) == {
+        "e:inherits:py:a.A->py:b.Y": "deleted",
+        "e:reads:py:a.A.run->py:b.X.a": "deleted",
+    }
+    nodes = {node["id"]: node for node in document["nodes"]}
+    assert nodes["py:b.X.a"]["parent"] == "py:b.X"
+    assert "parent" not in nodes["py:b.X"]
+    assert "revision" not in nodes["py:b.X"]["range"]
+
+
 def test_a_base_that_does_not_parse_leaves_its_file_without_status() -> None:
     request: Any = {
         "source": {"file": "/w/m.py", "text": FOO},

@@ -55,8 +55,8 @@ same in both versions. A view builds its document of both versions and merges th
 - Nodes that only the base document has come back as ghosts when their symbol (or file) was
   deleted; their ranges, and those in their props and in the evidence of deleted edges, are
   positions in the base revision. A node that still exists joins only as the end of a deleted
-  edge or as the container of a ghost, with its ranges in the working text (its props stay the
-  base document's).
+  edge or as a container on the chain of parents of a ghost or of such an end, with its ranges
+  in the working text (its props stay the base document's).
 - Nodes of the two versions with one id but different kinds are different nodes when the base
   node is deleted (a deleted module whose import finds an external package now, an attribute
   replaced by a property): the working node is compared as if the base lacked it, and the base
@@ -1636,10 +1636,13 @@ class _Merge:
         return document
 
     def _hold_ghosts(self, ghosts: dict[str, Node], waiting: dict[str, Node]) -> None:
-        """The nodes that still exist and hold a ghost, or a node that does, join the document,
-        so that a deleted member keeps its container: the class of a deleted method that the
-        working document does not draw, such as a class replaced by a function of its name in
-        the class anatomy. They join with their status, as the end of a deleted edge does."""
+        """The nodes that still exist and hold a ghost or the end of a deleted edge, or a node
+        that does, join the document, so that such a member keeps its container: the class of a
+        deleted method that the working document does not draw, such as a class replaced by a
+        function of its name in the class anatomy, or the context card of an attribute that a
+        deleted read leads to when no deleted edge leads to the card itself (a class that
+        stopped inheriting from the card's subclass). They join with their status, as the end
+        of a deleted edge does."""
         for node in (*ghosts.values(), *(waiting[end] for end in list(self._used))):
             parent = node.get("parent")  # mapped by _from_base()
             while parent is not None and parent in waiting and parent not in self._used:

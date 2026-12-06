@@ -111,13 +111,12 @@ view builds its document of both versions the same way and merges them
   an external package, an exception class) is added, unchanged or modified as the base document's
   node of the same id is missing, equal or different, its positions left out and the ids it names
   mapped into the working namespace.
-- A node that only the base document has comes back as a ghost when its symbol or file was
-  deleted; one whose symbol still exists joins the document only as the end of a deleted edge or as
-  the container of a ghost (the parent on its chain of parents), with its status and its own ranges
+- A node that only the base document has comes back as a ghost when its symbol or file was deleted;
+  one whose symbol still exists joins the document only as the end of a deleted edge or as a
+  container on the chain of parents of a ghost or of such an end, with its status and its own ranges
   in the working text (`Versions.working_place()`), as every node of the working version has them;
-  its props stay the base document's. Ghosts' ranges, the ranges in
-  props copied from the base document and the evidence of deleted edges are positions in the base
-  revision.
+  its props stay the base document's. Ghosts' ranges, the ranges in props copied from the base
+  document and the evidence of deleted edges are positions in the base revision.
 - Edges compare by id. An edge only one document has is added or deleted when the other version's
   analysis looked at its source's code; otherwise it has its source's status. An edge with an end
   whose file's changes are unknown has no status.
@@ -341,15 +340,19 @@ To be reported to the owner for confirmation:
   detection finds `modified`, as `diff/compare` has it, so it stays one node and the calls to it
   compare as one edge; a first version of this rule had kept it apart too, which drew such a
   member twice and split its calls into an added and a deleted edge.
-- **The container of a ghost.** A node that still exists joined a compared document only as the
-  end of a deleted edge, so a ghost whose container the working document does not draw lost its
-  parent: in the class anatomy, which draws no functions, the deleted method of a class replaced
-  by a function of its name was a box of its own beside the file's cards. Such a container now
-  joins as well, with its symbol's status and its working range (the class `py:m.Helper`,
-  `modified`, at `def Helper()`, holding the ghost `py:m.Helper.run`), as `diff/compare` lists the
-  method under `py:m.Helper`. It is not kept apart as a deleted class: its symbol still exists, so by the rule
-  above it stays one node, and the call graph, which draws the new function, nests the ghost
-  method in the function's node, as `diff/compare` does.
+- **The container of a ghost.** A node that still exists joined a compared document only as the end
+  of a deleted edge, so a ghost whose container the working document does not draw lost its parent:
+  in the class anatomy, which draws no functions, the deleted method of a class replaced by a
+  function of its name was a box of its own beside the file's cards. Such a container now joins as
+  well, with its symbol's status and its working range (the class `py:m.Helper`, `modified`, at
+  `def Helper()`, holding the ghost `py:m.Helper.run`), as `diff/compare` lists the method under
+  `py:m.Helper`. It is not kept apart as a deleted class: its symbol still exists, so by the rule
+  above it stays one node, and the call graph, which draws the new function, nests the ghost method
+  in the function's node, as `diff/compare` does. The containers of a node that joins as the end of
+  a deleted edge join the same way: when a class stopped inheriting from `Y`, whose base class `X`
+  assigns the attribute `a` that the class read, the read's end `py:b.X.a` still exists (see the
+  next bullet), and the card `py:b.X` holds it instead of leaving it a box of its own, although no
+  deleted edge leads to that card: the working version never looks at `Y`'s inheritance from `X`.
 - **The attributes of a card the working version no longer draws.** A context card draws only the
   attributes the file uses, so whether an attribute that the working document lacks still exists
   is for its class in the working version to say. When the working version drew no card at all (a
