@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CODE_LENS_KEY,
   DEFAULT_CHANGE_SETTINGS,
   DIFF_BASE_KEY,
   MAIN_BRANCH_KEY,
   readChangeSettings,
+  readCodeLensEnabled,
 } from './settings';
 
 function from(values: Record<string, unknown>) {
@@ -31,5 +33,18 @@ describe('readChangeSettings', () => {
       mainBranch: '',
     });
     expect(from({ [DIFF_BASE_KEY]: ['mergeBase'] }).base).toBe('HEAD');
+  });
+});
+
+describe('readCodeLensEnabled', () => {
+  it('shows the lenses unless the setting is false (the manifest default is true)', () => {
+    const read = (value: unknown) =>
+      readCodeLensEnabled((key) => (key === CODE_LENS_KEY ? value : undefined));
+    expect(read(undefined)).toBe(true);
+    expect(read(true)).toBe(true);
+    expect(read(false)).toBe(false);
+    // A mistyped value falls back to the default, as VS Code's own settings do.
+    expect(read('false')).toBe(true);
+    expect(read(0)).toBe(true);
   });
 });

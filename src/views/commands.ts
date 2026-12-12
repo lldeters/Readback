@@ -35,8 +35,8 @@ export type ShowView = keyof typeof SHOW_COMMANDS;
 /** Hearback: Refresh Changes. */
 export const REFRESH_CHANGES_COMMAND = 'hearback.refreshChanges';
 
-/** The local workspace folders, as paths. */
-function workspaceFolderPaths(): string[] {
+/** The local workspace folders, as paths: the roots of targets (also of the CodeLenses'). */
+export function workspaceFolderPaths(): string[] {
   return (vscode.workspace.workspaceFolders ?? [])
     .filter((folder) => folder.uri.scheme === 'file')
     .map((folder) => folder.uri.fsPath);

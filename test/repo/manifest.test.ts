@@ -2,6 +2,7 @@
 import { Ajv2020 } from 'ajv/dist/2020';
 import { describe, expect, it } from 'vitest';
 import {
+  CODE_LENS_SETTING,
   DEFAULT_ANALYSIS_SETTINGS,
   DEFAULT_CHANGE_SETTINGS,
   DEFAULT_HOPS_BOUNDS,
@@ -27,13 +28,10 @@ const manifest = asRecord(readJson('package.json'));
 const contributes = asRecord(manifest.contributes);
 
 describe('package.json', () => {
-  it('never activates eagerly (spec 8: no engine start, no * activation)', () => {
-    const events = manifest.activationEvents as string[];
-    for (const event of events) {
-      expect(event).not.toBe('*');
-      expect(event).not.toBe('onStartupFinished');
-      expect(event).toMatch(/^(onCommand|onView|onLanguage|onWebviewPanel):/);
-    }
+  it('activates on Python documents only, never eagerly (P1-016, spec 8, D09)', () => {
+    // The contributed commands activate the extension implicitly (VS Code 1.74 and later); the
+    // CodeLenses need it once a Python document opens. No serializer, so no onWebviewPanel event.
+    expect(manifest.activationEvents).toEqual(['onLanguage:python']);
   });
 
   it('runs where the code lives', () => {
@@ -126,6 +124,14 @@ describe('package.json', () => {
       scope: 'resource',
       order: 40,
       markdownDescription: '%config.sideEffects.rulesFile.markdownDescription%',
+    });
+    // P1-121, D16: the Visualize lenses, read live.
+    expect(setting(CODE_LENS_SETTING)).toEqual({
+      type: 'boolean',
+      default: true,
+      scope: 'window',
+      order: 20,
+      markdownDescription: '%config.codeLens.enabled.markdownDescription%',
     });
     // The timeout stays the single per-request timeout (D21).
     expect(setting('hearback.engine.timeoutMs')).toMatchObject({ default: 30000, scope: 'window' });
@@ -332,15 +338,19 @@ describe('package.json', () => {
     }
   });
 
-  it('contributes no hidden command: no hearback._test.*, no keybinding command (P1-015, D19)', () => {
+  it('contributes no hidden command: no hearback._test.*, no keybinding or CodeLens command (P1-015, D19)', () => {
     const commands = (contributes.commands as Record<string, unknown>[]).map((command) =>
       String(command.command),
     );
     expect(commands.filter((command) => command.includes('_test'))).toEqual([]);
     // The hidden commands the extension registers; none of them may be contributed.
-    const sources = ['src/testing/testCommands.ts', 'src/views/graphPanel.ts'].map(readText);
+    const sources = [
+      'src/testing/testCommands.ts',
+      'src/views/graphPanel.ts',
+      'src/views/codeLens.ts',
+    ].map(readText);
     const hidden = sources.flatMap((source) =>
-      [...source.matchAll(/'(hearback\.(?:_test\.[A-Za-z]+|focusGraphSearch))'/g)].map(
+      [...source.matchAll(/'(hearback\.(?:_test\.[A-Za-z]+|focusGraphSearch|visualize))'/g)].map(
         (match) => match[1] ?? '',
       ),
     );
@@ -353,6 +363,7 @@ describe('package.json', () => {
         'hearback._test.resetRestartPolicy',
         'hearback._test.restartEngine',
         'hearback.focusGraphSearch',
+        'hearback.visualize',
       ]),
     );
     for (const command of hidden) {

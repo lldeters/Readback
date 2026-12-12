@@ -484,5 +484,10 @@
   "{0} has no function or method to show.": "{0} enthält keine Funktion und keine Methode, die angezeigt werden kann.",
   "Select the function or method whose call graph to show": "Wählen Sie die Funktion oder Methode, deren Aufrufgraph angezeigt werden soll",
   "Select the function or method whose control flow to show": "Wählen Sie die Funktion oder Methode, deren Kontrollfluss angezeigt werden soll",
+  "Show the class anatomy of this class": "Die Klassenanatomie dieser Klasse anzeigen",
+  "Show this method in the class anatomy of its class": "Diese Methode in der Klassenanatomie ihrer Klasse anzeigen",
+  "Show this property in the class anatomy of its class": "Diese Eigenschaft in der Klassenanatomie ihrer Klasse anzeigen",
+  "Show the control flow of this function": "Den Kontrollfluss dieser Funktion anzeigen",
+  "Visualize": "Visualisieren",
   "Select the workspace folder whose module graph to show": "Wählen Sie den Arbeitsbereichsordner, dessen Modulgraph angezeigt werden soll"
 }

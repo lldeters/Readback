@@ -41,7 +41,9 @@
   "extensionKind": [
     "workspace"
   ],
-  "activationEvents": [],
+  "activationEvents": [
+    "onLanguage:python"
+  ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
@@ -228,6 +230,13 @@
           "scope": "resource",
           "order": 11,
           "markdownDescription": "%config.diff.mainBranch.markdownDescription%"
+        },
+        "hearback.codeLens.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "order": 20,
+          "markdownDescription": "%config.codeLens.enabled.markdownDescription%"
         },
         "hearback.graph.maxNodes": {
           "type": "integer",
