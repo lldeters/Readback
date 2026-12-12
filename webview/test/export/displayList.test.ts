@@ -1,0 +1,359 @@
+// The display list of the export (WP25, D13): every view's laid-out graph as primitives in flow
+// coordinates, with the boxes, texts, icons, change marks, edges, arrowheads, labels and cycle
+// marks the canvas draws, in a fixed order; the state matrix as a table.
+import { describe, expect, it } from 'vitest';
+import type { GraphDocument } from '../../../src/shared/generated/graph';
+import {
+  EXPORT_MARGIN,
+  boundsOf,
+  buildDisplayList,
+  dashOf,
+  type DisplayList,
+  type Primitive,
+  type TextPrimitive,
+} from '../../src/export/displayList';
+import type { Rgba } from '../../src/export/color';
+import { ICONS } from '../../src/export/icons';
+import { buildMatrixDisplayList, matrixClassOf } from '../../src/export/matrix';
+import { estimateFontWidth } from '../../src/export/textFit';
+import { hasKind, type NodeOfKind } from '../../src/graph/documentIndex';
+import type { ClassCardModel } from '../../src/graph/elk/layoutModel';
+import { laidOut, type DoneSnapshot } from '../anatomy';
+import {
+  anatomyDocument,
+  callGraphSnapshot,
+  controlFlowSnapshot,
+  documentOf,
+  edge,
+  id,
+  moduleGraphSnapshot,
+  node,
+} from '../graph/fixtures';
+import { COLORS, fakeStyleSource } from './fakeStyles';
+
+function listOf(snapshot: DoneSnapshot, title = 'Test'): DisplayList {
+  return buildDisplayList(snapshot, {
+    styles: fakeStyleSource(),
+    measure: estimateFontWidth,
+    title,
+  });
+}
+
+function texts(list: DisplayList): TextPrimitive[] {
+  return list.items.filter((item): item is TextPrimitive => item.kind === 'text');
+}
+
+function ofKind<K extends Primitive['kind']>(
+  list: DisplayList,
+  kind: K,
+): Extract<Primitive, { kind: K }>[] {
+  return list.items.filter((item): item is Extract<Primitive, { kind: K }> => item.kind === kind);
+}
+
+/** Every number in the list is finite. */
+function allFinite(list: DisplayList): boolean {
+  const numbers: number[] = [list.x, list.y, list.width, list.height];
+  const collect = (value: unknown): void => {
+    if (typeof value === 'number') {
+      numbers.push(value);
+    } else if (Array.isArray(value)) {
+      value.forEach(collect);
+    } else if (typeof value === 'object' && value !== null) {
+      Object.values(value).forEach(collect);
+    }
+  };
+  collect(list.items);
+  return numbers.every((value) => Number.isFinite(value));
+}
+
+function sameColor(a: Rgba, b: Rgba): boolean {
+  return a.r === b.r && a.g === b.g && a.b === b.b && a.a === b.a;
+}
+
+/** The text drawn at the start of a box, cut or not. */
+function drawsText(list: DisplayList, text: string): boolean {
+  return texts(list).some(
+    (item) => item.text === text || (item.title === text && item.text.endsWith('…')),
+  );
+}
+
+describe('the display list of the class anatomy', () => {
+  it('draws every card with its frame, title, icon and member rows', async () => {
+    const snapshot = await laidOut(anatomyDocument(), { anchor: id('RetryingClient') });
+    const list = listOf(snapshot);
+    expect(allFinite(list)).toBe(true);
+    const cards = snapshot.input.boxes.filter(
+      (box): box is ClassCardModel => box.type === 'classCard',
+    );
+    expect(cards.length).toBeGreaterThan(1);
+    for (const card of cards) {
+      expect(drawsText(list, card.node.label), card.node.label).toBe(true);
+      for (const row of card.sections.flatMap((section) => section.rows)) {
+        // A row's name may be cut where its detail and note do not fit.
+        expect(
+          texts(list).some(
+            (item) =>
+              item.text === row.content.name ||
+              row.content.name.startsWith(item.text.replace('…', '')),
+          ),
+          row.content.name,
+        ).toBe(true);
+      }
+    }
+    // A frame per card: a filled rect and an inset outline.
+    const frames = ofKind(list, 'rect').filter((rect) => rect.stroke !== undefined);
+    expect(frames.length).toBeGreaterThanOrEqual(cards.length);
+    // The class icon is drawn once per card title.
+    const classIcons = ofKind(list, 'icon').filter((icon) => icon.shape === ICONS.class);
+    expect(classIcons.length).toBeGreaterThanOrEqual(cards.length);
+  });
+
+  it('frames the whole drawing with a margin, in the canvas color', async () => {
+    const snapshot = await laidOut(anatomyDocument(), { anchor: id('RetryingClient') });
+    const list = listOf(snapshot);
+    const bounds = boundsOf(list.items);
+    expect(bounds).toBeDefined();
+    if (bounds === undefined) {
+      return;
+    }
+    expect(list.x).toBeLessThanOrEqual(bounds.x - EXPORT_MARGIN + 1);
+    expect(list.y).toBeLessThanOrEqual(bounds.y - EXPORT_MARGIN + 1);
+    expect(list.x + list.width).toBeGreaterThanOrEqual(bounds.x + bounds.width + EXPORT_MARGIN - 1);
+    expect(list.y + list.height).toBeGreaterThanOrEqual(
+      bounds.y + bounds.height + EXPORT_MARGIN - 1,
+    );
+    expect(list.background).toEqual(COLORS.background);
+  });
+
+  it('is the same for the same layout', async () => {
+    const snapshot = await laidOut(anatomyDocument(), { anchor: id('RetryingClient') });
+    expect(listOf(snapshot)).toEqual(listOf(snapshot));
+  });
+
+  it('draws a collapsed card as its summary row with the hidden count', async () => {
+    const document = anatomyDocument();
+    const snapshot = await laidOut(document, {
+      anchor: id('RetryingClient'),
+      collapsed: { [id('BaseClient')]: true },
+    });
+    const list = listOf(snapshot);
+    const collapsed = snapshot.input.boxes.find(
+      (box) => box.type === 'classCard' && box.collapsed !== undefined,
+    );
+    expect(collapsed).toBeDefined();
+    expect(texts(list).some((item) => item.text.includes('hidden member'))).toBe(true);
+  });
+
+  it('puts the edges below the boxes and every arrowhead after its line', async () => {
+    const snapshot = await laidOut(anatomyDocument(), { anchor: id('RetryingClient') });
+    const list = listOf(snapshot);
+    const firstBoxFill = list.items.findIndex(
+      (item) => item.kind === 'rect' && item.fill !== undefined && item.width > 100,
+    );
+    const lastPath = list.items.findLastIndex(
+      (item) => item.kind === 'path' && item.stroke.width <= 2,
+    );
+    expect(firstBoxFill).toBeGreaterThan(-1);
+    expect(lastPath).toBeGreaterThan(-1);
+    // Stripes of changed rows are paths too, but this document is not compared.
+    expect(lastPath).toBeLessThan(firstBoxFill);
+    const heads = ofKind(list, 'polygon').filter((polygon) => polygon.points.length === 3);
+    expect(heads.length).toBe(snapshot.input.edges.length);
+  });
+});
+
+describe('the display list of the call graph', () => {
+  it('draws the boxes, the unresolved reasons and a head per edge', async () => {
+    const snapshot = await laidOut(callGraphSnapshot('placeOrder'), {
+      anchor: 'py:shop.orders.place_order',
+    });
+    const list = listOf(snapshot);
+    expect(allFinite(list)).toBe(true);
+    for (const box of snapshot.input.boxes) {
+      expect(drawsText(list, box.node.label), box.node.label).toBe(true);
+      if (box.type === 'function' && box.reason !== undefined) {
+        for (const line of box.reason) {
+          expect(drawsText(list, line), line).toBe(true);
+        }
+      }
+    }
+    const heads = ofKind(list, 'polygon').filter((polygon) => polygon.points.length === 3);
+    expect(heads.length).toBe(snapshot.input.edges.length);
+    // Unresolved boxes have a dotted frame.
+    const unresolved = snapshot.input.boxes.some((box) => hasKind(box.node, 'unresolved'));
+    expect(unresolved).toBe(true);
+    expect(ofKind(list, 'rect').some((rect) => rect.stroke?.dash !== undefined)).toBe(true);
+  });
+
+  it('keeps hostile labels as plain text', async () => {
+    const hostile = '<img src=x onerror=alert(1)>';
+    const script = '</text><script>alert(1)</script>';
+    const document = documentOf(
+      [
+        node('py:m.a', 'function', { label: hostile }),
+        node('py:m.b', 'function', { label: script }),
+      ],
+      [edge('calls', 'py:m.a', 'py:m.b')],
+    );
+    const snapshot = await laidOut(document, { anchor: 'py:m.a' });
+    const list = listOf(snapshot);
+    expect(drawsText(list, hostile)).toBe(true);
+    expect(drawsText(list, script)).toBe(true);
+  });
+
+  it('shows the hidden count of a collapsed group', async () => {
+    const snapshot = await laidOut(moduleGraphSnapshot('workspace'), {
+      anchor: 'py:app',
+      collapsed: { 'py:shop': true },
+    });
+    const summary = snapshot.input.boxes.find((box) => box.type === 'summary');
+    expect(summary?.type).toBe('summary');
+    if (summary?.type === 'summary') {
+      expect(
+        texts(listOf(snapshot)).some((item) => item.text === `+${String(summary.hidden)}`),
+      ).toBe(true);
+    }
+  });
+});
+
+describe('the display list of the control flow', () => {
+  it('draws decisions as hexagons, terminals round, and the branch labels on a plate', async () => {
+    const snapshot = await laidOut(controlFlowSnapshot('classify'));
+    const list = listOf(snapshot);
+    expect(allFinite(list)).toBe(true);
+    const decisions = snapshot.input.boxes.filter(
+      (box) => box.type === 'flow' && box.shape === 'decision',
+    );
+    expect(decisions.length).toBeGreaterThan(0);
+    expect(ofKind(list, 'polygon').filter((polygon) => polygon.points.length === 6).length).toBe(
+      decisions.length,
+    );
+    expect(ofKind(list, 'rect').some((rect) => rect.radius === 16)).toBe(true);
+    const labels = snapshot.input.edges.filter(
+      (model) => model.branch !== undefined || model.text !== undefined,
+    );
+    expect(labels.length).toBeGreaterThan(0);
+    // Each label has a plate with the label's radius and its text.
+    expect(
+      ofKind(list, 'rect').filter((rect) => rect.radius === 3 && rect.height === 16).length,
+    ).toBe(labels.length);
+  });
+
+  it('leaves out the exits the view does not draw', async () => {
+    const snapshot = await laidOut(controlFlowSnapshot('retry'));
+    const list = listOf(snapshot);
+    for (const omitted of snapshot.input.omitted ?? []) {
+      expect(snapshot.input.boxes.some((box) => box.id === omitted)).toBe(false);
+    }
+    expect(allFinite(list)).toBe(true);
+  });
+});
+
+describe('the display list of the module graph', () => {
+  it('draws the cycle rails and the cycle marks', async () => {
+    const snapshot = await laidOut(moduleGraphSnapshot('workspace'), { anchor: 'py:app' });
+    const list = listOf(snapshot);
+    expect(allFinite(list)).toBe(true);
+    const cycles = snapshot.input.edges.filter((model) => model.cycle !== undefined);
+    expect(cycles.length).toBeGreaterThan(0);
+    // Rails: a 7 px line in the cycle's color and a 4 px gap in the canvas color.
+    expect(ofKind(list, 'path').some((path) => path.stroke.width === 7)).toBe(true);
+    expect(
+      ofKind(list, 'path').some(
+        (path) => path.stroke.width === 4 && sameColor(path.stroke.color, COLORS.background),
+      ),
+    ).toBe(true);
+    expect(ofKind(list, 'icon').some((icon) => icon.shape === ICONS.cycle)).toBe(true);
+  });
+
+  it('draws package frames first and without fill in the nested graph', async () => {
+    const snapshot = await laidOut(moduleGraphSnapshot('workspace'), {
+      anchor: 'py:app',
+      layout: { nested: true },
+    });
+    const containers = snapshot.input.boxes.filter((box) => box.type === 'module' && box.container);
+    expect(containers.length).toBeGreaterThan(0);
+    const list = listOf(snapshot);
+    const first = list.items[0];
+    expect(first?.kind).toBe('rect');
+    if (first?.kind === 'rect') {
+      expect(first.fill).toBeUndefined();
+      expect(first.stroke).toBeDefined();
+    }
+  });
+
+  it('marks a deleted package with the minus sign and a dashed frame', async () => {
+    const snapshot = await laidOut(moduleGraphSnapshot('shopDeleted'), { anchor: 'py:app' });
+    const list = listOf(snapshot);
+    expect(texts(list).some((item) => item.text === '−')).toBe(true);
+    expect(texts(list).some((item) => item.text === '+')).toBe(true);
+    expect(
+      ofKind(list, 'rect').some(
+        (rect) =>
+          rect.stroke !== undefined &&
+          sameColor(rect.stroke.color, COLORS.deleted) &&
+          rect.stroke.dash !== undefined,
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('dashOf', () => {
+  it('matches the decision shapes at 2 px and scales with the width', () => {
+    expect(dashOf('dotted', 2)).toEqual([2, 3]);
+    expect(dashOf('dashed', 2)).toEqual([6, 4]);
+    expect(dashOf('solid', 2)).toBeUndefined();
+    expect(dashOf('dotted', 1)).toEqual([1, 1.5]);
+  });
+});
+
+describe('the state matrix as a table', () => {
+  function classNode(document: GraphDocument, classId: string): NodeOfKind<'class'> {
+    const found = document.nodes.find((candidate) => candidate.id === classId);
+    if (found === undefined || !hasKind(found, 'class')) {
+      throw new Error(`no class ${classId}`);
+    }
+    return found;
+  }
+
+  it('draws the heading, the headers, the cells and the legend', async () => {
+    const document = { ...anatomyDocument(), view: 'stateMatrix' as const };
+    const snapshot = await laidOut(document, { anchor: id('RetryingClient') });
+    const current = matrixClassOf(snapshot.derived.index, undefined, snapshot.derived.anchor);
+    expect(current?.id).toBe(id('RetryingClient'));
+    const list = buildMatrixDisplayList(snapshot.derived.index, current, {
+      styles: fakeStyleSource(),
+      measure: estimateFontWidth,
+      title: 'State matrix',
+    });
+    expect(allFinite(list)).toBe(true);
+    const shown = texts(list).map((item) => item.text);
+    expect(shown).toContain('Attribute accesses of RetryingClient');
+    expect(shown).toContain('_timeout');
+    expect(shown).toContain('W');
+    expect(shown).toContain('R');
+    expect(shown.some((text) => text.startsWith('R reads'))).toBe(true);
+    // The grid: one line per row boundary and one per column boundary.
+    const matrix = classNode(document, id('RetryingClient'));
+    expect(matrix.label).toBe('RetryingClient');
+    expect(ofKind(list, 'path').length).toBeGreaterThan(4);
+  });
+
+  it('follows the selected class', async () => {
+    const snapshot = await laidOut(anatomyDocument(), { anchor: id('RetryingClient') });
+    const base = matrixClassOf(snapshot.derived.index, id('BaseClient.__init__'), undefined);
+    expect(base?.id).toBe(id('BaseClient'));
+  });
+
+  it('says so when there is no class', () => {
+    const list = buildMatrixDisplayList(
+      // An index without classes: a call graph's.
+      { nodes: [] } as never,
+      undefined,
+      { styles: fakeStyleSource(), measure: estimateFontWidth, title: 'State matrix' },
+    );
+    expect(texts(list).map((item) => item.text)).toEqual([
+      'No state matrix is available for this class.',
+    ]);
+  });
+});
