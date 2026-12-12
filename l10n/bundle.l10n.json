@@ -387,6 +387,7 @@
   "early exit": "early exit",
   "{count} edges": "{count} edges",
   "{count} more": "{count} more",
+  "{number} (deferred or type-only)": "{number} (deferred or type-only)",
   "No state matrix is available for this class.": "No state matrix is available for this class.",
   "Attribute accesses of {name}": "Attribute accesses of {name}",
   "This class consists of {count} independent parts.": "This class consists of {count} independent parts.",

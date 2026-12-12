@@ -21,8 +21,8 @@ flowchart LR
   n16["requests"]
   n17["typing"]
   n18["ujson"]
-  n19["plugins.legacy"]
-  n20["importlib.import_module#40;f#34;plugins.#123;name#125;#34;#41;"]
+  n19["plugins.legacy #183; No workspace file provides the module plugins.legacy."]
+  n20["importlib.import_module#40;f#34;plugins.#123;name#125;#34;#41; #183; The module name is computed at run time."]
   n0 --> n14
   n0 --> n15
   n0 --> n16
@@ -35,11 +35,11 @@ flowchart LR
   n6 -->|"#8635; 1"| n7
   n7 -->|"#8635; 1"| n5
   n8 --> n11
-  n9 -->|"#8635; 2"| n11
+  n9 -->|"#8635; 2 #40;deferred or type-only#41;"| n11
   n11 --> n17
   n11 --> n12
   n11 --> n10
-  n11 -->|"#8635; 2"| n9
+  n11 -->|"#8635; 2 #40;deferred or type-only#41;"| n9
   n12 --> n10
   n12 --> n18
   n12 --> n14

@@ -376,6 +376,7 @@
   "early exit": "vorzeitiger Ausstieg",
   "{count} edges": "{count} Kanten",
   "{count} more": "{count} weitere",
+  "{number} (deferred or type-only)": "{number} (verzögerte oder reine Typimporte)",
   "This graph is too large to lay out.": "Dieser Graph ist zu groß für die Layoutberechnung.",
   "Lower the setting hearback.graph.maxNodes to show a smaller part of it.": "Verringern Sie die Einstellung hearback.graph.maxNodes, um einen kleineren Teil davon anzuzeigen.",
   "Hearback could not display this view. See the Hearback log for details.": "Hearback konnte diese Ansicht nicht anzeigen. Details stehen im Hearback-Protokoll.",

@@ -95,21 +95,46 @@ a `Uint8Array` of their own inside the `exportFile` message.
 
 `classDiagram` for the class anatomy, `flowchart LR` for the call graph and the module graph,
 `flowchart TD` for the control flow; none for the state matrix. Ids are generated (`c0`, `n0`, … in
-the order of the boxes). Every text goes through `mermaidText()`: letters, digits and
-` .,-+/'!?@=^` stay, everything else becomes `#<code point>;`, an underscore only at a word
-boundary, a leading `+` or `-` too, and Mermaid's placeholder characters are broken with a
-zero-width space. Empty labels become `#32;`. Class members: methods with a signature in Mermaid's
-method syntax (the name, the parameters between literal parentheses, the return annotation),
-everything else as encoded text; a member line that would start with a statement word gets its
-first letter as an entity. Classes keep inheritance (`Base <|-- Child`); other edges between two
-classes become one dependency per pair and kind, labelled with the kind; edges within a class are
-left out. Flowcharts use Mermaid's shapes for the control flow (hexagon, rounded, stadium,
-subroutine), subgraphs for package boxes, dotted links for inferred, unresolved and exception
-edges, and labels for branches, edge kinds other than the view's own and import cycles
-(`↻ <number>`). Changes show as the symbols + ~ − in labels, not as colors. The text starts with
-the diagram keyword and has no comment, front matter, directive, `click`, `link`, `callback`,
-`style` or `classDef`. A diagram above 50,000 characters, or a flowchart above 500 edges, is still
-saved, with a warning that renderers may refuse it. Files end in `.mmd`.
+the order of the boxes). Every text goes through `mermaidText()`: letters, digits and ` .,-+/'!?@=^`
+stay, everything else becomes `#<code point>;`, an underscore only at a word boundary, a leading `+`
+or `-` too, and Mermaid's placeholder characters are broken with a zero-width space. Empty labels
+become `#32;`. Class members: methods with a signature in Mermaid's method syntax (the name, the
+parameters between literal parentheses, the return annotation), inherited methods too, with the
+class that defines them after the return annotation (Mermaid shows `unit() : str (Shape)`, and
+`build(cls) : (Shape)` without an annotation), everything else as encoded text; a member line that
+would start with a statement word gets its first letter as an entity. Classes keep inheritance
+(`Base <|-- Child`); other edges between two classes become one dependency per class pair, kind,
+change status and line style, labelled with the kind; edges within a class are left out. Lines are
+solid where the edge is certain and dotted where it is inferred or unresolved (`<|..`, `..>`), as in
+the flowcharts. Boxes of a class diagram that are no classes (functions, unresolved targets, summary
+boxes) carry their kind as an annotation (`<<Function>>`, shown as «Function»). Flowcharts use
+Mermaid's shapes for the control flow (hexagon, rounded, stadium, subroutine), subgraphs for package
+boxes, dotted links for inferred, unresolved and exception edges, and labels for branches, edge
+kinds other than the view's own and import cycles (`↻ <number>`; a cycle through deferred or
+type-only imports, which the page draws with dashed rails, `↻ <number> (deferred or type-only)`).
+The texts the page draws beside or below a label follow it after a middle dot (`label · note`): an
+unresolved target's reason (in full, where the page cuts it to two lines), a control-flow node's
+removed lines, an expanded external package's names, and the change notes in a class card's title.
+Changes show as the symbols + ~ − in labels, not as colors; a collapsed group that hides changes
+shows the dot • where the page draws it (D-M4-8): before a summary box's label, before a collapsed
+card's "N hidden members" and before a collapsed method, unless the group's own change symbol takes
+that place. The text starts with the diagram keyword and has no comment, front matter, directive,
+`click`, `link`, `callback`, `style` or `classDef`. A diagram above 50,000 characters, or a
+flowchart above 500 edges, is still saved, with a warning that renderers may refuse it. Files end in
+`.mmd`.
+
+Left out of the Mermaid text, since a diagram has no place for them that would not misread: the
+difference between inferred and unresolved edges (both dotted); a collapsed method's number of
+hidden nested functions (`+N`; after its parentheses it would read as the return type); a class
+card's bases and decorators lines (bases inside the graph show as inheritance), its mark for a
+class of another file, and the badges and notes of member rows (async, accessors, effects,
+complexity, a member's change notes, places).
+
+The texts of every export are in the display language, as on the page: the picture's title,
+section titles and the state matrix's texts in SVG and PNG, and the edge kinds, branch labels,
+"N hidden members", kind annotations and notes in Mermaid. Ids and texts from analyzed code are
+never translated, so the same document gives the same file in every language except for these
+texts.
 
 ### JSON (json.ts)
 
@@ -184,10 +209,16 @@ shown document) and that the page reported no CSP violation and no error.
 5. Mermaid, beyond the plan's rules: no comments, front matter, `link`, `callback`, `style` or
    `classDef`; no empty labels; `*` and a leading `+` or `-` encoded; Mermaid's placeholders broken
    with a zero-width space; member lines that read as statements start with an entity; a warning
-   above 50,000 characters or 500 flowchart edges; changes as symbols, no colors; the extension
-   `.mmd`.
-6. The class diagram keeps inheritance and one dependency per class pair and edge kind; edges
-   between members of one class are left out, since a class diagram cannot connect members.
+   above 50,000 characters or 500 flowchart edges; changes as symbols, no colors, and the
+   hidden-changes dot where the page draws it; soft import cycles with the note "(deferred or
+   type-only)"; the notes the page draws beside or below labels after a middle dot; the extension
+   `.mmd`. Left out: the inferred/unresolved difference, a collapsed method's `+N`, a card's bases,
+   decorators and context mark, and the badges and notes of member rows.
+6. The class diagram keeps inheritance and one dependency per class pair, edge kind, change status
+   and line style (solid where certain, dotted otherwise); edges between members of one class are
+   left out, since a class diagram cannot connect members. Boxes that are no classes carry their
+   kind as an annotation; inherited methods use the method syntax with the defining class after
+   the return annotation.
 7. Interaction state is not exported: selection, highlight, search matches, focus outlines; nor the
    dot background, the zoom controls, the panels on the canvas, the toolbar, the banners, the
    details pane and the legend.
@@ -219,6 +250,9 @@ shown document) and that the page reported no CSP violation and no error.
     graph's size (scale under 1, in whole percent) show again after "Saved …" or "Copied …", so that
     a copy, which the host answers within milliseconds, keeps its warning. A PNG below that scale
     is still saved (D13 clamps; it does not refuse).
+19. The exports' texts follow the display language (titles, section titles, the state matrix's
+    texts, Mermaid's edge kinds, branch labels, hidden-members counts, kind annotations and
+    notes); ids and texts from analyzed code are never translated.
 
 ## Consequences
 

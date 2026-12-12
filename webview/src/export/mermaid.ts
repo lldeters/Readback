@@ -5,11 +5,21 @@
 // text from analyzed code goes through mermaidText() (the recipe verified against Mermaid 10.9.8,
 // 11.17.2 and 12.4.1 in the WP25 research), and every id is generated (n0, n1, …, c0, c1, …),
 // never a document id. The text starts with the diagram keyword and holds no comment, no front
-// matter, no directive and no click, link or callback statement.
-import type { ViewKind } from '../../../src/shared/generated/graph';
-import { changeSymbol } from '../components/ChangeMark';
-import { cycleNumber, edgeKindText, flowEdgeLabel, hiddenMembersText } from '../graph/aria';
+// matter, no directive and no click, link or callback statement. Texts are in the display
+// language, like the page's; ids and texts from analyzed code are never translated.
+import * as l10n from '@vscode/l10n';
+import type { ImportCycle, ViewKind } from '../../../src/shared/generated/graph';
+import { HIDDEN_CHANGES_SYMBOL, changeSymbol, slotHiddenChanges } from '../components/ChangeMark';
+import {
+  cycleNumber,
+  edgeKindText,
+  flowEdgeLabel,
+  hiddenMembersText,
+  nodeKindText,
+} from '../graph/aria';
 import { changeOf, hasKind, propsOf } from '../graph/documentIndex';
+import { moreNamesText } from '../graph/elk/buildModuleGraph';
+import { unresolvedReasonText } from '../l10n/unresolvedReasons';
 import type {
   BoxModel,
   CardRow,
@@ -98,6 +108,30 @@ function marked(text: string, change: string | undefined): string {
   return symbol === undefined ? text : `${symbol} ${text}`;
 }
 
+/**
+ * A text with what the page draws in its change symbol's slot: the change symbol, else the dot of
+ * a collapsed group that hides changes (D-M4-8, slotHiddenChanges()).
+ */
+function slotted(text: string, change: string | undefined, changedInside?: number): string {
+  return slotHiddenChanges(change, changedInside) === undefined
+    ? marked(text, change)
+    : `${HIDDEN_CHANGES_SYMBOL} ${text}`;
+}
+
+/** A label with the notes the page draws beside or below it, after a separator. */
+function withNote(label: string, note: string | undefined): string {
+  return note === undefined || note === '' ? label : `${label} · ${note}`;
+}
+
+/** The names an expanded external package shows below its title, and how many more it has. */
+function namesNote(names: readonly string[] | undefined, more: number | undefined): string {
+  const shown = [...(names ?? [])];
+  if (more !== undefined && more > 0) {
+    shown.push(moreNamesText(more));
+  }
+  return shown.join(', ');
+}
+
 export interface MermaidDiagram {
   readonly text: string;
   readonly kind: 'classDiagram' | 'flowchart';
@@ -171,23 +205,37 @@ export function splitSignature(
   return undefined;
 }
 
-/** A member line of a class: methods in Mermaid's method syntax, the rest as text. */
+/**
+ * A member line of a class: methods in Mermaid's method syntax (inherited ones too, with the class
+ * that defines them after the return annotation), the rest as text. The change symbol, or the dot
+ * of a collapsed method that hides changes, comes first. A collapsed method's number of hidden
+ * nested functions (+N) is left out: after the parentheses it would read as the return type.
+ */
 function memberLine(row: CardRow): string {
   const { content, node } = row;
   // An inherited row stands for the base's member, whose own row shows how it changed.
   const change = row.inheritedFrom === undefined ? changeOf(node) : undefined;
-  if (row.inheritedFrom === undefined && hasKind(node, 'function', 'method')) {
+  const from = content.inheritedFrom === undefined ? '' : ` (${content.inheritedFrom})`;
+  if (hasKind(node, 'function', 'method')) {
     const signature = propsOf(node)?.signature;
     const parts = typeof signature === 'string' ? splitSignature(signature) : undefined;
     if (parts !== undefined) {
-      const returns = parts.returns === '' ? '' : ` ${mermaidText(parts.returns)}`;
-      const name = mermaidMember(marked(content.name, change));
+      const after = `${parts.returns}${from}`.trim();
+      const returns = after === '' ? '' : ` ${mermaidText(after)}`;
+      const name = mermaidMember(slotted(content.name, change, row.changedInside));
       return `${name}(${mermaidText(parts.parameters, '')})${returns}`;
     }
   }
   const text = `${content.name}${content.detail}`;
-  const from = content.inheritedFrom === undefined ? '' : ` (${content.inheritedFrom})`;
-  return mermaidMember(marked(`${text}${from}`, change));
+  return mermaidMember(slotted(`${text}${from}`, change, row.changedInside));
+}
+
+/** The kinds of line a class diagram draws: solid where certain, dotted otherwise. */
+function classRelation(kind: string, certain: boolean): string {
+  if (kind === 'inherits') {
+    return certain ? '<|--' : '<|..';
+  }
+  return certain ? '-->' : '..>';
 }
 
 function classDiagram(input: LayoutInput): MermaidDiagram {
@@ -195,18 +243,37 @@ function classDiagram(input: LayoutInput): MermaidDiagram {
   const lines = ['classDiagram'];
   for (const box of input.boxes) {
     const id = ids.get(box.id) ?? '';
-    const label = mermaidText(marked(box.node.label, changeOf(box.node)));
+    const change = changeOf(box.node);
     const members: string[] = [];
+    let label: string;
     if (box.type === 'classCard') {
+      // The notes on how the class changed, which the page shows in its title line.
+      label = mermaidText(withNote(marked(box.node.label, change), box.notes.join(', ')));
       if (box.collapsed === undefined) {
         for (const section of box.sections) {
           members.push(...section.rows.map(memberLine));
         }
       } else {
-        members.push(mermaidMember(hiddenMembersText(box.collapsed)));
+        // The summary row shows the dot of the changes it hides, as the page's card does.
+        const hidden = hiddenMembersText(box.collapsed);
+        members.push(
+          mermaidMember(
+            box.changedInside === undefined ? hidden : `${HIDDEN_CHANGES_SYMBOL} ${hidden}`,
+          ),
+        );
       }
-    } else if (box.type === 'summary') {
-      members.push(mermaidMember(hiddenMembersText(box.hidden)));
+    } else {
+      // Functions, unresolved targets and summary boxes are no classes: their kind shows as an
+      // annotation (a stereotype), which Mermaid draws above the name.
+      label = mermaidText(
+        slotted(box.node.label, change, box.type === 'summary' ? box.changedInside : undefined),
+      );
+      if (!hasKind(box.node, 'class')) {
+        members.push(`<<${mermaidText(nodeKindText(box.node.kind))}>>`);
+      }
+      if (box.type === 'summary') {
+        members.push(mermaidMember(hiddenMembersText(box.hidden)));
+      }
     }
     if (members.length === 0) {
       lines.push(`  class ${id}["${label}"]`);
@@ -215,7 +282,9 @@ function classDiagram(input: LayoutInput): MermaidDiagram {
     }
   }
   // Inheritance between classes; other edges between different classes as one dependency per
-  // pair and kind, since a class diagram cannot connect members. Edges within a class are left out.
+  // pair, kind, change status and line style, since a class diagram cannot connect members. Edges
+  // within a class are left out. Lines are solid where certain and dotted where inferred or
+  // unresolved, as in the flowcharts.
   const seen = new Set<string>();
   let edges = 0;
   for (const model of input.edges) {
@@ -224,20 +293,23 @@ function classDiagram(input: LayoutInput): MermaidDiagram {
     if (source === undefined || target === undefined || source === target) {
       continue;
     }
-    const { kind, change } = model.edge;
+    const { kind, change, confidence } = model.edge;
     const symbol = changeSymbol(change);
+    const relation = classRelation(kind, confidence === 'certain');
     if (kind === 'inherits') {
       const label = symbol === undefined ? '' : ` : ${mermaidText(symbol)}`;
-      lines.push(`  ${target} <|-- ${source}${label}`);
+      lines.push(`  ${target} ${relation} ${source}${label}`);
       edges++;
       continue;
     }
-    const key = `${source} ${target} ${kind} ${symbol ?? ''}`;
+    const key = `${source} ${target} ${kind} ${symbol ?? ''} ${relation}`;
     if (seen.has(key)) {
       continue;
     }
     seen.add(key);
-    lines.push(`  ${source} ..> ${target} : ${mermaidText(marked(edgeKindText(kind), change))}`);
+    lines.push(
+      `  ${source} ${relation} ${target} : ${mermaidText(marked(edgeKindText(kind), change))}`,
+    );
     edges++;
   }
   return { text: `${lines.join('\n')}\n`, kind: 'classDiagram', edges };
@@ -255,22 +327,31 @@ const FLOW_SHAPES: Readonly<Record<FlowShape, readonly [string, string]>> = {
   block: ['[', ']'],
 };
 
+/**
+ * The label of a flowchart node: what the box shows, with its change symbol or the dot of the
+ * changes a collapsed group hides, and the notes the page draws below it (an unresolved target's
+ * reason, the control flow's removed lines, an expanded external package's names) after a
+ * separator.
+ */
 function nodeLabel(box: BoxModel): string {
   const change = changeOf(box.node);
   switch (box.type) {
     case 'flow':
-      return marked(box.text, change);
+      return withNote(marked(box.text, change), box.removed);
     case 'summary':
-      return marked(`${box.node.label} +${String(box.hidden)}`, change);
+      return slotted(`${box.node.label} +${String(box.hidden)}`, change, box.changedInside);
     case 'classCard':
-      return marked(
-        box.collapsed === undefined
-          ? box.node.label
-          : `${box.node.label} +${String(box.collapsed)}`,
-        change,
-      );
-    default:
-      return marked(box.node.label, change);
+      return box.collapsed === undefined
+        ? marked(box.node.label, change)
+        : slotted(`${box.node.label} +${String(box.collapsed)}`, change, box.changedInside);
+    case 'module':
+      return withNote(marked(box.node.label, change), namesNote(box.names, box.moreNames));
+    case 'function': {
+      const label = marked(box.node.label, change);
+      return box.reason !== undefined && hasKind(box.node, 'unresolved')
+        ? withNote(label, unresolvedReasonText(box.node))
+        : label;
+    }
   }
 }
 
@@ -286,6 +367,17 @@ const MAIN_EDGE_KIND: Partial<Record<ViewKind, string>> = {
   moduleGraph: 'imports',
 };
 
+/**
+ * The label of an edge of an import cycle: the cycle's number, and for a cycle through deferred or
+ * type-only imports (which the page draws with dashed rails) a note that says so.
+ */
+function cycleLabel(cycle: ImportCycle): string {
+  const number = cycleNumber(cycle);
+  return cycle.kind === 'soft'
+    ? `↻ ${l10n.t('{number} (deferred or type-only)', { number })}`
+    : `↻ ${number}`;
+}
+
 function edgeLabel(model: EdgeModel, view: ViewKind): string | undefined {
   const parts: string[] = [];
   const symbol = changeSymbol(model.edge.change);
@@ -299,7 +391,7 @@ function edgeLabel(model: EdgeModel, view: ViewKind): string | undefined {
     parts.push(flowEdgeLabel(model.branch, model.text));
   }
   if (model.cycle !== undefined) {
-    parts.push(`↻ ${cycleNumber(model.cycle)}`);
+    parts.push(cycleLabel(model.cycle));
   }
   const text = parts.filter((part) => part !== '').join(' ');
   return text === '' ? undefined : text;

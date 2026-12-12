@@ -1,0 +1,47 @@
+flowchart LR
+  n0["app"]
+  subgraph n1["plugins"]
+    n2["plugins.csv_export"]
+    n3["plugins.loader"]
+  end
+  subgraph n4["ring"]
+    n5["ring.a"]
+    n6["ring.b"]
+    n7["ring.c"]
+  end
+  n8["importlib"]
+  n9["json"]
+  n10["os"]
+  n11["requests"]
+  n12["#43; shop"]
+  n13["plugins.legacy #183; No workspace file provides the module plugins.legacy."]
+  n14["importlib.import_module#40;f#34;plugins.#123;name#125;#34;#41; #183; The module name is computed at run time."]
+  subgraph n15["#8722; shop"]
+    n16["#8722; shop.audit"]
+    n17["#8722; shop.models"]
+    n18["#8722; shop.orders"]
+    n19["#8722; shop.pricing"]
+  end
+  n20["#8722; typing"]
+  n21["#8722; ujson"]
+  n0 --> n9
+  n0 --> n10
+  n0 --> n11
+  n0 -->|"#43;"| n12
+  n3 --> n8
+  n3 -.-> n13
+  n3 -.-> n2
+  n3 -.-> n14
+  n5 -->|"#8635; 1"| n6
+  n6 -->|"#8635; 1"| n7
+  n7 -->|"#8635; 1"| n5
+  n0 -->|"#8722;"| n15
+  n15 -->|"#8722;"| n18
+  n16 -->|"#8722;"| n18
+  n18 -->|"#8722;"| n20
+  n18 -->|"#8722;"| n19
+  n18 -->|"#8722;"| n17
+  n18 -->|"#8722;"| n16
+  n19 -->|"#8722;"| n17
+  n19 -->|"#8722;"| n21
+  n19 -->|"#8722;"| n9

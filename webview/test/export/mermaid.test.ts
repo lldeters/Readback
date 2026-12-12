@@ -1,8 +1,11 @@
 // Mermaid export (P1-100, P1-113, D14): golden files for the fixture retrying_client.py in every
-// view that has a diagram, hostile labels that stay text, generated ids, and never a click, link,
-// callback, comment, directive or front matter.
-import { describe, expect, it } from 'vitest';
-import type { GraphDocument } from '../../../src/shared/generated/graph';
+// view that has a diagram and for compared documents, hostile labels and signatures that stay
+// text, generated ids, and never a click, link, callback, comment, directive or front matter; the
+// change symbols, the hidden-changes dot, line styles, cycle kinds and notes the page draws.
+import * as l10n from '@vscode/l10n';
+import { afterEach, describe, expect, it } from 'vitest';
+import german from '../../../l10n/bundle.l10n.de.json';
+import type { Edge, GraphDocument, Node } from '../../../src/shared/generated/graph';
 import callGraph from '../../../engine/tests/snapshots/test_fixture_retrying_client/call_graph-get-both-2.json';
 import classAnatomy from '../../../engine/tests/snapshots/test_fixture_retrying_client/class_anatomy.json';
 import controlFlow from '../../../engine/tests/snapshots/test_fixture_retrying_client/control_flow-_request_with_retry.json';
@@ -19,10 +22,69 @@ import {
   type MermaidDiagram,
 } from '../../src/export/mermaid';
 import { laidOut, type AnatomyState } from '../anatomy';
-import { documentOf, edge, moduleGraphSnapshot, node } from '../graph/fixtures';
+import {
+  anatomyCasesDocument,
+  callGraphSnapshot,
+  controlFlowDocument,
+  documentOf,
+  edge,
+  id,
+  moduleGraphSnapshot,
+  node,
+} from '../graph/fixtures';
+
+afterEach(() => {
+  l10n.config({ contents: {} });
+});
 
 function fixture(document: unknown): GraphDocument {
   return structuredClone(document) as GraphDocument;
+}
+
+/** Sets the change status of the document's nodes and edges with the given ids. */
+function changed(
+  document: GraphDocument,
+  changes: Readonly<Record<string, NonNullable<Node['change']>>>,
+): GraphDocument {
+  const of = (item: Node | Edge): Node['change'] => changes[item.id] ?? item.change;
+  return {
+    ...document,
+    nodes: document.nodes.map((item) => ({ ...item, change: of(item) })),
+    edges: document.edges.map((item) => ({ ...item, change: of(item) })),
+  };
+}
+
+/** The lines of a diagram, without their indentation. */
+function linesOf(diagram: MermaidDiagram): string[] {
+  return diagram.text.split('\n').map((line) => line.trim());
+}
+
+/**
+ * The class anatomy of the fixture compared with a base: an added, a modified and a deleted
+ * method, a base class modified in its formatting only, an added inheritance, a deleted read beside
+ * an unchanged one and an inferred call beside a certain one.
+ */
+function comparedAnatomy(): GraphDocument {
+  const document = fixture(classAnatomy);
+  const deletedRead = edge('reads', id('RetryingClient.get'), id('BaseClient.session'), {
+    change: 'deleted',
+  });
+  const inferredCall = edge('calls', id('RetryingClient.get'), id('BaseClient.__init__'), {
+    confidence: 'inferred',
+  });
+  const nodes = document.nodes.map((item) =>
+    item.id === id('BaseClient') ? { ...item, changeDetail: { formattingOnly: true } } : item,
+  );
+  return changed(
+    { ...document, nodes, edges: [...document.edges, deletedRead, inferredCall] },
+    {
+      [id('RetryingClient.get')]: 'added',
+      [id('RetryingClient._send')]: 'modified',
+      [id('RetryingClient._log_retry')]: 'deleted',
+      [id('BaseClient')]: 'modified',
+      [`e:inherits:${id('RetryingClient')}->${id('BaseClient')}`]: 'added',
+    },
+  );
 }
 
 async function diagramOf(
@@ -96,7 +158,173 @@ describe('golden Mermaid files of the fixture', () => {
     inert(diagram);
     expect(diagram.text).toMatch(/^ {2}subgraph n\d+\["ring"\]$/m);
     expect(diagram.text).toContain('|"#8635; 1"|');
+    // The soft cycle shop.audit ↔ shop.orders, which the page draws with dashed rails.
+    expect(diagram.text).toContain('|"#8635; 2 #40;deferred or type-only#41;"|');
+    expect(diagram.text).not.toContain('|"#8635; 1 #40;');
     await expect(diagram.text).toMatchFileSnapshot('./golden/module-graph-packages.mmd');
+  });
+
+  it('writes a compared class anatomy with change symbols', async () => {
+    const diagram = await diagramOf(comparedAnatomy());
+    inert(diagram);
+    const lines = linesOf(diagram);
+    expect(lines).toContain('class c0["#126; BaseClient #183; formatting only"] {');
+    expect(lines).toContain('#43; get(self, url#58; str) bytes');
+    expect(lines).toContain('#126; #95;send(self, method#58; str, url#58; str) bytes');
+    expect(lines).toContain('#8722; #95;log_retry(self, attempt#58; int) None');
+    expect(lines).toContain('c0 <|-- c1 : #43;');
+    // One dependency per class pair, kind, change status and line style.
+    expect(lines).toContain('c1 --> c0 : Reads');
+    expect(lines).toContain('c1 --> c0 : #8722; Reads');
+    expect(lines).toContain('c1 --> c0 : Calls');
+    expect(lines).toContain('c1 ..> c0 : Calls');
+    await expect(diagram.text).toMatchFileSnapshot('./golden/class-anatomy-compared.mmd');
+  });
+
+  it('writes the compared module graph with change symbols, flat and nested', async () => {
+    const flat = await diagramOf(moduleGraphSnapshot('shopDeleted'), { anchor: 'py:app' });
+    inert(flat);
+    expect(flat.text).toMatch(/^ {2}n\d+\["#43; shop"\]$/m);
+    expect(flat.text).toMatch(/^ {2}n\d+\["#8722; shop\.orders"\]$/m);
+    expect(flat.text).toMatch(/-->\|"#8722;"\| n\d+$/m);
+    await expect(flat.text).toMatchFileSnapshot('./golden/module-graph-compared.mmd');
+    const nested = await diagramOf(moduleGraphSnapshot('shopDeleted'), {
+      anchor: 'py:app',
+      layout: { nested: true },
+    });
+    inert(nested);
+    expect(nested.text).toMatch(/^ {2}subgraph n\d+\["#8722; shop"\]$/m);
+    await expect(nested.text).toMatchFileSnapshot('./golden/module-graph-compared-packages.mmd');
+  });
+});
+
+describe('what the page draws besides labels', () => {
+  it('marks collapsed groups that hide changes with the dot (D-M4-8)', async () => {
+    // A collapsed class card: its summary row.
+    const card = await diagramOf(
+      changed(fixture(classAnatomy), {
+        [id('BaseClient.session')]: 'added',
+        [id('BaseClient.__init__')]: 'added',
+      }),
+      { anchor: id('RetryingClient'), collapsed: { [id('BaseClient')]: true } },
+    );
+    expect(linesOf(card)).toContain('#8226; 2 hidden members');
+    // A collapsed method: its row, in the place of the change symbol.
+    const outer = 'py:anatomy_cases.Outer';
+    const method = await diagramOf(
+      changed(anatomyCasesDocument(), { [`${outer}.run.helper`]: 'modified' }),
+      { anchor: outer, collapsed: { [`${outer}.run`]: true } },
+    );
+    expect(linesOf(method)).toContain('#8226; run(self) int');
+    // A summary box, unless its own change symbol takes the place.
+    const summary = await diagramOf(
+      changed(moduleGraphSnapshot('workspace'), { 'py:ring.a': 'modified' }),
+      { anchor: 'py:app', collapsed: { 'py:ring': true } },
+    );
+    expect(summary.text).toMatch(/^ {2}n\d+\["#8226; ring \+3"\]$/m);
+    const own = await diagramOf(moduleGraphSnapshot('shopDeleted'), {
+      anchor: 'py:app',
+      collapsed: { 'py:shop~module': true },
+    });
+    expect(own.text).toMatch(/^ {2}n\d+\["#8722; shop \+4"\]$/m);
+    expect(own.text).not.toContain('#8226;');
+  });
+
+  it('draws certain class dependencies solid and the others dotted', async () => {
+    const nodes = [
+      node('py:m.A', 'class'),
+      node('py:m.A.f', 'method', { parent: 'py:m.A' }),
+      node('py:m.B', 'class'),
+      node('py:m.B.g', 'method', { parent: 'py:m.B' }),
+      node('py:m.B.h', 'method', { parent: 'py:m.B' }),
+      node('py:m.C', 'class'),
+    ];
+    const edges = [
+      edge('calls', 'py:m.A.f', 'py:m.B.g', { confidence: 'inferred' }),
+      edge('calls', 'py:m.A.f', 'py:m.B.h'),
+      edge('inherits', 'py:m.B', 'py:m.A'),
+      edge('inherits', 'py:m.C', 'py:m.A', { confidence: 'unresolved' }),
+    ];
+    const diagram = await diagramOf({
+      ...documentOf(nodes, edges, 'classAnatomy'),
+      focus: 'py:m.A',
+    });
+    inert(diagram);
+    const lines = linesOf(diagram);
+    expect(lines).toContain('c0 --> c1 : Calls');
+    expect(lines).toContain('c0 ..> c1 : Calls');
+    expect(lines).toContain('c0 <|-- c1');
+    expect(lines).toContain('c0 <|.. c2');
+  });
+
+  it('keeps the texts the page draws below labels', async () => {
+    // An expanded external package's names.
+    const modules = await diagramOf(moduleGraphSnapshot('workspace'), {
+      anchor: 'py:app',
+      collapsed: { 'py:os': false, 'py:typing': false },
+    });
+    inert(modules);
+    expect(modules.text).toMatch(/^ {2}n\d+\["os #183; os\.path"\]$/m);
+    expect(modules.text).toMatch(/^ {2}n\d+\["typing #183; typing\.TYPE_CHECKING"\]$/m);
+    expect(modules.text).toMatch(/^ {2}n\d+\["json"\]$/m);
+    // An unresolved target's reason and a control flow's removed lines.
+    const calls = await diagramOf(callGraphSnapshot('placeOrder'), { hops: 2 });
+    inert(calls);
+    const post = linesOf(calls).find((line) => line.includes('client.post'));
+    expect(decoded(post ?? '')).toMatch(/client\.post · .*hearback\.engine\.useJedi/);
+    const flow = controlFlowDocument();
+    const removed = await diagramOf({
+      ...flow,
+      nodes: flow.nodes.map((item) =>
+        item.label.startsWith('self._log_retry')
+          ? { ...item, change: 'modified', props: { statements: 1, removedLines: 3 } }
+          : item,
+      ),
+    });
+    inert(removed);
+    expect(removed.text).toMatch(
+      /^ {2}n\d+\["#126; self\.#95;log_retry#40;attempt#41; #183; 3 lines removed"\]$/m,
+    );
+  });
+
+  it('annotates the boxes of a class diagram that are no classes', async () => {
+    const nodes = [
+      node('py:m.C', 'class'),
+      node('py:m.C.run', 'method', { parent: 'py:m.C' }),
+      node('py:m.helper', 'function'),
+    ];
+    const diagram = await diagramOf({
+      ...documentOf(nodes, [edge('calls', 'py:m.C.run', 'py:m.helper')], 'classAnatomy'),
+      focus: 'py:m.C',
+    });
+    inert(diagram);
+    expect(diagram.text).toContain('  class c1["helper"] {\n    <<Function>>\n  }\n');
+    // The fixture's unresolved getattr call.
+    const anatomy = await diagramOf(fixture(classAnatomy));
+    expect(anatomy.text).toMatch(
+      /^ {2}class c\d+\["getattr[^"]*"\] \{\n {4}<<Unresolved target>>$/m,
+    );
+  });
+
+  it('writes inherited methods in the method syntax, with the class that defines them', async () => {
+    const diagram = await diagramOf(anatomyCasesDocument(), {
+      anchor: 'py:anatomy_cases.Square',
+    });
+    inert(diagram);
+    const lines = linesOf(diagram);
+    expect(lines).toContain('unit() str #40;Shape#41;');
+    expect(lines).toContain('create(cls) #34;Shape#34; #40;Shape#41;');
+    expect(lines).toContain('build(cls) #40;Shape#41;');
+    // The base's own rows read the same, without the class.
+    expect(lines).toContain('unit() str');
+  });
+
+  it('writes its texts in the display language', async () => {
+    l10n.config({ contents: german });
+    const anatomy = await diagramOf(comparedAnatomy());
+    expect(linesOf(anatomy)).toContain('c1 --> c0 : #8722; Lesezugriffe');
+    const modules = await diagramOf(moduleGraphSnapshot('workspace'), { anchor: 'py:app' });
+    expect(modules.text).toContain('|"#8635; 2 #40;verzögerte oder reine Typimporte#41;"|');
   });
 });
 

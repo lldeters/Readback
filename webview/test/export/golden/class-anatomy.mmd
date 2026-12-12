@@ -16,9 +16,11 @@ classDiagram
     #95;log_retry(self, attempt#58; int) None
     #95;#95;init#95;#95;(self, session, timeout#58; float = 5.0) None
   }
-  class c2["getattr#40;self, name#41;#40;#41;"]
+  class c2["getattr#40;self, name#41;#40;#41;"] {
+    <<Unresolved target>>
+  }
   c0 <|-- c1
-  c1 ..> c0 : Overrides
-  c1 ..> c0 : Calls
-  c1 ..> c0 : Reads
+  c1 --> c0 : Overrides
+  c1 --> c0 : Calls
+  c1 --> c0 : Reads
   c1 ..> c2 : Calls
