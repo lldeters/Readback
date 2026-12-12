@@ -199,11 +199,39 @@ Repository and file levels come from Git; symbols are computed only when the use
 or presses Refresh; welcome states use the context key `hearback.changes.state`; no activity-bar
 badge; ghost symbols are listed; tooltips are plain text. WP19 builds it and adds its details here.
 
-### CodeLens placement (D23)
+### CodeLens placement (D23) and the quiet start (WP18)
 
 Lenses on every class, function and method, nested functions included: a module-level or nested
 function opens the control flow, a method its class anatomy focused on its row, a class its class
 anatomy. WP18 builds them from the host scanner, never from the engine.
+
+- **Where.** `src/views/codeLens.ts` registers a provider for Python files on disk,
+  `{language: 'python', scheme: 'file'}`, so untitled documents and notebook cells get no lenses
+  (D20). Each definition the scanner finds (`scanPythonDefinitions()`, ADR 013) gets one lens
+  titled "Visualize" on the first line of its range, which starts at the first decorator (D22);
+  a property's getter and setter are one definition with one lens. The hover text names the view
+  ("Show the control flow of this function") and no identifier of the analyzed code.
+- **What a click shows.** The lens runs the hidden command `hearback.visualize` (not contributed,
+  so it appears in no menu and in no Command Palette; registered in every mode) with a plain
+  argument `{file, view, localId, position}`, which the command checks like any argument. It hands
+  the panel controller a target like the Show commands do: the file's innermost workspace folder
+  (or `''`), the view, and the position of the definition's name. A class's or method's name
+  position makes the engine focus that card or row (`ClassAnatomyParams.position`), a function's
+  name position makes the control flow pick that function, nested ones included. A click is a
+  user action: it may start the engine and show the one notification of a failure (P1-018).
+- **The setting.** `hearback.codeLens.enabled` (boolean, default true, scope window) is read every
+  time VS Code asks for lenses; a change fires `onDidChangeCodeLenses`, so VS Code asks again and
+  the lenses go or come back without a reload (P1-121).
+- **Activation.** `activationEvents` is exactly `['onLanguage:python']` (P1-016): the first Python
+  document activates the extension for its lenses, and the contributed commands and views activate
+  it implicitly (VS Code 1.74 and later). Activation, the lenses and cursor sync start no engine,
+  resolve no interpreter and acquire no Git (D10).
+- **The quiet-start proof.** A root-level `suiteSetup` in `test/integration/activation.test.ts`
+  runs before every suite, whatever order Mocha loads the files in: it activates the extension,
+  opens `retrying_client.py` in an editor, waits 3 s, collects the lenses with
+  `vscode.executeCodeLensProvider` and records `hearback._test.engineState`, which must still be
+  `idle` (P1-017, P1-089). The suites that run the Show commands later see it `running`. WP19 adds
+  the Hearback container to the same hook.
 
 ### Localizing engine texts by code (D24)
 
@@ -324,6 +352,28 @@ To be reported to the owner for confirmation:
 - **Echo suppression** also covers `openDiagnostic`'s reveal and a document shown within the
   500 ms; a base version's reveal never echoes, because git: editors never sync.
 
+### Refinements of the approved plan (WP18)
+
+To be reported to the owner for confirmation:
+
+- **Properties open the class anatomy.** The plan maps classes, methods and functions; the scanner
+  also yields properties (a getter folded with its setter and deleter, as the engine does). A
+  property's lens opens the class anatomy focused on its row, like a method's, since the engine
+  focuses properties there.
+- **No lenses above 1 MiB.** A text larger than the engine accepts (1 MiB in UTF-8, the limit of
+  `ENGINE_FILE_LIMIT`) gets no lenses: no view could show its definitions (the engine reports
+  `file-too-large`), and the scanner does not run over it while the user types. The Show commands
+  already skip the scanner there.
+- **A click finds its definition again.** VS Code moves a lens with the edits above it but not the
+  arguments of its command, so the command scans the open document's current text again and takes
+  the position of the definition with the lens's local id (and the same view); a definition that
+  is gone keeps the lens's position, and the engine shows what is there.
+- **Hover texts.** The plan gives the lens title only; each lens also has a hover text per kind
+  (class, method, property, function) that names no identifier of the analyzed code.
+- **`.pyi` files get lenses.** The plan's selector (`language: 'python'`) covers stub files, as the
+  Show commands and the editor's submenu do; D20 lists `.pyi` as unsupported, so what a click
+  shows there is a known limit.
+
 ## Consequences
 
 - The Show commands, the view switcher, Back and Forward and Retry run the engine; the panel
@@ -342,6 +392,12 @@ To be reported to the owner for confirmation:
   (`test/fixtures/workspace/non_ascii.py`); `test/changes/navigation.test.ts` opens a ghost's base
   version against the merge base. Unit tests: `navigation.test.ts`, `columnChoice.test.ts`,
   `editorSync.test.ts`, `src/shared/pathKey.test.ts`, and the controller's and panel's tests.
+- CodeLens (WP18): the root hook (above) shows the lenses with the engine idle;
+  `test/integration/codeLens.test.ts` clicks the lenses of a method, a decorated property, a class
+  and a module-level function and checks the panel's view and focused node id (P1-090), and turns
+  `hearback.codeLens.enabled` off and on (P1-121); `test/repo/manifest.test.ts` pins the activation
+  event (P1-016) and the setting. Unit tests: `codeLens.test.ts` (lens lines and views from the
+  scanner, the setting, the command's target and its checks).
 
 ## Alternatives considered
 

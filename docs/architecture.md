@@ -81,10 +81,13 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 
 ## Process model
 
-- **Activation.** `activationEvents` is empty: since VS Code 1.74 each contributed command
-  activates the extension implicitly. Activation only registers commands and creates the log
-  channel. It does not resolve an interpreter, start the engine or activate the Python extension
-  (spec sections 2.6 and 8).
+- **Activation.** `activationEvents` is `['onLanguage:python']`: the first Python document
+  activates the extension for its Visualize CodeLenses, and since VS Code 1.74 each contributed
+  command activates it implicitly as well. Activation only registers commands, listeners and the
+  CodeLens provider and creates the log channel. It does not resolve an interpreter, start the
+  engine, acquire Git or activate the Python extension (spec sections 2.6 and 8); the lenses come
+  from the host's definition scanner, and only a click on one starts the engine
+  ([ADR 017](adr/017-host-integration.md)).
 - **One engine per window.** The extension owns one `EngineService`. Settings are read for the
   first workspace folder; in a multi-root workspace one engine serves all folders.
 - **Lazy start.** The first request that needs the engine (in Phase 0: Hearback: Show Engine
