@@ -358,15 +358,15 @@ export class GraphController {
 
   /** Analyzes the current target again, as a user action (the banner's and notification's Retry). */
   async retry(): Promise<void> {
-    const target = this.session.current;
-    if (target === undefined) {
-      return;
-    }
-    if (this.banner?.retry === 'restartEngine') {
+    if (this.banner?.retry === 'restartEngine' && this.session.current !== undefined) {
       // A crash loop paused the automatic restarts: restarting clears the crash history.
       await this.ports.user.restartEngine();
     }
-    this.start(target, true);
+    // What the panel shows once the restart is done: the user may have moved on meanwhile.
+    const target = this.session.current;
+    if (target !== undefined && !this.testDocument) {
+      this.start(target, true);
+    }
   }
 
   /** A Python document changed (unsaved text): analyze again 500 ms after the last edit. */
@@ -527,7 +527,7 @@ export class GraphController {
   private async selectInterpreter(): Promise<void> {
     await this.ports.user.selectInterpreter();
     const target = this.session.current;
-    if (target !== undefined) {
+    if (target !== undefined && !this.testDocument) {
       this.start(target, true);
     }
   }

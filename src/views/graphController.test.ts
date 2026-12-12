@@ -650,9 +650,22 @@ describe('GraphController: failures, retry and re-analysis', () => {
     await vi.waitFor(() => {
       expect(h.controller.state().banner?.retry).toBe('restartEngine');
     });
+    // The user moves on while the engine restarts: Retry analyzes what the panel shows then.
+    let restarted: () => void = () => undefined;
+    h.ports.user.restartEngine.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          restarted = resolve;
+        }),
+    );
     h.controller.pageRequest({ type: 'retry' });
+    h.controller.show({ ...ANATOMY, view: 'controlFlow', symbol: GET.id });
     await h.requests(2);
+    restarted();
+    await h.requests(3);
     expect(h.ports.user.restartEngine).toHaveBeenCalledOnce();
+    expect(h.sent[2]?.request.type.method).toBe('python/controlFlow');
+    expect(h.sent[2]?.request.userAction).toBe(true);
   });
 
   it('runs Select Interpreter, then analyzes again', async () => {
