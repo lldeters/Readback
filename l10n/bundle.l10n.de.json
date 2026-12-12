@@ -386,6 +386,7 @@
   "{view}: {name}": "{view}: {name}",
   "The state matrix has no Mermaid diagram.": "Für die Zustandsmatrix gibt es kein Mermaid-Diagramm.",
   "There is no laid-out graph to export yet.": "Es gibt noch keinen fertig angeordneten Graphen zum Exportieren.",
+  "The PNG image is scaled down to {percent}% of the graph. For a readable picture, save it as SVG, or make the graph smaller with the filters or the focus mode.": "Das PNG-Bild ist auf {percent} % der Größe des Graphen verkleinert. Für ein lesbares Bild speichern Sie es als SVG, oder verkleinern Sie den Graphen mit den Filtern oder dem Fokusmodus.",
   "Saved the {format} export.": "Der {format}-Export wurde gespeichert.",
   "Copied the Mermaid diagram to the clipboard.": "Das Mermaid-Diagramm wurde in die Zwischenablage kopiert.",
   "The {format} export failed. The Hearback log has the details.": "Der {format}-Export ist fehlgeschlagen. Details finden Sie im Hearback-Protokoll.",

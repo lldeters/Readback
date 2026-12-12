@@ -400,6 +400,7 @@
   "{view}: {name}": "{view}: {name}",
   "The state matrix has no Mermaid diagram.": "The state matrix has no Mermaid diagram.",
   "There is no laid-out graph to export yet.": "There is no laid-out graph to export yet.",
+  "The PNG image is scaled down to {percent}% of the graph. For a readable picture, save it as SVG, or make the graph smaller with the filters or the focus mode.": "The PNG image is scaled down to {percent}% of the graph. For a readable picture, save it as SVG, or make the graph smaller with the filters or the focus mode.",
   "Saved the {format} export.": "Saved the {format} export.",
   "Copied the Mermaid diagram to the clipboard.": "Copied the Mermaid diagram to the clipboard.",
   "The {format} export failed. The Hearback log has the details.": "The {format} export failed. The Hearback log has the details.",

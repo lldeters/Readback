@@ -85,9 +85,11 @@ two decimals; the output is deterministic.
 
 The same display list is drawn on an `HTMLCanvasElement` with the 2D context (`Path2D` for the
 icons) at twice its size, scaled down so that no side exceeds 16,384 px and the area stays within
-64 Mi px (64 × 2²⁰, a 256 MiB bitmap). `toBlob()` giving null (or no 2D context) is a `PngError`,
-which the page shows as a localized error. The bytes travel in a `Uint8Array` of their own inside
-the `exportFile` message.
+64 Mi px (64 × 2²⁰, a 256 MiB bitmap). Where that scale falls below 1, so that the PNG is smaller
+than the graph on the page, the PNG is saved all the same and the status says so, with the scale in
+whole percent, and suggests SVG or a smaller graph (`pngScaleWarning()`). `toBlob()` giving null
+(or no 2D context) is a `PngError`, which the page shows as a localized error. The bytes travel in
+a `Uint8Array` of their own inside the `exportFile` message.
 
 ### Mermaid (mermaid.ts)
 
@@ -124,8 +126,11 @@ protocol's limits before it posts (text up to 32 MB, PNG up to 64 MB, Copy as Me
 since the host's guard drops a larger message without a reply, and posts `exportFile` or
 `copyText`. Its status beside the button (a `role="status"` element) shows the host's `exportDone`
 (saved, copied, failed; nothing for cancelled) and the page's own errors (a PNG the canvas cannot
-encode, a size above the limit, the Mermaid warning). An unexpected exception also goes to the
-host's log as an `error` message.
+encode, a size above the limit). A warning about a posted export (the Mermaid warning, the note on
+a scaled-down PNG) shows when the page posts it and again after the host's `saved` or `copied`,
+after the outcome; the page keeps it per format for files and for the clipboard, and the next post
+of the same kind replaces it. An unexpected exception also goes to the host's log as an `error`
+message.
 
 ### The host (src/views/exportPolicy.ts, exportFile.ts)
 
@@ -210,6 +215,10 @@ shown document) and that the page reported no CSP violation and no error.
 17. `hearback._test.exportTo` takes `(format, path, timeoutMs?)`: an absolute path, written exactly
     as given without a dialog; a timeout of 30 s by default and at most 300 s; it resolves with
     `{outcome, bytes?, reason?}`, and `failed` without a ready page or once the panel closes.
+18. Warnings stay with the outcome: the Mermaid warning and the note on a PNG drawn below the
+    graph's size (scale under 1, in whole percent) show again after "Saved …" or "Copied …", so that
+    a copy, which the host answers within milliseconds, keeps its warning. A PNG below that scale
+    is still saved (D13 clamps; it does not refuse).
 
 ## Consequences
 
@@ -223,8 +232,9 @@ shown document) and that the page reported no CSP violation and no error.
 - The pictures follow the page: a new element or style in the canvas needs its counterpart in the
   display list. The geometry constants are shared; the icons are checked by a test; the colors come
   from the theme at export time.
-- Exports of large graphs are bounded: PNG is scaled down; Mermaid warns where renderers would
-  refuse; text exports above 32 MB and PNGs above 64 MB are refused with a message.
+- Exports of large graphs are bounded: PNG is scaled down, with a note where it becomes smaller
+  than the graph; Mermaid warns where renderers would refuse; text exports above 32 MB and PNGs
+  above 64 MB are refused with a message.
 - SVG text depends on the fonts of the machine that shows it.
 
 ## Alternatives considered

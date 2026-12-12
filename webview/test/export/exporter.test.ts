@@ -14,10 +14,11 @@ import {
   Exporter,
   availableActions,
   exportTitle,
+  pngScaleWarning,
   suggestedFileName,
   type ExporterOptions,
 } from '../../src/export/exporter';
-import type { PngOptions } from '../../src/export/png';
+import { pngSize, type PngOptions } from '../../src/export/png';
 import { estimateFontWidth } from '../../src/export/textFit';
 import { deriveGraph } from '../../src/graph/derive';
 import { buildLayoutInput } from '../../src/graph/elk/buildLayoutInput';
@@ -238,15 +239,80 @@ describe('Exporter', () => {
       node(`py:m.f${String(position)}`, 'function'),
     );
     const edges = nodes.slice(1).map((target) => edge('calls', 'py:m.f0', target.id));
+    const snapshot = inputOnly({ ...documentOf(nodes, edges), focus: 'py:m.f0' }, 5000);
     const exporter = exporterFor(host);
-    await exporter.run(
-      'mermaid',
-      inputOnly({ ...documentOf(nodes, edges), focus: 'py:m.f0' }, 5000),
-      undefined,
-    );
+    await exporter.run('mermaid', snapshot, undefined);
     expect(host.ofType('exportFile')).toHaveLength(1);
     expect(exporter.getStatus()).toMatchObject({ error: true });
     expect(exporter.getStatus().text).toContain('500 edges');
+    // The warning stays with the host's answer, for the file and for the clipboard.
+    exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'saved' });
+    expect(exporter.getStatus()).toMatchObject({ error: true });
+    expect(exporter.getStatus().text).toMatch(
+      /^Saved the Mermaid export\. Mermaid renderers .*500 edges\.$/,
+    );
+    await exporter.run('copyMermaid', snapshot, undefined);
+    expect(exporter.getStatus().text).toContain('500 edges');
+    exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'copied' });
+    expect(exporter.getStatus().text).toMatch(
+      /^Copied the Mermaid diagram to the clipboard\. Mermaid renderers .*500 edges\.$/,
+    );
+    // An answer without a warned export shows no warning.
+    exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'copied' });
+    expect(exporter.getStatus()).toMatchObject({
+      text: 'Copied the Mermaid diagram to the clipboard.',
+      error: false,
+    });
+  });
+
+  it('keeps each warning with the export it belongs to', async () => {
+    const host = new FakeHost();
+    const nodes = Array.from({ length: 600 }, (_, position) =>
+      node(`py:m.f${String(position)}`, 'function'),
+    );
+    const edges = nodes.slice(1).map((target) => edge('calls', 'py:m.f0', target.id));
+    const large = inputOnly({ ...documentOf(nodes, edges), focus: 'py:m.f0' }, 5000);
+    const small = await laidOut(anatomyDocument(), { anchor: id('RetryingClient') });
+    const exporter = exporterFor(host);
+    // A warned Mermaid file waits in its save dialog; a second export while it is open is
+    // cancelled by the host, and a copy of a small diagram has no warning.
+    await exporter.run('mermaid', large, undefined);
+    await exporter.run('svg', small, undefined);
+    exporter.done({ type: 'exportDone', format: 'svg', outcome: 'cancelled' });
+    await exporter.run('copyMermaid', small, undefined);
+    exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'copied' });
+    expect(exporter.getStatus().text).toBe('Copied the Mermaid diagram to the clipboard.');
+    exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'saved' });
+    expect(exporter.getStatus().text).toMatch(/^Saved the Mermaid export\. Mermaid renderers/);
+    // A later Mermaid file without a warning replaces it.
+    await exporter.run('mermaid', small, undefined);
+    exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'saved' });
+    expect(exporter.getStatus()).toMatchObject({ text: 'Saved the Mermaid export.', error: false });
+  });
+
+  it('says when a PNG is scaled down below the size of the graph', async () => {
+    const host = new FakeHost();
+    // 700 callees of one function lie below each other, far more than 16,384 px.
+    const nodes = Array.from({ length: 701 }, (_, position) =>
+      node(`py:m.f${String(position)}`, 'function'),
+    );
+    const edges = nodes.slice(1).map((target) => edge('calls', 'py:m.f0', target.id));
+    const done = await laidOut(
+      { ...documentOf(nodes, edges), focus: 'py:m.f0' },
+      { anchor: 'py:m.f0', maxNodes: 5000 },
+    );
+    const exporter = exporterFor(host);
+    const list = exporter.displayList(done, undefined);
+    const { scale } = pngSize(list.width, list.height);
+    expect(scale).toBeLessThan(1);
+    await exporter.run('png', done, undefined);
+    expect(host.ofType('exportFile')).toHaveLength(1);
+    const percent = String(Math.floor(scale * 100));
+    const note = `The PNG image is scaled down to ${percent}% of the graph.`;
+    expect(exporter.getStatus().text).toContain(note);
+    exporter.done({ type: 'exportDone', format: 'png', outcome: 'saved' });
+    expect(exporter.getStatus().text).toMatch(/^Saved the PNG export\. The PNG image is scaled/);
+    expect(exporter.getStatus().text).toContain(note);
   });
 
   it('does not copy a diagram above the clipboard limit', async () => {
@@ -325,6 +391,16 @@ describe('Exporter', () => {
     unsubscribe();
     exporter.done({ type: 'exportDone', format: 'svg', outcome: 'saved' });
     expect(calls).toBe(4);
+  });
+});
+
+describe('pngScaleWarning', () => {
+  it('speaks of PNGs drawn smaller than the graph only, in whole percent', () => {
+    expect(pngScaleWarning(2)).toBeUndefined();
+    expect(pngScaleWarning(1)).toBeUndefined();
+    expect(pngScaleWarning(0.999)).toContain(' 99% ');
+    expect(pngScaleWarning(0.042)).toContain(' 4% ');
+    expect(pngScaleWarning(0.001)).toContain(' 1% ');
   });
 });
 

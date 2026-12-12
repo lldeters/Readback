@@ -3,7 +3,8 @@
 // oversized message without a reply), and sends exportFile or, for "Copy as Mermaid", copyText.
 // The host saves the file through its save dialog and workspace.fs, or writes the clipboard, and
 // answers with exportDone. The exporter keeps the last outcome as a short status text, which the
-// export menu shows and announces.
+// export menu shows and announces; a warning about an export (a Mermaid diagram that renderers may
+// refuse, a PNG scaled down below the graph's size) stays in it with the host's answer.
 import * as l10n from '@vscode/l10n';
 import type { ViewKind } from '../../../src/shared/generated/graph';
 import {
@@ -29,7 +30,7 @@ import {
   toMermaid,
 } from './mermaid';
 import { toJson } from './json';
-import { PngError, domPngOptions, renderPng, type PngOptions } from './png';
+import { PngError, domPngOptions, pngSize, renderPng, type PngOptions } from './png';
 import { renderSvg } from './svg';
 import { domStyleSource, type StyleSource } from './styles';
 import { canvasTextMeasure, clustersOf, type TextMeasure } from './textFit';
@@ -187,9 +188,32 @@ export function unavailableText(snapshot: GraphLayoutSnapshot): string {
     : l10n.t('There is no laid-out graph to export yet.');
 }
 
+/**
+ * The note on a PNG drawn smaller than the graph (pngSize() below 1 px per pixel of the graph), with
+ * the scale in whole percent, or undefined at 1 and above.
+ */
+export function pngScaleWarning(scale: number): string | undefined {
+  if (!(scale < 1)) {
+    return undefined;
+  }
+  const percent = String(Math.max(1, Math.floor(scale * 100)));
+  return l10n.t(
+    'The PNG image is scaled down to {percent}% of the graph. For a readable picture, save it as SVG, or make the graph smaller with the filters or the focus mode.',
+    { percent },
+  );
+}
+
 export class Exporter {
   private status: ExportStatus = { text: '', error: false, sequence: 0 };
   private readonly listeners = new Set<() => void>();
+  /**
+   * The warnings of the file exports the page posted, by format, and of the last copy, shown again
+   * with the host's answer. A post replaces the format's warning; a cancelled or failed answer
+   * leaves it, since it may answer a second export while a save dialog is open (the host cancels
+   * that one), whose first export is still to be saved.
+   */
+  private readonly fileWarnings = new Map<ExportFormat, string>();
+  private copyWarning: string | undefined;
 
   constructor(private readonly options: ExporterOptions) {}
 
@@ -209,16 +233,27 @@ export class Exporter {
     }
   }
 
+  /** Shows an outcome, followed by the warning of its export. */
+  private showWith(text: string, warning: string | undefined): void {
+    this.show(warning === undefined ? text : `${text} ${warning}`, warning !== undefined);
+  }
+
   /** The host's answer to exportFile or copyText. */
   done(message: ExportDoneMessage): void {
     const name = formatName(message.format);
     switch (message.outcome) {
-      case 'saved':
-        this.show(l10n.t('Saved the {format} export.', { format: name }));
+      case 'saved': {
+        const warning = this.fileWarnings.get(message.format);
+        this.fileWarnings.delete(message.format);
+        this.showWith(l10n.t('Saved the {format} export.', { format: name }), warning);
         return;
-      case 'copied':
-        this.show(l10n.t('Copied the Mermaid diagram to the clipboard.'));
+      }
+      case 'copied': {
+        const warning = this.copyWarning;
+        this.copyWarning = undefined;
+        this.showWith(l10n.t('Copied the Mermaid diagram to the clipboard.'), warning);
         return;
+      }
       case 'cancelled':
         this.show('');
         return;
@@ -256,7 +291,13 @@ export class Exporter {
         return;
       }
       this.options.host.postMessage(prepared.message);
-      // Saved all the same; the status says why a renderer may refuse it.
+      // Saved all the same; the status says why a renderer may refuse it or why it is small, and
+      // says it again with the host's answer.
+      if (prepared.warning === undefined) {
+        this.fileWarnings.delete(action);
+      } else {
+        this.fileWarnings.set(action, prepared.warning);
+      }
       this.show(prepared.warning ?? '', prepared.warning !== undefined);
     } catch (error) {
       if (error instanceof PngError) {
@@ -295,10 +336,12 @@ export class Exporter {
       );
       return;
     }
-    if (exceedsMermaidLimits(diagram)) {
-      this.show(this.mermaidWarning(), true);
-    }
+    const warning = exceedsMermaidLimits(diagram) ? this.mermaidWarning() : undefined;
     this.options.host.postMessage({ type: 'copyText', text: diagram.text });
+    this.copyWarning = warning;
+    if (warning !== undefined) {
+      this.show(warning, true);
+    }
   }
 
   private mermaidWarning(): string {
@@ -348,7 +391,9 @@ export class Exporter {
       this.tooLarge(format);
       return undefined;
     }
-    return { message: { type: 'exportFile', format: 'png', suggestedName, data } };
+    const message: ExportFileMessage = { type: 'exportFile', format: 'png', suggestedName, data };
+    const warning = pngScaleWarning(pngSize(list.width, list.height).scale);
+    return warning === undefined ? { message } : { message, warning };
   }
 
   private textMessage(
