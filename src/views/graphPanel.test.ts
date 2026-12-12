@@ -86,9 +86,30 @@ const fake = vi.hoisted(() => {
     }
   }
 
+  /** A text editor as the panel reads it: its column, its document and its selection. */
+  interface FakeEditor {
+    viewColumn: number | undefined;
+    document: { uri: { scheme: string; fsPath: string; toString(): string } };
+    readonly revealRange: ReturnType<typeof vi.fn>;
+  }
+
   return {
     FakeWebviewPanel,
     Emitter,
+    editors: [] as FakeEditor[],
+    groups: [] as (number | undefined)[],
+    shown: vi.fn(
+      (
+        uri: { scheme: string; fsPath: string; toString(): string },
+        options: { viewColumn: number; selection?: unknown },
+      ): Promise<FakeEditor> =>
+        Promise.resolve({
+          viewColumn: options.viewColumn,
+          document: { uri },
+          revealRange: vi.fn(),
+        }),
+    ),
+    statusBar: vi.fn((_text: string, _ms: number) => ({ dispose: vi.fn() })),
     panels: [] as FakeWebviewPanel[],
     commands: new Map<string, (...args: unknown[]) => unknown>(),
     activeTextEditor: undefined as object | undefined,
@@ -103,6 +124,15 @@ vi.mock('vscode', async (importOriginal) => {
   return {
     ...stub,
     ViewColumn: { Active: -1, Beside: -2 },
+    Range: class {
+      constructor(
+        readonly startLine: number,
+        readonly startCharacter: number,
+        readonly endLine: number,
+        readonly endCharacter: number,
+      ) {}
+    },
+    TextEditorRevealType: { Default: 0, InCenter: 1, InCenterIfOutsideViewport: 2, AtTop: 3 },
     ExtensionMode: { Production: 1, Development: 2, Test: 3 },
     workspace: {
       ...stub.workspace,
@@ -115,6 +145,16 @@ vi.mock('vscode', async (importOriginal) => {
       get activeTextEditor() {
         return fake.activeTextEditor;
       },
+      get visibleTextEditors() {
+        return fake.editors;
+      },
+      tabGroups: {
+        get all() {
+          return fake.groups.map((viewColumn) => ({ viewColumn }));
+        },
+      },
+      showTextDocument: fake.shown,
+      setStatusBarMessage: fake.statusBar,
       createWebviewPanel: (
         viewType: string,
         title: string,
@@ -236,6 +276,10 @@ function register(extensionMode: number): void {
 
 beforeEach(() => {
   fake.panels.length = 0;
+  fake.editors.length = 0;
+  fake.groups.length = 0;
+  fake.shown.mockClear();
+  fake.statusBar.mockClear();
   fake.commands.clear();
   fake.activeTextEditor = undefined;
   log = createLog();
@@ -609,6 +653,104 @@ describe('registerGraphPanel', () => {
     webview.postMessage.mockClear();
     webview.received.fire({ type: 'ready' });
     expect(webview.postMessage).toHaveBeenCalledExactlyOnceWith(expected);
+  });
+
+  it("opens a node's code in the editor that shows it, at its name, without taking the focus", async () => {
+    register(TEST);
+    const file = '/ws/m.py';
+    const node = {
+      id: 'py:m.A',
+      kind: 'class' as const,
+      label: 'A',
+      range: { file, start: { line: 2, character: 0 }, end: { line: 9, character: 4 } },
+      selectionRange: { file, start: { line: 3, character: 6 }, end: { line: 3, character: 7 } },
+    };
+    handle.showDocument({ ...DOCUMENT, nodes: [node] });
+    const panel = onlyPanel();
+    panel.viewColumn = 2;
+    fake.groups.push(1, 2, 3);
+    const other = Uri.file('/ws/other.py');
+    fake.editors.push(
+      { viewColumn: 1, document: { uri: other }, revealRange: vi.fn() },
+      { viewColumn: 3, document: { uri: Uri.file(file) }, revealRange: vi.fn() },
+    );
+    panel.webview.received.fire({ type: 'ready' });
+    panel.webview.received.fire({ type: 'openNode', nodeId: node.id, focusEditor: false });
+    await vi.waitFor(() => {
+      expect(fake.shown).toHaveBeenCalledOnce();
+    });
+    const [uri, options] = fake.shown.mock.calls[0] ?? [];
+    expect(uri?.toString()).toBe(Uri.file(file).toString());
+    expect(options).toEqual({
+      viewColumn: 3,
+      preserveFocus: true,
+      selection: { startLine: 3, startCharacter: 6, endLine: 3, endCharacter: 7 },
+    });
+    const editor = (await fake.shown.mock.results[0]?.value) as {
+      revealRange: ReturnType<typeof vi.fn>;
+    };
+    expect(editor.revealRange).toHaveBeenCalledWith(options?.selection, 2);
+    // A double-click focuses the editor; without an editor of the file, the first other group.
+    fake.editors.splice(1, 1);
+    panel.webview.received.fire({ type: 'openNode', nodeId: node.id, focusEditor: true });
+    await vi.waitFor(() => {
+      expect(fake.shown).toHaveBeenCalledTimes(2);
+    });
+    expect(fake.shown.mock.calls[1]?.[1]).toMatchObject({ viewColumn: 1, preserveFocus: false });
+  });
+
+  it("opens a ghost's base version through the Git extension, and beside the panel alone", async () => {
+    register(TEST);
+    const file = '/ws/m.py';
+    const revision = 'abc';
+    const ghost = {
+      id: 'py:m.A.old',
+      kind: 'method' as const,
+      label: 'old',
+      change: 'deleted' as const,
+      range: { file, start: { line: 4, character: 4 }, end: { line: 6, character: 0 }, revision },
+    };
+    const gitUri = { scheme: 'git', fsPath: file, toString: () => `git:${file}` };
+    services.changes.toGitUri.mockReturnValue(gitUri);
+    handle.showDocument({ ...DOCUMENT, nodes: [ghost] });
+    const panel = onlyPanel();
+    fake.groups.push(1);
+    panel.viewColumn = 1;
+    panel.webview.received.fire({ type: 'ready' });
+    panel.webview.received.fire({ type: 'openNode', nodeId: ghost.id, focusEditor: false });
+    await vi.waitFor(() => {
+      expect(fake.shown).toHaveBeenCalledOnce();
+    });
+    expect(services.changes.toGitUri).toHaveBeenCalledWith(Uri.file(file), revision);
+    expect(fake.shown.mock.calls[0]?.[0]).toBe(gitUri);
+    expect(fake.shown.mock.calls[0]?.[1]).toMatchObject({ viewColumn: -2 });
+    // Without Git there is no base version to open.
+    services.changes.toGitUri.mockReturnValue(undefined);
+    panel.webview.received.fire({ type: 'openNode', nodeId: ghost.id, focusEditor: false });
+    await vi.waitFor(() => {
+      expect(log.debug).toHaveBeenCalledWith(
+        'Graph view: the base version cannot be opened while Git is unavailable.',
+      );
+    });
+    expect(fake.shown).toHaveBeenCalledOnce();
+  });
+
+  it('explains in the status bar why an external node opens nothing', () => {
+    register(TEST);
+    const external = { id: 'py:json', kind: 'external' as const, label: 'json' };
+    handle.showDocument({ ...DOCUMENT, nodes: [external] });
+    const { webview } = onlyPanel();
+    webview.received.fire({ type: 'ready' });
+    webview.received.fire({ type: 'openNode', nodeId: external.id, focusEditor: false });
+    expect(fake.statusBar).toHaveBeenCalledOnce();
+    const [text, ms] = fake.statusBar.mock.calls[0] ?? [];
+    expect(text).toContain('json is outside the workspace');
+    expect(ms).toBe(5000);
+    // The next explanation replaces the last one.
+    webview.received.fire({ type: 'openNode', nodeId: external.id, focusEditor: true });
+    const first = fake.statusBar.mock.results[0]?.value as { dispose: () => void } | undefined;
+    expect(first?.dispose).toHaveBeenCalledOnce();
+    expect(fake.shown).not.toHaveBeenCalled();
   });
 
   it('rejects something that is not a graph document', () => {

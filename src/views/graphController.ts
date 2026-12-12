@@ -54,7 +54,7 @@ import type {
   SourceFile,
   WorkspaceFiles,
 } from '../shared/generated/engineProtocol';
-import type { Diagnostic, GraphDocument, Range, ViewKind } from '../shared/generated/graph';
+import type { Diagnostic, GraphDocument, ViewKind } from '../shared/generated/graph';
 import { pathKey } from '../shared/pathKey';
 import {
   EMPTY_GRAPH_MESSAGE,
@@ -78,7 +78,10 @@ import {
   sourceChangesPartialDiagnostic,
   withDiagnostics,
 } from './hostDiagnostics';
+import { diagnosticLocation, nodeNavigation, type SourceLocation } from './navigation';
 import { isInside, retarget, sameTarget, type GraphTarget } from './targets';
+
+export type { SourceLocation } from './navigation';
 
 /** The owner of the panel's requests (AnalysisClient.cancelOwner). */
 export const PANEL_OWNER = 'panel';
@@ -113,14 +116,6 @@ export interface WorkspacePort {
   diffBase(resource: string): DiffBase;
 }
 
-/** Where a node or diagnostic lies: a file, a range, and the revision of a base version. */
-export interface SourceLocation {
-  readonly file: string;
-  readonly range: Pick<Range, 'start' | 'end'>;
-  /** The Git revision whose text the range refers to (a ghost, Range.revision). */
-  readonly revision?: string;
-}
-
 /** What only the user's own action does; src/views/graphPanel.ts implements it. */
 export interface UserPort {
   /** Hearback: Restart Engine. */
@@ -129,8 +124,13 @@ export interface UserPort {
   selectInterpreter(): Promise<void>;
   /** Says that the module graph needs a workspace folder (file: the file outside every folder). */
   moduleGraphUnavailable(file: string | undefined): void;
-  /** Shows a location in an editor (openNode, openDiagnostic); WP17 refines where. */
+  /**
+   * Shows a location in an editor and selects it (openNode, openDiagnostic): a base revision
+   * read-only, in the column columnChoice.ts picks, without taking the focus unless focusEditor.
+   */
   reveal(location: SourceLocation, focusEditor: boolean): void;
+  /** Says why an external node has no location (a status bar message, never a notification). */
+  explainExternal(name: string): void;
 }
 
 export interface GraphControllerPorts {
@@ -478,50 +478,36 @@ export class GraphController {
     this.start(target, true);
   }
 
+  /** A click or Enter (focusEditor false), a double-click or Shift+Enter (true) on a node. */
   private openNode(nodeId: string, focusEditor: boolean): void {
-    const node = this.shown.document?.nodes.find((candidate) => candidate.id === nodeId);
-    if (node === undefined) {
-      // Not in the document the page shows (P1-101): the page cannot have offered it.
-      this.log.debug('Graph view: openNode for a node the shown document does not have.');
-      return;
+    // The document the page lays out: also under a newer unparsed one (P1-025).
+    const navigation = nodeNavigation(this.shown.document, nodeId);
+    switch (navigation.kind) {
+      case 'location':
+        this.ports.user.reveal(navigation.location, focusEditor);
+        return;
+      case 'external':
+        this.ports.user.explainExternal(navigation.name);
+        return;
+      case 'none':
+        // An unknown id (P1-101): the page cannot have offered it. Otherwise a node without a
+        // location, such as a control flow's exit or a package directory.
+        this.log.debug(
+          navigation.reason === 'unknown'
+            ? 'Graph view: openNode for a node the shown document does not have.'
+            : 'Graph view: the node has no location to show.',
+        );
+        return;
     }
-    const range = node.range;
-    if (range === undefined) {
-      // External packages and unresolved calls have no location; WP17 explains them.
-      this.log.debug(`Graph view: ${node.kind} nodes have no location to show.`);
-      return;
-    }
-    const selection = node.selectionRange ?? { ...range, end: range.start };
-    this.ports.user.reveal(
-      {
-        file: range.file,
-        range: { start: selection.start, end: selection.end },
-        ...(range.revision === undefined ? {} : { revision: range.revision }),
-      },
-      focusEditor,
-    );
   }
 
   private openDiagnostic(index: number): void {
-    const diagnostic = (this.broken ?? this.shown).document?.diagnostics[index];
-    if (diagnostic === undefined) {
-      this.log.debug('Graph view: openDiagnostic for a diagnostic the document does not have.');
+    const location = diagnosticLocation((this.broken ?? this.shown).document, index);
+    if (location === undefined) {
+      this.log.debug('Graph view: openDiagnostic for a diagnostic without a location.');
       return;
     }
-    const range = diagnostic.range;
-    if (range !== undefined) {
-      this.ports.user.reveal(
-        {
-          file: range.file,
-          range: { start: range.start, end: range.end },
-          ...(range.revision === undefined ? {} : { revision: range.revision }),
-        },
-        true,
-      );
-    } else if (diagnostic.file !== undefined) {
-      const start = { line: 0, character: 0 };
-      this.ports.user.reveal({ file: diagnostic.file, range: { start, end: start } }, true);
-    }
+    this.ports.user.reveal(location, true);
   }
 
   private async selectInterpreter(): Promise<void> {

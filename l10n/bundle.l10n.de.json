@@ -475,6 +475,7 @@
   "Bases:": "Basisklassen:",
   "The module graph needs a workspace folder. Open a folder first.": "Der Modulgraph braucht einen Arbeitsbereichsordner. Öffnen Sie zuerst einen Ordner.",
   "{0} is not inside a workspace folder, and the module graph needs one.": "{0} liegt in keinem Arbeitsbereichsordner, und der Modulgraph braucht einen.",
+  "{0} is outside the workspace (the standard library or an installed package), so Hearback has no location to show for it.": "{0} liegt außerhalb des Arbeitsbereichs (Standardbibliothek oder installiertes Paket), daher kann Hearback keine Stelle im Code dafür zeigen.",
   "Hearback shows only Python files that are saved on disk.": "Hearback zeigt nur Python-Dateien an, die auf dem Datenträger gespeichert sind.",
   "Open a Python file to show its class anatomy, call graph or control flow.": "Öffnen Sie eine Python-Datei, um ihre Klassenanatomie, ihren Aufrufgraphen oder ihren Kontrollfluss anzuzeigen.",
   "{0} has no function or method to show.": "{0} enthält keine Funktion und keine Methode, die angezeigt werden kann.",

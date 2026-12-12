@@ -12,7 +12,6 @@ import { dirtyDocuments, findPythonFiles, vscodeSettings } from '../engine/analy
 import { readRulesFile } from '../engine/analysis/rulesFile';
 import type { WorkspaceIndexer } from '../engine/analysis/workspaceIndexer';
 import { readChangeSettings } from '../engine/settings';
-import { pathKey } from '../shared/pathKey';
 import {
   isGraphDocument,
   isHostToWebviewMessage,
@@ -35,6 +34,7 @@ import {
   openedPanelState,
   type LogLine,
 } from './graphPanelState';
+import { chooseColumn } from './columnChoice';
 import { createNonce, renderWebviewHtml } from './webviewHtml';
 
 export const GRAPH_VIEW_TYPE = 'hearback.graph';
@@ -44,6 +44,8 @@ export const OPEN_GRAPH_VIEW_COMMAND = 'hearback.openGraphView';
  * keyboard focus into the page's search.
  */
 export const FOCUS_GRAPH_SEARCH_COMMAND = 'hearback.focusGraphSearch';
+/** How long the status bar explains why a node has no location. */
+const EXPLANATION_MS = 5000;
 
 /** What the panel needs besides VS Code: the analysis layer and change detection. */
 export interface GraphPanelServices {
@@ -137,6 +139,8 @@ class GraphPanel implements vscode.Disposable, PagePort {
   private recorded: GraphPanelState = CLOSED_PANEL_STATE;
   /** The search was asked for while the page was loading: focus it once the page is ready. */
   private focusSearchWhenReady = false;
+  /** The status bar message of the last explanation (explainExternal). */
+  private explanation: vscode.Disposable | undefined;
   readonly controller: GraphController;
 
   constructor(
@@ -289,6 +293,7 @@ class GraphPanel implements vscode.Disposable, PagePort {
     const current = this.current;
     this.closed();
     current?.panel.dispose();
+    this.explanation?.dispose();
   }
 
   private receive(webview: vscode.Webview, message: unknown): void {
@@ -347,13 +352,25 @@ class GraphPanel implements vscode.Disposable, PagePort {
           this.log.warn(`Graph view: the location could not be shown: ${String(error)}`);
         });
       },
+      explainExternal: (name) => {
+        // The user clicked it: a status bar message says why nothing opens, never a notification.
+        this.explanation?.dispose();
+        this.explanation = vscode.window.setStatusBarMessage(
+          vscode.l10n.t(
+            '{0} is outside the workspace (the standard library or an installed package), so Hearback has no location to show for it.',
+            name,
+          ),
+          EXPLANATION_MS,
+        );
+      },
     };
   }
 
   /**
-   * Shows a location in an editor and selects it (openNode, openDiagnostic): in the editor that
-   * shows the file already, otherwise in the first group without the panel; a base revision
-   * opens read-only through the Git extension. WP17 refines this (navigation.ts).
+   * Shows a location in an editor and selects it (openNode, openDiagnostic): in the column
+   * chooseColumn() picks (the editor that shows the file, else the first group without the panel,
+   * else beside), centred if it is outside the viewport. A base revision opens read-only through
+   * the Git extension's git: URI.
    */
   private async revealLocation(location: SourceLocation, focusEditor: boolean): Promise<void> {
     const file = vscode.Uri.file(location.file);
@@ -367,19 +384,23 @@ class GraphPanel implements vscode.Disposable, PagePort {
     }
     const { start, end } = location.range;
     const range = new vscode.Range(start.line, start.character, end.line, end.character);
-    const key = pathKey(location.file, process.platform);
-    const shown = vscode.window.visibleTextEditors.find(
-      (editor) =>
-        editor.document.uri.scheme === uri.scheme &&
-        pathKey(editor.document.uri.fsPath, process.platform) === key,
-    );
-    const panelColumn = this.current?.panel.viewColumn;
-    const other = vscode.window.tabGroups.all.find((group) => group.viewColumn !== panelColumn);
+    const column = chooseColumn({
+      editors: vscode.window.visibleTextEditors.map((editor) => ({
+        column: editor.viewColumn,
+        uri: editor.document.uri.toString(),
+        file: editor.document.uri.fsPath,
+      })),
+      groups: vscode.window.tabGroups.all.map((group) => group.viewColumn),
+      panelColumn: this.current?.panel.viewColumn,
+      target: { uri: uri.toString(), file: location.file },
+      platform: process.platform,
+    });
     const editor = await vscode.window.showTextDocument(uri, {
-      viewColumn: shown?.viewColumn ?? other?.viewColumn ?? vscode.ViewColumn.Beside,
+      viewColumn: column === 'beside' ? vscode.ViewColumn.Beside : column,
       preserveFocus: !focusEditor,
       selection: range,
     });
+    // showTextDocument has no reveal type: center the selection only when it is out of view.
     editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
   }
 }

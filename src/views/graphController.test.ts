@@ -203,6 +203,7 @@ function harness(
       selectInterpreter: vi.fn(() => Promise.resolve()),
       moduleGraphUnavailable: vi.fn(),
       reveal: vi.fn((_location: SourceLocation, _focusEditor: boolean) => undefined),
+      explainExternal: vi.fn((_name: string) => undefined),
     },
     notifier: { notify: vi.fn() },
     engineVersion: '0.0.1',
@@ -907,7 +908,7 @@ describe("GraphController: the page's requests", () => {
     expect(h.params(1)).toMatchObject({ symbol: GET.id });
   });
 
-  it('reveals a node at its name, a ghost in its revision, and nothing for a node without a range', async () => {
+  it('reveals a node at its name, a ghost in its revision, an unresolved call at its evidence', async () => {
     const h = harness();
     const ghost: Node = {
       ...GET,
@@ -917,11 +918,34 @@ describe("GraphController: the page's requests", () => {
       change: 'deleted',
     };
     const external: Node = { id: 'py:json', kind: 'external', label: 'json' };
-    await shown(
-      h,
-      ANATOMY,
-      documentOf('classAnatomy', { focus: GET.id, nodes: [GET, ghost, external] }),
-    );
+    const unresolved: Node = {
+      id: 'unresolved:py:retrying_client.RetryingClient.get/handlers[key]',
+      kind: 'unresolved',
+      label: 'handlers[key]()',
+      reason: 'subscript call',
+    };
+    const exit: Node = { id: `${GET.id}@exit`, kind: 'exit', label: 'end' };
+    const evidence = {
+      file: FILE,
+      start: { line: 20, character: 15 },
+      end: { line: 20, character: 30 },
+    };
+    await shown(h, ANATOMY, {
+      ...documentOf('classAnatomy', {
+        focus: GET.id,
+        nodes: [GET, ghost, external, unresolved, exit],
+      }),
+      edges: [
+        {
+          id: 'calls:get->handlers',
+          kind: 'calls',
+          source: GET.id,
+          target: unresolved.id,
+          confidence: 'unresolved',
+          evidence: [evidence],
+        },
+      ],
+    });
     h.controller.pageRequest({ type: 'openNode', nodeId: GET.id, focusEditor: true });
     expect(h.ports.user.reveal).toHaveBeenLastCalledWith(
       {
@@ -939,8 +963,17 @@ describe("GraphController: the page's requests", () => {
       },
       false,
     );
+    h.controller.pageRequest({ type: 'openNode', nodeId: unresolved.id, focusEditor: false });
+    expect(h.ports.user.reveal).toHaveBeenLastCalledWith(
+      { file: FILE, range: { start: evidence.start, end: evidence.end } },
+      false,
+    );
+    // External packages explain why there is nothing to open; an exit has nothing to open.
     h.controller.pageRequest({ type: 'openNode', nodeId: external.id, focusEditor: false });
-    expect(h.ports.user.reveal).toHaveBeenCalledTimes(2);
+    expect(h.ports.user.explainExternal).toHaveBeenCalledWith('json');
+    h.controller.pageRequest({ type: 'openNode', nodeId: exit.id, focusEditor: true });
+    expect(h.ports.user.reveal).toHaveBeenCalledTimes(3);
+    expect(h.ports.user.explainExternal).toHaveBeenCalledOnce();
   });
 
   it('opens the file of a whole-file diagnostic and ignores an index it does not have', async () => {
