@@ -4,11 +4,11 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
-import german from '../../l10n/bundle.l10n.de.json';
-import { isWebviewToHostMessage } from '../../src/shared/webviewProtocol';
-import { renderLaidOut } from './app';
-import { bootData, postFromHost } from './fakes';
-import { anatomyDocument } from './graph/fixtures';
+import german from '../../../l10n/bundle.l10n.de.json';
+import { isWebviewToHostMessage } from '../../../src/shared/webviewProtocol';
+import { renderLaidOut } from '../app';
+import { bootData, postFromHost } from '../fakes';
+import { anatomyDocument } from '../graph/fixtures';
 
 afterEach(() => {
   l10n.config({ contents: {} });
