@@ -22,6 +22,8 @@ import {
   MIN_HOPS,
   MIN_MAX_NODES,
 } from '../../src/shared/webviewProtocol';
+import type { BaseProblem } from '../../src/changes/baseResolver';
+import { CHANGES_STATES } from '../../src/views/changesTreeModel';
 import { asRecord, readJson, readText } from './helpers';
 
 const manifest = asRecord(readJson('package.json'));
@@ -348,11 +350,14 @@ describe('package.json', () => {
       'src/testing/testCommands.ts',
       'src/views/graphPanel.ts',
       'src/views/codeLens.ts',
+      'src/views/changesTree.ts',
     ].map(readText);
     const hidden = sources.flatMap((source) =>
-      [...source.matchAll(/'(hearback\.(?:_test\.[A-Za-z]+|focusGraphSearch|visualize))'/g)].map(
-        (match) => match[1] ?? '',
-      ),
+      [
+        ...source.matchAll(
+          /'(hearback\.(?:_test\.[A-Za-z]+|focusGraphSearch|visualize|openChangedSymbol))'/g,
+        ),
+      ].map((match) => match[1] ?? ''),
     );
     expect(hidden).toEqual(
       expect.arrayContaining([
@@ -362,8 +367,10 @@ describe('package.json', () => {
         'hearback._test.webviewAction',
         'hearback._test.resetRestartPolicy',
         'hearback._test.restartEngine',
+        'hearback._test.changesTree',
         'hearback.focusGraphSearch',
         'hearback.visualize',
+        'hearback.openChangedSymbol',
       ]),
     );
     for (const command of hidden) {
@@ -411,6 +418,109 @@ describe('package.json', () => {
       { command: 'hearback.showControlFlow', when: palette },
       { command: 'hearback.showModuleGraph', when: `${palette} || workspaceFolderCount > 0` },
     ]);
+  });
+
+  it('contributes the Hearback container with the Changes view and its icon (P1-093)', () => {
+    expect(contributes.viewsContainers).toEqual({
+      activitybar: [
+        {
+          id: 'hearback',
+          title: '%viewsContainer.hearback.title%',
+          icon: 'media/hearback-activitybar.svg',
+        },
+      ],
+    });
+    expect(contributes.views).toEqual({
+      hearback: [
+        {
+          id: 'hearback.changes',
+          name: '%view.changes.name%',
+          icon: 'media/hearback-activitybar.svg',
+          contextualTitle: '%view.changes.contextualTitle%',
+        },
+      ],
+    });
+    for (const locale of ['', '.de']) {
+      const nls = asRecord(readJson(`package.nls${locale}.json`));
+      for (const key of [
+        'viewsContainer.hearback.title',
+        'view.changes.name',
+        'view.changes.contextualTitle',
+      ]) {
+        expect(nls[key], `${key} in package.nls${locale}.json`).toMatch(/\S/);
+      }
+    }
+    // A 24 x 24 SVG that the VSIX carries (vsce includes what an allow pattern matches).
+    const icon = readText('media/hearback-activitybar.svg');
+    expect(icon).toMatch(/^<svg [^>]*viewBox="0 0 24 24"/);
+    expect(icon).not.toMatch(/<script|<image|href=/i);
+    expect(readText('.vscodeignore').split(/\r?\n/)).toContain('!media/hearback-activitybar.svg');
+  });
+
+  it('explains every empty state of the Changes view with welcome content (D17)', () => {
+    const welcome = contributes.viewsWelcome as Record<string, unknown>[];
+    const problems: Record<BaseProblem['kind'], true> = {
+      noCommit: true,
+      invalidMainBranch: true,
+      mainBranchNotFound: true,
+      noMainBranch: true,
+    };
+    const expected = [
+      ...CHANGES_STATES.filter((state) => state !== 'changes' && state !== 'baseNotFound').map(
+        (state) => ({ key: state, when: `hearback.changes.state == ${state}` }),
+      ),
+      ...Object.keys(problems).map((problem) => ({
+        key: problem,
+        when: `hearback.changes.state == baseNotFound && hearback.changes.baseProblem == ${problem}`,
+      })),
+    ];
+    expect(new Set(welcome.map((entry) => entry.when))).toEqual(
+      new Set(expected.map((entry) => entry.when)),
+    );
+    // Commands the welcome content may run: VS Code's own, read-only or settings, and Refresh.
+    const allowed = new Set([
+      'workbench.trust.manage',
+      'workbench.extensions.search',
+      'workbench.action.openSettings',
+      'workbench.view.scm',
+      'hearback.refreshChanges',
+    ]);
+    for (const { key, when } of expected) {
+      const entry = welcome.find((candidate) => candidate.when === when);
+      expect(entry, when).toMatchObject({
+        view: 'hearback.changes',
+        contents: `%welcome.changes.${key}%`,
+      });
+      for (const locale of ['', '.de']) {
+        const nls = asRecord(readJson(`package.nls${locale}.json`));
+        const value = nls[`welcome.changes.${key}`];
+        const text = typeof value === 'string' ? value : '';
+        expect(text, `welcome.changes.${key} in package.nls${locale}.json`).toMatch(/\S/);
+        for (const match of text.matchAll(/\]\(command:([\w.]+)/g)) {
+          expect(allowed.has(match[1] ?? ''), `${key}: ${match[1] ?? ''}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('puts Refresh into the view title and the Show commands on changed symbols', () => {
+    const menus = asRecord(contributes.menus);
+    expect(menus['view/title']).toEqual([
+      { command: 'hearback.refreshChanges', when: 'view == hearback.changes', group: 'navigation' },
+    ]);
+    const symbol = 'view == hearback.changes && viewItem =~ /^hearback\\.symbol\\./';
+    expect(menus['view/item/context']).toEqual([
+      { command: 'hearback.showClassAnatomy', when: symbol, group: '1_views@1' },
+      { command: 'hearback.showCallGraph', when: symbol, group: '1_views@2' },
+      { command: 'hearback.showControlFlow', when: symbol, group: '1_views@3' },
+      { command: 'hearback.showModuleGraph', when: symbol, group: '1_views@4' },
+    ]);
+    const refresh = (contributes.commands as Record<string, unknown>[]).find(
+      (command) => command.command === 'hearback.refreshChanges',
+    );
+    expect(refresh?.icon).toBe('$(refresh)');
+    // No badge on the container (D17): nothing in the manifest sets one, and the view sets none.
+    expect(readText('src/views/changesTree.ts')).not.toMatch(/\.badge\s*=/);
   });
 
   it('lets every menu entry name a contributed command or a declared submenu', () => {

@@ -109,7 +109,89 @@
       {
         "command": "hearback.refreshChanges",
         "title": "%command.refreshChanges.title%",
-        "category": "Hearback"
+        "category": "Hearback",
+        "icon": "$(refresh)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "hearback",
+          "title": "%viewsContainer.hearback.title%",
+          "icon": "media/hearback-activitybar.svg"
+        }
+      ]
+    },
+    "views": {
+      "hearback": [
+        {
+          "id": "hearback.changes",
+          "name": "%view.changes.name%",
+          "icon": "media/hearback-activitybar.svg",
+          "contextualTitle": "%view.changes.contextualTitle%"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "hearback.changes",
+        "contents": "%welcome.changes.loading%",
+        "when": "hearback.changes.state == loading"
+      },
+      {
+        "view": "hearback.changes",
+        "contents": "%welcome.changes.untrusted%",
+        "when": "hearback.changes.state == untrusted"
+      },
+      {
+        "view": "hearback.changes",
+        "contents": "%welcome.changes.extensionDisabled%",
+        "when": "hearback.changes.state == extensionDisabled"
+      },
+      {
+        "view": "hearback.changes",
+        "contents": "%welcome.changes.gitDisabled%",
+        "when": "hearback.changes.state == gitDisabled"
+      },
+      {
+        "view": "hearback.changes",
+        "contents": "%welcome.changes.gitMissing%",
+        "when": "hearback.changes.state == gitMissing"
+      },
+      {
+        "view": "hearback.changes",
+        "contents": "%welcome.changes.noRepository%",
+        "when": "hearback.changes.state == noRepository"
+      },
+      {
+        "view": "hearback.changes",
+        "contents": "%welcome.changes.notOpened%",
+        "when": "hearback.changes.state == notOpened"
+      },
+      {
+        "view": "hearback.changes",
+        "contents": "%welcome.changes.noCommit%",
+        "when": "hearback.changes.state == baseNotFound && hearback.changes.baseProblem == noCommit"
+      },
+      {
+        "view": "hearback.changes",
+        "contents": "%welcome.changes.invalidMainBranch%",
+        "when": "hearback.changes.state == baseNotFound && hearback.changes.baseProblem == invalidMainBranch"
+      },
+      {
+        "view": "hearback.changes",
+        "contents": "%welcome.changes.mainBranchNotFound%",
+        "when": "hearback.changes.state == baseNotFound && hearback.changes.baseProblem == mainBranchNotFound"
+      },
+      {
+        "view": "hearback.changes",
+        "contents": "%welcome.changes.noMainBranch%",
+        "when": "hearback.changes.state == baseNotFound && hearback.changes.baseProblem == noMainBranch"
+      },
+      {
+        "view": "hearback.changes",
+        "contents": "%welcome.changes.noChanges%",
+        "when": "hearback.changes.state == noChanges"
       }
     ],
     "submenus": [
@@ -169,6 +251,35 @@
         },
         {
           "command": "hearback.showModuleGraph",
+          "group": "1_views@4"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "hearback.refreshChanges",
+          "when": "view == hearback.changes",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "hearback.showClassAnatomy",
+          "when": "view == hearback.changes && viewItem =~ /^hearback\\.symbol\\./",
+          "group": "1_views@1"
+        },
+        {
+          "command": "hearback.showCallGraph",
+          "when": "view == hearback.changes && viewItem =~ /^hearback\\.symbol\\./",
+          "group": "1_views@2"
+        },
+        {
+          "command": "hearback.showControlFlow",
+          "when": "view == hearback.changes && viewItem =~ /^hearback\\.symbol\\./",
+          "group": "1_views@3"
+        },
+        {
+          "command": "hearback.showModuleGraph",
+          "when": "view == hearback.changes && viewItem =~ /^hearback\\.symbol\\./",
           "group": "1_views@4"
         }
       ]

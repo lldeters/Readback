@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import type { ChangeTracker } from '../changes/changeTracker';
 import { changeTrackerTestState, type ChangeTrackerTestOptions } from '../changes/testState';
 import type { EngineService } from '../engine/engineService';
+import type { ChangesTreeHandle, ChangesTreeTestOptions } from '../views/changesTree';
 import type { GraphPanelHandle } from '../views/graphPanel';
 
 /** The panel's recorded state and what the host shows (GraphPanelState & GraphControllerState). */
@@ -21,6 +22,13 @@ export const ENGINE_STATE_COMMAND = 'hearback._test.engineState';
  * view request does and waits for it to settle, and { baseOf, dirty } adds that file's base.
  */
 export const CHANGE_TRACKER_STATE_COMMAND = 'hearback._test.changeTrackerState';
+
+/**
+ * The Changes view: its state, message, description and items, with the symbols of the files
+ * computed so far. In ExtensionMode.Test only, { expand: [file, …] } first expands those files
+ * as the user does (TreeView.reveal) and waits for their symbols, which runs diff/compare.
+ */
+export const CHANGES_TREE_COMMAND = 'hearback._test.changesTree';
 
 /** Test mode only: shows a GraphDocument without the engine; returns its serial. */
 export const SHOW_DOCUMENT_COMMAND = 'hearback._test.showDocument';
@@ -53,6 +61,7 @@ export interface TestCommandServices {
   readonly engine: EngineService;
   readonly changes: ChangeTracker;
   readonly panel: GraphPanelHandle;
+  readonly changesTree: ChangesTreeHandle;
 }
 
 /** Registers the hidden test commands; the acting ones only in ExtensionMode.Test. */
@@ -61,7 +70,7 @@ export function registerTestCommands(
   services: TestCommandServices,
 ): vscode.Disposable {
   const testMode = context.extensionMode === vscode.ExtensionMode.Test;
-  const { engine, changes, panel } = services;
+  const { engine, changes, panel, changesTree } = services;
   const registrations = [
     vscode.commands.registerCommand(GRAPH_PANEL_STATE_COMMAND, () => panel.state()),
     vscode.commands.registerCommand(LAST_GRAPH_COMMAND, () => panel.controller.lastGraph()),
@@ -69,6 +78,9 @@ export function registerTestCommands(
     vscode.commands.registerCommand(
       CHANGE_TRACKER_STATE_COMMAND,
       (options?: ChangeTrackerTestOptions) => changeTrackerTestState(changes, options, testMode),
+    ),
+    vscode.commands.registerCommand(CHANGES_TREE_COMMAND, (options?: ChangesTreeTestOptions) =>
+      changesTree.testState(options),
     ),
   ];
   if (testMode) {

@@ -5,7 +5,6 @@
 // panel controller (graphController.ts), which analyzes it. Only files on disk are analyzed (D20).
 import path from 'node:path';
 import * as vscode from 'vscode';
-import type { ChangeTracker } from '../changes/changeTracker';
 import { ENGINE_FILE_LIMIT } from '../engine/analysis/fileSet';
 import { readRulesFile } from '../engine/analysis/rulesFile';
 import type { TextPosition } from '../shared/generated/engineProtocol';
@@ -75,10 +74,13 @@ async function definitionsOf(file: string): Promise<PythonDefinition[] | undefin
   return scanPythonDefinitions(text);
 }
 
-/** Registers the Show commands and Refresh Changes. */
+/**
+ * Registers the Show commands and Refresh Changes. changes refreshes the change tracker and the
+ * Changes view (src/views/changesTree.ts).
+ */
 export function registerViewCommands(
   controller: GraphController,
-  changes: Pick<ChangeTracker, 'refresh'>,
+  changes: { refresh(): void },
   log: vscode.LogOutputChannel,
 ): vscode.Disposable {
   const show = (view: ShowView) => async (argument?: unknown, selection?: unknown) => {
@@ -96,8 +98,9 @@ export function registerViewCommands(
       vscode.commands.registerCommand(command, show(view)),
     ),
     vscode.commands.registerCommand(REFRESH_CHANGES_COMMAND, () => {
-      // A user action: acquires Git if needed, then recomputes every repository's changes; an
-      // open panel analyzes again when they differ (ChangeTracker.onDidChange).
+      // A user action: acquires Git if needed, then recomputes every repository's changes and the
+      // symbols of the files expanded in the Changes view; an open panel analyzes again when the
+      // changes differ (ChangeTracker.onDidChange).
       changes.refresh();
     }),
   );

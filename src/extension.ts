@@ -14,6 +14,7 @@ import { registerEngineCommands } from './engine/commands';
 import { EngineService } from './engine/engineService';
 import { readChangeSettings } from './engine/settings';
 import { registerTestCommands } from './testing/testCommands';
+import { registerChangesTree } from './views/changesTree';
 import { registerCodeLenses } from './views/codeLens';
 import { registerViewCommands } from './views/commands';
 import { rulesFileProblemText } from './views/diagnosticText';
@@ -23,9 +24,9 @@ let engine: EngineService | undefined;
 let log: vscode.LogOutputChannel | undefined;
 
 /**
- * Activation (on the first Python document, or on a contributed command) only registers commands,
- * listeners and the CodeLens provider; the engine starts on first use, Git on the first view
- * request (spec 2.6, 8, D10).
+ * Activation (on the first Python document, on a contributed command or on the Changes view) only
+ * registers commands, listeners, the CodeLens provider and the Changes view; the engine starts on
+ * first use, Git on the first view request or once the Changes view is shown (spec 2.6, 8, D10).
  */
 export function activate(context: vscode.ExtensionContext): void {
   // Not in context.subscriptions: VS Code disposes those synchronously while deactivate() is still
@@ -58,6 +59,13 @@ export function activate(context: vscode.ExtensionContext): void {
     notifier,
     engineVersion: typeof version === 'string' ? version : '0.0.0',
   });
+  // The Changes view acquires Git once it is shown; only an expansion or Refresh runs the engine.
+  const changesTree = registerChangesTree(
+    panel.controller,
+    { tracker: changes, analysis },
+    log,
+    context.extensionMode === vscode.ExtensionMode.Test,
+  );
   context.subscriptions.push(
     service,
     {
@@ -75,10 +83,11 @@ export function activate(context: vscode.ExtensionContext): void {
     watchChangeSettings(changes),
     registerEngineCommands(service, log),
     panel,
-    registerViewCommands(panel.controller, changes, log),
+    changesTree,
+    registerViewCommands(panel.controller, changesTree, log),
     // The Visualize lenses come from the host scanner; only a click starts the engine (D10).
     registerCodeLenses(panel.controller, log),
-    registerTestCommands(context, { engine: service, changes, panel }),
+    registerTestCommands(context, { engine: service, changes, panel, changesTree }),
   );
 }
 
