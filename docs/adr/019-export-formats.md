@@ -135,8 +135,11 @@ UTF-8, the clipboard text up to 1 MB. It makes the suggested name valid on every
 characters Windows, macOS or Linux forbid, controls and bidirectional controls become `_`, dots
 and spaces at either end go, Windows device names get a leading `_`, the name ends in the format's
 extension and is at most 255 UTF-8 bytes. `exportFile.ts` shows `showSaveDialog` with the
-default `<workspace folder>/<name>`, a filter for the format, and writes the chosen file with
-`workspace.fs.writeFile` (P1-128); Copy as Mermaid uses `env.clipboard.writeText`. Both answer with
+default `<folder>/<name>`, a filter for the format, and writes the chosen file with
+`workspace.fs.writeFile` (P1-128); Copy as Mermaid uses `env.clipboard.writeText`. The folder is
+the workspace folder of the shown graph (`SetGraphMessage.target.root`); for a file outside every
+folder it is the file's own folder, and without either (a document of
+`hearback._test.showDocument`) the dialog starts where VS Code starts it. Both answer with
 `exportDone`; `copyText` is answered with the format `mermaid`. One save dialog runs at a time: an
 export while one is open is answered `cancelled`. A file that cannot be written is answered
 `failed`, logged, and shown as an error notification, since the user started the export. The VS
@@ -145,10 +148,23 @@ Code calls sit behind `ExportPorts`, so that the unit tests stand in for them. F
 the format to the given file without a dialog; the protocol's test action
 `{kind: 'export', format}` makes the page export as the menu does (test mode only).
 
-The panel controller's routing of `exportFile` and `copyText` to `ExportFiles`, the default folder
-(the shown target's workspace folder), the registration of `hearback._test.exportTo` in
-ExtensionMode.Test and `test/integration/export.test.ts` follow with the panel controller of WP16
-(WP25b).
+The graph panel's VS Code adapter (`src/views/graphPanel.ts`) owns one `ExportFiles` and routes the
+page's `exportFile` and `copyText` to it; the other requests go to the panel controller
+([ADR 017](017-host-integration.md)), which stays free of `vscode`. The `exportDone` answer goes
+only to the page of the panel that asked: a panel the user closed while its save dialog was open
+gets none, and a new panel does not get the old one's.
+
+`hearback._test.exportTo(format, path, timeoutMs?)` is registered in ExtensionMode.Test only (D19,
+`src/testing/testCommands.ts`). It takes `svg`, `png`, `mermaid` or `json`, an absolute path and a
+timeout of at most 300,000 ms (30,000 by default), and throws on anything else. With a page that
+is ready it expects the export, sends the page the test action and resolves with
+`{outcome, bytes?, reason?}`: `saved` with the bytes written to exactly that path (no extension
+appended, no dialog), else `failed` with the reason (no page ready, nothing within the timeout,
+data the policy refused, a failed write, the panel closed). `test/integration/export.test.ts`
+exports the engine's class anatomy of `retrying_client.py`, with a function whose label is markup,
+into a folder of `os.tmpdir()` as SVG, PNG, Mermaid and JSON, and checks the SVG (inert, the label
+escaped), the PNG (signature, an IHDR of twice the SVG's size), the class diagram, the JSON (the
+shown document) and that the page reported no CSP violation and no error.
 
 ### Refinements of the approved plan (to be reported to the owner for confirmation)
 
@@ -185,6 +201,15 @@ ExtensionMode.Test and `test/integration/export.test.ts` follow with the panel c
     icons and checks that the copies match them, so the icon components stay as they are.
 14. JSON can be exported whenever a document is shown, also while it is laid out or after its
     layout failed; SVG, PNG and Mermaid once the layout is done.
+15. The save dialog's folder ("the default `<folder>/<label>.<ext>`"): the workspace folder of the
+    shown graph; for a file outside every folder, which has none, the file's own folder; without
+    either, no default location, so VS Code chooses one (and the dialog shows no file name).
+16. The exports are handled by the panel's VS Code adapter (`graphPanel.ts`), not by the panel
+    controller, which stays free of `vscode`; `exportDone` goes only to the page of the panel that
+    asked.
+17. `hearback._test.exportTo` takes `(format, path, timeoutMs?)`: an absolute path, written exactly
+    as given without a dialog; a timeout of 30 s by default and at most 300 s; it resolves with
+    `{outcome, bytes?, reason?}`, and `failed` without a ready page or once the panel closes.
 
 ## Consequences
 
@@ -192,7 +217,9 @@ ExtensionMode.Test and `test/integration/export.test.ts` follow with the panel c
   webview's policy, exporting the four views and the state matrix as SVG, PNG, Mermaid and JSON
   in a dark theme, VS Code's Dark High Contrast theme and forced colors caused no violation, no
   page error and no console error; each export took 31 to 106 ms, the PNGs started with the PNG
-  signature and had the size of the display list at scale 2.
+  signature and had the size of the display list at scale 2. In VS Code (1.150.0 and 1.105.1,
+  `test/integration/export.test.ts`) the four formats are written through `workspace.fs` with no
+  CSP violation.
 - The pictures follow the page: a new element or style in the canvas needs its counterpart in the
   display list. The geometry constants are shared; the icons are checked by a test; the colors come
   from the theme at export time.
