@@ -101,7 +101,7 @@ describe('suggestedFileName', () => {
   });
 
   it('replaces path separators, controls and characters Windows forbids', () => {
-    const name = suggestedFileName('../a\\b<c>:d"e|f?g*h\u0000i‮j', 'callGraph', 'png');
+    const name = suggestedFileName('../a\\b<c>:d"e|f?g*h\u0000i\u202Ej', 'callGraph', 'png');
     expect(name).toBe('_a_b_c__d_e_f_g_h_i_j-call-graph.png');
     expect(
       isWebviewToHostMessage({ type: 'exportFile', format: 'svg', suggestedName: name, data: '' }),

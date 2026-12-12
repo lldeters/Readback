@@ -144,39 +144,40 @@ indentation and a final line feed.
 ### The page (exporter.ts, ExportMenu.tsx)
 
 The toolbar's Export menu follows the filters: Save as SVG…, PNG…, Mermaid…, JSON… and Copy as
-Mermaid. JSON is available whenever a document is shown, the others once its layout is done;
-Mermaid not for the state matrix. The exporter suggests `<symbol>-<view>.<ext>` (the anchor's
-label; for a control flow the function's name; for the state matrix its class), checks the
-protocol's limits before it posts (text up to 32 MB, PNG up to 64 MB, Copy as Mermaid up to 1 MB),
-since the host's guard drops a larger message without a reply, and posts `exportFile` or
-`copyText`. Its status beside the button (a `role="status"` element) shows the host's `exportDone`
-(saved, copied, failed; nothing for cancelled) and the page's own errors (a PNG the canvas cannot
-encode, a size above the limit). A warning about a posted export (the Mermaid warning, the note on
-a scaled-down PNG) shows when the page posts it and again after the host's `saved` or `copied`,
-after the outcome; the page keeps it per format for files and for the clipboard, and the next post
-of the same kind replaces it. An unexpected exception also goes to the host's log as an `error`
-message.
+Mermaid. JSON is available whenever a document is shown, the others once its layout is done; Mermaid
+not for the state matrix. The exporter suggests `<symbol>-<view>.<ext>` (the anchor's label; for a
+control flow the function's name; for the state matrix its class), checks the protocol's limits
+before it posts (text up to 32 Mi UTF-16 code units, PNG up to 64 MiB, Copy as Mermaid up to 1 Mi
+code units), since the host's guard drops a larger message without a reply, and posts `exportFile`
+or `copyText`. Its status beside the button (a `role="status"` element) shows the host's
+`exportDone` (saved, copied, failed; nothing for cancelled) and the page's own errors (a PNG the
+canvas cannot encode, a size above the limit). A warning about a posted export (the Mermaid warning,
+the note on a scaled-down PNG) shows when the page posts it and again after the host's `saved` or
+`copied`, after the outcome; the page keeps it per format for files and for the clipboard, and the
+next post of the same kind replaces it. An unexpected exception also goes to the host's log as an
+`error` message.
 
 ### The host (src/views/exportPolicy.ts, exportFile.ts)
 
 `exportPolicy.ts` (no `vscode`) checks the format and the data again where the bytes are written:
-PNG as a `Uint8Array` up to 64 MB that starts with the PNG signature, text up to 32 MB written as
-UTF-8, the clipboard text up to 1 MB. It makes the suggested name valid on every platform: the
-characters Windows, macOS or Linux forbid, controls and bidirectional controls become `_`, dots
-and spaces at either end go, Windows device names get a leading `_`, the name ends in the format's
-extension and is at most 255 UTF-8 bytes. `exportFile.ts` shows `showSaveDialog` with the
+PNG as a `Uint8Array` up to 64 MiB that starts with the PNG signature, text up to 32 Mi UTF-16 code
+units written as UTF-8 (a file of at most 96 MiB), the clipboard text up to 1 Mi code units. The
+limits count code units, as the protocol does, not bytes. It makes the suggested name valid on every
+platform: the characters Windows, macOS or Linux forbid, controls and bidirectional controls become
+`_`, dots and spaces at either end go, Windows device names get a leading `_`, the name ends in the
+format's extension and is at most 255 UTF-8 bytes. `exportFile.ts` shows `showSaveDialog` with the
 default `<folder>/<name>`, a filter for the format, and writes the chosen file with
-`workspace.fs.writeFile` (P1-128); Copy as Mermaid uses `env.clipboard.writeText`. The folder is
-the workspace folder of the shown graph (`SetGraphMessage.target.root`); for a file outside every
-folder it is the file's own folder, and without either (a document of
-`hearback._test.showDocument`) the dialog starts where VS Code starts it. Both answer with
-`exportDone`; `copyText` is answered with the format `mermaid`. One save dialog runs at a time: an
-export while one is open is answered `cancelled`. A file that cannot be written is answered
-`failed`, logged, and shown as an error notification, since the user started the export. The VS
-Code calls sit behind `ExportPorts`, so that the unit tests stand in for them. For
-`hearback._test.exportTo`, `ExportFiles.expect(format, uri, timeoutMs)` directs the next export of
-the format to the given file without a dialog; the protocol's test action
-`{kind: 'export', format}` makes the page export as the menu does (test mode only).
+`workspace.fs.writeFile` (P1-128); Copy as Mermaid uses `env.clipboard.writeText`. The folder is the
+workspace folder of the shown graph (`SetGraphMessage.target.root`); for a file outside every folder
+it is the file's own folder, and without either (a document of `hearback._test.showDocument`) the
+dialog starts where VS Code starts it. Both answer with `exportDone`; `copyText` is answered with
+the format `mermaid`. One save dialog runs at a time: an export while one is open is answered
+`cancelled`. A file that cannot be written is answered `failed`, logged, and shown as an error
+notification, since the user started the export. The VS Code calls sit behind `ExportPorts`, so that
+the unit tests stand in for them. For `hearback._test.exportTo`,
+`ExportFiles.expect(format, uri, timeoutMs)` directs the next export of the format to the given file
+without a dialog; the protocol's test action `{kind: 'export', format}` makes the page export as the
+menu does (test mode only).
 
 The graph panel's VS Code adapter (`src/views/graphPanel.ts`) owns one `ExportFiles` and routes the
 page's `exportFile` and `copyText` to it; the other requests go to the panel controller
@@ -205,7 +206,8 @@ shown document) and that the page reported no CSP violation and no error.
    the PNG inside the message, without a transfer list.
 3. The page checks the size limits before posting and says why it does not export; the host
    checks again (`exportPolicy.ts`) and also requires the PNG signature.
-4. Copy as Mermaid is limited to 1 MB (the protocol's `MAX_COPY_TEXT_LENGTH`), not 32 MB.
+4. Copy as Mermaid is limited to 1 Mi UTF-16 code units (the protocol's `MAX_COPY_TEXT_LENGTH`),
+   not 32 Mi.
 5. Mermaid, beyond the plan's rules: no comments, front matter, `link`, `callback`, `style` or
    `classDef`; no empty labels; `*` and a leading `+` or `-` encoded; Mermaid's placeholders broken
    with a zero-width space; member lines that read as statements start with an entity; a warning
@@ -267,8 +269,8 @@ shown document) and that the page reported no CSP violation and no error.
   display list. The geometry constants are shared; the icons are checked by a test; the colors come
   from the theme at export time.
 - Exports of large graphs are bounded: PNG is scaled down, with a note where it becomes smaller
-  than the graph; Mermaid warns where renderers would refuse; text exports above 32 MB and PNGs
-  above 64 MB are refused with a message.
+  than the graph; Mermaid warns where renderers would refuse; text exports above 32 Mi UTF-16 code
+  units and PNGs above 64 MiB are refused with a message.
 - SVG text depends on the fonts of the machine that shows it.
 
 ## Alternatives considered

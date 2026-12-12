@@ -1,6 +1,7 @@
 // What the host accepts from the page's export (WP25): known formats within their limits, real PNG
 // bytes, and file names that are valid on Windows, macOS and Linux.
 import { describe, expect, it } from 'vitest';
+import { hasBidiControl } from '../shared/text';
 import {
   MAX_COPY_TEXT_LENGTH,
   MAX_EXPORT_PNG_BYTES,
@@ -58,6 +59,9 @@ describe('checkExport', () => {
       ok: false,
       reason: 'tooLarge',
     });
+    // The limit counts UTF-16 code units, as the protocol does: UTF-8 may need three bytes for one.
+    const wide = checkExport('mermaid', '中'.repeat(MAX_EXPORT_TEXT_LENGTH));
+    expect(wide.ok && wide.bytes.byteLength).toBe(3 * MAX_EXPORT_TEXT_LENGTH);
     const huge = new Uint8Array(MAX_EXPORT_PNG_BYTES + 1);
     huge.set(PNG_SIGNATURE);
     expect(checkExport('png', huge)).toEqual({ ok: false, reason: 'tooLarge' });
@@ -65,7 +69,7 @@ describe('checkExport', () => {
 });
 
 describe('checkCopyText', () => {
-  it('accepts text up to 1 MB', () => {
+  it('accepts text up to 1 Mi UTF-16 code units', () => {
     expect(checkCopyText('flowchart LR\n')).toEqual({ ok: true, text: 'flowchart LR\n' });
     expect(checkCopyText('x'.repeat(MAX_COPY_TEXT_LENGTH)).ok).toBe(true);
   });
@@ -93,7 +97,13 @@ describe('exportFileName', () => {
     expect(exportFileName('a<b>c:d"e/f\\g|h?i*j\u0007k.svg', 'svg')).toBe(
       'a_b_c_d_e_f_g_h_i_j_k.svg',
     );
-    expect(exportFileName('invoice‮gvs.png', 'png')).toBe('invoice_gvs.png');
+    expect(exportFileName('invoice\u202Egvs.png', 'png')).toBe('invoice_gvs.png');
+    // Every bidirectional control the page escapes in labels (src/shared/text.ts).
+    const controls = '\u061C\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069';
+    expect(hasBidiControl(controls)).toBe(true);
+    const name = exportFileName(`a${controls}b`, 'svg');
+    expect(name).toBe(`a${'_'.repeat(controls.length)}b.svg`);
+    expect(hasBidiControl(name)).toBe(false);
   });
 
   it('trims dots and spaces at either end', () => {

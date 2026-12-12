@@ -1,9 +1,10 @@
 // What the host accepts from the page's export (WP25, D13, ADR 019), kept free of 'vscode' so it
-// can be unit-tested: the formats and their size limits (strings up to 32 MB, PNG up to 64 MB, the
-// clipboard up to 1 MB), PNG bytes that start with the PNG signature, and a file name that is valid
-// on every platform. The protocol guard (isWebviewToHostMessage) already drops messages above the
-// limits; the policy checks again where the bytes are written, so that exportFile.ts never writes
-// anything it did not check itself.
+// can be unit-tested: the formats and their size limits (texts up to 32 Mi UTF-16 code units, which
+// UTF-8 writes in at most 96 MiB; PNG up to 64 MiB; the clipboard up to 1 Mi code units), PNG bytes
+// that start with the PNG signature, and a file name that is valid on every platform. The protocol
+// guard (isWebviewToHostMessage) already drops messages above the limits; the policy checks again
+// where the bytes are written, so that exportFile.ts never writes anything it did not check
+// itself.
 import {
   MAX_COPY_TEXT_LENGTH,
   MAX_EXPORT_PNG_BYTES,
@@ -102,7 +103,7 @@ export function checkCopyText(text: unknown): CopyCheck {
  * Windows reserves, controls, and the bidirectional controls that could make a name look like
  * another one (an extension that reads backwards).
  */
-const NOT_IN_FILE_NAMES = /[<>:"/\\|?*\p{Cc}؜‎‏‪-‮⁦-⁩]/gu;
+const NOT_IN_FILE_NAMES = /[<>:"/\\|?*\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
 
 /** Device names Windows reserves, with any extension (CON, CON.svg). */
 const WINDOWS_DEVICES = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\.|$)/iu;
