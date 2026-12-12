@@ -1864,7 +1864,9 @@ hearback.graph.maxNodes (default 300) counts visible GraphDocument nodes, member
 
 ELK switches to its fast variant (thoroughness 1, greedySwitch OFF) when there are more than 100 boxes, 150 ports or 300 edges. NETWORK_SIMPLEX is never used.
 
-The module graph is flat by default, with nested package boxes only up to 100 boxes. Control flow gets one terminal per return and raise. The engine caps at 10 × maxNodes (at most 10,000; control flows and call graphs at most 3,000, owner decision of 2026-12-04, ADR 018) and sets meta.truncated.
+ELK keeps the code order (considerModelOrder) only in the default variant, up to 100 boxes, in every view; larger graphs use crossing minimization, so the order of the boxes within a layer need not follow the code (owner decisions of 2026-12-06, ADR 018).
+
+The module graph is flat by default, with nested package boxes only up to 100 boxes. Beside maxNodes, its size policy has a budget of about 800 drawn lines: while more edges are drawn, the packages that bring the most drawn lines collapse first, until the budget holds or nothing is left to collapse; a dense module graph joins the perf gate (owner decisions of 2026-12-06, ADR 018). Control flow gets one terminal per return and raise. The engine caps at 10 × maxNodes (at most 10,000; control flows and call graphs at most 3,000, owner decision of 2026-12-04, ADR 018) and sets meta.truncated.
 
 Alternatives:
 
