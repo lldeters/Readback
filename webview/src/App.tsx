@@ -562,6 +562,9 @@ export function App({ host, boot, layout }: AppProps) {
                 reveal(nodeId, true);
               }}
               onOpen={open}
+              onDiff={(nodeId) => {
+                host.postMessage({ type: 'openDiff', nodeId });
+              }}
               onExpand={(nodeId) => {
                 layout.updateViewState({
                   collapsed: { ...graph.derived.choices, [nodeId]: false },

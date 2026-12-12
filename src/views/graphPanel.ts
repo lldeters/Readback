@@ -20,6 +20,7 @@ import {
   type WebviewBootData,
 } from '../shared/webviewProtocol';
 import type { EditorCursor } from './editorSync';
+import type { GhostDiff } from './navigation';
 import {
   GraphController,
   type EditorPort,
@@ -36,7 +37,7 @@ import {
   openedPanelState,
   type LogLine,
 } from './graphPanelState';
-import { chooseColumn } from './columnChoice';
+import { chooseColumn, type OpenTarget } from './columnChoice';
 import { createNonce, renderWebviewHtml } from './webviewHtml';
 
 export const GRAPH_VIEW_TYPE = 'hearback.graph';
@@ -48,6 +49,8 @@ export const OPEN_GRAPH_VIEW_COMMAND = 'hearback.openGraphView';
 export const FOCUS_GRAPH_SEARCH_COMMAND = 'hearback.focusGraphSearch';
 /** How long the status bar explains why a node has no location. */
 const EXPLANATION_MS = 5000;
+/** The length of a revision in the title of a comparison, as Git abbreviates it. */
+const SHORT_REVISION = 7;
 
 /** What the panel needs besides VS Code: the analysis layer and change detection. */
 export interface GraphPanelServices {
@@ -382,7 +385,53 @@ class GraphPanel implements vscode.Disposable, PagePort {
           EXPLANATION_MS,
         );
       },
+      diff: (base, working) => {
+        void this.openDiff(base, working).catch((error: unknown) => {
+          this.log.warn(`Graph view: the comparison could not be opened: ${String(error)}`);
+        });
+      },
     };
+  }
+
+  /**
+   * Opens VS Code's diff editor: the base version (read-only, through the Git extension's git:
+   * URI) on the left, the working file on the right, in the column chooseColumn() picks for the
+   * working file, without taking the focus.
+   */
+  private async openDiff(base: GhostDiff['base'], working: string): Promise<void> {
+    const left = this.services.changes.toGitUri(vscode.Uri.file(base.file), base.revision);
+    if (left === undefined) {
+      this.log.debug('Graph view: the base version cannot be opened while Git is unavailable.');
+      return;
+    }
+    const right = vscode.Uri.file(working);
+    const column = this.columnFor({ uri: right.toString(), file: working });
+    const title = vscode.l10n.t(
+      '{0} ({1}) ↔ {2} (Working Tree)',
+      path.basename(base.file),
+      base.revision.slice(0, SHORT_REVISION),
+      path.basename(working),
+    );
+    await vscode.commands.executeCommand('vscode.diff', left, right, title, {
+      viewColumn: column,
+      preserveFocus: true,
+    } satisfies vscode.TextDocumentShowOptions);
+  }
+
+  /** The column to open a document in (chooseColumn), as a ViewColumn. */
+  private columnFor(target: OpenTarget): vscode.ViewColumn {
+    const column = chooseColumn({
+      editors: vscode.window.visibleTextEditors.map((editor) => ({
+        column: editor.viewColumn,
+        uri: editor.document.uri.toString(),
+        file: editor.document.uri.fsPath,
+      })),
+      groups: vscode.window.tabGroups.all.map((group) => group.viewColumn),
+      panelColumn: this.current?.panel.viewColumn,
+      target,
+      platform: process.platform,
+    });
+    return column === 'beside' ? vscode.ViewColumn.Beside : column;
   }
 
   /**
@@ -403,19 +452,8 @@ class GraphPanel implements vscode.Disposable, PagePort {
     }
     const { start, end } = location.range;
     const range = new vscode.Range(start.line, start.character, end.line, end.character);
-    const column = chooseColumn({
-      editors: vscode.window.visibleTextEditors.map((editor) => ({
-        column: editor.viewColumn,
-        uri: editor.document.uri.toString(),
-        file: editor.document.uri.fsPath,
-      })),
-      groups: vscode.window.tabGroups.all.map((group) => group.viewColumn),
-      panelColumn: this.current?.panel.viewColumn,
-      target: { uri: uri.toString(), file: location.file },
-      platform: process.platform,
-    });
     const editor = await vscode.window.showTextDocument(uri, {
-      viewColumn: column === 'beside' ? vscode.ViewColumn.Beside : column,
+      viewColumn: this.columnFor({ uri: uri.toString(), file: location.file }),
       preserveFocus: !focusEditor,
       selection: range,
     });

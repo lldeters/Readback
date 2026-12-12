@@ -144,6 +144,7 @@ describe('handleWebviewMessage', () => {
     { type: 'exportFile', format: 'svg', suggestedName: 'graph', data: '<svg/>' },
     { type: 'copyText', text: 'classDiagram' },
     { type: 'compareWithLanguageServer' },
+    { type: 'openDiff', nodeId: 'py:m.A.old' },
   ])('hands $type to the panel controller', (message) => {
     const before = readyState();
     const outcome = handleWebviewMessage(before, message);

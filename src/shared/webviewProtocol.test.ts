@@ -560,3 +560,20 @@ describe('the banners report of test mode', () => {
     expect(isWebviewToHostMessage(message)).toBe(false);
   });
 });
+
+// Editor sync and navigation (WP17, ADR 017).
+describe("the details pane's comparison of a ghost", () => {
+  it('accepts a node id', () => {
+    expect(isWebviewToHostMessage({ type: 'openDiff', nodeId: 'py:m.A.old' })).toBe(true);
+  });
+
+  it.each([
+    ['no node id', { type: 'openDiff' }],
+    ['an empty node id', { type: 'openDiff', nodeId: '' }],
+    ['a number', { type: 'openDiff', nodeId: 1 }],
+    ['a long node id', { type: 'openDiff', nodeId: 'x'.repeat(2001) }],
+    ['a location', { type: 'openDiff', nodeId: 'py:m', file: '/etc/passwd' }],
+  ])('rejects %s', (_name, message) => {
+    expect(isWebviewToHostMessage(message)).toBe(false);
+  });
+});

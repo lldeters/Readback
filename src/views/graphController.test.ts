@@ -207,6 +207,7 @@ function harness(
       moduleGraphUnavailable: vi.fn(),
       reveal: vi.fn((_location: SourceLocation, _focusEditor: boolean) => undefined),
       explainExternal: vi.fn((_name: string) => undefined),
+      diff: vi.fn((_base: SourceLocation, _working: string) => undefined),
     },
     editor: { cursor: vi.fn(() => state.cursor) },
     notifier: { notify: vi.fn() },
@@ -986,6 +987,67 @@ describe("GraphController: the page's requests", () => {
     h.controller.pageRequest({ type: 'openNode', nodeId: exit.id, focusEditor: true });
     expect(h.ports.user.reveal).toHaveBeenCalledTimes(3);
     expect(h.ports.user.explainExternal).toHaveBeenCalledOnce();
+  });
+
+  it("compares a ghost's base version with its working file, or opens a deleted file's alone", async () => {
+    const gone = '/work/gone.py';
+    const h = harness({ missing: [gone] });
+    const container: Node = { ...GET, id: 'py:retrying_client.RetryingClient', kind: 'class' };
+    const ghost: Node = {
+      id: 'py:retrying_client.RetryingClient.old',
+      kind: 'method',
+      label: 'old',
+      parent: container.id,
+      change: 'deleted',
+      range: {
+        file: FILE,
+        start: { line: 40, character: 4 },
+        end: { line: 44, character: 0 },
+        revision: REVISION,
+      },
+    };
+    const orphan: Node = { ...ghost, id: 'py:retrying_client.old_function', parent: undefined };
+    const deleted: Node = {
+      ...ghost,
+      id: 'py:gone.f',
+      parent: undefined,
+      range: {
+        file: gone,
+        start: { line: 0, character: 0 },
+        end: { line: 1, character: 0 },
+        revision: REVISION,
+      },
+    };
+    await shown(
+      h,
+      ANATOMY,
+      documentOf('classAnatomy', { nodes: [container, ghost, orphan, deleted, GET] }),
+    );
+    const base = (node: Node) => ({
+      file: node.range?.file,
+      range: { start: node.range?.start, end: node.range?.start },
+      revision: REVISION,
+    });
+    h.controller.pageRequest({ type: 'openDiff', nodeId: ghost.id });
+    await vi.waitFor(() => {
+      expect(h.ports.user.diff).toHaveBeenCalledWith(base(ghost), FILE);
+    });
+    // Without a container in the document: the ghost's own file, which still exists.
+    h.controller.pageRequest({ type: 'openDiff', nodeId: orphan.id });
+    await vi.waitFor(() => {
+      expect(h.ports.user.diff).toHaveBeenLastCalledWith(base(orphan), FILE);
+    });
+    // A deleted file has nothing to compare with: its base version opens alone.
+    h.controller.pageRequest({ type: 'openDiff', nodeId: deleted.id });
+    await vi.waitFor(() => {
+      expect(h.ports.user.reveal).toHaveBeenCalledWith(base(deleted), false);
+    });
+    // Not a ghost, or not in the document: nothing.
+    h.controller.pageRequest({ type: 'openDiff', nodeId: GET.id });
+    h.controller.pageRequest({ type: 'openDiff', nodeId: 'py:nowhere' });
+    await Promise.resolve();
+    expect(h.ports.user.diff).toHaveBeenCalledTimes(2);
+    expect(h.ports.user.reveal).toHaveBeenCalledOnce();
   });
 
   it('opens the file of a whole-file diagnostic and ignores an index it does not have', async () => {

@@ -110,6 +110,7 @@ const fake = vi.hoisted(() => {
         }),
     ),
     statusBar: vi.fn((_text: string, _ms: number) => ({ dispose: vi.fn() })),
+    executed: vi.fn((..._args: unknown[]) => Promise.resolve(undefined)),
     panels: [] as FakeWebviewPanel[],
     commands: new Map<string, (...args: unknown[]) => unknown>(),
     activeTextEditor: undefined as object | undefined,
@@ -172,6 +173,7 @@ vi.mock('vscode', async (importOriginal) => {
     },
     commands: {
       ...stub.commands,
+      executeCommand: fake.executed,
       registerCommand: (id: string, handler: (...args: unknown[]) => unknown) => {
         fake.commands.set(id, handler);
         return new stub.Disposable(() => {
@@ -284,6 +286,7 @@ beforeEach(() => {
   fake.groups.length = 0;
   fake.shown.mockClear();
   fake.statusBar.mockClear();
+  fake.executed.mockClear();
   fake.commands.clear();
   fake.activeTextEditor = undefined;
   log = createLog();
@@ -738,6 +741,44 @@ describe('registerGraphPanel', () => {
       );
     });
     expect(fake.shown).toHaveBeenCalledOnce();
+  });
+
+  it("compares a ghost's base version with the working file in VS Code's diff editor", async () => {
+    register(TEST);
+    const file = '/ws/m.py';
+    const revision = '0123456789abcdef';
+    const container = {
+      id: 'py:m.A',
+      kind: 'class' as const,
+      label: 'A',
+      range: { file, start: { line: 0, character: 0 }, end: { line: 9, character: 0 } },
+    };
+    const ghost = {
+      id: 'py:m.A.old',
+      kind: 'method' as const,
+      label: 'old',
+      parent: container.id,
+      change: 'deleted' as const,
+      range: { file, start: { line: 4, character: 4 }, end: { line: 6, character: 0 }, revision },
+    };
+    const gitUri = { scheme: 'git', fsPath: file, toString: () => `git:${file}` };
+    services.changes.toGitUri.mockReturnValue(gitUri);
+    handle.showDocument({ ...DOCUMENT, nodes: [container, ghost] });
+    const panel = onlyPanel();
+    panel.viewColumn = 2;
+    fake.groups.push(1, 2);
+    panel.webview.received.fire({ type: 'ready' });
+    panel.webview.received.fire({ type: 'openDiff', nodeId: ghost.id });
+    await vi.waitFor(() => {
+      expect(fake.executed).toHaveBeenCalledWith(
+        'vscode.diff',
+        gitUri,
+        Uri.file(file),
+        'm.py (0123456) ↔ m.py (Working Tree)',
+        { viewColumn: 1, preserveFocus: true },
+      );
+    });
+    expect(services.changes.toGitUri).toHaveBeenCalledWith(Uri.file(file), revision);
   });
 
   it('explains in the status bar why an external node opens nothing', () => {

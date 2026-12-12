@@ -79,7 +79,13 @@ import {
   withDiagnostics,
 } from './hostDiagnostics';
 import { EditorSync, type EditorCursor } from './editorSync';
-import { diagnosticLocation, nodeNavigation, type SourceLocation } from './navigation';
+import {
+  diagnosticLocation,
+  ghostDiff,
+  nodeNavigation,
+  type GhostDiff,
+  type SourceLocation,
+} from './navigation';
 import { isInside, retarget, sameTarget, type GraphTarget } from './targets';
 
 export type { SourceLocation } from './navigation';
@@ -132,6 +138,11 @@ export interface UserPort {
   reveal(location: SourceLocation, focusEditor: boolean): void;
   /** Says why an external node has no location (a status bar message, never a notification). */
   explainExternal(name: string): void;
+  /**
+   * Opens VS Code's diff of a ghost's base version with the working file (vscode.diff), without
+   * taking the focus.
+   */
+  diff(base: GhostDiff['base'], working: string): void;
 }
 
 /** The editors as cursor sync reads them; src/views/graphPanel.ts implements it. */
@@ -384,6 +395,9 @@ export class GraphController {
       case 'selectInterpreter':
         void this.selectInterpreter();
         return;
+      case 'openDiff':
+        void this.openDiff(message.nodeId);
+        return;
       default:
         this.log.debug(`Graph view: '${message.type}' is not handled by the panel controller.`);
     }
@@ -560,6 +574,26 @@ export class GraphController {
     }
     this.sync.revealed(location);
     this.ports.user.reveal(location, true);
+  }
+
+  /**
+   * The details pane's comparison of a ghost: its base version against the file that holds it in
+   * the working tree. A ghost of a file the working tree no longer has opens alone, read-only.
+   */
+  private async openDiff(nodeId: string): Promise<void> {
+    const diff = ghostDiff(this.shown.document, nodeId);
+    if (diff === undefined) {
+      this.log.debug('Graph view: openDiff for a node that is not a ghost of the shown document.');
+      return;
+    }
+    const working =
+      diff.working ??
+      ((await this.ports.workspace.exists(diff.base.file)) ? diff.base.file : undefined);
+    if (working === undefined) {
+      this.ports.user.reveal(diff.base, false);
+      return;
+    }
+    this.ports.user.diff(diff.base, working);
   }
 
   private async selectInterpreter(): Promise<void> {

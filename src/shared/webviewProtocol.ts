@@ -368,7 +368,8 @@ export type WebviewToHostMessage =
   | { readonly type: 'compareWithLanguageServer' }
   | LayoutDoneMessage
   | ViewStateMessage
-  | BannersShownMessage;
+  | BannersShownMessage
+  | OpenDiffMessage;
 
 /**
  * Test mode only: the page's filters and viewport, after every change of its view state and after
@@ -613,6 +614,8 @@ export function isWebviewToHostMessage(value: unknown): value is WebviewToHostMe
       );
     case 'banners':
       return isBannersShown(value);
+    case 'openDiff':
+      return isOpenDiff(value);
     default:
       return false;
   }
@@ -863,4 +866,22 @@ function isBannersShown(value: UnknownRecord): boolean {
     banners.length <= MAX_REPORTED_BANNERS &&
     banners.every((banner) => isText(banner, MAX_BANNER_KEY_LENGTH) && banner !== '')
   );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Editor sync and navigation (WP17, ADR 017): the details pane compares a ghost with the working
+// tree.
+
+/**
+ * The details pane's "Compare with Working Tree" on a ghost (a node whose range has a revision):
+ * the host opens VS Code's diff of the base version with the working file. Like openNode, the page
+ * sends the node id only; the host resolves both sides from its copy of the document.
+ */
+export interface OpenDiffMessage {
+  readonly type: 'openDiff';
+  readonly nodeId: string;
+}
+
+function isOpenDiff(value: UnknownRecord): boolean {
+  return hasOnlyKeys(value, ['type', 'nodeId']) && isNodeId(value.nodeId);
 }

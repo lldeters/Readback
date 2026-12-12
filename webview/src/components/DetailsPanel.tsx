@@ -155,7 +155,23 @@ interface NodeDetailsProps {
   readonly hidden: number | undefined;
   readonly onMoveTo: (nodeId: string) => void;
   readonly onOpen: (nodeId: string, focusEditor: boolean) => void;
+  readonly onDiff: (nodeId: string) => void;
   readonly onExpand: (nodeId: string) => void;
+}
+
+/**
+ * Whether the host can show the node's code (WP17): a node with a range, or an unresolved call,
+ * which the host opens at the evidence of the edge into it. External packages have no location,
+ * nor do a control flow's exits or a module graph's package directories.
+ */
+function canOpen(node: Node): boolean {
+  return isRecord(node.range) || hasKind(node, 'unresolved');
+}
+
+/** A ghost: its range refers to the base version (Range.revision), which the host can compare. */
+function isGhost(node: Node): boolean {
+  const range: unknown = node.range;
+  return isRecord(range) && typeof range.revision === 'string';
 }
 
 function NodeDetails({
@@ -166,6 +182,7 @@ function NodeDetails({
   hidden,
   onMoveTo,
   onOpen,
+  onDiff,
   onExpand,
 }: NodeDetailsProps) {
   const headingId = useId();
@@ -227,16 +244,36 @@ function NodeDetails({
         <p className="details__code">{signature}</p>
       ) : null}
       {hasKind(node, 'unresolved') ? <p>{unresolvedReasonText(node)}</p> : null}
+      {hasKind(node, 'external') ? (
+        <p>
+          {l10n.t(
+            'Outside the workspace: Hearback has no location to show for the standard library or installed packages.',
+          )}
+        </p>
+      ) : null}
       <div className="details__actions">
-        <button
-          type="button"
-          className="graph-panel__button"
-          onClick={() => {
-            onOpen(node.id, false);
-          }}
-        >
-          {l10n.t('Show in editor')}
-        </button>
+        {canOpen(node) ? (
+          <button
+            type="button"
+            className="graph-panel__button"
+            onClick={() => {
+              onOpen(node.id, false);
+            }}
+          >
+            {l10n.t('Show in editor')}
+          </button>
+        ) : null}
+        {isGhost(node) ? (
+          <button
+            type="button"
+            className="graph-panel__button"
+            onClick={() => {
+              onDiff(node.id);
+            }}
+          >
+            {l10n.t('Compare with Working Tree')}
+          </button>
+        ) : null}
         {hidden === undefined ? null : (
           <button
             type="button"
@@ -412,6 +449,8 @@ export interface DetailsPanelProps {
   readonly onSelect: (nodeId: string) => void;
   readonly onMoveTo: (nodeId: string) => void;
   readonly onOpen: (nodeId: string, focusEditor: boolean) => void;
+  /** Compares a ghost's base version with the working tree (openDiff). */
+  readonly onDiff: (nodeId: string) => void;
   readonly onExpand: (nodeId: string) => void;
 }
 
@@ -423,6 +462,7 @@ export function DetailsPanel({
   onSelect,
   onMoveTo,
   onOpen,
+  onDiff,
   onExpand,
 }: DetailsPanelProps) {
   const { derived, input } = snapshot;
@@ -453,6 +493,7 @@ export function DetailsPanel({
         hidden={derived.collapsed.get(subject.id)}
         onMoveTo={onMoveTo}
         onOpen={onOpen}
+        onDiff={onDiff}
         onExpand={onExpand}
       />
     );

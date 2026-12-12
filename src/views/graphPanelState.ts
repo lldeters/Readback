@@ -74,7 +74,8 @@ export type PageRequest = Extract<
       | 'openDiagnostic'
       | 'exportFile'
       | 'copyText'
-      | 'compareWithLanguageServer';
+      | 'compareWithLanguageServer'
+      | 'openDiff';
   }
 >;
 
@@ -211,6 +212,7 @@ export function handleWebviewMessage(
     case 'exportFile':
     case 'copyText':
     case 'compareWithLanguageServer':
+    case 'openDiff':
       return {
         state,
         request: message,
