@@ -645,7 +645,7 @@ Integration of milestone 3, confirmed by the owner on 2026-12-04:
   first, so a class with 600 attributes kept none of its methods, edges or matrix rows, and a base
   that the cut left out looked like a class outside the workspace in the MRO.
 
-Module graph (milestone 4, WP09), to be reported to the owner for confirmation:
+Module graph (milestone 4, WP09), confirmed by the owner on 2026-12-06:
 
 - The summaries of the workspace index did not hold what the module graph needs, so they gained
   the range of each import statement (the evidence), the dynamic imports and where the text ends
@@ -706,7 +706,7 @@ Module graph (milestone 4, WP09), to be reported to the owner for confirmation:
   `python/moduleGraph` (WP16, as the plan's risk "Large workspaces" foresees); a cheaper summary
   path for the module graph is a performance task for WP27's cold report.
 
-Call graph with Jedi (milestone 4, WP07), to be reported to the owner for confirmation; the
+Call graph with Jedi (milestone 4, WP07), confirmed by the owner on 2026-12-06; the
 configuration and the sandbox rules are in [ADR 015](015-jedi-and-sandbox-rules.md):
 
 - Step 3 asks Jedi with `goto(follow_imports=True)` at the code point column of the method
@@ -731,7 +731,7 @@ configuration and the sandbox rules are in [ADR 015](015-jedi-and-sandbox-rules.
 - `source.on_deep_stack()` is the parse thread of Python 3.10 and 3.11, generalized: Jedi
   runs on it as well.
 
-Integration of milestone 4, to be reported to the owner for confirmation:
+Integration of milestone 4, confirmed by the owner on 2026-12-06:
 
 - The id of a ghost kept apart from a working node of another kind takes the suffix `~<kind>`
   (Symbols and ids above, ADR 016's "One id, two kinds of node"); the plan's id scheme has no such

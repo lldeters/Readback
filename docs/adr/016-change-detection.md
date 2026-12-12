@@ -212,7 +212,7 @@ The owner decided on 2026-12-03 to replace the plan's `diffWith(mergeBase)` with
 
 ### Refinements of the approved plan
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-06:
 
 - **D07 details.** `diffBetween` gets the HEAD commit's SHA rather than the name `HEAD`, so that
   the commit diff and the groups describe the same HEAD. When it rejects, the tracker logs a
@@ -258,7 +258,7 @@ To be reported to the owner for confirmation:
 
 ### Refinements of the review of milestone 4
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-06:
 
 - **Anchored hunks.** The plan says "Hunks come from difflib". Above `MATCH_LIMIT` the lines that
   occur once on each side anchor the comparison first, and a gap that is still too large is one
@@ -295,7 +295,10 @@ To be reported to the owner for confirmation:
   text). The cost: with its focus compared, such a request builds the base version's call graph
   as well, as every compared call graph does, and took 30 to 37 s instead of 17 s, beyond the
   host's default timeout of 30 s (before, it answered in 17 s with no change information). The
-  budget bounds only the comparing of files, not the base version's view.
+  budget bounds only the comparing of files, not the base version's view. Decided by the owner on
+  2026-12-06: a compared call graph whose plain view takes more than about half of
+  `hearback.engine.timeoutMs` may pass the timeout; this is accepted for 0.1.0, users of such
+  workspaces raise `hearback.engine.timeoutMs`, and WP27 makes the base version's view cheaper.
   The integration of milestone 4 corrected the first version of this rule, which started the
   share at the first file a request took without a kept comparison. A changed file that the base
   view only loads and never compares (a re-exporting `pkg/__init__.py`, a candidate caller that
@@ -309,7 +312,9 @@ To be reported to the owner for confirmation:
   compares anew, without a limit, those that earlier requests took without comparing them.
 - **Copies under `diff.renames=copies`** are a logged limit of D07's `diffBetween`, read through
   the allowed `getConfig`; the review asked for `changes-partial`, which needs a way in the
-  contract to say that unknown files may have changed (see Consequences).
+  contract to say that unknown files may have changed (see Consequences). Decided by the owner on
+  2026-12-06: a copied file shows no change; this stays a logged limit for 0.1.0 that the README
+  documents (WP28), without a contract change.
 - **The end of a deleted edge** that still exists has its ranges in the working text, not the
   base revision's (`Range.revision` stays on ghosts and base-only evidence, as the schema says);
   its props remain the base document's view of it, with their ranges in the base revision.
@@ -433,7 +438,8 @@ To be reported to the owner for confirmation:
   tracker reads `diff.renames` with `getConfig` once per merge base and HEAD commit and logs a
   warning (`hidesCopies()`); `getConfig` reads the repository's own configuration only (`git
 config --local`), so a global setting goes unnoticed. The views show no `changes-partial` for
-  it, because the contract has no way to say "unknown files"; that would be a later decision.
+  it, because the contract has no way to say "unknown files"; the owner decided on 2026-12-06 to
+  keep this a logged limit for 0.1.0, documented in the README (WP28).
 - None of Hearback's calls writes `.git/index` any more: the 'changes' label touches a file
   without changing it and checks that a snapshot against the merge base leaves `.git/index` alone
   (`test/changes/mergeBase.test.ts`), so the end-to-end no-writes proof (WP26) can include it.

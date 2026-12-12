@@ -387,7 +387,7 @@ as before. The descriptions of `AnalysisOptions.maxNodes`, `Meta.truncated` and
 stays 2.
 
 **The texts of the module graph's contract**, refined by the module graph package (milestone 4,
-WP09), to be reported to the owner for confirmation. The engine's module graph
+WP09), confirmed by the owner on 2026-12-06. The engine's module graph
 ([ADR 013](013-python-analysis-model.md), "Module graph") does more than five descriptions said,
 so they now say it; the schemas change in their text only, and `schemaVersion` stays 2:
 
@@ -409,7 +409,7 @@ so they now say it; the schemas change in their text only, and `schemaVersion` s
 
 **`changes-partial` for files left uncompared**, refined by the fix round of milestone 4
 ([ADR 016](016-change-detection.md), "Comparisons kept between requests and a budget for new
-ones"), to be reported to the owner for confirmation: `ChangesPartialArgs.files` also counts the
+ones"), confirmed by the owner on 2026-12-06: `ChangesPartialArgs.files` also counts the
 changed files that the engine left uncompared because its time for comparing files anew in the
 request was spent. Repeated requests of the same engine session compare them: each takes on at
 least one changed file that no earlier request took on, and a request that finds no such file
@@ -418,14 +418,14 @@ promise "a later request compares them" was corrected by the integration of mile
 schema changes in its text only, and `schemaVersion` stays 2.
 
 **`newer-syntax` of a base version**, refined by the integration of milestone 4
-([ADR 016](016-change-detection.md), "A base that needs a newer Python"), to be reported to the
-owner for confirmation: with `range.revision` set, the code reports that the base version uses
-syntax newer than the engine's interpreter, so its changes cannot be computed while the working
-file parses; host and webview word it as the base's problem. The schema changes in its text only,
-and `schemaVersion` stays 2.
+([ADR 016](016-change-detection.md), "A base that needs a newer Python"), confirmed by the owner
+on 2026-12-06: with `range.revision` set, the code reports that the base version uses syntax newer
+than the engine's interpreter, so its changes cannot be computed while the working file parses;
+host and webview word it as the base's problem. The schema changes in its text only, and
+`schemaVersion` stays 2.
 
 **The shared examples from the fixture's snapshots**, refined by the fixture package (milestone 4,
-WP11), to be reported to the owner for confirmation. The contract itself does not change:
+WP11), confirmed by the owner on 2026-12-06. The contract itself does not change:
 
 - Three examples are engine results for `retrying_client.py`, made by
   `engine/tests/test_fixture_retrying_client.py`: `graph-class-anatomy.json` is the class anatomy

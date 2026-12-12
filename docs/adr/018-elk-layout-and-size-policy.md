@@ -96,21 +96,21 @@ page reports it to the host like its own.
 
 **Layout options (`webview/src/graph/elk/options.ts`).** Base: layered, orthogonal edges,
 `spacing.nodeNode` 24, `layered.spacing.nodeNodeBetweenLayers` 48 and `BRANDES_KOEPF` node
-placement; NETWORK_SIMPLEX node placement is never used, while layering keeps ELK's default,
-network simplex, which the measured times include. Per view: class anatomy `UP`, call graph
-`RIGHT`, control flow `DOWN` with `DEPTH_FIRST` cycle breaking, module graph `RIGHT`; class
-anatomy, state matrix, call graph and control flow keep the input's model order
-(`NODES_AND_EDGES`), which the builders make deterministic, in the default variant only (fix
-rounds of milestone 4, below). No self-loop option is set: an edge between two rows of a class card
-runs between their fixed ports. The fast variant (`layered.thoroughness` 1, greedy switch `OFF`)
-applies when an estimate counts more than 100 boxes, 150 ports or 300 edges at any level of the
-hierarchy. Nested package boxes use `INCLUDE_CHILDREN` with `ROOT` coordinates and are only built
-up to 100 boxes. Tests check that every option id is one that `knownLayoutOptions()` lists for
-parents, since the options sit on the root; that every enum value other than ELK's default changes
-a small layout, which a value on the wrong option or a misspelled one would not; and that every
-enum value is a string of the shipped `elk.bundled.js`, which also covers the defaults.
-The view builders of WP20 (`webview/src/graph/elk/build*.ts`) replaced the flat stand-in
-`buildGeneric.ts`; the graph model they build on is described below.
+placement; NETWORK_SIMPLEX node placement is never used, while layering keeps ELK's default, network
+simplex, which the measured times include. Per view: class anatomy `UP`, call graph `RIGHT`, control
+flow `DOWN` with `DEPTH_FIRST` cycle breaking, module graph `RIGHT`; class anatomy, state matrix,
+call graph and control flow keep the input's model order (`NODES_AND_EDGES`), which the builders
+make deterministic, in the default variant only (fix rounds of milestone 4, below; owner decision of
+2026-12-06). No self-loop option is set: an edge between two rows of a class card runs between their
+fixed ports. The fast variant (`layered.thoroughness` 1, greedy switch `OFF`) applies when an
+estimate counts more than 100 boxes, 150 ports or 300 edges at any level of the hierarchy. Nested
+package boxes use `INCLUDE_CHILDREN` with `ROOT` coordinates and are only built up to 100 boxes.
+Tests check that every option id is one that `knownLayoutOptions()` lists for parents, since the
+options sit on the root; that every enum value other than ELK's default changes a small layout,
+which a value on the wrong option or a misspelled one would not; and that every enum value is a
+string of the shipped `elk.bundled.js`, which also covers the defaults. The view builders of WP20
+(`webview/src/graph/elk/build*.ts`) replaced the flat stand-in `buildGeneric.ts`; the graph model
+they build on is described below.
 
 **Size policy (D12).** `hearback.graph.maxNodes` (default 300) counts visible GraphDocument nodes,
 member rows included. Above it the webview collapses groups, deepest and largest first, and keeps
@@ -445,8 +445,8 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   through the real builder, a retry loop with 25 branches and a chain of 60 try statements, since
   a pinned ELK graph cannot show what the builder makes of the engine's edges.
 
-**Refinements of the owner's decisions of 2026-12-04** (the decisions step of milestone 4), to be
-reported to the owner for confirmation:
+**Refinements of the owner's decisions of 2026-12-04** (the decisions step of milestone 4),
+confirmed by the owner on 2026-12-06:
 
 - `graph.node_cap(max_nodes, view)` takes the view. `graph.MAX_CHAIN_VIEW_NODES` (3,000) and
   `graph.CHAIN_VIEWS` (`callGraph`, `controlFlow`) hold the decision; the class anatomy and the
@@ -463,11 +463,12 @@ reported to the owner for confirmation:
   along its spanning tree, and how deep it gets varies with how far the worker's code is
   optimized. A chain of 700 try statements cut at 3,000 nodes (3,498 boxes with the exit copies)
   laid out in 1.5 s. Such functions are rare, the page shows the "too large to lay out" state for
-  them, and a cap of about 2,500 nodes would keep them within the limit; the cap stays at the
-  owner's 3,000 until the owner decides otherwise.
+  them, and a cap of about 2,500 nodes would keep them within the limit. Decided by the owner on
+  2026-12-06: the cap stays at 3,000 nodes, and such functions show the `tooLarge` state with the
+  `hearback.graph.maxNodes` remedy, a known limit that the README documents (WP28).
 
-**Refinements of the call graph and control flow views (WP22, first half)**, to be reported to the
-owner for confirmation:
+**Refinements of the call graph and control flow views (WP22, first half)**, confirmed by the owner
+on 2026-12-06:
 
 - `App.tsx` shows the call graph (`CallGraphView`) and the control flow (`ControlFlowView`) on pages
   of their own, beside the class anatomy; the module graph follows with the second half of WP22,
@@ -539,8 +540,7 @@ owner for confirmation:
 - "Compare with language server" is a button that sends `compareWithLanguageServer`; the host
   answers it with WP24.
 
-**Refinements of the module graph view (WP22, second half)**, to be reported to the owner for
-confirmation:
+**Refinements of the module graph view (WP22, second half)**, confirmed by the owner on 2026-12-06:
 
 - `App.tsx` shows the module graph on a page of its own (`ModuleGraphView`); only the SQL views
   keep the empty canvas until Phase 2. Its boxes are `ModuleNode`: a module shows a page icon, the
@@ -602,7 +602,7 @@ confirmation:
   The documents are the engine's snapshots shown through `hearback._test.showDocument`; showing the
   views through the engine follows with WP16's commands.
 
-**Refinements of the interaction layer (WP23)**, to be reported to the owner for confirmation:
+**Refinements of the interaction layer (WP23)**, confirmed by the owner on 2026-12-06:
 
 - Files beyond the plan's list for WP23: the hidden `hearback.focusGraphSearch` command and the
   test hook in `src/views/graphPanel.ts` and `graphPanelState.ts`; the test-only messages in
@@ -725,9 +725,8 @@ confirmation:
   above. The check runs outside the repository, because playwright-core is approved for README
   screenshots only; the manual check in VS Code's two High Contrast themes stays with the owner.
 
-**Refinements of the webview fix rounds of milestone 4**, to be reported to the owner for
-confirmation (the second round corrected the first bullet and added to the tab order and the arrow
-keys):
+**Refinements of the webview fix rounds of milestone 4**, confirmed by the owner on 2026-12-06 (the
+second round corrected the first bullet and added to the tab order and the arrow keys):
 
 - ELK's model order (`NODES_AND_EDGES`) applies in the default variant only (at most 100 boxes,
   150 ports and 300 edges, where a layer has at most 100 boxes), in every view that sets it: the
@@ -753,37 +752,39 @@ keys):
   `subclasses300`, built through the real builders from documents in the engine's shape (the
   chain, the cases and the classes compared with the engine's own output); their medians are
   about 0.2 s, 1.0 to 1.1 s, 0.2 s, 0.1 s and 0.2 s. `subclasses300` guards the class anatomy,
-  since 150 subclasses took only 1.0 to 1.5 s with the model order. **For the owner:** in the fast
-  variant the order of the boxes within a layer follows ELK's crossing minimization instead of the
-  source order, so in a large class anatomy or control flow the subclasses, the cases or the
-  branches need not stand in the order of the code (the branch labels still name them). This
-  changes the layout decided under D12.
+  since 150 subclasses took only 1.0 to 1.5 s with the model order. In the fast variant the order
+  of the boxes within a layer follows ELK's crossing minimization instead of the source order, so
+  in a large class anatomy or control flow the subclasses, the cases or the branches need not
+  stand in the order of the code (the branch labels still name them). Decided by the owner on
+  2026-12-06: ELK keeps the code order only in the default variant, up to 100 boxes, in every
+  view, and larger graphs use crossing minimization; this refines D12, which the plan amends.
 
-- **For the owner:** the fast variant does not make every engine result one that ELK can lay out,
-  the premise of D-M3-1. An if/elif chain costs time that grows with the square of its length,
-  because the edges from its blocks to the statement after it span the chain's layers: 600
-  branches (1,203 boxes, far below the control flow's cap of 3,000 nodes) took 17 to 18.5 s in Node
-  and reached the 10 s timeout in Chromium. The `tooLarge` state therefore suggests a lower
-  `hearback.graph.maxNodes` only where that makes the graph smaller: when the document has more
-  nodes or edges than the engine keeps at the lowest setting (500 nodes and 2,000 edges at
-  maxNodes 50; the engine's caps as `webview/src/layout/engineCaps.ts` states them, which
-  `test/repo/limits.test.ts` compares with `_CAP_FACTOR`, `EDGE_FACTOR`, `MAX_RESULT_NODES`,
-  `MAX_CHAIN_VIEW_NODES` and `CHAIN_VIEWS` in the engine's `graph.py` since the integration of
-  milestone 4), or when the size policy
-  closes more groups at that setting (the page derives and builds the graph again with maxNodes 50
-  and compares the boxes, ports and edges). Otherwise it says only that the graph is too large.
-  The chain of 600 branches gets the suggestion: at maxNodes 50 the engine keeps 500 nodes, which
-  lay out in about 3 s. Options: accept this (recommended: such chains are rare, and the state
-  names the remedy), or lower the control flow's cap below 3,000 nodes, which would also cut
-  large control flows that lay out well (1,400 cases in 2.8 s). The layout is not all the page
-  waits for: the time to the first view of a match of 1,400 cases was 9.4 to 10.7 s in Chromium
-  (development build), most of it one task of 6.8 to 7.6 s on the main thread that placed the
-  branch labels, each of which tested every label placed before it at every step. Since the
-  integration of milestone 4 the placed labels are indexed in a grid ("Branch labels" above), and
-  the first view takes 3.1 to 3.5 s (layout 2.0 to 2.3 s), with the longest task on the main
-  thread at about 0.6 s, mostly React rendering the 2,805 boxes (placing the labels takes about
-  0.14 s of it); 600 cases take 1.3 to 1.7 s to the first view, with tasks of at most 0.35 s
-  (before: 2.2 to 2.3 s and 0.8 to 1.0 s). A short freeze of about 0.6 s remains at 1,400 cases.
+- The fast variant does not make every engine result one that ELK can lay out, the premise of
+  D-M3-1. An if/elif chain costs time that grows with the square of its length, because the edges
+  from its blocks to the statement after it span the chain's layers: 600 branches (1,203 boxes, far
+  below the control flow's cap of 3,000 nodes) took 17 to 18.5 s in Node and reached the 10 s
+  timeout in Chromium. The `tooLarge` state therefore suggests a lower `hearback.graph.maxNodes`
+  only where that makes the graph smaller: when the document has more nodes or edges than the engine
+  keeps at the lowest setting (500 nodes and 2,000 edges at maxNodes 50; the engine's caps as
+  `webview/src/layout/engineCaps.ts` states them, which `test/repo/limits.test.ts` compares with
+  `_CAP_FACTOR`, `EDGE_FACTOR`, `MAX_RESULT_NODES`, `MAX_CHAIN_VIEW_NODES` and `CHAIN_VIEWS` in the
+  engine's `graph.py` since the integration of milestone 4), or when the size policy closes more
+  groups at that setting (the page derives and builds the graph again with maxNodes 50 and compares
+  the boxes, ports and edges). Otherwise it says only that the graph is too large. The chain of 600
+  branches gets the suggestion: at maxNodes 50 the engine keeps 500 nodes, which lay out in about
+  3 s. Decided by the owner on 2026-12-06: the control flow's cap stays at 3,000 nodes, and extreme
+  functions (long `if`/`elif` chains, very long sequences of plain `if` statements) show the
+  `tooLarge` state with the `hearback.graph.maxNodes` remedy, a known limit that the README
+  documents (WP28); a lower cap would also have cut large control flows that lay out well (1,400
+  cases in 2.8 s). The layout is not all the page waits for: the time to the first view of a match
+  of 1,400 cases was 9.4 to 10.7 s in Chromium (development build), most of it one task of 6.8 to
+  7.6 s on the main thread that placed the branch labels, each of which tested every label placed
+  before it at every step. Since the integration of milestone 4 the placed labels are indexed in a
+  grid ("Branch labels" above), and the first view takes 3.1 to 3.5 s (layout 2.0 to 2.3 s), with
+  the longest task on the main thread at about 0.6 s, mostly React rendering the 2,805 boxes
+  (placing the labels takes about 0.14 s of it); 600 cases take 1.3 to 1.7 s to the first view, with
+  tasks of at most 0.35 s (before: 2.2 to 2.3 s and 0.8 to 1.0 s). A short freeze of about 0.6 s
+  remains at 1,400 cases.
 - The control flow's merged edge for the implicit exceptions of a try body takes the merged change
   status of the edges it stands for, by the generic merge's rule (P1-046): an added `except` clause
   has an added edge into it.
@@ -848,15 +849,16 @@ keys):
   below 4.5:1 (3.1:1 to 4.4:1). They take the text colors (`--vscode-editor-foreground`,
   `--vscode-foreground`); the cycle mark keeps its color in the outline and the icon. The change
   symbols stay at 3:1 or more, as graphical symbols.
-- View state (P1-117): a change of the view state (filters, hops, focus, collapse choices,
-  viewport, package boxes, details pane) is saved as soon as the 500 ms interval allows, without
-  waiting for idle time; only a new layout waits for idle time as well. This changes the accepted
-  save rule of this record ("at most every 500 ms and when idle; a page that is hidden saves at
-  once"), whose save at hiding does not reach VS Code 1.149, so a change made within about 1.5 s
-  before hiding was lost. Every save stringifies the cache string as well, 1.1 to 3.2 ms in VS Code
-  1.149 for the largest caches, at most every 500 ms while the user changes the view.
-  `viewState.test.ts` waits 1 s before hiding instead of 3 s; in this environment the webview's
-  idle callbacks run promptly, so the unit tests of the store guard the rule.
+- View state (P1-117): a change of the view state (filters, hops, focus, collapse choices, viewport,
+  package boxes, details pane) is saved as soon as the 500 ms interval allows, without waiting for
+  idle time; only a new layout waits for idle time as well. This changes the accepted save rule of
+  this record ("at most every 500 ms and when idle; a page that is hidden saves at once"), whose
+  save at hiding does not reach VS Code 1.149, so a change made within about 1.5 s before hiding was
+  lost. Every save stringifies the cache string as well, 1.1 to 3.2 ms in VS Code 1.149 for the
+  largest caches, at most every 500 ms while the user changes the view. Decided by the owner on
+  2026-12-06: the page keeps saving changes of the view state as soon as the 500 ms interval allows.
+  `viewState.test.ts` waits 1 s before hiding instead of 3 s; in this environment the webview's idle
+  callbacks run promptly, so the unit tests of the store guard the rule.
 - "Package boxes" is disabled and not pressed above 100 boxes, where the builder keeps the module
   graph flat, and its tooltip says so.
 - The integration tests of compared documents are named for what they check (they lay out without
@@ -864,7 +866,7 @@ keys):
   error and sees the banner") needs the commands that drive the engine into the panel and follows
   with WP16; the page's side is covered by `Banner.test.tsx`.
 
-**Refinements of the integration of milestone 4**, to be reported to the owner for confirmation:
+**Refinements of the integration of milestone 4**, confirmed by the owner on 2026-12-06:
 
 - **Changes inside a collapsed group (P1-046).** A group's own status counts only its own
   statements (D06), so a class whose method changed is unchanged, and once the size policy or the
@@ -881,7 +883,9 @@ keys):
   did not explain it: an unchanged collapsed class read as modified, and a graph whose every
   change was hidden had no change entry in its legend. The dot is VS Code's own mark of a folder
   that contains changed files, and the legend lists "Changes inside a collapsed group" with it
-  whenever a drawn group shows it (`legendContent()` reads the layout input's boxes).
+  whenever a drawn group shows it (`legendContent()` reads the layout input's boxes). Decided by
+  the owner on 2026-12-06: the dot `•` with "N hidden changes", as implemented, rather than a `~`
+  with another frame or a plain `~`.
 
 ## Consequences
 

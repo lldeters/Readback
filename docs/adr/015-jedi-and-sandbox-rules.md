@@ -242,7 +242,7 @@ macOS's temporary folder, and expect the path as `sandbox.shown()` shortens it.
 
 ### Refinements of the approved plan
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-06:
 
 - **`goto(follow_imports=True)`.** The plan names `jedi.Script` but no method; `goto` answers
   decorated methods correctly and fast, where `infer` does not. It stops at an attribute that holds
@@ -279,7 +279,7 @@ To be reported to the owner for confirmation:
 
 ### Refinements of the review of milestone 4
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-06:
 
 - **Interrupting a call.** The plan's budget is checked between calls; a call that runs past the
   rest of the budget by `GRACE_MS` (250 ms), or past a cancellation, is now interrupted through
@@ -309,7 +309,7 @@ To be reported to the owner for confirmation:
 
 ### Refinements of the CI fixes of milestone 4
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-06:
 
 - **`platform`'s version probe is refused quietly.** ADR 003 lets a library that tries to start a
   process fail loudly, with a warning in the log. On Windows with Python 3.10 and 3.11, importing
