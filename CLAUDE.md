@@ -69,6 +69,7 @@ without approval.
 | `npm run test:integration` | Bundles the tests into `out/test` and runs them in VS Code (`VSCODE_TEST_VERSION`, default `stable`; CI uses `1.105.1` too).                     |
 | `npm run test:untrusted`   | Restricted Mode tests through `scripts/test-untrusted.mjs` (Linux and macOS; `xvfb-run -a` on headless Linux).                                   |
 | `npm run test:engine`      | `pytest` for the engine through `scripts/python.mjs` (`HEARBACK_PYTHON` selects the interpreter).                                                |
+| `npm run check:a11y`       | High Contrast, forced-colors and real-Tab check in Chromium after `npm run build` (`HEARBACK_CHROMIUM`; screenshots: `-- --shots <dir>`).        |
 | `npm run vendor`           | Downloads and unpacks the pinned engine dependencies into `engine/vendor/`.                                                                      |
 | `npm run vendor:check`     | Verifies `engine/vendor/` against the pins.                                                                                                      |
 | `npm run schema:generate`  | Regenerates `src/shared/generated/*.ts` from `shared/*.json`.                                                                                    |

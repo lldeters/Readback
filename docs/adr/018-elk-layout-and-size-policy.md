@@ -759,8 +759,13 @@ on 2026-12-06:
   arrowheads, rails, legend samples, focus rings and selection outlines, and 4.5:1 for text (3:1
   for the change symbols; disabled buttons are exempt), distinct dash patterns, a cue besides
   color for every change, and a 2 px focus ring that real Tab presses reach. It found the gaps
-  above. The check runs outside the repository, because playwright-core is approved for README
-  screenshots only; the manual check in VS Code's two High Contrast themes stays with the owner.
+  above. Decided by the owner on 2026-12-06 (D-M4-9): the check is part of the repository as
+  `scripts/a11y-check.mjs` (`npm run check:a11y` after `npm run build`; `HEARBACK_CHROMIUM` names
+  the browser, screenshots go to `--shots <dir>` or a new temporary folder, exit code 1 on a
+  failed check), the owner extended the approved use of the dev dependency playwright-core 1.64.1
+  from README screenshots to it, and WP27 runs it in a Linux CI job. It replicates the webview's
+  Content Security Policy rather than changing it. The manual check in VS Code's two High Contrast
+  themes stays with the owner.
 
 **Refinements of the webview fix rounds of milestone 4**, confirmed by the owner on 2026-12-06 (the
 second round corrected the first bullet and added to the tab order and the arrow keys):
