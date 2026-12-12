@@ -1,0 +1,1034 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { BaseLookup, ComparisonLookup } from '../changes/changeTracker';
+import type {
+  AnalysisHandle,
+  AnalysisOutcome,
+  AnalysisRequest,
+} from '../engine/analysis/analysisClient';
+import type { AnalysisFailure } from '../engine/analysis/failureState';
+import { ENGINE_FILE_LIMIT, MAX_FILES_PER_ROOT, type FileSet } from '../engine/analysis/fileSet';
+import type { AnalysisParams, AnalysisResult } from '../engine/analysis/requests';
+import type { IndexOptions, IndexOutcome } from '../engine/analysis/workspaceIndexer';
+import { DEFAULT_ANALYSIS_SETTINGS, type AnalysisSettings } from '../engine/settings';
+import type { Diagnostic, GraphDocument, Node } from '../shared/generated/graph';
+import {
+  EMPTY_GRAPH_MESSAGE,
+  type HostToWebviewMessage,
+  type SetGraphMessage,
+} from '../shared/webviewProtocol';
+import {
+  EDIT_DELAY_MS,
+  GraphController,
+  PANEL_OWNER,
+  PANEL_REQUEST_KEY,
+  type SourceLocation,
+} from './graphController';
+import type { GraphTarget } from './targets';
+
+const ROOT = '/work';
+const FILE = '/work/retrying_client.py';
+const OTHER = '/work/pkg/other.py';
+const REVISION = '0123456789abcdef0123456789abcdef01234567';
+
+function failure(kind: AnalysisFailure['kind']): AnalysisFailure {
+  return { kind, message: `${kind} (test)` };
+}
+
+function documentOf(
+  view: GraphDocument['view'],
+  options: {
+    readonly focus?: string;
+    readonly nodes?: Node[];
+    readonly diagnostics?: Diagnostic[];
+    readonly baseRevision?: string;
+  } = {},
+): GraphDocument {
+  return {
+    schemaVersion: 2,
+    view,
+    ...(options.focus === undefined ? {} : { focus: options.focus }),
+    nodes: options.nodes ?? [
+      { id: options.focus ?? 'py:retrying_client', kind: 'module', label: 'm' },
+    ],
+    edges: [],
+    diagnostics: options.diagnostics ?? [],
+    meta: {
+      engineVersion: '0.0.1',
+      durationMs: 1,
+      ...(options.baseRevision === undefined ? {} : { baseRevision: options.baseRevision }),
+    },
+  };
+}
+
+const GET: Node = {
+  id: 'py:retrying_client.RetryingClient.get',
+  kind: 'method',
+  label: 'get',
+  range: {
+    file: FILE,
+    start: { line: 17, character: 4 },
+    end: { line: 22, character: 19 },
+  },
+  selectionRange: {
+    file: FILE,
+    start: { line: 17, character: 8 },
+    end: { line: 17, character: 11 },
+  },
+};
+
+const SYNTAX_ERROR: Diagnostic = {
+  severity: 'error',
+  code: 'syntax-error',
+  message: 'invalid syntax',
+  args: { detail: 'invalid syntax' },
+  range: { file: FILE, start: { line: 40, character: 4 }, end: { line: 40, character: 5 } },
+};
+
+interface Sent {
+  readonly request: AnalysisRequest<AnalysisParams, AnalysisResult, unknown>;
+  readonly settle: (outcome: AnalysisOutcome<AnalysisResult>) => void;
+  cancelled: boolean;
+}
+
+interface Indexing {
+  readonly root: string;
+  readonly files: readonly string[];
+  readonly overlays: readonly { file: string; text: string }[];
+  readonly options: IndexOptions;
+  readonly settle: (outcome: IndexOutcome) => void;
+  cancelled: boolean;
+}
+
+function harness(
+  options: {
+    readonly baseFor?: BaseLookup;
+    readonly comparison?: ComparisonLookup;
+    readonly fileSet?: Partial<FileSet>;
+    readonly dirty?: { file: string; text: string }[];
+    readonly missing?: readonly string[];
+    readonly saved?: Readonly<Record<string, string>>;
+  } = {},
+) {
+  const sent: Sent[] = [];
+  const indexing: Indexing[] = [];
+  const posts: HostToWebviewMessage[] = [];
+  const timers: { callback: () => void; ms: number; cleared: boolean }[] = [];
+  let settings: AnalysisSettings = DEFAULT_ANALYSIS_SETTINGS;
+  const state = {
+    visible: true,
+    dirty: options.dirty ?? [],
+    baseFor: options.baseFor ?? { kind: 'unchanged', revision: REVISION },
+    comparison: options.comparison ?? {
+      kind: 'compared',
+      comparison: { baseRevision: REVISION, bases: [] },
+    },
+  };
+  const ports = {
+    analysis: {
+      request<P extends AnalysisParams, R extends AnalysisResult, Prepared>(
+        request: AnalysisRequest<P, R, Prepared>,
+      ): AnalysisHandle<R> {
+        let settle: (outcome: AnalysisOutcome<R>) => void = () => undefined;
+        const outcome = new Promise<AnalysisOutcome<R>>((resolve) => {
+          settle = resolve;
+        });
+        const entry: Sent = {
+          request: request as unknown as Sent['request'],
+          settle: settle as Sent['settle'],
+          cancelled: false,
+        };
+        sent.push(entry);
+        return {
+          outcome,
+          cancel: () => {
+            entry.cancelled = true;
+          },
+        };
+      },
+      cancelOwner: vi.fn(),
+      settings: () => settings,
+    },
+    indexer: {
+      index: (
+        input: {
+          root: string;
+          files: readonly string[];
+          overlays: readonly { file: string; text: string }[];
+        },
+        indexOptions: IndexOptions,
+      ) => {
+        let settle: (outcome: IndexOutcome) => void = () => undefined;
+        const outcome = new Promise<IndexOutcome>((resolve) => {
+          settle = resolve;
+        });
+        const entry: Indexing = { ...input, options: indexOptions, settle, cancelled: false };
+        indexing.push(entry);
+        return {
+          outcome,
+          cancel: () => {
+            entry.cancelled = true;
+          },
+        };
+      },
+    },
+    changes: {
+      start: vi.fn(),
+      baseFor: vi.fn(() => Promise.resolve(state.baseFor)),
+      comparison: vi.fn(() => Promise.resolve(state.comparison)),
+    },
+    workspace: {
+      fileSet: vi.fn((root: string): Promise<FileSet> =>
+        Promise.resolve({
+          root,
+          files: [FILE, OTHER],
+          total: 2,
+          capped: false,
+          ...options.fileSet,
+        }),
+      ),
+      dirtyDocuments: () => state.dirty,
+      savedText: vi.fn((file: string) => Promise.resolve(options.saved?.[file])),
+      exists: (file: string) => Promise.resolve(!(options.missing ?? []).includes(file)),
+      diffBase: () => 'HEAD' as const,
+    },
+    page: {
+      reveal: vi.fn(),
+      isVisible: () => state.visible,
+      post: (message: HostToWebviewMessage) => {
+        posts.push(message);
+      },
+    },
+    user: {
+      restartEngine: vi.fn(() => Promise.resolve()),
+      selectInterpreter: vi.fn(() => Promise.resolve()),
+      moduleGraphUnavailable: vi.fn(),
+      reveal: vi.fn((_location: SourceLocation, _focusEditor: boolean) => undefined),
+    },
+    notifier: { notify: vi.fn() },
+    engineVersion: '0.0.1',
+    log: { trace: vi.fn(), debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    platform: 'linux' as const,
+    setTimeout: (callback: () => void, ms: number) => {
+      const timer = { callback, ms, cleared: false };
+      timers.push(timer);
+      return timer;
+    },
+    clearTimeout: (handle: unknown) => {
+      (handle as { cleared: boolean }).cleared = true;
+    },
+  };
+  const controller = new GraphController(ports);
+  return {
+    controller,
+    ports,
+    state,
+    sent,
+    indexing,
+    posts,
+    setSettings(next: Partial<AnalysisSettings>) {
+      settings = { ...settings, ...next };
+    },
+    /** The params the n-th request sends, built as the client would at dispatch. */
+    params(index: number): Record<string, unknown> {
+      const entry = sent[index];
+      if (!entry) {
+        throw new Error(`no request ${String(index)}`);
+      }
+      return entry.request.params(settings, undefined);
+    },
+    async requests(count: number): Promise<void> {
+      await vi.waitFor(() => {
+        expect(sent).toHaveLength(count);
+      });
+    },
+    async indexed(count: number): Promise<void> {
+      await vi.waitFor(() => {
+        expect(indexing).toHaveLength(count);
+      });
+    },
+    /** Runs the timers that are due, in order. */
+    fireTimers(): void {
+      for (const timer of timers.splice(0)) {
+        if (!timer.cleared) {
+          timer.callback();
+        }
+      }
+    },
+    timers,
+    graphs(): SetGraphMessage[] {
+      return posts.filter((message): message is SetGraphMessage => message.type === 'setGraph');
+    },
+  };
+}
+
+type Harness = ReturnType<typeof harness>;
+
+async function answer(
+  h: Harness,
+  index: number,
+  document: GraphDocument,
+  hostDiagnostics: Diagnostic[] = [],
+) {
+  h.sent[index]?.settle({ status: 'ok', result: document, hostDiagnostics });
+  await vi.waitFor(() => {
+    expect(h.posts.at(-1)).toEqual({ type: 'setBusy', busy: false });
+  });
+}
+
+const ANATOMY: GraphTarget = {
+  view: 'classAnatomy',
+  root: ROOT,
+  file: FILE,
+  position: { line: 18, character: 8 },
+};
+
+describe('GraphController: showing a target', () => {
+  it('reveals the panel, requests the class anatomy and sends the document with its target', async () => {
+    const h = harness();
+    h.controller.show(ANATOMY);
+    expect(h.ports.page.reveal).toHaveBeenCalledOnce();
+    expect(h.posts[0]).toEqual({ type: 'setBusy', busy: true });
+    await h.requests(1);
+    const [request] = h.sent;
+    expect(request?.request).toMatchObject({
+      key: PANEL_REQUEST_KEY,
+      priority: 'foreground',
+      userAction: true,
+      folder: ROOT,
+    });
+    expect(request?.request.type.method).toBe('python/classAnatomy');
+    expect(h.params(0)).toEqual({
+      source: { file: FILE },
+      position: { line: 18, character: 8 },
+      workspace: { root: ROOT, files: [FILE, OTHER], baseRevision: REVISION },
+    });
+    // Git is acquired by the view request (D10), the workspace is not indexed for this view.
+    expect(h.ports.changes.start).toHaveBeenCalled();
+    expect(h.indexing).toHaveLength(0);
+    const document = documentOf('classAnatomy', {
+      focus: GET.id,
+      nodes: [GET],
+      baseRevision: REVISION,
+    });
+    await answer(h, 0, document);
+    expect(h.graphs()).toEqual([
+      {
+        type: 'setGraph',
+        document,
+        target: { root: ROOT, nodeId: GET.id },
+        compare: { base: 'HEAD', revision: REVISION },
+        settings: { maxNodes: 300, defaultHops: 2 },
+        serial: 1,
+      },
+    ]);
+    expect(h.controller.state()).toEqual({
+      view: 'classAnatomy',
+      target: { root: ROOT, nodeId: GET.id },
+      busy: false,
+      banner: null,
+      history: { index: 0, length: 1 },
+      stale: false,
+    });
+  });
+
+  it('sends the state matrix as the class anatomy request with the view set', async () => {
+    const h = harness();
+    h.controller.show({ ...ANATOMY, view: 'stateMatrix' });
+    await h.requests(1);
+    expect(h.sent[0]?.request.type.method).toBe('python/classAnatomy');
+    await answer(h, 0, documentOf('classAnatomy', { focus: GET.id, nodes: [GET] }));
+    expect(h.graphs()[0]?.document?.view).toBe('stateMatrix');
+    expect(h.graphs()[0]?.compare).toBeNull();
+  });
+
+  it('indexes the folder before the call graph, with progress, and asks for the default hops', async () => {
+    const h = harness({
+      dirty: [
+        { file: OTHER, text: 'x = 1\n' },
+        { file: '/elsewhere/y.py', text: '' },
+      ],
+    });
+    h.controller.show({
+      view: 'callGraph',
+      root: ROOT,
+      file: FILE,
+      position: { line: 18, character: 8 },
+    });
+    await h.indexed(1);
+    expect(h.indexing[0]).toMatchObject({
+      root: ROOT,
+      files: [FILE, OTHER],
+      overlays: [{ file: OTHER, text: 'x = 1\n' }],
+    });
+    expect(h.indexing[0]?.options.userAction).toBe(true);
+    h.indexing[0]?.options.onProgress?.({ root: ROOT, done: 1, total: 2 });
+    expect(h.posts.at(-1)).toEqual({
+      type: 'setBusy',
+      busy: true,
+      progress: { done: 1, total: 2 },
+    });
+    expect(h.sent).toHaveLength(0);
+    h.indexing[0]?.settle({ status: 'ok', files: 2, parsed: 2, reused: 0, diagnostics: [] });
+    await h.requests(1);
+    // The progress banner goes once the index is done.
+    expect(h.posts).toContainEqual({ type: 'setBusy', busy: true });
+    expect(h.sent[0]?.request.type.method).toBe('python/callGraph');
+    expect(h.params(0)).toMatchObject({
+      source: { file: FILE },
+      position: { line: 18, character: 8 },
+      hops: 2,
+      direction: 'both',
+      workspace: { root: ROOT, files: [FILE, OTHER], overlays: [{ file: OTHER, text: 'x = 1\n' }] },
+    });
+    // The hops follow hearback.graph.defaultHops at dispatch.
+    h.setSettings({ defaultHops: 4 });
+    expect(h.params(0).hops).toBe(4);
+  });
+
+  it('stops at a failed index batch with its banner', async () => {
+    const h = harness();
+    h.controller.show({ view: 'moduleGraph', root: ROOT });
+    await h.indexed(1);
+    h.indexing[0]?.settle({ status: 'failed', failure: failure('crashed'), done: 0 });
+    await vi.waitFor(() => {
+      expect(h.controller.state().busy).toBe(false);
+    });
+    expect(h.sent).toHaveLength(0);
+    expect(h.controller.state().banner).toEqual({
+      kind: 'crashed',
+      retry: 'rerun',
+      selectInterpreter: false,
+    });
+  });
+
+  it('asks for the module graph of the scopes with the focus file', async () => {
+    const h = harness();
+    h.controller.show({ view: 'moduleGraph', root: ROOT, file: FILE, scopes: ['/work/pkg'] });
+    await h.indexed(1);
+    h.indexing[0]?.settle({ status: 'ok', files: 2, parsed: 0, reused: 2, diagnostics: [] });
+    await h.requests(1);
+    expect(h.params(0)).toEqual({
+      workspace: { root: ROOT, files: [FILE, OTHER], baseRevision: REVISION },
+      scopes: ['/work/pkg'],
+      focusFile: FILE,
+    });
+    expect(h.ports.changes.baseFor).not.toHaveBeenCalled();
+  });
+
+  it('says that a file outside every folder has no module graph, and sends nothing', () => {
+    const h = harness();
+    h.controller.show({ view: 'moduleGraph', root: '', file: '/tmp/x.py' });
+    expect(h.ports.user.moduleGraphUnavailable).toHaveBeenCalledWith('/tmp/x.py');
+    expect(h.ports.page.reveal).not.toHaveBeenCalled();
+    expect(h.controller.state().history.length).toBe(0);
+  });
+
+  it('analyzes a file outside every folder on its own', async () => {
+    const h = harness({ dirty: [{ file: '/tmp/x.py', text: 'def f():\n    pass\n' }] });
+    h.controller.show({
+      view: 'callGraph',
+      root: '',
+      file: '/tmp/x.py',
+      position: { line: 0, character: 4 },
+    });
+    await h.requests(1);
+    // No index: the folder holds only the file.
+    expect(h.indexing).toHaveLength(0);
+    expect(h.sent[0]?.request.folder).toBeUndefined();
+    expect(h.params(0)).toMatchObject({
+      source: { file: '/tmp/x.py', text: 'def f():\n    pass\n' },
+      workspace: {
+        root: '/tmp',
+        files: ['/tmp/x.py'],
+        overlays: [{ file: '/tmp/x.py', text: 'def f():\n    pass\n' }],
+      },
+    });
+    h.controller.show({ view: 'classAnatomy', root: '', file: '/tmp/x.py' });
+    await h.requests(2);
+    expect(h.params(1)).toEqual({
+      source: { file: '/tmp/x.py', text: 'def f():\n    pass\n' },
+      base: { revision: REVISION, text: 'def f():\n    pass\n' },
+    });
+  });
+
+  it('cancels a superseded run and ignores its late result', async () => {
+    const h = harness();
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    h.controller.show({ ...ANATOMY, view: 'controlFlow' });
+    expect(h.sent[0]?.cancelled).toBe(true);
+    await h.requests(2);
+    h.sent[0]?.settle({ status: 'ok', result: documentOf('classAnatomy'), hostDiagnostics: [] });
+    await answer(h, 1, documentOf('controlFlow', { focus: `${GET.id}@entry`, nodes: [] }));
+    expect(h.graphs().map((message) => message.document?.view)).toEqual(['controlFlow']);
+    // The busy state was announced once and ended once.
+    expect(h.posts.filter((message) => message.type === 'setBusy')).toEqual([
+      { type: 'setBusy', busy: true },
+      { type: 'setBusy', busy: false },
+    ]);
+  });
+
+  it('cancels the index of a superseded run', async () => {
+    const h = harness();
+    h.controller.show({ view: 'moduleGraph', root: ROOT });
+    await h.indexed(1);
+    h.controller.show(ANATOMY);
+    expect(h.indexing[0]?.cancelled).toBe(true);
+  });
+});
+
+describe('GraphController: bases and host diagnostics', () => {
+  it('sends the base of the source and leaves it out of the folder bases', async () => {
+    const base = { revision: REVISION, text: 'old\n' };
+    const h = harness({
+      baseFor: { kind: 'base', base },
+      comparison: {
+        kind: 'compared',
+        comparison: {
+          baseRevision: REVISION,
+          bases: [
+            { file: FILE, base },
+            { file: OTHER, base: { revision: REVISION, text: null } },
+          ],
+        },
+      },
+    });
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    expect(h.params(0)).toMatchObject({
+      base,
+      workspace: {
+        baseRevision: REVISION,
+        bases: [{ file: OTHER, base: { revision: REVISION, text: null } }],
+      },
+    });
+  });
+
+  it('compares an unchanged control flow with its saved text (ADR 016)', async () => {
+    const h = harness({ saved: { [FILE]: 'saved\n' } });
+    h.controller.show({ view: 'controlFlow', root: ROOT, file: FILE, symbol: GET.id });
+    await h.requests(1);
+    expect(h.params(0)).toEqual({
+      source: { file: FILE },
+      symbol: GET.id,
+      base: { revision: REVISION, text: 'saved\n' },
+      workspace: { root: ROOT },
+    });
+    // No file set and no index for a control flow.
+    expect(h.ports.workspace.fileSet).not.toHaveBeenCalled();
+  });
+
+  it('sends a deleted file without text, so its symbols come back as ghosts', async () => {
+    const h = harness({
+      missing: [FILE],
+      baseFor: { kind: 'base', base: { revision: REVISION, text: 'def f(): pass\n' } },
+    });
+    h.controller.show({
+      view: 'controlFlow',
+      root: ROOT,
+      file: FILE,
+      symbol: 'py:retrying_client.f',
+    });
+    await h.requests(1);
+    expect(h.params(0)).toMatchObject({
+      source: { file: FILE, text: null },
+      base: { revision: REVISION, text: 'def f(): pass\n' },
+    });
+  });
+
+  it('adds why there are no changes: Git unavailable, no base, a capped folder, an omitted base', async () => {
+    const unavailable = harness({
+      baseFor: { kind: 'unavailable', reason: 'untrusted' },
+      comparison: { kind: 'unavailable', reason: 'untrusted' },
+      fileSet: { capped: true, total: 7000 },
+    });
+    unavailable.controller.show(ANATOMY);
+    await unavailable.requests(1);
+    const rules: Diagnostic = {
+      severity: 'warning',
+      code: 'rules-file-invalid',
+      message: 'restricted',
+      args: { detail: 'restricted' },
+    };
+    await answer(unavailable, 0, documentOf('classAnatomy'), [rules]);
+    expect(unavailable.graphs()[0]?.document?.diagnostics.map((d) => [d.code, d.args])).toEqual([
+      ['rules-file-invalid', { detail: 'restricted' }],
+      ['files-capped', { root: ROOT, limit: MAX_FILES_PER_ROOT, total: 7000 }],
+      ['git-unavailable', { reason: 'untrusted' }],
+    ]);
+
+    const noBase = harness({
+      baseFor: { kind: 'problem', problem: { kind: 'noCommit' } },
+      comparison: { kind: 'problem', problem: { kind: 'noCommit' } },
+    });
+    noBase.controller.show(ANATOMY);
+    await noBase.requests(1);
+    await answer(noBase, 0, documentOf('classAnatomy'));
+    expect(noBase.graphs()[0]?.document?.diagnostics).toEqual([
+      {
+        severity: 'warning',
+        code: 'base-unavailable',
+        message: 'Changes are not shown: the repository has no commits yet.',
+        args: { reason: 'noCommit' },
+      },
+    ]);
+
+    const omitted = harness({ baseFor: { kind: 'omitted', revision: REVISION } });
+    omitted.controller.show({ view: 'controlFlow', root: ROOT, file: FILE, symbol: GET.id });
+    await omitted.requests(1);
+    expect(omitted.params(0)).not.toHaveProperty('base');
+    await answer(omitted, 0, documentOf('controlFlow'));
+    expect(omitted.graphs()[0]?.document?.diagnostics.map((d) => d.code)).toEqual([
+      'changes-partial',
+    ]);
+  });
+
+  it('withholds a dirty source above the engine limit, or reports it where it cannot (ADR 012)', async () => {
+    const text = 'x'.repeat(ENGINE_FILE_LIMIT + 1);
+    const h = harness({
+      dirty: [{ file: FILE, text }],
+      baseFor: { kind: 'base', base: { revision: REVISION, text: 'old' } },
+    });
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    expect(h.params(0)).toMatchObject({
+      source: { file: FILE },
+      workspace: { withheld: [{ file: FILE, size: ENGINE_FILE_LIMIT + 1 }] },
+    });
+    expect(h.params(0)).not.toHaveProperty('base');
+    // The control flow sends nothing and shows the host's file-too-large.
+    h.controller.show({ view: 'controlFlow', root: ROOT, file: FILE, symbol: GET.id });
+    await vi.waitFor(() => {
+      expect(h.graphs()).toHaveLength(1);
+    });
+    expect(h.sent).toHaveLength(1);
+    const shown = h.graphs()[0]?.document;
+    expect(shown).toMatchObject({ view: 'controlFlow', nodes: [], edges: [] });
+    expect(shown?.diagnostics).toEqual([
+      expect.objectContaining({ code: 'file-too-large', file: FILE }),
+    ]);
+  });
+});
+
+describe('GraphController: failures, retry and re-analysis', () => {
+  it('shows the failure banner and keeps the last document; Retry runs again as a user action', async () => {
+    const h = harness();
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    await answer(h, 0, documentOf('classAnatomy', { focus: GET.id, nodes: [GET] }));
+    h.controller.documentSaved(FILE);
+    h.fireTimers();
+    await h.requests(2);
+    // Re-analysis is no user action: no interactive start, no notification.
+    expect(h.sent[1]?.request.userAction).toBe(false);
+    h.sent[1]?.settle({ status: 'failed', failure: failure('timeout') });
+    await vi.waitFor(() => {
+      expect(h.controller.state().banner).toEqual({
+        kind: 'timeout',
+        retry: 'rerun',
+        selectInterpreter: false,
+      });
+    });
+    expect(h.posts).toContainEqual({
+      type: 'setBanner',
+      banner: { kind: 'timeout', retry: 'rerun', selectInterpreter: false },
+    });
+    expect(h.graphs()).toHaveLength(1);
+    h.controller.pageRequest({ type: 'retry' });
+    await h.requests(3);
+    expect(h.sent[2]?.request.userAction).toBe(true);
+    await answer(h, 2, documentOf('classAnatomy', { focus: GET.id, nodes: [GET] }));
+    expect(h.posts).toContainEqual({ type: 'setBanner', banner: null });
+    expect(h.ports.user.restartEngine).not.toHaveBeenCalled();
+  });
+
+  it('restarts the engine before retrying after a crash loop', async () => {
+    const h = harness();
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    h.sent[0]?.settle({ status: 'failed', failure: failure('crashLoop') });
+    await vi.waitFor(() => {
+      expect(h.controller.state().banner?.retry).toBe('restartEngine');
+    });
+    // The user moves on while the engine restarts: Retry analyzes what the panel shows then.
+    let restarted: () => void = () => undefined;
+    h.ports.user.restartEngine.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          restarted = resolve;
+        }),
+    );
+    h.controller.pageRequest({ type: 'retry' });
+    h.controller.show({ ...ANATOMY, view: 'controlFlow', symbol: GET.id });
+    await h.requests(2);
+    restarted();
+    await h.requests(3);
+    expect(h.ports.user.restartEngine).toHaveBeenCalledOnce();
+    expect(h.sent[2]?.request.type.method).toBe('python/controlFlow');
+    expect(h.sent[2]?.request.userAction).toBe(true);
+  });
+
+  it('runs Select Interpreter, then analyzes again', async () => {
+    const h = harness();
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    h.sent[0]?.settle({ status: 'failed', failure: failure('noInterpreter') });
+    h.controller.pageRequest({ type: 'selectInterpreter' });
+    await h.requests(2);
+    expect(h.ports.user.selectInterpreter).toHaveBeenCalledOnce();
+    expect(h.sent[1]?.request.userAction).toBe(true);
+  });
+
+  it('asks for a module graph once more after a timeout, and notifies only for the attempt that counts', async () => {
+    const h = harness();
+    h.controller.show({ view: 'moduleGraph', root: ROOT });
+    await h.indexed(1);
+    h.indexing[0]?.settle({ status: 'ok', files: 2, parsed: 2, reused: 0, diagnostics: [] });
+    await h.requests(1);
+    // The first attempt is quiet: its timeout is no failure the user has to hear about.
+    expect(h.sent[0]?.request.userAction).toBe(false);
+    h.sent[0]?.settle({ status: 'failed', failure: failure('timeout') });
+    await h.indexed(2);
+    h.indexing[1]?.settle({ status: 'ok', files: 2, parsed: 0, reused: 2, diagnostics: [] });
+    await h.requests(2);
+    expect(h.sent[1]?.request.userAction).toBe(true);
+    h.sent[1]?.settle({ status: 'failed', failure: failure('timeout') });
+    await vi.waitFor(() => {
+      expect(h.controller.state().banner?.kind).toBe('timeout');
+    });
+    expect(h.sent).toHaveLength(2);
+    expect(h.ports.notifier.notify).not.toHaveBeenCalled();
+
+    // Any other failure of the quiet attempt gets the user action's one notification.
+    const other = harness();
+    other.controller.show({ view: 'moduleGraph', root: ROOT });
+    await other.indexed(1);
+    other.indexing[0]?.settle({ status: 'ok', files: 2, parsed: 2, reused: 0, diagnostics: [] });
+    await other.requests(1);
+    other.sent[0]?.settle({ status: 'failed', failure: failure('engineError') });
+    await vi.waitFor(() => {
+      expect(other.ports.notifier.notify).toHaveBeenCalledOnce();
+    });
+    expect(other.controller.state().banner?.kind).toBe('engineError');
+  });
+
+  it('analyzes again 500 ms after the last edit, at once after a save, only for what it shows', async () => {
+    const h = harness();
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    await answer(h, 0, documentOf('classAnatomy', { focus: GET.id, nodes: [GET] }));
+    h.controller.documentChanged('/elsewhere/x.py');
+    expect(h.timers).toHaveLength(0);
+    h.controller.documentChanged(OTHER);
+    h.controller.documentChanged(FILE);
+    expect(h.timers.map((timer) => [timer.ms, timer.cleared])).toEqual([
+      [EDIT_DELAY_MS, true],
+      [EDIT_DELAY_MS, false],
+    ]);
+    h.fireTimers();
+    await h.requests(2);
+    // The entry now names the symbol the engine focused, so edits that move it keep the view on it.
+    expect(h.params(1)).toMatchObject({ symbol: GET.id, position: ANATOMY.position });
+    h.controller.documentSaved(FILE);
+    expect(h.timers.at(-1)?.ms).toBe(0);
+  });
+
+  it('re-analyzes a control flow only for its own file', async () => {
+    const h = harness();
+    h.controller.show({ view: 'controlFlow', root: ROOT, file: FILE, symbol: GET.id });
+    await h.requests(1);
+    h.controller.documentChanged(OTHER);
+    expect(h.timers).toHaveLength(0);
+    h.controller.documentChanged(FILE);
+    expect(h.timers).toHaveLength(1);
+  });
+
+  it('marks a hidden panel stale and analyzes it once its page is back', async () => {
+    const h = harness();
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    await answer(h, 0, documentOf('classAnatomy', { focus: GET.id, nodes: [GET] }));
+    h.state.visible = false;
+    h.controller.documentSaved(FILE);
+    h.fireTimers();
+    expect(h.sent).toHaveLength(1);
+    expect(h.controller.state().stale).toBe(true);
+    h.state.visible = true;
+    h.posts.length = 0;
+    h.controller.pageReady();
+    // The new page gets the document first, then the refresh starts.
+    expect(h.posts[0]).toMatchObject({ type: 'setGraph', serial: 1 });
+    await h.requests(2);
+    expect(h.controller.state().stale).toBe(false);
+  });
+
+  it('lets a run finish before a Git change analyzes again', async () => {
+    const h = harness();
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    h.controller.changesChanged();
+    h.controller.changesChanged();
+    expect(h.sent[0]?.cancelled).toBe(false);
+    expect(h.timers).toHaveLength(0);
+    await answer(h, 0, documentOf('classAnatomy'));
+    expect(h.timers).toHaveLength(1);
+    h.fireTimers();
+    await h.requests(2);
+  });
+
+  it('sends changed graph settings to the page and analyzes again', async () => {
+    const h = harness();
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    await answer(h, 0, documentOf('classAnatomy'));
+    h.setSettings({ maxNodes: 120 });
+    h.controller.settingsChanged({ settings: ['hearback.graph.maxNodes'] });
+    expect(h.posts.at(-1)).toEqual({
+      type: 'settings',
+      settings: { maxNodes: 120, defaultHops: 2 },
+    });
+    h.controller.settingsChanged({ settings: ['hearback.engine.useJedi'] });
+    expect(h.posts.filter((message) => message.type === 'settings')).toHaveLength(1);
+    h.fireTimers();
+    await h.requests(2);
+    // A reloaded page gets the new settings with the document.
+    h.controller.pageReady();
+    expect(h.graphs().at(-1)?.settings.maxNodes).toBe(120);
+  });
+
+  it('analyzes again when the workspace becomes trusted', async () => {
+    const h = harness();
+    h.controller.trustGranted();
+    expect(h.timers).toHaveLength(0);
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    await answer(h, 0, documentOf('classAnatomy'));
+    h.controller.trustGranted();
+    h.fireTimers();
+    await h.requests(2);
+  });
+});
+
+describe('GraphController: a file that does not parse (P1-025)', () => {
+  it('sends the unparsed document with the shown target, and replays both to a new page', async () => {
+    const h = harness();
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    const good = documentOf('classAnatomy', { focus: GET.id, nodes: [GET] });
+    await answer(h, 0, good);
+    h.controller.documentChanged(FILE);
+    h.fireTimers();
+    await h.requests(2);
+    const broken = documentOf('classAnatomy', { nodes: [], diagnostics: [SYNTAX_ERROR] });
+    await answer(h, 1, broken);
+    const sent = h.graphs();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({
+      document: broken,
+      target: { root: ROOT, nodeId: GET.id },
+      serial: 2,
+    });
+    expect(h.controller.lastGraph()).toBe(sent[1]);
+    expect(h.controller.state().target).toEqual({ root: ROOT, nodeId: GET.id });
+    // "Go to the Error" points into the unparsed document's diagnostics.
+    h.controller.pageRequest({ type: 'openDiagnostic', index: 0 });
+    expect(h.ports.user.reveal).toHaveBeenCalledWith(
+      { file: FILE, range: { start: SYNTAX_ERROR.range?.start, end: SYNTAX_ERROR.range?.end } },
+      true,
+    );
+    // The page still shows the last graph: a click on one of its nodes reveals it.
+    h.controller.pageRequest({ type: 'openNode', nodeId: GET.id, focusEditor: false });
+    expect(h.ports.user.reveal).toHaveBeenLastCalledWith(
+      { file: FILE, range: { start: GET.selectionRange?.start, end: GET.selectionRange?.end } },
+      false,
+    );
+    h.posts.length = 0;
+    h.controller.pageReady();
+    expect(h.graphs().map((message) => message.serial)).toEqual([1, 2]);
+  });
+
+  it('shows an unparsed document of another target as it is', async () => {
+    const h = harness();
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    await answer(h, 0, documentOf('classAnatomy', { focus: GET.id, nodes: [GET] }));
+    h.controller.show({ ...ANATOMY, file: OTHER, position: { line: 0, character: 0 } });
+    await h.requests(2);
+    const broken = documentOf('classAnatomy', { nodes: [], diagnostics: [SYNTAX_ERROR] });
+    await answer(h, 1, broken);
+    expect(h.graphs()[1]?.target).toEqual({ root: ROOT });
+    expect(h.controller.lastGraph().serial).toBe(2);
+  });
+});
+
+describe("GraphController: the page's requests", () => {
+  async function shown(h: Harness, target: GraphTarget, document: GraphDocument) {
+    h.controller.show(target);
+    await h.requests(h.sent.length + 1);
+    await answer(h, h.sent.length - 1, document);
+  }
+
+  it('switches the view of the anchor and goes back and forward through the history', async () => {
+    const h = harness();
+    await shown(h, ANATOMY, documentOf('classAnatomy', { focus: GET.id, nodes: [GET] }));
+    h.controller.pageRequest({ type: 'requestView', view: 'callGraph', nodeId: GET.id, hops: 3 });
+    await h.indexed(1);
+    h.indexing[0]?.settle({ status: 'ok', files: 2, parsed: 0, reused: 2, diagnostics: [] });
+    await h.requests(2);
+    expect(h.params(1)).toMatchObject({
+      symbol: GET.id,
+      position: { line: 17, character: 8 },
+      hops: 3,
+    });
+    expect(h.sent[1]?.request.userAction).toBe(true);
+    await answer(h, 1, documentOf('callGraph', { focus: GET.id, nodes: [GET] }));
+    expect(h.controller.state().history).toEqual({ index: 1, length: 2 });
+    h.controller.pageRequest({ type: 'navigate', direction: 'back' });
+    await h.requests(3);
+    expect(h.sent[2]?.request.type.method).toBe('python/classAnatomy');
+    // The entry remembers the symbol its first analysis focused.
+    expect(h.params(2)).toMatchObject({ symbol: GET.id });
+    h.controller.pageRequest({ type: 'navigate', direction: 'back' });
+    h.controller.pageRequest({ type: 'navigate', direction: 'forward' });
+    await h.indexed(2);
+    expect(h.controller.state().history).toEqual({ index: 1, length: 2 });
+    h.controller.pageRequest({ type: 'navigate', direction: 'forward' });
+    expect(h.controller.state().history.index).toBe(1);
+  });
+
+  it('ignores an unknown node in openNode and requestView (P1-101)', async () => {
+    const h = harness();
+    await shown(h, ANATOMY, documentOf('classAnatomy', { focus: GET.id, nodes: [GET] }));
+    h.controller.pageRequest({ type: 'openNode', nodeId: 'py:nowhere', focusEditor: true });
+    expect(h.ports.user.reveal).not.toHaveBeenCalled();
+    h.controller.pageRequest({ type: 'requestView', view: 'controlFlow', nodeId: 'py:nowhere' });
+    await h.requests(2);
+    // The current symbol, not the unknown id.
+    expect(h.params(1)).toMatchObject({ symbol: GET.id });
+  });
+
+  it('reveals a node at its name, a ghost in its revision, and nothing for a node without a range', async () => {
+    const h = harness();
+    const ghost: Node = {
+      ...GET,
+      id: 'py:retrying_client.RetryingClient.old',
+      range: { ...GET.range, revision: REVISION } as Node['range'],
+      selectionRange: undefined,
+      change: 'deleted',
+    };
+    const external: Node = { id: 'py:json', kind: 'external', label: 'json' };
+    await shown(
+      h,
+      ANATOMY,
+      documentOf('classAnatomy', { focus: GET.id, nodes: [GET, ghost, external] }),
+    );
+    h.controller.pageRequest({ type: 'openNode', nodeId: GET.id, focusEditor: true });
+    expect(h.ports.user.reveal).toHaveBeenLastCalledWith(
+      {
+        file: FILE,
+        range: { start: { line: 17, character: 8 }, end: { line: 17, character: 11 } },
+      },
+      true,
+    );
+    h.controller.pageRequest({ type: 'openNode', nodeId: ghost.id, focusEditor: false });
+    expect(h.ports.user.reveal).toHaveBeenLastCalledWith(
+      {
+        file: FILE,
+        range: { start: { line: 17, character: 4 }, end: { line: 17, character: 4 } },
+        revision: REVISION,
+      },
+      false,
+    );
+    h.controller.pageRequest({ type: 'openNode', nodeId: external.id, focusEditor: false });
+    expect(h.ports.user.reveal).toHaveBeenCalledTimes(2);
+  });
+
+  it('opens the file of a whole-file diagnostic and ignores an index it does not have', async () => {
+    const h = harness();
+    const tooLarge: Diagnostic = {
+      severity: 'error',
+      code: 'file-too-large',
+      message: 'too large',
+      args: { size: 2, limit: 1 },
+      file: OTHER,
+    };
+    await shown(h, ANATOMY, documentOf('classAnatomy', { diagnostics: [tooLarge] }));
+    h.controller.pageRequest({ type: 'openDiagnostic', index: 5 });
+    expect(h.ports.user.reveal).not.toHaveBeenCalled();
+    h.controller.pageRequest({ type: 'openDiagnostic', index: 0 });
+    expect(h.ports.user.reveal).toHaveBeenCalledWith(
+      { file: OTHER, range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } } },
+      true,
+    );
+  });
+
+  it('leaves the language-server comparison to WP24 and export to WP25', () => {
+    const h = harness();
+    h.controller.pageRequest({ type: 'compareWithLanguageServer' });
+    h.controller.pageRequest({ type: 'copyText', text: 'x' });
+    expect(h.sent).toHaveLength(0);
+    expect(h.ports.log.debug).toHaveBeenCalledTimes(2);
+  });
+
+  it('says that the module graph needs a folder when the page asks for it outside one', async () => {
+    const h = harness();
+    await shown(
+      h,
+      { view: 'classAnatomy', root: '', file: '/tmp/x.py' },
+      documentOf('classAnatomy'),
+    );
+    h.controller.pageRequest({ type: 'requestView', view: 'moduleGraph' });
+    expect(h.ports.user.moduleGraphUnavailable).toHaveBeenCalledWith('/tmp/x.py');
+    expect(h.sent).toHaveLength(1);
+  });
+});
+
+describe('GraphController: test documents and closing', () => {
+  it('shows a test document without the engine and forgets the history', async () => {
+    const h = harness();
+    await (async () => {
+      h.controller.show(ANATOMY);
+      await h.requests(1);
+    })();
+    const document = documentOf('callGraph', { focus: GET.id, nodes: [GET] });
+    expect(h.controller.showDocument(document)).toBe(1);
+    expect(h.sent[0]?.cancelled).toBe(true);
+    expect(h.graphs().at(-1)).toEqual({
+      type: 'setGraph',
+      document,
+      target: { root: '', nodeId: GET.id },
+      compare: null,
+      settings: { maxNodes: 300, defaultHops: 2 },
+      serial: 1,
+    });
+    expect(h.controller.state().history.length).toBe(0);
+    // Nothing analyzes a test document again.
+    h.controller.documentSaved(FILE);
+    h.controller.changesChanged();
+    h.controller.pageRequest({ type: 'navigate', direction: 'back' });
+    expect(h.timers).toHaveLength(0);
+    expect(h.sent).toHaveLength(1);
+  });
+
+  it('cancels its requests and forgets what it showed when the panel closes', async () => {
+    const h = harness();
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    h.controller.closed();
+    expect(h.sent[0]?.cancelled).toBe(true);
+    expect(h.ports.analysis.cancelOwner).toHaveBeenCalledWith(PANEL_OWNER);
+    expect(h.controller.lastGraph()).toBe(EMPTY_GRAPH_MESSAGE);
+    expect(h.controller.state()).toEqual({
+      view: undefined,
+      target: undefined,
+      busy: false,
+      banner: null,
+      history: { index: -1, length: 0 },
+      stale: false,
+    });
+    // A late answer changes nothing.
+    h.sent[0]?.settle({ status: 'ok', result: documentOf('classAnatomy'), hostDiagnostics: [] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(h.graphs()).toHaveLength(0);
+  });
+});

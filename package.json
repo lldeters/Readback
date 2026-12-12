@@ -83,8 +83,94 @@
         "command": "hearback.openGraphView",
         "title": "%command.openGraphView.title%",
         "category": "Hearback"
+      },
+      {
+        "command": "hearback.showClassAnatomy",
+        "title": "%command.showClassAnatomy.title%",
+        "category": "Hearback"
+      },
+      {
+        "command": "hearback.showCallGraph",
+        "title": "%command.showCallGraph.title%",
+        "category": "Hearback"
+      },
+      {
+        "command": "hearback.showControlFlow",
+        "title": "%command.showControlFlow.title%",
+        "category": "Hearback"
+      },
+      {
+        "command": "hearback.showModuleGraph",
+        "title": "%command.showModuleGraph.title%",
+        "category": "Hearback"
+      },
+      {
+        "command": "hearback.refreshChanges",
+        "title": "%command.refreshChanges.title%",
+        "category": "Hearback"
       }
     ],
+    "submenus": [
+      {
+        "id": "hearback.context",
+        "label": "%submenu.context.label%"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "hearback.showClassAnatomy",
+          "when": "editorLangId == python || activeWebviewPanelId == 'hearback.graph'"
+        },
+        {
+          "command": "hearback.showCallGraph",
+          "when": "editorLangId == python || activeWebviewPanelId == 'hearback.graph'"
+        },
+        {
+          "command": "hearback.showControlFlow",
+          "when": "editorLangId == python || activeWebviewPanelId == 'hearback.graph'"
+        },
+        {
+          "command": "hearback.showModuleGraph",
+          "when": "editorLangId == python || activeWebviewPanelId == 'hearback.graph' || workspaceFolderCount > 0"
+        }
+      ],
+      "editor/context": [
+        {
+          "submenu": "hearback.context",
+          "when": "editorLangId == python && resourceScheme == file",
+          "group": "1_hearback"
+        }
+      ],
+      "explorer/context": [
+        {
+          "submenu": "hearback.context",
+          "when": "resourceLangId == python || explorerResourceIsFolder",
+          "group": "1_hearback"
+        }
+      ],
+      "hearback.context": [
+        {
+          "command": "hearback.showClassAnatomy",
+          "when": "resourceLangId == python",
+          "group": "1_views@1"
+        },
+        {
+          "command": "hearback.showCallGraph",
+          "when": "resourceLangId == python",
+          "group": "1_views@2"
+        },
+        {
+          "command": "hearback.showControlFlow",
+          "when": "resourceLangId == python",
+          "group": "1_views@3"
+        },
+        {
+          "command": "hearback.showModuleGraph",
+          "group": "1_views@4"
+        }
+      ]
+    },
     "keybindings": [
       {
         "command": "hearback.focusGraphSearch",

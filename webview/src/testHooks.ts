@@ -1,8 +1,13 @@
 // Test hooks of the page (D19): actions the integration tests drive through the host's hidden
 // test commands. The page honors them only when the boot data has testMode, and in test mode it
-// reports its filters and the viewport its canvas shows (viewState) so that a test can check that they survive hiding
-// and showing the panel (P1-117).
-import type { ExportFormat, TestAction } from '../../src/shared/webviewProtocol';
+// reports its filters and the viewport its canvas shows (viewState) so that a test can check that
+// they survive hiding and showing the panel (P1-117), and the banners it shows (banners), so that
+// a test can see the syntax error over the last graph (P1-025).
+import {
+  MAX_REPORTED_BANNERS,
+  type ExportFormat,
+  type TestAction,
+} from '../../src/shared/webviewProtocol';
 import type { HostApi } from './hostApi';
 import type { ViewState, Viewport } from './state/viewState';
 
@@ -61,4 +66,28 @@ export function reportViewState(
     filters: { ...state.filters, hiddenEdgeKinds: [...state.filters.hiddenEdgeKinds] },
     viewport: shownViewport ?? null,
   });
+}
+
+/** What a banner reports: its key, a diagnostic's by its code ('diagnostic:<code>'). */
+export function bannerKeys(
+  banners: readonly { readonly key: string }[],
+  source: { readonly diagnostics: readonly unknown[] } | undefined,
+): string[] {
+  return banners.slice(0, MAX_REPORTED_BANNERS).map(({ key }) => {
+    const index = /^diagnostic:(\d+)$/.exec(key)?.[1];
+    if (index === undefined) {
+      return key;
+    }
+    const code = (source?.diagnostics[Number(index)] as { readonly code?: unknown } | undefined)
+      ?.code;
+    return typeof code === 'string' ? `diagnostic:${code.slice(0, 80)}` : key;
+  });
+}
+
+/** The banners report of test mode. */
+export function reportBanners(
+  banners: readonly string[],
+  host: Pick<HostApi, 'postMessage'>,
+): void {
+  host.postMessage({ type: 'banners', banners: [...banners] });
 }

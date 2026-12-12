@@ -393,6 +393,67 @@ describe('App', () => {
     expect(DOCUMENT.nodes.map((node) => node.id)).toContain('py:m.f');
   });
 
+  it('reports its banners in test mode only: a syntax error over the last graph (P1-025)', async () => {
+    const shown = graphMessage();
+    const broken = {
+      ...shown,
+      serial: 2,
+      document: {
+        ...EMPTY_DOCUMENT,
+        view: DOCUMENT.view,
+        diagnostics: [
+          {
+            severity: 'error' as const,
+            code: 'syntax-error' as const,
+            message: 'invalid syntax',
+            args: { detail: 'invalid syntax' },
+            range: {
+              file: '/work/m.py',
+              start: { line: 3, character: 0 },
+              end: { line: 3, character: 1 },
+            },
+          },
+        ],
+      },
+    };
+    const production = renderApp();
+    act(() => {
+      postFromHost(shown);
+      postFromHost(broken);
+    });
+    expect(production.host.ofType('banners')).toEqual([]);
+    production.unmount();
+
+    const { host, container } = renderApp({ boot: bootData({ testMode: true }) });
+    await waitFor(() => {
+      expect(host.ofType('banners').at(-1)).toEqual({ type: 'banners', banners: [] });
+    });
+    act(() => {
+      postFromHost(shown);
+    });
+    await waitFor(() => {
+      expect(container.querySelectorAll('.react-flow__node').length).toBeGreaterThan(0);
+    });
+    act(() => {
+      postFromHost(broken);
+      postFromHost({
+        type: 'setBanner',
+        banner: { kind: 'timeout', retry: 'rerun', selectInterpreter: false },
+      });
+    });
+    await waitFor(() => {
+      expect(host.ofType('banners').at(-1)).toEqual({
+        type: 'banners',
+        banners: ['failure:timeout', 'diagnostic:syntax-error'],
+      });
+    });
+    // The last graph stays below the banners.
+    expect(container.querySelectorAll('.react-flow__node').length).toBeGreaterThan(0);
+    for (const message of host.ofType('banners')) {
+      expect(isWebviewToHostMessage(message)).toBe(true);
+    }
+  });
+
   it('follows the VS Code theme with the React Flow color mode', async () => {
     document.body.className = 'vscode-light';
     const { container } = renderApp();

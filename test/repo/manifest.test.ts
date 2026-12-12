@@ -295,4 +295,131 @@ describe('package.json', () => {
     expect(manifest.extensionDependencies).toBeUndefined();
     expect(manifest.extensionPack).toBeUndefined();
   });
+
+  it('uses no proposed API and supports VS Code 1.105 and later (P1-013)', () => {
+    expect(manifest.enabledApiProposals).toBeUndefined();
+    expect(asRecord(manifest.engines).vscode).toBe('^1.105.0');
+  });
+
+  it('contributes the Show commands and Refresh Changes with localized titles (P1-091)', () => {
+    const commands = (contributes.commands as Record<string, unknown>[]).map(
+      (command) => command.command,
+    );
+    expect(commands).toEqual([
+      'hearback.showEngineStatus',
+      'hearback.selectInterpreter',
+      'hearback.restartEngine',
+      'hearback.showLog',
+      'hearback.openGraphView',
+      'hearback.showClassAnatomy',
+      'hearback.showCallGraph',
+      'hearback.showControlFlow',
+      'hearback.showModuleGraph',
+      'hearback.refreshChanges',
+    ]);
+    for (const locale of ['', '.de']) {
+      const nls = asRecord(readJson(`package.nls${locale}.json`));
+      for (const key of [
+        'command.showClassAnatomy.title',
+        'command.showCallGraph.title',
+        'command.showControlFlow.title',
+        'command.showModuleGraph.title',
+        'command.refreshChanges.title',
+        'submenu.context.label',
+      ]) {
+        expect(nls[key], `${key} in package.nls${locale}.json`).toMatch(/\S/);
+      }
+    }
+  });
+
+  it('contributes no hidden command: no hearback._test.*, no keybinding command (P1-015, D19)', () => {
+    const commands = (contributes.commands as Record<string, unknown>[]).map((command) =>
+      String(command.command),
+    );
+    expect(commands.filter((command) => command.includes('_test'))).toEqual([]);
+    // The hidden commands the extension registers; none of them may be contributed.
+    const sources = ['src/testing/testCommands.ts', 'src/views/graphPanel.ts'].map(readText);
+    const hidden = sources.flatMap((source) =>
+      [...source.matchAll(/'(hearback\.(?:_test\.[A-Za-z]+|focusGraphSearch))'/g)].map(
+        (match) => match[1] ?? '',
+      ),
+    );
+    expect(hidden).toEqual(
+      expect.arrayContaining([
+        'hearback._test.graphPanelState',
+        'hearback._test.lastGraph',
+        'hearback._test.showDocument',
+        'hearback._test.webviewAction',
+        'hearback._test.resetRestartPolicy',
+        'hearback._test.restartEngine',
+        'hearback.focusGraphSearch',
+      ]),
+    );
+    for (const command of hidden) {
+      expect(commands, command).not.toContain(command);
+    }
+  });
+
+  it('puts the views into a Hearback submenu of the editor and the Explorer (P1-092)', () => {
+    expect(contributes.submenus).toEqual([
+      { id: 'hearback.context', label: '%submenu.context.label%' },
+    ]);
+    const menus = asRecord(contributes.menus);
+    expect(menus['editor/context']).toEqual([
+      {
+        submenu: 'hearback.context',
+        when: 'editorLangId == python && resourceScheme == file',
+        group: '1_hearback',
+      },
+    ]);
+    expect(menus['explorer/context']).toEqual([
+      {
+        submenu: 'hearback.context',
+        when: 'resourceLangId == python || explorerResourceIsFolder',
+        group: '1_hearback',
+      },
+    ]);
+    // A Python file offers every view, a folder only its module graph.
+    expect(menus['hearback.context']).toEqual([
+      {
+        command: 'hearback.showClassAnatomy',
+        when: 'resourceLangId == python',
+        group: '1_views@1',
+      },
+      { command: 'hearback.showCallGraph', when: 'resourceLangId == python', group: '1_views@2' },
+      { command: 'hearback.showControlFlow', when: 'resourceLangId == python', group: '1_views@3' },
+      { command: 'hearback.showModuleGraph', group: '1_views@4' },
+    ]);
+  });
+
+  it('offers the Show commands in the Command Palette only where they apply', () => {
+    const palette = "editorLangId == python || activeWebviewPanelId == 'hearback.graph'";
+    expect(asRecord(contributes.menus).commandPalette).toEqual([
+      { command: 'hearback.showClassAnatomy', when: palette },
+      { command: 'hearback.showCallGraph', when: palette },
+      { command: 'hearback.showControlFlow', when: palette },
+      { command: 'hearback.showModuleGraph', when: `${palette} || workspaceFolderCount > 0` },
+    ]);
+  });
+
+  it('lets every menu entry name a contributed command or a declared submenu', () => {
+    const commands = new Set(
+      (contributes.commands as Record<string, unknown>[]).map((command) => command.command),
+    );
+    const submenus = new Set(
+      (contributes.submenus as Record<string, unknown>[]).map((submenu) => submenu.id),
+    );
+    for (const [menu, entries] of Object.entries(asRecord(contributes.menus))) {
+      for (const entry of entries as Record<string, unknown>[]) {
+        if (entry.submenu !== undefined) {
+          expect(menu, 'the Command Palette has no submenus').not.toBe('commandPalette');
+          expect(submenus.has(entry.submenu), JSON.stringify(entry.submenu)).toBe(true);
+        } else {
+          expect(commands.has(entry.command), `${menu}: ${JSON.stringify(entry.command)}`).toBe(
+            true,
+          );
+        }
+      }
+    }
+  });
 });

@@ -8,6 +8,7 @@ import {
   MAX_EXPORT_PNG_BYTES,
   MAX_EXPORT_TEXT_LENGTH,
   MAX_LONG_TASKS,
+  MAX_REPORTED_BANNERS,
   MAX_TEXT_LENGTH,
   isGraphDocument,
   isHostToWebviewMessage,
@@ -543,5 +544,33 @@ describe('the export test action (WP25)', () => {
     ['no format', { kind: 'export' }],
   ])('rejects %s', (_name, action) => {
     expect(isHostToWebviewMessage({ type: 'test', action })).toBe(false);
+  });
+});
+
+// The graph panel controller's block (WP16, ADR 017).
+describe('the banners report of test mode', () => {
+  it('accepts the banners the page shows, none included', () => {
+    for (const banners of [
+      [],
+      ['failure:timeout', 'progress', 'size', 'diagnostic:syntax-error'],
+      Array.from({ length: MAX_REPORTED_BANNERS }, () => 'diagnostic:graph-truncated'),
+    ]) {
+      expect(isWebviewToHostMessage({ type: 'banners', banners })).toBe(true);
+    }
+  });
+
+  it.each([
+    ['a missing list', { type: 'banners' }],
+    ['a string', { type: 'banners', banners: 'size' }],
+    ['an empty entry', { type: 'banners', banners: [''] }],
+    ['a number', { type: 'banners', banners: [1] }],
+    ['a long entry', { type: 'banners', banners: ['x'.repeat(101)] }],
+    [
+      'too many entries',
+      { type: 'banners', banners: Array.from({ length: MAX_REPORTED_BANNERS + 1 }, () => 'size') },
+    ],
+    ['an unknown key', { type: 'banners', banners: [], text: 'x' }],
+  ])('rejects %s', (_name, message) => {
+    expect(isWebviewToHostMessage(message)).toBe(false);
   });
 });
