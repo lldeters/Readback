@@ -1,0 +1,110 @@
+// The hidden hearback._test.* commands of the integration and Restricted Mode tests (D19,
+// ADR 017). None is contributed in package.json, so none appears in the Command Palette, and
+// calling one does not activate the extension. Those that only report state are registered in
+// every mode; those that act (show a document, drive the page, start, restart or probe the engine,
+// reset its crash history) exist only in ExtensionMode.Test, which VS Code sets when it runs an
+// extension's tests (--extensionTestsPath).
+import * as vscode from 'vscode';
+import type { ChangeTracker } from '../changes/changeTracker';
+import { changeTrackerTestState, type ChangeTrackerTestOptions } from '../changes/testState';
+import type { EngineService } from '../engine/engineService';
+import type { GraphPanelHandle } from '../views/graphPanel';
+
+/** The panel's recorded state and what the host shows (GraphPanelState & GraphControllerState). */
+export const GRAPH_PANEL_STATE_COMMAND = 'hearback._test.graphPanelState';
+/** The last setGraph message the host sent to the page (its document, target and serial). */
+export const LAST_GRAPH_COMMAND = 'hearback._test.lastGraph';
+/** The engine's state, such as idle or running; starts nothing. */
+export const ENGINE_STATE_COMMAND = 'hearback._test.engineState';
+/**
+ * The change tracker's state. In ExtensionMode.Test only, { start: true } also acquires Git like a
+ * view request does and waits for it to settle, and { baseOf, dirty } adds that file's base.
+ */
+export const CHANGE_TRACKER_STATE_COMMAND = 'hearback._test.changeTrackerState';
+
+/** Test mode only: shows a GraphDocument without the engine; returns its serial. */
+export const SHOW_DOCUMENT_COMMAND = 'hearback._test.showDocument';
+/**
+ * Test mode only: sends a test action to the page (clickNode, setFilters, setViewport); returns
+ * whether a page was there to receive it.
+ */
+export const WEBVIEW_ACTION_COMMAND = 'hearback._test.webviewAction';
+/** Test mode only: kill tests reset it, so later suites get a usable engine. */
+export const RESET_RESTART_POLICY_COMMAND = 'hearback._test.resetRestartPolicy';
+/** Test mode only: restarts the engine without a notification; returns the engine's status. */
+export const RESTART_ENGINE_COMMAND = 'hearback._test.restartEngine';
+/** Test mode only: pings the engine, starting it if needed; returns its status. */
+export const ENGINE_STATUS_COMMAND = 'hearback._test.engineStatus';
+/** Test mode only: resolves an interpreter without asking, probing the candidates. */
+export const RESOLVE_INTERPRETER_COMMAND = 'hearback._test.resolveInterpreter';
+
+/** JSON-safe copies for the test commands (Error objects do not survive executeCommand). */
+export function plain(value: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(value, (_key, inner: unknown) =>
+      inner instanceof Error
+        ? { ...Object.fromEntries(Object.entries(inner)), name: inner.name, message: inner.message }
+        : inner,
+    ),
+  ) as unknown;
+}
+
+export interface TestCommandServices {
+  readonly engine: EngineService;
+  readonly changes: ChangeTracker;
+  readonly panel: GraphPanelHandle;
+}
+
+/** Registers the hidden test commands; the acting ones only in ExtensionMode.Test. */
+export function registerTestCommands(
+  context: vscode.ExtensionContext,
+  services: TestCommandServices,
+): vscode.Disposable {
+  const testMode = context.extensionMode === vscode.ExtensionMode.Test;
+  const { engine, changes, panel } = services;
+  const registrations = [
+    vscode.commands.registerCommand(GRAPH_PANEL_STATE_COMMAND, () => panel.state()),
+    vscode.commands.registerCommand(LAST_GRAPH_COMMAND, () => panel.controller.lastGraph()),
+    vscode.commands.registerCommand(ENGINE_STATE_COMMAND, () => engine.state),
+    vscode.commands.registerCommand(
+      CHANGE_TRACKER_STATE_COMMAND,
+      (options?: ChangeTrackerTestOptions) => changeTrackerTestState(changes, options, testMode),
+    ),
+  ];
+  if (testMode) {
+    registrations.push(
+      vscode.commands.registerCommand(SHOW_DOCUMENT_COMMAND, (document: unknown) =>
+        panel.showDocument(document),
+      ),
+      vscode.commands.registerCommand(WEBVIEW_ACTION_COMMAND, (action: unknown) =>
+        panel.testAction(action),
+      ),
+      vscode.commands.registerCommand(RESET_RESTART_POLICY_COMMAND, () => {
+        engine.resetRestartPolicy();
+        const { state, recentCrashes } = engine.status();
+        return { state, recentCrashes };
+      }),
+      vscode.commands.registerCommand(RESOLVE_INTERPRETER_COMMAND, async () =>
+        plain(await engine.resolve({ interactive: false })),
+      ),
+      vscode.commands.registerCommand(ENGINE_STATUS_COMMAND, async () => {
+        let pingMs: number | undefined;
+        try {
+          pingMs = await engine.ping({ interactive: false });
+        } catch {
+          // The failure is part of the status.
+        }
+        return plain({ ...engine.status(), pingMs });
+      }),
+      vscode.commands.registerCommand(RESTART_ENGINE_COMMAND, async () => {
+        try {
+          await engine.restart({ interactive: false });
+        } catch {
+          // The failure is part of the status.
+        }
+        return plain(engine.status());
+      }),
+    );
+  }
+  return vscode.Disposable.from(...registrations);
+}

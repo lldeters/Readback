@@ -1,5 +1,6 @@
 // Engine commands. Every engine start here is triggered by the user (spec 2.6: no engine start on
-// activation, no unprompted popups). Hidden hearback._test.* commands serve the integration tests.
+// activation, no unprompted popups). The hidden hearback._test.* commands of the tests are in
+// src/testing/testCommands.ts.
 import * as vscode from 'vscode';
 import { errorMessage } from '../util/log';
 import { EngineRequestFailure } from './engineConnection';
@@ -99,17 +100,6 @@ async function restartEngine(service: EngineService, log: vscode.LogOutputChanne
   }
 }
 
-/** JSON-safe copies for the hidden test commands (Error objects do not survive executeCommand). */
-function plain(value: unknown): unknown {
-  return JSON.parse(
-    JSON.stringify(value, (_key, inner: unknown) =>
-      inner instanceof Error
-        ? { ...Object.fromEntries(Object.entries(inner)), name: inner.name, message: inner.message }
-        : inner,
-    ),
-  );
-}
-
 export function registerEngineCommands(
   service: EngineService,
   log: vscode.LogOutputChannel,
@@ -122,27 +112,6 @@ export function registerEngineCommands(
     ),
     vscode.commands.registerCommand('hearback.showLog', () => {
       log.show();
-    }),
-    vscode.commands.registerCommand('hearback._test.engineState', () => service.state),
-    vscode.commands.registerCommand('hearback._test.resolveInterpreter', async () =>
-      plain(await service.resolve({ interactive: false })),
-    ),
-    vscode.commands.registerCommand('hearback._test.engineStatus', async () => {
-      let pingMs: number | undefined;
-      try {
-        pingMs = await service.ping({ interactive: false });
-      } catch {
-        // The failure is part of the status.
-      }
-      return plain({ ...service.status(), pingMs });
-    }),
-    vscode.commands.registerCommand('hearback._test.restartEngine', async () => {
-      try {
-        await service.restart({ interactive: false });
-      } catch {
-        // The failure is part of the status.
-      }
-      return plain(service.status());
     }),
   );
 }

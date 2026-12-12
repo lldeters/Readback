@@ -1,6 +1,11 @@
 import * as vscode from 'vscode';
 import type { GraphDocument } from '../../src/shared/generated/graph';
-import type { GraphPanelState, LayoutReport } from '../../src/shared/webviewProtocol';
+import type {
+  GraphPanelState,
+  LayoutReport,
+  SetGraphMessage,
+} from '../../src/shared/webviewProtocol';
+import type { GraphControllerState } from '../../src/views/graphController';
 
 export const EXTENSION_ID = 'lldeters.hearback';
 
@@ -43,13 +48,21 @@ export async function waitFor<T>(
   throw new Error(`Timed out waiting for ${description}${reason}`);
 }
 
+/** What the page reported and what the host shows (hearback._test.graphPanelState). */
+export type PanelState = GraphPanelState & GraphControllerState;
+
 /** The state of the graph panel (hearback._test.graphPanelState). */
-export async function graphPanelState(): Promise<GraphPanelState> {
-  return command<GraphPanelState>('hearback._test.graphPanelState');
+export async function graphPanelState(): Promise<PanelState> {
+  return command<PanelState>('hearback._test.graphPanelState');
+}
+
+/** The last setGraph message the host sent to the page (hearback._test.lastGraph). */
+export async function lastGraph(): Promise<SetGraphMessage> {
+  return command<SetGraphMessage>('hearback._test.lastGraph');
 }
 
 /** The panel's state once the page has laid out the document that a test showed. */
-export type ShownState = GraphPanelState & { readonly shownLayout: LayoutReport };
+export type ShownState = PanelState & { readonly shownLayout: LayoutReport };
 
 /**
  * Shows a document (hearback._test.showDocument, which reveals a hidden panel) and waits for the
@@ -60,7 +73,7 @@ export type ShownState = GraphPanelState & { readonly shownLayout: LayoutReport 
  */
 export async function showGraph(document: GraphDocument): Promise<ShownState> {
   const serial = await command<number>('hearback._test.showDocument', document);
-  let last: GraphPanelState | undefined;
+  let last: PanelState | undefined;
   try {
     return await waitFor(
       async () => {

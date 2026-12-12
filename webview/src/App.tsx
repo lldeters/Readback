@@ -41,7 +41,7 @@ import { useHostConnection } from './hooks/useHostConnection';
 import { useThemeKind } from './hooks/useThemeKind';
 import { useViewState } from './hooks/useViewState';
 import type { GraphLayoutController } from './layout/graphLayoutController';
-import { reportViewState, runTestAction } from './testHooks';
+import { bannerKeys, reportBanners, reportViewState, runTestAction } from './testHooks';
 import { truncate } from './text';
 import type { ViewFilters, ViewState, Viewport } from './state/viewState';
 import { CallGraphView, type ViewRequest } from './views/CallGraphView';
@@ -411,6 +411,16 @@ export function App({ host, boot, layout }: AppProps) {
           root: layout.getTarget()?.root ?? '',
           shownFile: anchorNode?.range?.file,
         });
+
+  // Test mode: the page reports the banners it shows after each change (P1-025).
+  const bannerReport = boot.testMode
+    ? JSON.stringify(bannerKeys([...banners, ...diagnostics], diagnosticsOf))
+    : undefined;
+  useEffect(() => {
+    if (bannerReport !== undefined) {
+      reportBanners(JSON.parse(bannerReport) as string[], host);
+    }
+  }, [bannerReport, host]);
 
   let content: ReactNode;
   if (graph !== undefined) {

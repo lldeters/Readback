@@ -472,5 +472,13 @@
   "Hide the names imported from {name}": "Aus {name} importierte Namen ausblenden",
   "Show the names imported from {name}": "Aus {name} importierte Namen anzeigen",
   "Defined in another file": "In einer anderen Datei definiert",
-  "Bases:": "Basisklassen:"
+  "Bases:": "Basisklassen:",
+  "The module graph needs a workspace folder. Open a folder first.": "Der Modulgraph braucht einen Arbeitsbereichsordner. Öffnen Sie zuerst einen Ordner.",
+  "{0} is not inside a workspace folder, and the module graph needs one.": "{0} liegt in keinem Arbeitsbereichsordner, und der Modulgraph braucht einen.",
+  "Hearback shows only Python files that are saved on disk.": "Hearback zeigt nur Python-Dateien an, die auf dem Datenträger gespeichert sind.",
+  "Open a Python file to show its class anatomy, call graph or control flow.": "Öffnen Sie eine Python-Datei, um ihre Klassenanatomie, ihren Aufrufgraphen oder ihren Kontrollfluss anzuzeigen.",
+  "{0} has no function or method to show.": "{0} enthält keine Funktion und keine Methode, die angezeigt werden kann.",
+  "Select the function or method whose call graph to show": "Wählen Sie die Funktion oder Methode, deren Aufrufgraph angezeigt werden soll",
+  "Select the function or method whose control flow to show": "Wählen Sie die Funktion oder Methode, deren Kontrollfluss angezeigt werden soll",
+  "Select the workspace folder whose module graph to show": "Wählen Sie den Arbeitsbereichsordner, dessen Modulgraph angezeigt werden soll"
 }

@@ -1,24 +1,29 @@
-// The views of the graph panel in the real webview (WP21, WP22): documents of the class anatomy,
-// the state matrix, the call graph, the control flow and the module graph reach layoutDone in the
-// real blob worker, with no CSP violations and no page or React Flow errors while the page renders
-// them; every view of the panel does so on the engine's fixture (WP22). The documents are the
-// engine's snapshots of its fixtures, so the page gets what the engine really returns. What the
-// cards, rows, boxes, edges and labels show, the change markers of compared documents included, is
-// checked by the webview's unit tests (ClassCard, StateMatrix, MroPanel, ClassAnatomyView,
-// CallGraphView, ControlFlowView, ModuleGraphView); showing the views through the engine (Hearback:
-// Show Class Anatomy and the others), and P1-025's "types an error and sees the banner", follow
-// with WP16's commands.
+// The views of the graph panel in the real webview (WP21, WP22, WP16): documents of the class
+// anatomy, the state matrix, the call graph, the control flow and the module graph reach
+// layoutDone in the real blob worker, with no CSP violations and no page or React Flow errors
+// while the page renders them; every view of the panel does so on the engine's fixture (WP22). The
+// documents are the engine's snapshots of its fixtures, so the page gets what the engine really
+// returns. What the cards, rows, boxes, edges and labels show, the change markers of compared
+// documents included, is checked by the webview's unit tests (ClassCard, StateMatrix, MroPanel,
+// ClassAnatomyView, CallGraphView, ControlFlowView, ModuleGraphView). The suite 'Show commands'
+// runs Hearback: Show Class Anatomy and the others through the engine on the workspace's copy of
+// the fixture (P1-091, P1-092), and P1-025's "types an error and sees the banner".
+import { Ajv2020 } from 'ajv/dist/2020';
 import * as assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import * as vscode from 'vscode';
+import graphSchema from '../../shared/graph-schema.json';
 import type { GraphDocument, ViewKind } from '../../src/shared/generated/graph';
-import type { PanelView } from '../../src/shared/webviewProtocol';
+import type { PanelView, SetGraphMessage } from '../../src/shared/webviewProtocol';
 import {
   command,
   extension,
   graphPanelState,
+  lastGraph,
   showGraph as show,
   waitFor,
+  type PanelState,
   type ShownState,
 } from './helpers';
 
@@ -211,6 +216,251 @@ suite('Graph views', function () {
           'e:imports:py:app->py:requests': 'deleted',
         }),
       ),
+    );
+  });
+});
+
+const validateDocument = new Ajv2020({
+  allErrors: true,
+  allowUnionTypes: true,
+  strict: false,
+}).compile(graphSchema);
+
+/** The workspace's copy of the engine's fixture (test/repo/fixtures.test.ts keeps it identical). */
+function fixtureUri(name = 'retrying_client.py'): vscode.Uri {
+  const folder = vscode.workspace.workspaceFolders?.[0];
+  assert.ok(folder, 'the integration tests open a workspace folder');
+  return vscode.Uri.joinPath(folder.uri, name);
+}
+
+const GET = 'py:retrying_client.RetryingClient.get';
+const REQUEST_WITH_RETRY = 'py:retrying_client.RetryingClient._request_with_retry';
+
+interface Shown {
+  readonly graph: SetGraphMessage & { readonly document: GraphDocument };
+  readonly state: PanelState;
+}
+
+/**
+ * Waits until the host sent a document newer than `after` that satisfies `check` and the page has
+ * laid it out (its serial in shownLayout), and asserts that it is schema-valid and that the page
+ * reported no problem.
+ */
+async function shownAfter(
+  after: number,
+  check: (document: GraphDocument) => boolean,
+  description: string,
+): Promise<Shown> {
+  let last: { graph: SetGraphMessage; state: PanelState } | undefined;
+  try {
+    const shown = await waitFor(
+      async () => {
+        const graph = await lastGraph();
+        const state = await graphPanelState();
+        last = { graph, state };
+        const { document, serial } = graph;
+        return document !== null &&
+          (serial ?? 0) > after &&
+          check(document) &&
+          state.shownLayout?.serial === serial
+          ? { graph: { ...graph, document }, state }
+          : undefined;
+      },
+      120_000,
+      description,
+    );
+    assert.ok(
+      validateDocument(shown.graph.document),
+      JSON.stringify(validateDocument.errors?.slice(0, 5)),
+    );
+    assert.deepStrictEqual(shown.state.cspViolations, []);
+    assert.deepStrictEqual(shown.state.errors, []);
+    return shown;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const summary = last && {
+      serial: last.graph.serial,
+      view: last.graph.document?.view,
+      focus: last.graph.document?.focus,
+      diagnostics: last.graph.document?.diagnostics.map((diagnostic) => diagnostic.code),
+      state: { ...last.state, viewState: undefined },
+    };
+    throw new Error(`${reason}; last: ${JSON.stringify(summary)}`, { cause: error });
+  }
+}
+
+async function serialNow(): Promise<number> {
+  return (await lastGraph()).serial ?? 0;
+}
+
+/** Opens the fixture in the first group and puts the cursor at a position. */
+async function cursorAt(line: number, character: number): Promise<vscode.TextEditor> {
+  const editor = await vscode.window.showTextDocument(fixtureUri(), {
+    viewColumn: vscode.ViewColumn.One,
+    preview: false,
+  });
+  const position = new vscode.Position(line, character);
+  editor.selection = new vscode.Selection(position, position);
+  return editor;
+}
+
+suite('Show commands', function () {
+  this.timeout(180_000);
+
+  suiteTeardown(async () => {
+    // Leave the fixture as it is on disk, and no editor that could ask to save it.
+    await vscode.window.showTextDocument(fixtureUri(), { preview: false });
+    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  });
+
+  test('Show Class Anatomy shows the method at the cursor and keeps the focus in the editor', async () => {
+    await cursorAt(18, 8);
+    const after = await serialNow();
+    await command('hearback.showClassAnatomy');
+    const { graph, state } = await shownAfter(
+      after,
+      (document) => document.view === 'classAnatomy' && document.focus === GET,
+      'the class anatomy of RetryingClient.get',
+    );
+    assert.deepStrictEqual(graph.target, {
+      root: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+      nodeId: GET,
+    });
+    assert.strictEqual(state.view, 'classAnatomy');
+    assert.strictEqual(state.target?.nodeId, GET);
+    assert.ok(graph.document.nodes.some((node) => node.id === 'py:retrying_client.BaseClient'));
+    // The panel opened beside the code without taking the focus (ADR 017).
+    assert.strictEqual(
+      vscode.window.activeTextEditor?.document.uri.toString(),
+      fixtureUri().toString(),
+    );
+    // P1-017: the Show command started the engine.
+    assert.strictEqual(await command<string>('hearback._test.engineState'), 'running');
+  });
+
+  test('Show Call Graph shows the callers and callees of the function at the cursor', async () => {
+    await cursorAt(18, 8);
+    const after = await serialNow();
+    await command('hearback.showCallGraph');
+    const { graph } = await shownAfter(
+      after,
+      (document) => document.view === 'callGraph' && document.focus === GET,
+      'the call graph of RetryingClient.get',
+    );
+    assert.ok(graph.document.nodes.some((node) => node.id === REQUEST_WITH_RETRY));
+  });
+
+  test('Show Control Flow shows the flowchart of the function at the cursor', async () => {
+    await cursorAt(25, 8);
+    const after = await serialNow();
+    await command('hearback.showControlFlow');
+    await shownAfter(
+      after,
+      (document) =>
+        document.view === 'controlFlow' && document.focus === `${REQUEST_WITH_RETRY}@entry`,
+      'the control flow of RetryingClient._request_with_retry',
+    );
+  });
+
+  test('Show Module Graph shows the folder, focused on the module of the editor', async () => {
+    await cursorAt(0, 0);
+    const after = await serialNow();
+    await command('hearback.showModuleGraph');
+    const { graph } = await shownAfter(
+      after,
+      (document) => document.view === 'moduleGraph' && document.focus === 'py:retrying_client',
+      'the module graph of the workspace',
+    );
+    assert.ok(graph.document.nodes.some((node) => node.id === 'py:sample'));
+  });
+
+  test('takes the Uri of the Explorer and its folder selection (P1-092)', async () => {
+    await cursorAt(18, 8);
+    // A file that no editor shows: its whole class anatomy, without a cursor.
+    let after = await serialNow();
+    await command('hearback.showClassAnatomy', fixtureUri('sample.py'), [fixtureUri('sample.py')]);
+    const sample = await shownAfter(
+      after,
+      (document) => document.view === 'classAnatomy' && document.focus === undefined,
+      'the class anatomy of sample.py',
+    );
+    assert.strictEqual(sample.graph.target?.nodeId, undefined);
+    // The folder itself: the whole folder's module graph, without a focus file.
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+    assert.ok(folder);
+    after = await serialNow();
+    await command('hearback.showModuleGraph', folder, [folder]);
+    const modules = await shownAfter(
+      after,
+      (document) => document.view === 'moduleGraph' && document.focus === undefined,
+      'the module graph of the folder',
+    );
+    assert.ok(modules.graph.document.nodes.some((node) => node.id === 'py:retrying_client'));
+  });
+
+  test('an edit that breaks the file shows its syntax error over the last graph (P1-025)', async () => {
+    const editor = await cursorAt(18, 8);
+    let after = await serialNow();
+    await command('hearback.showClassAnatomy');
+    const good = await shownAfter(
+      after,
+      (document) => document.view === 'classAnatomy' && document.focus === GET,
+      'the class anatomy before the edit',
+    );
+    after = good.graph.serial ?? 0;
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(
+      fixtureUri(),
+      new vscode.Position(editor.document.lineCount - 1, 0),
+      'def broken(:\n',
+    );
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    // The host sends the unparsed document with the shown target; the page keeps the last graph
+    // (no new layout) and shows the syntax error as a banner.
+    const broken = await waitFor(
+      async () => {
+        const graph = await lastGraph();
+        return (graph.serial ?? 0) > after &&
+          graph.document?.nodes.length === 0 &&
+          graph.document.diagnostics.some((diagnostic) => diagnostic.code === 'syntax-error')
+          ? graph
+          : undefined;
+      },
+      60_000,
+      'the unparsed document after the edit',
+    );
+    assert.deepStrictEqual(broken.target, good.graph.target);
+    const state = await waitFor(
+      async () => {
+        const current = await graphPanelState();
+        return current.banners?.includes('diagnostic:syntax-error') === true ? current : undefined;
+      },
+      30_000,
+      'the page to show the syntax error as a banner',
+    );
+    assert.strictEqual(state.target?.nodeId, GET);
+    // The page laid out no document since: it keeps the last graph under the banner.
+    assert.ok(
+      (state.lastLayout?.serial ?? 0) < (broken.serial ?? 0),
+      JSON.stringify(state.lastLayout),
+    );
+    assert.deepStrictEqual(state.cspViolations, []);
+    assert.deepStrictEqual(state.errors, []);
+    // Reverting the edit shows the class anatomy again.
+    after = broken.serial ?? 0;
+    await vscode.window.showTextDocument(fixtureUri(), { preview: false });
+    await vscode.commands.executeCommand('workbench.action.files.revert');
+    const fixed = await shownAfter(
+      after,
+      (document) =>
+        document.view === 'classAnatomy' &&
+        document.focus === GET &&
+        !document.diagnostics.some((diagnostic) => diagnostic.code === 'syntax-error'),
+      'the class anatomy after the revert',
+    );
+    assert.ok(
+      !(fixed.state.banners ?? []).includes('diagnostic:syntax-error'),
+      JSON.stringify(fixed.state.banners),
     );
   });
 });

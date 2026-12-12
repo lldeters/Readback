@@ -367,7 +367,8 @@ export type WebviewToHostMessage =
   | { readonly type: 'copyText'; readonly text: string }
   | { readonly type: 'compareWithLanguageServer' }
   | LayoutDoneMessage
-  | ViewStateMessage;
+  | ViewStateMessage
+  | BannersShownMessage;
 
 /**
  * Test mode only: the page's filters and viewport, after every change of its view state and after
@@ -610,6 +611,8 @@ export function isWebviewToHostMessage(value: unknown): value is WebviewToHostMe
         isTestFilters(value.filters) &&
         (value.viewport === null || isTestViewport(value.viewport))
       );
+    case 'banners':
+      return isBannersShown(value);
     default:
       return false;
   }
@@ -828,4 +831,36 @@ export interface GraphPanelState {
   readonly shownLayout: LayoutReport | undefined;
   /** Test mode: the filters and viewport the current page reported last (viewState). */
   readonly viewState: Omit<ViewStateMessage, 'type'> | undefined;
+  /** Test mode: the banners the current page reported last (BannersShownMessage). */
+  readonly banners: readonly string[] | undefined;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The graph panel controller (WP16, ADR 017): the page's report of its banners in test mode.
+
+/** At most this many banners travel in one BannersShownMessage. */
+export const MAX_REPORTED_BANNERS = 50;
+
+/** Longest entry of a BannersShownMessage. */
+const MAX_BANNER_KEY_LENGTH = 100;
+
+/**
+ * Test mode only: the banners the page shows, after it loaded and after each change, so that a
+ * test can see a banner that the host cannot (P1-025: an edit that breaks the file shows its
+ * syntax error over the last graph). One entry per banner, in order: 'failure:<kind>', 'progress',
+ * 'size', and 'diagnostic:<code>' for a diagnostic of the document.
+ */
+export interface BannersShownMessage {
+  readonly type: 'banners';
+  readonly banners: readonly string[];
+}
+
+function isBannersShown(value: UnknownRecord): boolean {
+  const { banners } = value;
+  return (
+    hasOnlyKeys(value, ['type', 'banners']) &&
+    Array.isArray(banners) &&
+    banners.length <= MAX_REPORTED_BANNERS &&
+    banners.every((banner) => isText(banner, MAX_BANNER_KEY_LENGTH) && banner !== '')
+  );
 }
