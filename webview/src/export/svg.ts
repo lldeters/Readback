@@ -87,9 +87,8 @@ export function pathData(path: Pick<PathPrimitive, 'start' | 'segments'>): strin
       parts.push(`L${to}`);
     } else {
       const [first, second] = segment.controls;
-      parts.push(
-        `C${formatNumber(first.x)} ${formatNumber(first.y)} ${formatNumber(second.x)} ${formatNumber(second.y)} ${to}`,
-      );
+      const controls = [first.x, first.y, second.x, second.y].map(formatNumber).join(' ');
+      parts.push(`C${controls} ${to}`);
     }
   }
   return parts.join(' ');
@@ -155,11 +154,9 @@ function primitive(item: Primitive): string {
             ])}/>`,
         )
         .join('');
+      const at = `${formatNumber(item.x)} ${formatNumber(item.y)}`;
       return `<g${attributes([
-        [
-          'transform',
-          `translate(${formatNumber(item.x)} ${formatNumber(item.y)}) scale(${formatNumber(scale)})`,
-        ],
+        ['transform', `translate(${at}) scale(${formatNumber(scale)})`],
         ['fill', 'none'],
         ...paint('stroke', item.color),
         ['stroke-width', ICON_STROKE_WIDTH],
@@ -178,10 +175,7 @@ export function renderSvg(list: DisplayList): string {
       ['xmlns', SVG_NS],
       ['width', list.width],
       ['height', list.height],
-      [
-        'viewBox',
-        `${formatNumber(list.x)} ${formatNumber(list.y)} ${formatNumber(list.width)} ${formatNumber(list.height)}`,
-      ],
+      ['viewBox', [list.x, list.y, list.width, list.height].map(formatNumber).join(' ')],
       ['role', 'img'],
     ])}>`,
     `<title>${escapeXml(list.title)}</title>`,

@@ -1,7 +1,7 @@
 // Colors of the export (WP25, ADR 019). The page resolves its theme colors with getComputedStyle,
-// which Chromium serializes as rgb(), rgba() or, for color-mix(), color(srgb r g b / a); SVG viewers
-// do not all read the last form, so every color becomes RGBA here and is written as #rrggbb plus an
-// opacity.
+// which Chromium serializes as rgb(), rgba() or, for color-mix(), color(srgb r g b / a); SVG
+// viewers do not all read the last form, so every color becomes RGBA here and is written as
+// #rrggbb plus an opacity.
 
 /** A color: red, green and blue from 0 to 255, alpha from 0 to 1. */
 export interface Rgba {

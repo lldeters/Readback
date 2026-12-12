@@ -232,7 +232,7 @@ describe('Exporter', () => {
     }
   });
 
-  it('warns when Mermaid renderers would refuse the diagram, and saves it all the same', async () => {
+  it('warns where Mermaid renderers would refuse the diagram, and saves it', async () => {
     const host = new FakeHost();
     const nodes = Array.from({ length: 600 }, (_, position) =>
       node(`py:m.f${String(position)}`, 'function'),

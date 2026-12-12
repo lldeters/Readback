@@ -34,7 +34,7 @@ import { renderSvg } from './svg';
 import { domStyleSource, type StyleSource } from './styles';
 import { canvasTextMeasure, clustersOf, type TextMeasure } from './textFit';
 
-/** What the export menu offers: a file in one of the formats, or the Mermaid text on the clipboard. */
+/** What the export menu offers: a file in a format, or the Mermaid text on the clipboard. */
 export type ExportAction = ExportFormat | 'copyMermaid';
 
 export const EXPORT_ACTIONS: readonly ExportAction[] = [

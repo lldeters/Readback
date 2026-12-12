@@ -1,5 +1,6 @@
-// A stand-in for the page's computed styles in the export tests: a small table that answers by class
-// name the way theme.css does in a dark theme (jsdom loads no theme.css and resolves no var()).
+// A stand-in for the page's computed styles in the export tests: a small table that answers by
+// class name the way theme.css does in a dark theme (jsdom loads no theme.css and resolves no
+// var()).
 import type { Rgba } from '../../src/export/color';
 import type { Font, Line, Look, ProbeNode, StyleSource } from '../../src/export/styles';
 

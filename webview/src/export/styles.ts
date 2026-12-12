@@ -118,7 +118,7 @@ function lineStyle(value: string | undefined): LineStyle | undefined {
   }
 }
 
-/** An outline or border from its computed color, width and style; undefined when it draws nothing. */
+/** An outline or border from its computed values; undefined when it draws nothing. */
 export function lineOf(
   color: string | undefined,
   width: string | undefined,
@@ -159,7 +159,7 @@ export function parseWeight(value: string | undefined): number {
   return Number.isFinite(weight) ? weight : 400;
 }
 
-/** The color of the first shadow of a computed box-shadow ('rgb(1, 2, 3) 0px 1px 0px 0px inset'). */
+/** The color of the first shadow of a box-shadow ('rgb(1, 2, 3) 0px 1px 0px 0px inset'). */
 export function shadowColorOf(value: string | undefined): Rgba | undefined {
   const text = value?.trim() ?? '';
   if (text === '' || text === 'none') {

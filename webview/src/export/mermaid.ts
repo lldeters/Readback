@@ -59,8 +59,24 @@ export function mermaidText(text: string, empty = '#32;'): string {
 }
 
 /** Words that start a statement of a class diagram (and the flowchart's end). */
-const STATEMENT =
-  /^(click|link|callback|style|classDef|cssClass|class|note|direction|namespace|end|accTitle|accDescr)\b/iu;
+const STATEMENT = new RegExp(
+  `^(${[
+    'click',
+    'link',
+    'callback',
+    'style',
+    'classDef',
+    'cssClass',
+    'class',
+    'note',
+    'direction',
+    'namespace',
+    'end',
+    'accTitle',
+    'accDescr',
+  ].join('|')})\\b`,
+  'iu',
+);
 
 /**
  * Text for a line of a class's members: mermaidText(), and a first letter as an entity where the
@@ -155,7 +171,7 @@ export function splitSignature(
   return undefined;
 }
 
-/** A member line of a class: methods with their parameters (methods compartment), the rest as text. */
+/** A member line of a class: methods in Mermaid's method syntax, the rest as text. */
 function memberLine(row: CardRow): string {
   const { content, node } = row;
   // An inherited row stands for the base's member, whose own row shows how it changed.
@@ -165,7 +181,8 @@ function memberLine(row: CardRow): string {
     const parts = typeof signature === 'string' ? splitSignature(signature) : undefined;
     if (parts !== undefined) {
       const returns = parts.returns === '' ? '' : ` ${mermaidText(parts.returns)}`;
-      return `${mermaidMember(marked(content.name, change))}(${mermaidText(parts.parameters, '')})${returns}`;
+      const name = mermaidMember(marked(content.name, change));
+      return `${name}(${mermaidText(parts.parameters, '')})${returns}`;
     }
   }
   const text = `${content.name}${content.detail}`;

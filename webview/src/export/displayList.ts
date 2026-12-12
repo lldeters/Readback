@@ -109,7 +109,7 @@ export interface PolygonPrimitive {
   readonly stroke?: StrokeStyle;
 }
 
-/** A segment of a path: a straight line, or a cubic Bézier curve (a row loop) when it has controls. */
+/** A segment of a path: a line, or a cubic Bézier curve (a row loop) when it has controls. */
 export interface PathSegment {
   readonly to: Point;
   readonly controls?: readonly [Point, Point];

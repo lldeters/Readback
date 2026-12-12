@@ -161,9 +161,8 @@ export class ExportFiles {
   ): Promise<'saved' | 'failed'> {
     try {
       await this.ports.writeFile(uri, bytes);
-      this.log.info(
-        `Export: saved ${FORMAT_NAMES[format]} (${String(bytes.byteLength)} bytes) to ${uri.toString()}.`,
-      );
+      const size = String(bytes.byteLength);
+      this.log.info(`Export: saved ${FORMAT_NAMES[format]} (${size} bytes) to ${uri.toString()}.`);
       return 'saved';
     } catch (error) {
       const reason = errorMessage(error);
