@@ -82,6 +82,8 @@ export interface ToolbarProps {
   readonly onToggleFocus: () => void;
   readonly onToggleNested: () => void;
   readonly onToggleDetails: () => void;
+  /** The export menu (WP25), after the filters. */
+  readonly exportMenu?: ReactNode;
 }
 
 export function Toolbar({
@@ -106,6 +108,7 @@ export function Toolbar({
   onToggleFocus,
   onToggleNested,
   onToggleDetails,
+  exportMenu,
 }: ToolbarProps) {
   const viewId = useId();
   const hopsId = useId();
@@ -166,6 +169,7 @@ export function Toolbar({
           compared={compared}
           onChange={onFilters}
         />
+        {exportMenu}
         <button
           type="button"
           className="toolbar__button"

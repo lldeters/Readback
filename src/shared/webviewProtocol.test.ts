@@ -531,3 +531,17 @@ describe('parseWebviewBootData', () => {
     expect(parseWebviewBootData(value)).toEqual({ ok: false, reason });
   });
 });
+
+describe('the export test action (WP25)', () => {
+  it.each(['svg', 'png', 'mermaid', 'json'])('accepts an export as %s', (format) => {
+    expect(isHostToWebviewMessage({ type: 'test', action: { kind: 'export', format } })).toBe(true);
+  });
+
+  it.each([
+    ['an unknown format', { kind: 'export', format: 'pdf' }],
+    ['a path from the page side', { kind: 'export', format: 'svg', path: '/tmp/graph.svg' }],
+    ['no format', { kind: 'export' }],
+  ])('rejects %s', (_name, action) => {
+    expect(isHostToWebviewMessage({ type: 'test', action })).toBe(false);
+  });
+});
