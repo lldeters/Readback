@@ -6,15 +6,10 @@
 import { promises as fsPromises } from 'node:fs';
 import type { FileOverlay, IndexFilesParams } from '../../shared/generated/engineProtocol';
 import type { Diagnostic, IndexResult } from '../../shared/generated/graph';
+import { pathKey } from '../../shared/pathKey';
 import type { AnalysisClient, AnalysisHandle } from './analysisClient';
 import type { AnalysisFailure } from './failureState';
-import {
-  ENGINE_FILE_LIMIT,
-  fileTooLargeDiagnostic,
-  jsonStringBytes,
-  pathKey,
-  utf8Length,
-} from './fileSet';
+import { ENGINE_FILE_LIMIT, fileTooLargeDiagnostic, jsonStringBytes, utf8Length } from './fileSet';
 import type { AnalysisRequestType } from './requests';
 import type { DropReason } from './scheduler';
 
@@ -149,7 +144,7 @@ export class WorkspaceIndexer {
 
   /** Indexes a folder; a newer run for the same folder replaces this one. */
   index(input: IndexInput, options: IndexOptions): IndexRun {
-    const key = pathKey(input.root);
+    const key = pathKey(input.root, process.platform);
     this.runs.get(key)?.stop('superseded');
     const run = new RunState();
     this.runs.set(key, run);
@@ -171,11 +166,13 @@ export class WorkspaceIndexer {
     input: IndexInput,
     options: IndexOptions,
   ): Promise<IndexOutcome> {
-    const overlays = new Map(input.overlays.map((overlay) => [pathKey(overlay.file), overlay]));
+    const overlays = new Map(
+      input.overlays.map((overlay) => [pathKey(overlay.file, process.platform), overlay]),
+    );
     const sizeOf = this.options.sizeOf ?? sizeOnDisk;
     const diagnostics: Diagnostic[] = [];
     const indexed = input.files.filter((file) => {
-      const overlay = overlays.get(pathKey(file));
+      const overlay = overlays.get(pathKey(file, process.platform));
       const size = overlay === undefined ? 0 : utf8Length(overlay.text);
       if (size > ENGINE_FILE_LIMIT) {
         diagnostics.push(fileTooLargeDiagnostic(file, size));
@@ -185,7 +182,7 @@ export class WorkspaceIndexer {
     });
     const sized = await Promise.all(
       indexed.map(async (file): Promise<SizedFile> => {
-        const overlay = overlays.get(pathKey(file));
+        const overlay = overlays.get(pathKey(file, process.platform));
         return overlay
           ? { file, bytes: jsonStringBytes(overlay.text), overlay: true }
           : { file, bytes: await sizeOf(file) };
@@ -203,7 +200,7 @@ export class WorkspaceIndexer {
       }
       const files = batch.map((entry) => entry.file);
       const batchOverlays = files.flatMap((file) => {
-        const overlay = overlays.get(pathKey(file));
+        const overlay = overlays.get(pathKey(file, process.platform));
         return overlay ? [overlay] : [];
       });
       const handle = this.client.request({

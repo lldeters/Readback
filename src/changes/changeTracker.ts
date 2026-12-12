@@ -22,12 +22,12 @@ import {
   MAX_BASE_BYTES,
   MAX_FILES_PER_ROOT,
   packageDirectories,
-  pathKey,
   utf8Length,
   type Comparison,
 } from '../engine/analysis/fileSet';
 import { CHANGE_SETTINGS, type ChangeSettings } from '../engine/settings';
 import type { BaseVersion, FileBase } from '../shared/generated/engineProtocol';
+import { pathKey } from '../shared/pathKey';
 import type { GitUnavailableReason } from '../shared/generated/graph';
 import { errorMessage, safeLogger, type Logger } from '../util/log';
 import {

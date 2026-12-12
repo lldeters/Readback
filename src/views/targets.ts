@@ -7,9 +7,9 @@
 // compares paths (pathKey), so that history entries and the test state are keyed by (root,
 // nodeId). A file outside every workspace folder has the root '' and is analyzed on its own: its
 // module is named by its stem, and the module graph, which needs a folder, is unavailable.
-import { pathKey } from '../engine/analysis/fileSet';
 import type { TextPosition } from '../shared/generated/engineProtocol';
 import type { GraphDocument, Node, NodeKind } from '../shared/generated/graph';
+import { pathKey } from '../shared/pathKey';
 import type { PanelView } from '../shared/webviewProtocol';
 import {
   definitionAt,

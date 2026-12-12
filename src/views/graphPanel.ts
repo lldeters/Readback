@@ -9,10 +9,10 @@ import * as vscode from 'vscode';
 import type { ChangeTracker } from '../changes/changeTracker';
 import type { AnalysisClient, FailureNotifier } from '../engine/analysis/analysisClient';
 import { dirtyDocuments, findPythonFiles, vscodeSettings } from '../engine/analysis/editorAdapters';
-import { pathKey } from '../engine/analysis/fileSet';
 import { readRulesFile } from '../engine/analysis/rulesFile';
 import type { WorkspaceIndexer } from '../engine/analysis/workspaceIndexer';
 import { readChangeSettings } from '../engine/settings';
+import { pathKey } from '../shared/pathKey';
 import {
   isGraphDocument,
   isHostToWebviewMessage,
@@ -367,10 +367,11 @@ class GraphPanel implements vscode.Disposable, PagePort {
     }
     const { start, end } = location.range;
     const range = new vscode.Range(start.line, start.character, end.line, end.character);
-    const key = pathKey(location.file);
+    const key = pathKey(location.file, process.platform);
     const shown = vscode.window.visibleTextEditors.find(
       (editor) =>
-        editor.document.uri.scheme === uri.scheme && pathKey(editor.document.uri.fsPath) === key,
+        editor.document.uri.scheme === uri.scheme &&
+        pathKey(editor.document.uri.fsPath, process.platform) === key,
     );
     const panelColumn = this.current?.panel.viewColumn;
     const other = vscode.window.tabGroups.all.find((group) => group.viewColumn !== panelColumn);

@@ -32,7 +32,6 @@ import {
   ENGINE_FILE_LIMIT,
   MAX_FILES_PER_ROOT,
   fileTooLargeDiagnostic,
-  pathKey,
   utf8Length,
   workspaceFiles,
   type DirtyDocument,
@@ -56,6 +55,7 @@ import type {
   WorkspaceFiles,
 } from '../shared/generated/engineProtocol';
 import type { Diagnostic, GraphDocument, Range, ViewKind } from '../shared/generated/graph';
+import { pathKey } from '../shared/pathKey';
 import {
   EMPTY_GRAPH_MESSAGE,
   type FailureBanner,
