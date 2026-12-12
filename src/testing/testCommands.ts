@@ -25,10 +25,16 @@ export const CHANGE_TRACKER_STATE_COMMAND = 'hearback._test.changeTrackerState';
 /** Test mode only: shows a GraphDocument without the engine; returns its serial. */
 export const SHOW_DOCUMENT_COMMAND = 'hearback._test.showDocument';
 /**
- * Test mode only: sends a test action to the page (clickNode, setFilters, setViewport); returns
- * whether a page was there to receive it.
+ * Test mode only: sends a test action to the page (clickNode, setFilters, setViewport, export);
+ * returns whether a page was there to receive it.
  */
 export const WEBVIEW_ACTION_COMMAND = 'hearback._test.webviewAction';
+/**
+ * Test mode only (WP25): the page exports the shown graph as svg, png, mermaid or json, and the
+ * host writes it to the given absolute path without a save dialog. Arguments (format, path,
+ * timeoutMs?); returns {outcome, bytes?, reason?}.
+ */
+export const EXPORT_TO_COMMAND = 'hearback._test.exportTo';
 /** Test mode only: kill tests reset it, so later suites get a usable engine. */
 export const RESET_RESTART_POLICY_COMMAND = 'hearback._test.resetRestartPolicy';
 /** Test mode only: restarts the engine without a notification; returns the engine's status. */
@@ -78,6 +84,11 @@ export function registerTestCommands(
       ),
       vscode.commands.registerCommand(WEBVIEW_ACTION_COMMAND, (action: unknown) =>
         panel.testAction(action),
+      ),
+      vscode.commands.registerCommand(
+        EXPORT_TO_COMMAND,
+        (format: unknown, file: unknown, timeoutMs?: unknown) =>
+          panel.exportTo(format, file, timeoutMs),
       ),
       vscode.commands.registerCommand(RESET_RESTART_POLICY_COMMAND, () => {
         engine.resetRestartPolicy();

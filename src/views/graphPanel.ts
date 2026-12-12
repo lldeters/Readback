@@ -2,7 +2,7 @@
 // (D09, ADR 017). This file only adapts the VS Code API: the panel, the workspace and the editor
 // for the panel controller (graphController.ts), which decides what the panel shows, and the
 // events that make it analyze again. Message handling and the recorded state live in
-// graphPanelState.ts.
+// graphPanelState.ts. The page's exports go to exportFile.ts (WP25, ADR 019).
 import { promises as fsPromises } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
@@ -20,6 +20,8 @@ import {
   type HostToWebviewMessage,
   type WebviewBootData,
 } from '../shared/webviewProtocol';
+import { ExportFiles, vscodeExportPorts, type ExportResult } from './exportFile';
+import { isExportFormat } from './exportPolicy';
 import {
   GraphController,
   type GraphControllerState,
@@ -34,6 +36,7 @@ import {
   hiddenPanelState,
   openedPanelState,
   type LogLine,
+  type PageRequest,
 } from './graphPanelState';
 import { createNonce, renderWebviewHtml } from './webviewHtml';
 
@@ -44,6 +47,10 @@ export const OPEN_GRAPH_VIEW_COMMAND = 'hearback.openGraphView';
  * keyboard focus into the page's search.
  */
 export const FOCUS_GRAPH_SEARCH_COMMAND = 'hearback.focusGraphSearch';
+
+/** How long hearback._test.exportTo waits for the page's export unless told otherwise. */
+export const EXPORT_TEST_TIMEOUT_MS = 30_000;
+const MAX_EXPORT_TEST_TIMEOUT_MS = 300_000;
 
 /** What the panel needs besides VS Code: the analysis layer and change detection. */
 export interface GraphPanelServices {
@@ -71,6 +78,11 @@ export interface GraphPanelHandle extends vscode.Disposable {
   showDocument(document: unknown): number;
   /** Test hook: sends a test action to a page that is ready; returns whether it was sent. */
   testAction(action: unknown): boolean;
+  /**
+   * Test hook (hearback._test.exportTo): the page exports the shown graph as the export menu does,
+   * and the host writes it to the absolute path `file` without a save dialog.
+   */
+  exportTo(format: unknown, file: unknown, timeoutMs?: unknown): Promise<ExportResult>;
 }
 
 /**
@@ -121,6 +133,7 @@ export function registerGraphPanel(
     state: () => ({ ...panel.state, ...controller.state() }),
     showDocument: (document) => panel.showDocument(document),
     testAction: (action) => panel.testAction(action),
+    exportTo: (format, file, timeoutMs) => panel.exportTo(format, file, timeoutMs),
     dispose: () => {
       disposable.dispose();
     },
@@ -138,6 +151,8 @@ class GraphPanel implements vscode.Disposable, PagePort {
   /** The search was asked for while the page was loading: focus it once the page is ready. */
   private focusSearchWhenReady = false;
   readonly controller: GraphController;
+  /** Saves the page's exports and copies its Mermaid text (WP25, ADR 019). */
+  private readonly exports: ExportFiles;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -156,6 +171,7 @@ class GraphPanel implements vscode.Disposable, PagePort {
       engineVersion: services.engineVersion,
       log,
     });
+    this.exports = new ExportFiles(vscodeExportPorts(), log);
   }
 
   get state(): GraphPanelState {
@@ -285,10 +301,44 @@ class GraphPanel implements vscode.Disposable, PagePort {
     return true;
   }
 
+  /**
+   * Test hook (hearback._test.exportTo): sends the page the test action that exports the shown
+   * graph as the export menu does, and has the export written to `file` without a save dialog.
+   * Resolves with the outcome and the bytes written; failed when no page is ready or no export
+   * arrives within `timeoutMs`.
+   */
+  exportTo(
+    format: unknown,
+    file: unknown,
+    timeoutMs: unknown = EXPORT_TEST_TIMEOUT_MS,
+  ): Promise<ExportResult> {
+    if (!isExportFormat(format)) {
+      throw new Error('hearback._test.exportTo needs a format: svg, png, mermaid or json.');
+    }
+    if (typeof file !== 'string' || !path.isAbsolute(file)) {
+      throw new Error('hearback._test.exportTo needs an absolute file path.');
+    }
+    if (
+      typeof timeoutMs !== 'number' ||
+      !Number.isFinite(timeoutMs) ||
+      timeoutMs <= 0 ||
+      timeoutMs > MAX_EXPORT_TEST_TIMEOUT_MS
+    ) {
+      throw new Error('hearback._test.exportTo needs a timeout between 0 and 300,000 ms.');
+    }
+    if (!this.current || !this.recorded.ready) {
+      return Promise.resolve({ outcome: 'failed', reason: 'no page is ready to export' });
+    }
+    const result = this.exports.expect(format, vscode.Uri.file(file), timeoutMs);
+    this.post({ type: 'test', action: { kind: 'export', format } });
+    return result;
+  }
+
   dispose(): void {
     const current = this.current;
     this.closed();
     current?.panel.dispose();
+    this.exports.dispose();
   }
 
   private receive(webview: vscode.Webview, message: unknown): void {
@@ -305,9 +355,57 @@ class GraphPanel implements vscode.Disposable, PagePort {
         this.post({ type: 'focusSearch' });
       }
     }
-    if (outcome.request !== undefined) {
-      this.controller.pageRequest(outcome.request);
+    const { request } = outcome;
+    if (request?.type === 'exportFile' || request?.type === 'copyText') {
+      this.export(webview, request);
+    } else if (request !== undefined) {
+      this.controller.pageRequest(request);
     }
+  }
+
+  /**
+   * Saves an export of the page through the save dialog, which starts in the shown graph's
+   * folder, or copies its Mermaid text ("Copy as Mermaid", D14), and answers the page that asked
+   * with exportDone (WP25, ADR 019).
+   */
+  private export(
+    webview: vscode.Webview,
+    request: Extract<PageRequest, { readonly type: 'exportFile' | 'copyText' }>,
+  ): void {
+    const done =
+      request.type === 'copyText'
+        ? this.exports.copy(request.text)
+        : this.exports.save(
+            request.format,
+            request.suggestedName,
+            request.data,
+            this.exportFolder(),
+          );
+    void done.then(
+      (reply) => {
+        // Not to a page of another panel: the user may have closed this one meanwhile.
+        if (this.current?.panel.webview === webview) {
+          this.post(reply);
+        }
+      },
+      (error: unknown) => {
+        this.log.warn(`Graph view: the export failed: ${String(error)}`);
+      },
+    );
+  }
+
+  /**
+   * Where the save dialog starts: the workspace folder of the shown graph; for a file outside
+   * every folder, the file's own folder; else where VS Code starts it (a document of
+   * hearback._test.showDocument).
+   */
+  private exportFolder(): vscode.Uri | undefined {
+    const root = this.controller.lastGraph().target?.root;
+    if (root !== undefined && root !== '') {
+      return vscode.Uri.file(root);
+    }
+    const file = this.controller.target?.file;
+    return file === undefined ? undefined : vscode.Uri.file(path.dirname(file));
   }
 
   private closed(): void {
@@ -320,6 +418,7 @@ class GraphPanel implements vscode.Disposable, PagePort {
     this.current = undefined;
     this.recorded = CLOSED_PANEL_STATE;
     this.focusSearchWhenReady = false;
+    this.exports.abandon('the panel was closed');
     this.controller.closed();
     this.log.info('Graph view closed.');
   }

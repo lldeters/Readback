@@ -208,6 +208,14 @@ export class ExportFiles {
     });
   }
 
+  /**
+   * Ends the test's expectation, if there is one, as failed: the panel closed, or no page was there
+   * to export.
+   */
+  abandon(reason: string): void {
+    this.settle({ outcome: 'failed', reason });
+  }
+
   /** Ends the test's expectation, if there is one. */
   private settle(result: ExportResult): void {
     const expected = this.expected;
@@ -220,6 +228,6 @@ export class ExportFiles {
   }
 
   dispose(): void {
-    this.settle({ outcome: 'failed', reason: 'the panel was closed' });
+    this.abandon('the panel was closed');
   }
 }
