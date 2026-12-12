@@ -71,6 +71,25 @@ describe('installDiagnostics', () => {
     expect(host.messages).toEqual([{ type: 'error', message: 'Script error.' }]);
   });
 
+  it("does not report ResizeObserver's loop notice, which is no error", () => {
+    for (const message of [
+      'ResizeObserver loop completed with undelivered notifications.',
+      'ResizeObserver loop limit exceeded',
+    ]) {
+      window.dispatchEvent(new ErrorEvent('error', { message }));
+    }
+    // A thrown error with such a text still counts.
+    window.dispatchEvent(
+      new ErrorEvent('error', {
+        error: new Error('ResizeObserver loop limit exceeded'),
+        message: 'Uncaught Error: ResizeObserver loop limit exceeded',
+      }),
+    );
+    expect(host.messages).toEqual([
+      { type: 'error', message: 'Error: ResizeObserver loop limit exceeded' },
+    ]);
+  });
+
   it('reports unhandled promise rejections', () => {
     window.dispatchEvent(
       new PromiseRejectionEvent('unhandledrejection', {
