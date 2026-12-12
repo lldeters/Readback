@@ -22,3 +22,19 @@ describe('integration fixtures', () => {
     expect(expected.includes('\r')).toBe(false);
   });
 });
+
+describe('test/fixtures/workspace/non_ascii.py', () => {
+  // navigation.test.ts (P1-102) clicks the unresolved call on line 5 and expects the editor's
+  // selection at the UTF-16 column its own text gives: the line must keep characters whose UTF-8
+  // bytes, code points and UTF-16 code units all count differently.
+  it('keeps a call after text of 2-byte and 4-byte UTF-8 characters, with LF line ends', () => {
+    const text = readFileSync(path.join(repoRoot, 'test/fixtures/workspace/non_ascii.py'), 'utf8');
+    expect(text.includes('\r')).toBe(false);
+    const line = text.split('\n')[4] ?? '';
+    const before = line.slice(0, line.indexOf('handlers[key](größe)'));
+    expect(before).toContain('Größe 😀');
+    expect(before.length).toBe(31);
+    expect(Array.from(before).length).toBe(30);
+    expect(Buffer.byteLength(before, 'utf8')).toBe(37);
+  });
+});

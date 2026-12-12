@@ -8,22 +8,23 @@
 // ClassAnatomyView, CallGraphView, ControlFlowView, ModuleGraphView). The suite 'Show commands'
 // runs Hearback: Show Class Anatomy and the others through the engine on the workspace's copy of
 // the fixture (P1-091, P1-092), and P1-025's "types an error and sees the banner".
-import { Ajv2020 } from 'ajv/dist/2020';
 import * as assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
-import graphSchema from '../../shared/graph-schema.json';
 import type { GraphDocument, ViewKind } from '../../src/shared/generated/graph';
-import type { PanelView, SetGraphMessage } from '../../src/shared/webviewProtocol';
+import type { PanelView } from '../../src/shared/webviewProtocol';
 import {
   command,
+  cursorAt,
   extension,
+  fixtureUri,
   graphPanelState,
   lastGraph,
+  serialNow,
   showGraph as show,
+  shownAfter,
   waitFor,
-  type PanelState,
   type ShownState,
 } from './helpers';
 
@@ -220,89 +221,8 @@ suite('Graph views', function () {
   });
 });
 
-const validateDocument = new Ajv2020({
-  allErrors: true,
-  allowUnionTypes: true,
-  strict: false,
-}).compile(graphSchema);
-
-/** The workspace's copy of the engine's fixture (test/repo/fixtures.test.ts keeps it identical). */
-function fixtureUri(name = 'retrying_client.py'): vscode.Uri {
-  const folder = vscode.workspace.workspaceFolders?.[0];
-  assert.ok(folder, 'the integration tests open a workspace folder');
-  return vscode.Uri.joinPath(folder.uri, name);
-}
-
 const GET = 'py:retrying_client.RetryingClient.get';
 const REQUEST_WITH_RETRY = 'py:retrying_client.RetryingClient._request_with_retry';
-
-interface Shown {
-  readonly graph: SetGraphMessage & { readonly document: GraphDocument };
-  readonly state: PanelState;
-}
-
-/**
- * Waits until the host sent a document newer than `after` that satisfies `check` and the page has
- * laid it out (its serial in shownLayout), and asserts that it is schema-valid and that the page
- * reported no problem.
- */
-async function shownAfter(
-  after: number,
-  check: (document: GraphDocument) => boolean,
-  description: string,
-): Promise<Shown> {
-  let last: { graph: SetGraphMessage; state: PanelState } | undefined;
-  try {
-    const shown = await waitFor(
-      async () => {
-        const graph = await lastGraph();
-        const state = await graphPanelState();
-        last = { graph, state };
-        const { document, serial } = graph;
-        return document !== null &&
-          (serial ?? 0) > after &&
-          check(document) &&
-          state.shownLayout?.serial === serial
-          ? { graph: { ...graph, document }, state }
-          : undefined;
-      },
-      120_000,
-      description,
-    );
-    assert.ok(
-      validateDocument(shown.graph.document),
-      JSON.stringify(validateDocument.errors?.slice(0, 5)),
-    );
-    assert.deepStrictEqual(shown.state.cspViolations, []);
-    assert.deepStrictEqual(shown.state.errors, []);
-    return shown;
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    const summary = last && {
-      serial: last.graph.serial,
-      view: last.graph.document?.view,
-      focus: last.graph.document?.focus,
-      diagnostics: last.graph.document?.diagnostics.map((diagnostic) => diagnostic.code),
-      state: { ...last.state, viewState: undefined },
-    };
-    throw new Error(`${reason}; last: ${JSON.stringify(summary)}`, { cause: error });
-  }
-}
-
-async function serialNow(): Promise<number> {
-  return (await lastGraph()).serial ?? 0;
-}
-
-/** Opens the fixture in the first group and puts the cursor at a position. */
-async function cursorAt(line: number, character: number): Promise<vscode.TextEditor> {
-  const editor = await vscode.window.showTextDocument(fixtureUri(), {
-    viewColumn: vscode.ViewColumn.One,
-    preview: false,
-  });
-  const position = new vscode.Position(line, character);
-  editor.selection = new vscode.Selection(position, position);
-  return editor;
-}
 
 suite('Show commands', function () {
   this.timeout(180_000);
