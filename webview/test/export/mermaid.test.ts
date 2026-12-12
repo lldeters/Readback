@@ -5,7 +5,7 @@
 import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
 import german from '../../../l10n/bundle.l10n.de.json';
-import type { Edge, GraphDocument, Node } from '../../../src/shared/generated/graph';
+import type { GraphDocument } from '../../../src/shared/generated/graph';
 import callGraph from '../../../engine/tests/snapshots/test_fixture_retrying_client/call_graph-get-both-2.json';
 import classAnatomy from '../../../engine/tests/snapshots/test_fixture_retrying_client/class_anatomy.json';
 import controlFlow from '../../../engine/tests/snapshots/test_fixture_retrying_client/control_flow-_request_with_retry.json';
@@ -32,6 +32,7 @@ import {
   moduleGraphSnapshot,
   node,
 } from '../graph/fixtures';
+import { changed, comparedAnatomy } from './compared';
 
 afterEach(() => {
   l10n.config({ contents: {} });
@@ -41,50 +42,9 @@ function fixture(document: unknown): GraphDocument {
   return structuredClone(document) as GraphDocument;
 }
 
-/** Sets the change status of the document's nodes and edges with the given ids. */
-function changed(
-  document: GraphDocument,
-  changes: Readonly<Record<string, NonNullable<Node['change']>>>,
-): GraphDocument {
-  const of = (item: Node | Edge): Node['change'] => changes[item.id] ?? item.change;
-  return {
-    ...document,
-    nodes: document.nodes.map((item) => ({ ...item, change: of(item) })),
-    edges: document.edges.map((item) => ({ ...item, change: of(item) })),
-  };
-}
-
 /** The lines of a diagram, without their indentation. */
 function linesOf(diagram: MermaidDiagram): string[] {
   return diagram.text.split('\n').map((line) => line.trim());
-}
-
-/**
- * The class anatomy of the fixture compared with a base: an added, a modified and a deleted
- * method, a base class modified in its formatting only, an added inheritance, a deleted read beside
- * an unchanged one and an inferred call beside a certain one.
- */
-function comparedAnatomy(): GraphDocument {
-  const document = fixture(classAnatomy);
-  const deletedRead = edge('reads', id('RetryingClient.get'), id('BaseClient.session'), {
-    change: 'deleted',
-  });
-  const inferredCall = edge('calls', id('RetryingClient.get'), id('BaseClient.__init__'), {
-    confidence: 'inferred',
-  });
-  const nodes = document.nodes.map((item) =>
-    item.id === id('BaseClient') ? { ...item, changeDetail: { formattingOnly: true } } : item,
-  );
-  return changed(
-    { ...document, nodes, edges: [...document.edges, deletedRead, inferredCall] },
-    {
-      [id('RetryingClient.get')]: 'added',
-      [id('RetryingClient._send')]: 'modified',
-      [id('RetryingClient._log_retry')]: 'deleted',
-      [id('BaseClient')]: 'modified',
-      [`e:inherits:${id('RetryingClient')}->${id('BaseClient')}`]: 'added',
-    },
-  );
 }
 
 async function diagramOf(
@@ -401,6 +361,47 @@ describe('hostile labels', () => {
       expect(line.replace(/#\d+;/g, '')).toMatch(/^ {4}[^{}"<>`*~$%:;|\\#]+$/);
     }
     expect(diagram.text).toMatch(/^ {2}c\d+ <\|-- c\d+$/m);
+  });
+
+  it('stay text in method names, parameters and return annotations', async () => {
+    // Methods are the one place where the export writes Mermaid syntax (literal parentheses) next
+    // to text from analyzed code.
+    const methods = HOSTILE.map((text, position) =>
+      node(`py:m.C0.m${String(position)}`, 'method', {
+        label: text === '' ? 'x' : text,
+        parent: 'py:m.C0',
+        props: { signature: `(self, x=${JSON.stringify(text)}, *a) -> ${text}` },
+      }),
+    );
+    const document: GraphDocument = {
+      ...documentOf([node('py:m.C0', 'class'), ...methods], [], 'classAnatomy'),
+      focus: 'py:m.C0',
+    };
+    const diagram = await diagramOf(document, {
+      filters: { showPrivate: true, showDunder: true },
+    });
+    inert(diagram);
+    const body = /\{\n([\s\S]*?)\n {2}\}/.exec(diagram.text)?.[1] ?? '';
+    const lines = body.split('\n');
+    expect(lines).toHaveLength(HOSTILE.length);
+    const found = new Map<string, { parameters: string; returns: string }>();
+    for (const line of lines) {
+      // Besides the #<n>; entities, the parentheses are the only syntax in a method line.
+      expect(line.replace(/#\d+;/g, ''), line).toMatch(
+        /^ {4}[^(){}"<>`*~$%:;|\\]*\([^(){}"<>`]*\)( [^(){}"<>`]*)?$/,
+      );
+      const parts = /^ {4}(.*)\((.*)\)(?: (.*))?$/.exec(line);
+      found.set(decoded(parts?.[1] ?? ''), {
+        parameters: decoded(parts?.[2] ?? ''),
+        returns: decoded(parts?.[3] ?? ''),
+      });
+    }
+    for (const text of HOSTILE) {
+      expect(found.get(text === '' ? 'x' : text), JSON.stringify(text)).toEqual({
+        parameters: `self, x=${JSON.stringify(text)}, *a`,
+        returns: text.trim(),
+      });
+    }
   });
 });
 

@@ -1,13 +1,18 @@
 // SVG export (P1-100, P1-111): the document parses as XML, labels are text, hostile labels are
-// escaped, and nothing in it runs or loads anything.
+// escaped, and nothing in it runs or loads anything; two layouts of a document give the same SVG,
+// Mermaid and JSON.
 import { describe, expect, it } from 'vitest';
+import type { GraphDocument } from '../../../src/shared/generated/graph';
 import { buildDisplayList, type DisplayList } from '../../src/export/displayList';
 import { ICONS } from '../../src/export/icons';
+import { toJson } from '../../src/export/json';
+import { toMermaid } from '../../src/export/mermaid';
 import { SVG_NS, escapeXml, formatNumber, renderSvg } from '../../src/export/svg';
 import { estimateFontWidth } from '../../src/export/textFit';
-import { laidOut } from '../anatomy';
+import { laidOut, type AnatomyState } from '../anatomy';
 import {
   anatomyDocument,
+  callGraphSnapshot,
   controlFlowSnapshot,
   documentOf,
   edge,
@@ -15,6 +20,7 @@ import {
   moduleGraphSnapshot,
   node,
 } from '../graph/fixtures';
+import { comparedAnatomy } from './compared';
 import { fakeStyleSource } from './fakeStyles';
 
 const HOSTILE = [
@@ -162,6 +168,43 @@ describe('renderSvg', () => {
     checked(svg);
     // The cycle icon's paths are in the document.
     expect(svg).toContain(ICONS.cycle[0].d);
+  });
+});
+
+describe('determinism', () => {
+  /** The SVG, Mermaid and JSON of a document laid out from scratch. */
+  async function exportsOf(
+    document: GraphDocument,
+    state: AnatomyState,
+  ): Promise<readonly string[]> {
+    const snapshot = await laidOut(structuredClone(document), state);
+    const svg = renderSvg(
+      buildDisplayList(snapshot, {
+        styles: fakeStyleSource(),
+        measure: estimateFontWidth,
+        title: 'Title',
+      }),
+    );
+    return [svg, toMermaid(snapshot.input, document.view)?.text ?? '', toJson(snapshot.document)];
+  }
+
+  const cases: readonly [string, () => GraphDocument, AnatomyState][] = [
+    ['a compared class anatomy', comparedAnatomy, { anchor: id('RetryingClient') }],
+    ['a call graph', () => callGraphSnapshot('placeOrder'), { hops: 2 }],
+    ['a control flow', () => controlFlowSnapshot('release'), {}],
+    [
+      'a compared, nested module graph',
+      () => moduleGraphSnapshot('shopDeleted'),
+      { anchor: 'py:app', layout: { nested: true } },
+    ],
+  ];
+
+  it.each(cases)('gives the same files for two layouts of %s', async (_name, make, state) => {
+    const document = make();
+    const first = await exportsOf(document, { anchor: document.focus, ...state });
+    const second = await exportsOf(document, { anchor: document.focus, ...state });
+    expect(first[0]?.length).toBeGreaterThan(1000);
+    expect(second).toEqual(first);
   });
 });
 
