@@ -8,6 +8,7 @@ import type { Logger } from '../../util/log';
 import { SETTING_SECTION } from '../settings';
 import type { AnalysisClient, FailureNotifier, SettingsSource } from './analysisClient';
 import type { AnalysisFailure } from './failureState';
+import type { RulesFileRestriction } from './rulesFile';
 import {
   EXCLUDED_DIRECTORIES,
   MAX_FILES_PER_ROOT,
@@ -37,6 +38,22 @@ export const vscodeSettings: SettingsSource = {
       .getConfiguration(SETTING_SECTION, folder === undefined ? undefined : vscode.Uri.file(folder))
       .get<unknown>(key),
 };
+
+/**
+ * Restricted Mode: the workspace folders, inside which a rules file is ignored, as is a relative
+ * rules-file path (ADR 014). Undefined while the workspace is trusted.
+ */
+export function vscodeRulesRestriction(): RulesFileRestriction | undefined {
+  if (vscode.workspace.isTrusted) {
+    return undefined;
+  }
+  // The local folders, as interpreter/sources.ts's workspaceFolderPaths() (not imported: it loads
+  // @vscode/python-extension).
+  const folders = (vscode.workspace.workspaceFolders ?? [])
+    .filter((folder) => folder.uri.scheme === 'file')
+    .map((folder) => folder.uri.fsPath);
+  return { workspaceFolders: folders };
+}
 
 /** Makes open views request again when an analysis setting changes, without a reload. */
 export function watchAnalysisSettings(client: AnalysisClient): vscode.Disposable {

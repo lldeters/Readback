@@ -85,6 +85,10 @@ const RULES_FILE_PROBLEMS: {
   notUtf8: () => vscode.l10n.t('It is not valid UTF-8.'),
   accessDenied: () => vscode.l10n.t('Access to the file was denied.'),
   needsFolder: () => vscode.l10n.t('A relative path needs a workspace folder.'),
+  restricted: () =>
+    vscode.l10n.t(
+      'In Restricted Mode, a rules file inside the workspace or given as a relative path is ignored.',
+    ),
   readFailed: ({ code }) =>
     code === undefined
       ? vscode.l10n.t('The file could not be read.')

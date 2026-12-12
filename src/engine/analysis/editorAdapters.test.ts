@@ -15,6 +15,7 @@ interface MockState {
   found: { scheme: string; fsPath: string }[];
   findArguments: unknown[];
   documents: unknown[];
+  folders: { uri: { scheme: string; fsPath: string } }[] | undefined;
 }
 
 const mock = vi.hoisted((): MockState => ({
@@ -28,6 +29,7 @@ const mock = vi.hoisted((): MockState => ({
   found: [],
   findArguments: [],
   documents: [],
+  folders: undefined,
 }));
 
 vi.mock('vscode', async () => {
@@ -56,6 +58,9 @@ vi.mock('vscode', async () => {
       get textDocuments() {
         return mock.documents;
       },
+      get workspaceFolders() {
+        return mock.folders;
+      },
       getConfiguration: (section: string, scope?: { fsPath: string }) => ({
         get: (key: string) => {
           mock.configuration.push({ section, scope: scope?.fsPath, key });
@@ -83,6 +88,7 @@ const {
   describeAnalysisFailure,
   dirtyDocuments,
   findPythonFiles,
+  vscodeRulesRestriction,
   vscodeSettings,
   watchAnalysisSettings,
 } = await import('./editorAdapters');
@@ -99,6 +105,7 @@ beforeEach(() => {
   mock.configurationListeners = [];
   mock.found = [];
   mock.documents = [];
+  mock.folders = undefined;
 });
 
 function log() {
@@ -262,6 +269,19 @@ describe('editor adapters', () => {
       { section: 'hearback', scope: '/ws', key: 'sideEffects.rulesFile' },
       { section: 'hearback', scope: undefined, key: 'engine.useJedi' },
     ]);
+  });
+
+  // Owner decision of 2026-12-06 (ADR 014): the analysis client reads it per request.
+  it('restricts the rules file to outside the local folders in Restricted Mode only', () => {
+    mock.folders = [
+      { uri: { scheme: 'file', fsPath: '/work/repo' } },
+      { uri: { scheme: 'vscode-vfs', fsPath: '/remote' } },
+    ];
+    expect(vscodeRulesRestriction()).toBeUndefined();
+    mock.trusted = false;
+    expect(vscodeRulesRestriction()).toEqual({ workspaceFolders: ['/work/repo'] });
+    mock.folders = undefined;
+    expect(vscodeRulesRestriction()).toEqual({ workspaceFolders: [] });
   });
 
   it('forwards configuration changes to the client', () => {

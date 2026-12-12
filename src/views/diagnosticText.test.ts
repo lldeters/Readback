@@ -394,6 +394,7 @@ describe('rulesFileProblemText', () => {
       { reason: 'notUtf8' },
       { reason: 'accessDenied' },
       { reason: 'needsFolder' },
+      { reason: 'restricted' },
       { reason: 'readFailed', code: 'EIO' },
       { reason: 'readFailed' },
     ];

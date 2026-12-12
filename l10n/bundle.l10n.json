@@ -56,6 +56,7 @@
   "It is not valid UTF-8.": "It is not valid UTF-8.",
   "Access to the file was denied.": "Access to the file was denied.",
   "A relative path needs a workspace folder.": "A relative path needs a workspace folder.",
+  "In Restricted Mode, a rules file inside the workspace or given as a relative path is ignored.": "In Restricted Mode, a rules file inside the workspace or given as a relative path is ignored.",
   "The file could not be read.": "The file could not be read.",
   "The file could not be read ({code}).": "The file could not be read ({code}).",
   "It is not valid JSON.": "It is not valid JSON.",

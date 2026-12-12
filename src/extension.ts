@@ -5,6 +5,7 @@ import { changeTrackerTestState, type ChangeTrackerTestOptions } from './changes
 import { AnalysisClient } from './engine/analysis/analysisClient';
 import {
   FailureNotifications,
+  vscodeRulesRestriction,
   vscodeSettings,
   watchAnalysisSettings,
 } from './engine/analysis/editorAdapters';
@@ -40,6 +41,7 @@ export function activate(context: vscode.ExtensionContext): void {
     notifier: new FailureNotifications(log),
     log,
     rulesProblemText: rulesFileProblemText,
+    rulesRestriction: vscodeRulesRestriction,
   });
   // Change detection; creating it acquires nothing, Git is reached on the first start() (D10).
   const git = new VscodeGitSource(log);

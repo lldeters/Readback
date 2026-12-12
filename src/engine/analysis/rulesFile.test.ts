@@ -8,6 +8,7 @@ import {
   MAX_RULES_FILE_BYTES,
   RulesFileReader,
   describeRulesProblem,
+  isRestrictedRulesFile,
   nodeRulesFileSystem,
   readRulesFile,
   resolveRulesPath,
@@ -249,6 +250,7 @@ describe('RulesFileReader', () => {
       { reason: 'notUtf8' },
       { reason: 'accessDenied' },
       { reason: 'needsFolder' },
+      { reason: 'restricted' },
       { reason: 'readFailed', code: 'EIO' },
       { reason: 'readFailed' },
     ];
@@ -259,6 +261,7 @@ describe('RulesFileReader', () => {
       'It is not valid UTF-8.',
       'Access to the file was denied.',
       'A relative path needs a workspace folder.',
+      'In Restricted Mode, a rules file inside the workspace or given as a relative path is ignored.',
       'The file could not be read (EIO).',
       'The file could not be read.',
     ]);
@@ -274,5 +277,142 @@ describe('RulesFileReader', () => {
       kind: 'invalid',
       diagnostic: { args: { detail: 'The file does not exist.' } },
     });
+  });
+});
+
+// Owner decision of 2026-12-06 (D-M4-7, ADR 014): in Restricted Mode the repository must not choose
+// the rules file, neither through a relative path nor through a file inside the workspace.
+describe('the rules file in Restricted Mode', () => {
+  let outside: string;
+
+  beforeEach(async () => {
+    outside = await mkdtemp(path.join(os.tmpdir(), 'hearback-rules-outside-'));
+  });
+
+  afterEach(async () => {
+    await rm(outside, { recursive: true, force: true });
+  });
+
+  const restriction = () => ({ workspaceFolders: [folder] });
+
+  it('ignores a relative path and a file inside a workspace folder', async () => {
+    for (const relative of ['rules.json', './config/rules.json', '../elsewhere/rules.json']) {
+      await expect(isRestrictedRulesFile(relative, restriction()), relative).resolves.toBe(true);
+    }
+    await expect(
+      isRestrictedRulesFile(path.join(folder, 'rules.json'), restriction()),
+    ).resolves.toBe(true);
+    await expect(
+      isRestrictedRulesFile(path.join(folder, 'sub', '..', 'deep', 'rules.json'), restriction()),
+    ).resolves.toBe(true);
+    // The folder itself, and a path that only starts with the folder's name.
+    await expect(isRestrictedRulesFile(folder, restriction())).resolves.toBe(true);
+    await expect(isRestrictedRulesFile(`${folder}-other.json`, restriction())).resolves.toBe(false);
+    await expect(
+      isRestrictedRulesFile(path.join(outside, 'rules.json'), restriction()),
+    ).resolves.toBe(false);
+    // Any of several folders.
+    await expect(
+      isRestrictedRulesFile(path.join(outside, 'rules.json'), {
+        workspaceFolders: [folder, outside],
+      }),
+    ).resolves.toBe(true);
+  });
+
+  it.runIf(posix)('resolves links on the file and on the folders', async () => {
+    const inside = path.join(folder, 'rules.json');
+    await writeFile(inside, '{"version": 1}');
+    // A link outside the workspace to a file inside it.
+    const link = path.join(outside, 'rules.json');
+    await symlink(inside, link);
+    await expect(isRestrictedRulesFile(link, restriction())).resolves.toBe(true);
+    // A linked folder outside, with a file below it that does not exist yet.
+    const linkedFolder = path.join(outside, 'linked');
+    await symlink(folder, linkedFolder);
+    await expect(
+      isRestrictedRulesFile(path.join(linkedFolder, 'later.json'), restriction()),
+    ).resolves.toBe(true);
+    // The workspace folder opened through a link: its real path counts as well.
+    const realFile = path.join(await fsPromises.realpath(folder), 'rules.json');
+    await expect(
+      isRestrictedRulesFile(realFile, { workspaceFolders: [linkedFolder] }),
+    ).resolves.toBe(true);
+    // A link inside the workspace to a file outside is outside.
+    const outsideFile = path.join(outside, 'own.json');
+    await writeFile(outsideFile, '{"version": 1}');
+    await expect(isRestrictedRulesFile(outsideFile, restriction())).resolves.toBe(false);
+  });
+
+  it('compares Windows paths without case', async () => {
+    const realpath = (file: string) => Promise.resolve(file);
+    await expect(
+      isRestrictedRulesFile(
+        'C:\\Work\\Repo\\rules.json',
+        { workspaceFolders: ['c:\\work\\repo'] },
+        { realpath, platform: 'win32' },
+      ),
+    ).resolves.toBe(true);
+    await expect(
+      isRestrictedRulesFile(
+        'D:\\rules\\mine.json',
+        { workspaceFolders: ['c:\\work\\repo'] },
+        { realpath, platform: 'win32' },
+      ),
+    ).resolves.toBe(false);
+    await expect(
+      isRestrictedRulesFile(
+        'rules.json',
+        { workspaceFolders: [] },
+        { realpath, platform: 'win32' },
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it('reports the ignored file as rules-file-invalid and reads nothing', async () => {
+    const inside = path.join(folder, 'rules.json');
+    await writeFile(inside, '{"version": 1, "disable": ["secret"]}');
+    let opens = 0;
+    const fs: RulesFileSystem = {
+      stat: (file) => nodeRulesFileSystem.stat(file),
+      open: (file, flags) => {
+        opens += 1;
+        return nodeRulesFileSystem.open(file, flags);
+      },
+    };
+    const reader = new RulesFileReader(fs);
+    const detail =
+      'In Restricted Mode, a rules file inside the workspace or given as a relative path is ignored.';
+    const relative = await reader.read('rules.json', folder, restriction());
+    expect(relative).toEqual({
+      kind: 'invalid',
+      path: 'rules.json',
+      problem: { reason: 'restricted' },
+      diagnostic: {
+        severity: 'warning',
+        code: 'rules-file-invalid',
+        message: `The side-effect rules file rules.json cannot be used: ${detail} The built-in rules still apply.`,
+        args: { path: 'rules.json', detail },
+      },
+    });
+    // A relative path without a folder is restricted too, not only in need of a folder.
+    await expect(reader.read('rules.json', undefined, restriction())).resolves.toMatchObject({
+      problem: { reason: 'restricted' },
+    });
+    await expect(reader.read(` ${inside} `, folder, restriction())).resolves.toMatchObject({
+      kind: 'invalid',
+      path: inside,
+      problem: { reason: 'restricted' },
+    });
+    expect(opens).toBe(0);
+    expect(JSON.stringify(relative)).not.toContain('secret');
+    // Outside the workspace the user's own file applies, and in a trusted workspace both do.
+    const own = path.join(outside, 'own.json');
+    await writeFile(own, '{"version": 1}');
+    await expect(reader.read(own, folder, restriction())).resolves.toEqual({
+      kind: 'ok',
+      source: { path: own, text: '{"version": 1}' },
+    });
+    await expect(reader.read('rules.json', folder)).resolves.toMatchObject({ kind: 'ok' });
+    await expect(reader.read(inside, folder)).resolves.toMatchObject({ kind: 'ok' });
   });
 });

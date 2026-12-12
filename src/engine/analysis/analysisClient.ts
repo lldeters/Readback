@@ -31,6 +31,7 @@ import {
   RulesFileReader,
   rulesFileDiagnostic,
   type RulesFileProblem,
+  type RulesFileRestriction,
   type RulesFileResult,
 } from './rulesFile';
 import { Scheduler, type DropReason, type JobOutcome, type Priority } from './scheduler';
@@ -165,6 +166,11 @@ export interface AnalysisClientPorts {
    * diagnostic (P1-011); without it the detail stays English. The log always gets English.
    */
   readonly rulesProblemText?: (problem: RulesFileProblem) => string;
+  /**
+   * Restricted Mode: the untrusted workspace folders, inside which a rules file is ignored, as is
+   * a relative rules-file path (ADR 014); undefined in a trusted workspace. Read per request.
+   */
+  readonly rulesRestriction?: () => RulesFileRestriction | undefined;
   /** MAX_REQUEST_BYTES unless a test sets another limit. */
   readonly maxRequestBytes?: number;
 }
@@ -367,7 +373,11 @@ export class AnalysisClient {
     const connection = await this.ports.engine.ensureStarted({ interactive: request.userAction });
     throwIfCancelled(token, method);
     const settings = this.settings(request.folder);
-    const rules = await this.rules.read(settings.rulesFile, request.folder);
+    const rules = await this.rules.read(
+      settings.rulesFile,
+      request.folder,
+      this.ports.rulesRestriction?.(),
+    );
     throwIfCancelled(token, method);
     const hostDiagnostics: Diagnostic[] = [...(request.hostDiagnostics?.(prepared) ?? [])];
     if (rules.kind === 'invalid') {

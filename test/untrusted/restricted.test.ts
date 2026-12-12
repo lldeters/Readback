@@ -4,7 +4,7 @@ import * as assert from 'node:assert';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { vscodeSettings } from '../../src/engine/analysis/editorAdapters';
+import { vscodeRulesRestriction, vscodeSettings } from '../../src/engine/analysis/editorAdapters';
 import { RulesFileReader } from '../../src/engine/analysis/rulesFile';
 import { readAnalysisSettings } from '../../src/engine/settings';
 import { command, extension, type Resolution, type Status } from '../integration/helpers';
@@ -67,11 +67,48 @@ suite('Restricted Mode', function () {
     try {
       const settings = analysisSettings();
       assert.strictEqual(settings.rulesFile, userRulesFile);
-      const rules = await new RulesFileReader().read(settings.rulesFile, workspaceFolder);
+      // The file lies outside the workspace, so Restricted Mode keeps it (ADR 014).
+      const rules = await new RulesFileReader().read(
+        settings.rulesFile,
+        workspaceFolder,
+        vscodeRulesRestriction(),
+      );
       if (rules.kind !== 'ok') {
         assert.fail(JSON.stringify(rules));
       }
       assert.strictEqual(rules.source.path, userRulesFile);
+    } finally {
+      await config.update('sideEffects.rulesFile', undefined, vscode.ConfigurationTarget.Global);
+    }
+  });
+
+  // D-M4-7 (owner decision of 2026-12-06, ADR 014): a relative path in the user's own setting
+  // resolves against the untrusted folder, and a file inside it is the repository's, which could
+  // turn off built-in rules. Both are ignored with a rules-file-invalid notice, not a popup.
+  test("ignores the user's own rules file when it is relative or inside the workspace", async () => {
+    const restriction = vscodeRulesRestriction();
+    assert.ok(restriction, 'Restricted Mode gives the analysis client a restriction');
+    assert.deepStrictEqual(
+      restriction.workspaceFolders.map((folder) => path.resolve(folder)),
+      [path.resolve(workspaceFolder)],
+    );
+    const inside = path.join(workspaceFolder, workspaceRulesFile);
+    const config = vscode.workspace.getConfiguration('hearback');
+    try {
+      for (const value of [workspaceRulesFile, inside]) {
+        await config.update('sideEffects.rulesFile', value, vscode.ConfigurationTarget.Global);
+        const settings = analysisSettings();
+        assert.strictEqual(settings.rulesFile, value);
+        const rules = await new RulesFileReader().read(
+          settings.rulesFile,
+          workspaceFolder,
+          vscodeRulesRestriction(),
+        );
+        assert.strictEqual(rules.kind, 'invalid', JSON.stringify(rules));
+        assert.deepStrictEqual(rules.problem, { reason: 'restricted' });
+        assert.strictEqual(rules.diagnostic.code, 'rules-file-invalid');
+        assert.strictEqual(rules.path, value === inside ? inside : workspaceRulesFile);
+      }
     } finally {
       await config.update('sideEffects.rulesFile', undefined, vscode.ConfigurationTarget.Global);
     }

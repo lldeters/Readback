@@ -4,10 +4,14 @@
 // rules-file-invalid diagnostic whose detail describes the problem only. The problem itself is a
 // closed set of reasons, so that the editor can show the detail in the display language
 // (src/views/diagnosticText.ts, P1-011); the English text stays for the log and the fallback.
+// In Restricted Mode a relative path, or one that resolves inside a workspace folder, names a file
+// the repository controls, which could turn off built-in rules: it is ignored with that problem
+// (owner decision of 2026-12-06, ADR 014).
 import { constants, promises as fsPromises, type Stats } from 'node:fs';
 import path from 'node:path';
 import type { RulesSource } from '../../shared/generated/engineProtocol';
 import type { Diagnostic } from '../../shared/generated/graph';
+import { isInsideAny } from '../interpreter/policy';
 
 /** The largest rules file read, as for source files in the engine. */
 export const MAX_RULES_FILE_BYTES = 1024 * 1024;
@@ -21,6 +25,8 @@ export type RulesFileProblem =
   | { readonly reason: 'accessDenied' }
   /** A relative path outside every workspace folder. */
   | { readonly reason: 'needsFolder' }
+  /** Restricted Mode: a relative path, or a file inside a workspace folder. */
+  | { readonly reason: 'restricted' }
   /** Any other file system error, with its code (such as EIO) when Node reports one. */
   | { readonly reason: 'readFailed'; readonly code?: string };
 
@@ -83,6 +89,8 @@ export function describeRulesProblem(problem: RulesFileProblem): string {
       return 'Access to the file was denied.';
     case 'needsFolder':
       return 'A relative path needs a workspace folder.';
+    case 'restricted':
+      return 'In Restricted Mode, a rules file inside the workspace or given as a relative path is ignored.';
     case 'readFailed':
       return problem.code === undefined
         ? 'The file could not be read.'
@@ -162,6 +170,53 @@ export function resolveRulesPath(
   return { path: path.resolve(folder, value) };
 }
 
+/** Restricted Mode: the workspace folders that are not trusted. Absent in a trusted workspace. */
+export interface RulesFileRestriction {
+  readonly workspaceFolders: readonly string[];
+}
+
+export interface RestrictionOptions {
+  /** fs.realpath unless a test replaces it. */
+  readonly realpath?: (file: string) => Promise<string>;
+  readonly platform?: NodeJS.Platform;
+}
+
+/**
+ * Whether Restricted Mode ignores the rules file the setting names: a relative path always (it
+ * resolves against an untrusted folder), an absolute one when it lies inside a workspace folder,
+ * with links resolved on both sides (a file that does not exist through its folder's real path).
+ */
+export async function isRestrictedRulesFile(
+  setting: string,
+  restriction: RulesFileRestriction,
+  options: RestrictionOptions = {},
+): Promise<boolean> {
+  const platform = options.platform ?? process.platform;
+  const api = platform === 'win32' ? path.win32 : path.posix;
+  const value = setting.trim();
+  if (!api.isAbsolute(value)) {
+    return true;
+  }
+  const realpath = options.realpath ?? ((file: string) => fsPromises.realpath(file));
+  const real = async (file: string): Promise<string> => {
+    try {
+      return await realpath(file);
+    } catch {
+      try {
+        return api.join(await realpath(api.dirname(file)), api.basename(file));
+      } catch {
+        return file;
+      }
+    }
+  };
+  const file = api.normalize(value);
+  const folders = [
+    ...restriction.workspaceFolders,
+    ...(await Promise.all(restriction.workspaceFolders.map(real))),
+  ];
+  return [file, await real(file)].some((candidate) => isInsideAny(candidate, folders, platform));
+}
+
 /**
  * Reads at most MAX_RULES_FILE_BYTES + 1 bytes from a regular file: stat (following symlinks),
  * open without blocking, check the open file again, then read. Never throws.
@@ -219,12 +274,28 @@ function statsKey(stats: Stats): string {
 export class RulesFileReader {
   private readonly cache = new Map<string, CachedRules>();
 
-  constructor(private readonly fs: RulesFileSystem = nodeRulesFileSystem) {}
+  constructor(
+    private readonly fs: RulesFileSystem = nodeRulesFileSystem,
+    private readonly options: RestrictionOptions = {},
+  ) {}
 
-  async read(setting: string, folder: string | undefined): Promise<RulesFileResult> {
+  /** The rules file of the setting; in Restricted Mode with the untrusted workspace folders. */
+  async read(
+    setting: string,
+    folder: string | undefined,
+    restriction?: RulesFileRestriction,
+  ): Promise<RulesFileResult> {
     const resolved = resolveRulesPath(setting, folder);
     if (resolved === undefined) {
       return { kind: 'none' };
+    }
+    if (
+      restriction !== undefined &&
+      (await isRestrictedRulesFile(setting, restriction, this.options))
+    ) {
+      // A relative path as the user wrote it; an absolute one as it was resolved.
+      const shown = 'path' in resolved && path.isAbsolute(setting.trim()) ? resolved.path : setting;
+      return invalid(shown.trim(), { reason: 'restricted' });
     }
     if ('problem' in resolved) {
       return invalid(setting.trim(), resolved.problem);

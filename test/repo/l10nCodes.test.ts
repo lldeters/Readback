@@ -54,6 +54,7 @@ const HOST_RULES_FILE_PROBLEMS = [
   'notRegular',
   'notUtf8',
   'readFailed',
+  'restricted',
   'tooLarge',
 ];
 

@@ -20,7 +20,7 @@ import {
 import type { AnalysisConnection, AnalysisOutcome, SettingsChange } from './analysisClient';
 import type { AnalysisFailure } from './failureState';
 import { analysisRequest } from './requests';
-import type { RulesFileProblem } from './rulesFile';
+import type { RulesFileProblem, RulesFileRestriction } from './rulesFile';
 
 interface Notification {
   readonly kind: 'error' | 'warning' | 'information';
@@ -449,6 +449,7 @@ describe('live settings (P1-125)', () => {
     values: Map<string, unknown>,
     rulesProblemText?: (problem: RulesFileProblem) => string,
     maxRequestBytes?: number,
+    rulesRestriction?: () => RulesFileRestriction | undefined,
   ) {
     const { sent, connection } = recordingEngine();
     const lines: string[] = [];
@@ -462,6 +463,7 @@ describe('live settings (P1-125)', () => {
       log: { trace: write, debug: write, info: write, warn: write, error: write },
       ...(rulesProblemText ? { rulesProblemText } : {}),
       ...(maxRequestBytes === undefined ? {} : { maxRequestBytes }),
+      ...(rulesRestriction === undefined ? {} : { rulesRestriction }),
     });
     const callGraph = () =>
       analysis.request({
@@ -593,6 +595,33 @@ describe('live settings (P1-125)', () => {
     expect(lines.filter((line) => line.startsWith('Side-effect rules not used'))).toEqual([
       `Side-effect rules not used: The side-effect rules file ${file} cannot be used: The file does not exist. The built-in rules still apply.`,
     ]);
+    analysis.dispose();
+  });
+
+  // Owner decision of 2026-12-06 (D-M4-7, ADR 014).
+  it('ignores a rules file the untrusted workspace controls, and says so', async () => {
+    await writeFile(path.join(scratch, 'rules.json'), '{"version": 1}');
+    const values = new Map<string, unknown>([['sideEffects.rulesFile', 'rules.json']]);
+    let trusted = false;
+    const { analysis, sent, lines, callGraph } = client(values, undefined, undefined, () =>
+      trusted ? undefined : { workspaceFolders: [scratch] },
+    );
+    const detail =
+      'In Restricted Mode, a rules file inside the workspace or given as a relative path is ignored.';
+    await expect(callGraph()).resolves.toMatchObject({
+      status: 'ok',
+      hostDiagnostics: [{ code: 'rules-file-invalid', args: { path: 'rules.json', detail } }],
+    });
+    expect(sent[0]?.params.options).not.toHaveProperty('sideEffectRules');
+    expect(lines).toContain(
+      `Side-effect rules not used: The side-effect rules file rules.json cannot be used: ${detail} The built-in rules still apply.`,
+    );
+    // Once the workspace is trusted, the next request reads the file.
+    trusted = true;
+    await expect(callGraph()).resolves.toMatchObject({ status: 'ok', hostDiagnostics: [] });
+    expect(sent[1]?.params.options).toMatchObject({
+      sideEffectRules: { path: path.join(scratch, 'rules.json'), text: '{"version": 1}' },
+    });
     analysis.dispose();
   });
 

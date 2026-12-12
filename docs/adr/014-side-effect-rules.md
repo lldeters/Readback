@@ -187,17 +187,39 @@ and `hearback.engine.useJedi`:
 - `test/repo/manifest.test.ts` pins the list. `test/untrusted/restricted.test.ts` shows in
   Restricted Mode that the rules file which the workspace settings name is not read (the host
   reads an empty setting and sends the built-in rules only), and that a rules file from the
-  user's own settings still is.
+  user's own settings outside the workspace still is.
 
-To be reported to the owner for confirmation (the decisions step of milestone 4):
+**Relative paths and files inside the workspace**, decided by the owner on 2026-12-06 (D-M4-7).
+The decision of 2026-12-04 says which setting applies, not where its path may point: a relative
+path in the user's own setting still resolved against the untrusted workspace folder, and an
+absolute one could name a file inside it, so the repository controlled the file and could turn
+off built-in rules and hide side effects. `hearback.engine.pythonPath` already rejects candidates
+inside the workspace even from the user's settings. In Restricted Mode the host therefore ignores
+a rules file whose setting is a relative path, or whose path lies inside a workspace folder:
 
-- A relative path in the user's own setting is still resolved against the workspace folder, so in
-  an untrusted workspace it names a file that the repository controls. The decision says which
-  setting applies, not where its path may point. `hearback.engine.pythonPath` rejects candidates
-  inside the workspace even from the user's settings, because they would run; the rules file is
-  only read, so the host keeps resolving it. Refusing relative paths, or files inside the folder,
-  in Restricted Mode would close this, at the cost of a rules file per repository that the user
-  set up on purpose.
+- `isRestrictedRulesFile()` in `src/engine/analysis/rulesFile.ts` decides it. Links are resolved
+  on both sides, as for interpreters (`liesInsideWorkspace()`): the file's real path (through its
+  folder's real path when the file does not exist) and the folders' real paths count besides the
+  paths as given, with the platform's case rules (`isInsideAny()`), so a link outside the
+  workspace to a file inside it is ignored, and a link inside the workspace to a file outside is
+  not. A relative path is ignored even without a folder.
+- `RulesFileReader.read(setting, folder, restriction)` takes the untrusted workspace folders; the
+  analysis client reads them per request through its port `rulesRestriction`
+  (`vscodeRulesRestriction()` in `editorAdapters.ts`: undefined while `workspace.isTrusted`), so
+  a workspace that becomes trusted reads the file on the next request. An ignored file is never
+  opened.
+- The notice is the existing host diagnostic `rules-file-invalid` with the new host problem
+  `restricted` ("In Restricted Mode, a rules file inside the workspace or given as a relative path
+  is ignored.", localized): the log gets it as a warning, the panel's banners show it with the
+  other host diagnostics (WP16), and nothing pops up. The built-in rules still apply.
+- Trusted workspaces keep resolving relative paths against the folder and reading files inside
+  it. The setting's description and the manifest's description of the limited support in
+  untrusted workspaces say so. A rules file per repository that the user set up on purpose
+  applies again once the user trusts the folder.
+- `rulesFile.test.ts` covers the decision (relative paths, files inside, links both ways, several
+  folders, Windows case rules) and that nothing is read; `analysisClient.test.ts` the port and the
+  diagnostic; `test/untrusted/restricted.test.ts` a relative path and an absolute path inside the
+  folder in the user's own setting, in a real untrusted workspace.
 
 ## Consequences
 
