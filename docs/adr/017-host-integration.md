@@ -136,9 +136,50 @@ the editor) runs the analysis of a target and tells the page what it shows.
   its position; the call graph asks for exactly the hops given, else `hearback.graph.defaultHops`.
   `navigate` moves through the history; `retry` analyzes again as a user action (after Hearback:
   Restart Engine for a crash loop); `selectInterpreter` runs Hearback: Select Python Interpreter,
-  then analyzes again. `openNode` reveals a node's name (or its start) in an editor, a ghost's in
-  its base revision through `toGitUri`, and nothing for a node without a range; WP17 refines where
-  and how. `compareWithLanguageServer` is WP24's, `exportFile` and `copyText` are WP25's.
+  then analyzes again. `openNode`, `openDiagnostic` and `openDiff` are WP17's (see Editor sync
+  and navigation). `compareWithLanguageServer` is WP24's, `exportFile` and `copyText` are WP25's.
+
+### Editor sync and navigation (WP17)
+
+The graph and the code follow each other in both directions (P1-102, P1-103, P1-158), on the host
+and without the engine: the page sends node ids only, and the host resolves them in its copy of
+the document it sent, so a page can never name a location the engine did not report.
+
+- **One comparison of paths.** `src/shared/pathKey.ts` is the only comparison of a `Range.file`
+  with an editor's `Uri.fsPath`, of Git's paths with the workspace's and (WP19) of the tree's
+  paths with the shown document's: case-insensitive on Windows and macOS (so 'C:' and 'c:' name the same
+  drive), NFC on macOS (Git reports precomposed names), and on Windows `/` and `\` alike.
+- **A click reveals the code** (`navigation.ts`). A click or Enter (`openNode` with `focusEditor`
+  false) selects the node's name (`selectionRange`, else the start of its range, D22) without
+  taking the focus; a double-click or Shift+Enter focuses the editor. The selection is centred
+  when it is outside the viewport (`InCenterIfOutsideViewport`). A ghost's range carries its base
+  revision: it opens that revision's text read-only through the Git extension's `toGitUri`. An
+  unresolved node has no range: it opens at the evidence of the edge into it (the call site, the
+  base expression, the import), the working tree's before the base version's, the whole evidence
+  selected. An external node has no file Hearback could show: the status bar says so for five
+  seconds (the user clicked; never a notification), and the details pane says so in place of
+  "Show in editor". A control flow's exit and a module graph's package directory have no location
+  and open nothing. `openDiagnostic` goes to the diagnostic's range, or the start of its file.
+- **Where it opens** (`columnChoice.ts`). In the visible editor that shows the same document, else
+  one that shows the same file in another form (the working file for a base version), else the
+  first editor group without the panel, else beside the panel, so the code and the graph stay
+  side by side.
+- **Comparing a ghost.** The details pane offers "Compare with Working Tree" on a ghost, which
+  posts `openDiff {nodeId}` (a page-to-host message added by WP17): the host opens `vscode.diff`
+  of the base version with the working file of the ghost's nearest container that the working
+  tree has, else of its own file; a ghost of a file the working tree no longer has opens alone.
+- **Cursor sync** (`editorSync.ts`). The innermost node whose range holds the cursor (the
+  selection's active end) of a file editor is highlighted (`highlight`); a cursor on a decorator
+  line highlights its definition (D22). Ranges with a revision never take part. At most one lookup
+  every 120 ms, the first at once and the last always. A newly shown document highlights the node
+  at the cursor of the active file editor, or of the last one while the panel has the focus. A
+  cursor in another file clears the highlight; editors of other schemes (the output, a git: base
+  version, untitled documents) never sync. The highlight is visual only: it never moves the
+  viewport or the keyboard focus. A reloaded page gets it again, and the test state reports it
+  (`hearback._test.graphPanelState`).
+- **No echo.** Our own reveal moves the editor's cursor; a selection equal to the revealed range
+  within 500 ms is its echo and leaves the highlight alone, so a click on a node never moves the
+  highlight to its container or to the function around an unresolved call.
 
 ### Small UI additions (D14, approved with the plan)
 
@@ -186,7 +227,7 @@ tests.
 
 | Command                             | Mode      | What it does                                                                                                                   |
 | ----------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `hearback._test.graphPanelState`    | always    | What the page reported (`GraphPanelState`) and what the host shows (view, target, busy, banner, history).                      |
+| `hearback._test.graphPanelState`    | always    | What the page reported (`GraphPanelState`) and what the host shows (view, target, busy, banner, history, highlight).           |
 | `hearback._test.lastGraph`          | always    | The last `setGraph` the host sent, the unparsed one of P1-025 included.                                                        |
 | `hearback._test.engineState`        | always    | The engine's state; starts nothing.                                                                                            |
 | `hearback._test.changeTrackerState` | always    | The change tracker's state; `{start}` and `{baseOf, dirty}` act in Test mode only.                                             |
@@ -237,9 +278,9 @@ To be reported to the owner for confirmation:
 - **Host-made documents.** A dirty source above 1 MiB that the request cannot withhold gets a
   document of the host (no nodes, `file-too-large`, `meta.engineVersion` the extension's version);
   an omitted base of the only compared file gets `changes-partial` with `files: 1`.
-- **Navigation before WP17.** `openNode` and `openDiagnostic` reveal in the editor that shows the
-  file, else the first group without the panel, else beside; external and unresolved nodes do
-  nothing until WP17 explains them.
+- **Navigation before WP17.** `openNode` and `openDiagnostic` revealed in the editor that showed
+  the file, else the first group without the panel, else beside; external and unresolved nodes did
+  nothing. WP17 replaced this (Editor sync and navigation).
 - **A test-mode report of the banners.** P1-025's "sees the banner" needs the page's view of it: the
   page sends `banners` in test mode (a new page-to-host message, closed and size-limited like the
   others), and the host records it in `GraphPanelState.banners`. The CSP is unchanged.
@@ -248,6 +289,40 @@ To be reported to the owner for confirmation:
 - **The editor's submenu needs `resourceScheme == file`,** as the plan writes. In a remote window
   the editor's resource may have another scheme; the manual remote check (P1-128) has to confirm
   that the submenu appears there.
+
+### Refinements of the approved plan (WP17)
+
+To be reported to the owner for confirmation:
+
+- **pathKey from the file system path.** The plan defines the key as `Uri.file(path).toString()`,
+  compared case-insensitively on Windows and macOS. `toString()` percent-encodes and does not
+  normalize Unicode, so it would disagree with Git's precomposed names on macOS; the key is the
+  file system path instead, with the NFC and case folding the change tracker already used, plus
+  both separators alike on Windows. It moved from `src/engine/analysis/fileSet.ts` to
+  `src/shared/pathKey.ts`, where the webview project compiles it too, so the platform is an
+  argument.
+- **External nodes explain themselves twice.** The plan says they "explain why there is no
+  location" without a message for it: the status bar does after a click (no notification, no new
+  protocol message), and the details pane does in place of "Show in editor". A control flow's exit
+  and a package directory, which the plan does not name, open nothing, and the pane offers no
+  "Show in editor" for them.
+- **Unresolved evidence.** An unresolved node opens at the first evidence of the edges into it,
+  preferring the working tree's, with the whole evidence range selected (a node's name is
+  selected likewise).
+- **The details pane's comparison needs a message.** "The details panel offers vscode.diff" had
+  no page-to-host message: `openDiff {nodeId}` is new (closed and size-limited like the others;
+  no CSP change). The working side is the file of the ghost's nearest container in the working
+  tree (a renamed file's new path), else the ghost's own file; a deleted file's ghost opens its
+  base version alone. Only ghosts offer it, as the plan says; modified nodes do not.
+- **Column choice.** The same document first, then the same file in another form, which the plan
+  does not distinguish; editors without a column (embedded editors) do not count.
+- **Cursor sync details.** The cursor is the selection's active end. A newly shown document
+  highlights the node at the cursor at once, from the active file editor or the last one while the
+  panel has the focus; a cursor in a file the graph does not show clears the highlight. The
+  highlight never moves the viewport: the plan says "highlights", and moving the canvas with
+  every cursor move would also overwrite the viewport the page keeps across hiding (P1-117).
+- **Echo suppression** also covers `openDiagnostic`'s reveal and a document shown within the
+  500 ms; a base version's reveal never echoes, because git: editors never sync.
 
 ## Consequences
 
@@ -262,6 +337,11 @@ To be reported to the owner for confirmation:
   `hostDiagnostics.test.ts`, `graphPanel.test.ts` and `graphPanelState.test.ts`.
 - Back and Forward stay enabled at either end of the history; a disabled state would need a host
   message.
+- Navigation (WP17): `test/integration/navigation.test.ts` clicks nodes and moves the cursor in
+  both directions (P1-102, P1-103, P1-158), with an unresolved call after 'Größe 😀' on its line
+  (`test/fixtures/workspace/non_ascii.py`); `test/changes/navigation.test.ts` opens a ghost's base
+  version against the merge base. Unit tests: `navigation.test.ts`, `columnChoice.test.ts`,
+  `editorSync.test.ts`, `src/shared/pathKey.test.ts`, and the controller's and panel's tests.
 
 ## Alternatives considered
 

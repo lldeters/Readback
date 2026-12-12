@@ -387,9 +387,10 @@ View), opened beside the active editor without taking the focus; the Show comman
   `setGraph`, `setBusy`, `setBanner`, `highlight`, `focusNode`, `settings`, `focusSearch`,
   `exportDone` and, in test mode only, `test`; webview to host `ready`, `workerReady`,
   `workerError`, `cspViolation`, `error`, `openNode`, `requestView`, `navigate`, `retry`,
-  `selectInterpreter`, `openDiagnostic`, `exportFile`, `copyText`, `compareWithLanguageServer`,
-  `layoutDone` and, in test mode only, `viewState` and `banners`. Messages are closed: both sides
-  validate them with type guards that reject unknown types, unknown keys and oversized values. The
+  `selectInterpreter`, `openDiagnostic`, `openDiff`, `exportFile`, `copyText`,
+  `compareWithLanguageServer`, `layoutDone` and, in test mode only, `viewState` and `banners`.
+  Messages are closed: both sides validate them with type guards that reject unknown types,
+  unknown keys and oversized values. The
   page sends node ids only, and it forwards every `securitypolicyviolation` event, so the
   integration test can assert that there are none. `setGraph` may carry the host's serial for its document, which the
   page's `layoutDone` repeats: a reloaded page lays the current document out again, and a page
