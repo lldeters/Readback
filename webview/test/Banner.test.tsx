@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import german from '../../l10n/bundle.l10n.de.json';
 import type { Diagnostic, GraphDocument } from '../../src/shared/generated/graph';
 import { isWebviewToHostMessage } from '../../src/shared/webviewProtocol';
+import { sizeBanner } from '../src/components/Banner';
 import { renderApp } from './app';
 import { DOCUMENT, graphMessage, postFromHost } from './fakes';
 import { moduleGraphSnapshot } from './graph/fixtures';
@@ -371,6 +372,36 @@ describe('the banners', () => {
     expect(banners(page.container)).toEqual([
       'The graph shows 60 nodes, more than hearback.graph.maxNodes (50), because it has too few groups to collapse.',
     ]);
+  });
+
+  it("says when the module graph's line budget collapsed packages", () => {
+    const size = {
+      total: 508,
+      shown: 8,
+      maxNodes: 300,
+      warning: true,
+      lines: { drawn: 35, limit: 800, collapsed: 2 },
+    };
+    const english =
+      'Showing {shown} of {total} nodes: packages with many imports are collapsed to draw at most {lines} edges (hearback.graph.maxNodes: {maxNodes}). Expand a package to see its modules.';
+    expect(sizeBanner(size, false)?.text).toBe(
+      'Showing 8 of 508 nodes: packages with many imports are collapsed to draw at most 800 edges (hearback.graph.maxNodes: 300). Expand a package to see its modules.',
+    );
+    // Within maxNodes, a graph whose budget collapsed nothing has no warning.
+    expect(
+      sizeBanner(
+        { ...size, shown: 103, total: 103, warning: false, lines: { ...size.lines, collapsed: 0 } },
+        false,
+      ),
+    ).toBeUndefined();
+    l10n.config({ contents: german });
+    expect(sizeBanner(size, false)?.text).toBe(
+      german[english]
+        .replace('{shown}', '8')
+        .replace('{total}', '508')
+        .replace('{lines}', '800')
+        .replace('{maxNodes}', '300'),
+    );
   });
 
   it('speaks German', async () => {

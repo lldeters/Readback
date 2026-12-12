@@ -2,10 +2,11 @@
 // inside the worker stays at or under 1.3 s with the shipped options. It gates on Linux and reports
 // elsewhere, with warm-ups and up to three rounds; the random port graph is reported only. Run it
 // with `npm run test:perf`; it is not part of test:unit, and CI does not run it yet (the perf job
-// on ubuntu-latest comes with WP27). The corpora come from scripts/gen-perf-graphs.mjs; six more
-// are built here from documents in the shape of python/controlFlow's, python/callGraph's and
-// python/classAnatomy's output (WP08, WP06, WP04) through the real view builder, since their cost
-// depends on what the builder makes of the engine's edges and on the options it picks.
+// on ubuntu-latest comes with WP27). The corpora come from scripts/gen-perf-graphs.mjs; ten more
+// are built here from documents in the shape of python/controlFlow's, python/callGraph's,
+// python/classAnatomy's and python/moduleGraph's output (WP08, WP06, WP04, WP09) through the size
+// policy and the real view builder, since their cost depends on what the policy and the builder
+// make of the engine's edges and on the options they pick.
 import ELK from 'elkjs/lib/elk.bundled.js';
 import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
 import { describe, expect, it } from 'vitest';
@@ -15,12 +16,14 @@ import { buildLayoutInput } from '../../src/graph/elk/buildLayoutInput';
 import { estimateTextWidth } from '../../src/graph/measure';
 import { DEFAULT_FILTERS } from '../../src/state/viewState';
 import {
+  MODULE_GRAPH_LINE_BUDGET,
   estimateLayoutCost,
   layoutVariantFor,
   withLayoutOptions,
 } from '../../src/graph/elk/options';
 import type { LayoutWorkerRequest, LayoutWorkerResponse } from '../../src/layout/layoutProtocol';
 import { serveLayouts, type LayoutWorkerScope } from '../../worker/layout.worker';
+import { denseModuleGraph } from '../graph/moduleGraphs';
 
 /** The gate for the median in-worker layout time. */
 const GATE_MS = 1300;
@@ -349,8 +352,13 @@ function callerStar(callers: number): GraphDocument {
   };
 }
 
-/** The ELK input the view's builder makes of a document. */
-function builtCorpus(name: string, description: string, document: GraphDocument): Corpus {
+/** The ELK input the view's builder makes of a document, after the size policy. */
+function builtCorpus(
+  name: string,
+  description: string,
+  document: GraphDocument,
+  gate = true,
+): Corpus {
   const derived = deriveGraph({
     document,
     filters: DEFAULT_FILTERS,
@@ -359,7 +367,7 @@ function builtCorpus(name: string, description: string, document: GraphDocument)
     maxNodes: 300,
   });
   const { graph } = buildLayoutInput(derived, estimateTextWidth);
-  return { name, view: document.view, gate: true, description, graph };
+  return { name, view: document.view, gate, description, graph };
 }
 
 const BUILT: Readonly<Record<string, () => Corpus>> = {
@@ -376,6 +384,28 @@ const BUILT: Readonly<Record<string, () => Corpus>> = {
     builtCorpus('subclasses150', '150 subclasses of one class (WP04)', subclassAnatomy(150)),
   subclasses300: () =>
     builtCorpus('subclasses300', '300 subclasses of one class (WP04)', subclassAnatomy(300)),
+  // The module graph's line budget (owner decision of 2026-12-06): before it, the first took
+  // 4.8 s in a Chromium worker and the second ran into the layout timeout.
+  denseModules500: () =>
+    builtCorpus(
+      'denseModules500',
+      '500 modules in 5 packages, 8 imports each (WP09)',
+      denseModuleGraph({ packages: 5, modules: 100, imports: 8 }),
+    ),
+  denseModules1000: () =>
+    builtCorpus(
+      'denseModules1000',
+      '1,000 modules in packages of 50, 8 imports each (WP09)',
+      denseModuleGraph({ packages: 20, modules: 50, imports: 8 }),
+    ),
+  // Just below the budget, without a package to collapse: what the budget lets through.
+  moduleLines800: () =>
+    builtCorpus(
+      'moduleLines800',
+      '200 modules without packages and 799 imports, just below the line budget (WP09)',
+      denseModuleGraph({ packages: 0, modules: 200, imports: 1 }),
+      false,
+    ),
 };
 
 async function loadCorpus(name: string): Promise<Corpus> {
@@ -590,6 +620,23 @@ describe('perf corpora', () => {
     }
   });
 
+  it('denseModules500 and denseModules1000: dense module graphs within the line budget', async () => {
+    for (const name of ['denseModules500', 'denseModules1000']) {
+      const { graph, view } = await loadCorpus(name);
+      expect(view).toBe('moduleGraph');
+      // No module box is drawn: maxNodes collapsed some packages, the budget the others.
+      expect(graph.children?.filter((child) => child.id.includes('.mod'))).toEqual([]);
+      expect(graph.edges?.length).toBeLessThanOrEqual(MODULE_GRAPH_LINE_BUDGET);
+    }
+    expect((await loadCorpus('denseModules500')).graph.children).toHaveLength(8);
+    expect((await loadCorpus('denseModules1000')).graph.children).toHaveLength(23);
+    const edge = await loadCorpus('moduleLines800');
+    expect(edge.gate).toBe(false);
+    expect(edge.graph.children).toHaveLength(203);
+    expect(edge.graph.edges?.length).toBeGreaterThan(MODULE_GRAPH_LINE_BUDGET - 10);
+    expect(edge.graph.edges?.length).toBeLessThanOrEqual(MODULE_GRAPH_LINE_BUDGET);
+  });
+
   it('randomPorts300: 30 cards and 400 random row edges, reported only', async () => {
     const corpus = await loadCorpus('randomPorts300');
     expect(corpus.gate).toBe(false);
@@ -609,7 +656,10 @@ describe.each([
   'match300',
   'subclasses150',
   'subclasses300',
+  'denseModules500',
+  'denseModules1000',
   'randomPorts300',
+  'moduleLines800',
 ])('layout of %s', (name) => {
   it('stays within the gate in the worker', async () => {
     const corpus = await loadCorpus(name);

@@ -453,6 +453,7 @@
   "Indexing the workspace: {done} of {total} files": "Arbeitsbereich wird indiziert: {done} von {total} Dateien",
   "Go to the Error": "Zum Fehler",
   "The graph shows {shown} nodes, more than hearback.graph.maxNodes ({maxNodes}), because it has too few groups to collapse.": "Der Graph zeigt {shown} Knoten, mehr als hearback.graph.maxNodes ({maxNodes}), weil er zu wenige Gruppen zum Einklappen hat.",
+  "Showing {shown} of {total} nodes: packages with many imports are collapsed to draw at most {lines} edges (hearback.graph.maxNodes: {maxNodes}). Expand a package to see its modules.": "{shown} von {total} Knoten werden angezeigt: Pakete mit vielen Importen sind eingeklappt, damit höchstens {lines} Kanten gezeichnet werden (hearback.graph.maxNodes: {maxNodes}). Klappen Sie ein Paket auf, um seine Module zu sehen.",
   "Showing {shown} of {total} classes and members: large classes are collapsed (hearback.graph.maxNodes: {maxNodes}). Expand a class to see its members.": "{shown} von {total} Klassen und Mitgliedern werden angezeigt: Große Klassen sind eingeklappt (hearback.graph.maxNodes: {maxNodes}). Klappen Sie eine Klasse auf, um ihre Mitglieder zu sehen.",
   "Showing {shown} of {total} nodes: large groups are collapsed (hearback.graph.maxNodes: {maxNodes}). Expand a group to see what it contains.": "{shown} von {total} Knoten werden angezeigt: Große Gruppen sind eingeklappt (hearback.graph.maxNodes: {maxNodes}). Klappen Sie eine Gruppe auf, um ihren Inhalt zu sehen.",
   "Show 1 more message": "1 weitere Meldung anzeigen",

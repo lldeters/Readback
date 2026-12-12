@@ -200,7 +200,8 @@ export function diagnosticBanners(
 
 /**
  * The large-graph warning (P1-110): how much of the graph is shown, counting member rows in the
- * views with class cards, or that collapsing could not get below hearback.graph.maxNodes.
+ * views with class cards, that the module graph's line budget collapsed packages, or that
+ * collapsing could not get below hearback.graph.maxNodes.
  */
 export function sizeBanner(size: GraphSize, cards: boolean): BannerModel | undefined {
   if (!size.warning) {
@@ -210,11 +211,17 @@ export function sizeBanner(size: GraphSize, cards: boolean): BannerModel | undef
     shown: String(size.shown),
     total: String(size.total),
     maxNodes: String(size.maxNodes),
+    lines: String(size.lines?.limit ?? 0),
   };
   let text: string;
   if (size.shown > size.maxNodes) {
     text = l10n.t(
       'The graph shows {shown} nodes, more than hearback.graph.maxNodes ({maxNodes}), because it has too few groups to collapse.',
+      values,
+    );
+  } else if ((size.lines?.collapsed ?? 0) > 0) {
+    text = l10n.t(
+      'Showing {shown} of {total} nodes: packages with many imports are collapsed to draw at most {lines} edges (hearback.graph.maxNodes: {maxNodes}). Expand a package to see its modules.',
       values,
     );
   } else if (cards) {

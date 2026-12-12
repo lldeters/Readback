@@ -13,8 +13,9 @@ import type {
   ViewKind,
 } from '../../../src/shared/generated/graph';
 import type { ViewFilters } from '../state/viewState';
-import { collapseGroups, hidingGroups } from './collapse';
+import { collapseGroups, drawnEnds, hidingGroups } from './collapse';
 import { CONFIDENCE_RANK, DocumentIndex, changeOf, isChanged } from './documentIndex';
+import { MODULE_GRAPH_LINE_BUDGET } from './elk/options';
 import { changedNeighborhood, filterEdges, filterNodes } from './filters';
 import { focusNeighborhood, withAncestors } from './focus';
 import { inheritedCounts, inheritedMembers, type InheritedMember } from './inherited';
@@ -61,8 +62,20 @@ export interface GraphSize {
   /** Nodes and inherited rows shown after collapsing; a collapsed group counts once. */
   readonly shown: number;
   readonly maxNodes: number;
-  /** More than maxNodes nodes are visible: groups were collapsed, or could not be collapsed enough. */
+  /**
+   * More than maxNodes nodes are visible, or the line budget collapsed packages: groups were
+   * collapsed, or could not be collapsed enough.
+   */
   readonly warning: boolean;
+  /**
+   * The module graph's line budget (D12, owner decision of 2026-12-06): the lines drawn after
+   * collapsing, the budget, and how many packages it collapsed. Absent in the other views.
+   */
+  readonly lines?: {
+    readonly drawn: number;
+    readonly limit: number;
+    readonly collapsed: number;
+  };
 }
 
 export interface DerivedGraph {
@@ -150,6 +163,7 @@ export function deriveGraph(input: DeriveInput): DerivedGraph {
     keepOpen: pinned,
     extraRows: inheritedCounts(index, visible),
     attached,
+    ...(index.view === 'moduleGraph' ? { lines: { edges, limit: MODULE_GRAPH_LINE_BUDGET } } : {}),
   });
   const shownAs = new Map<string, string>();
   const changedInside = new Map<string, number>();
@@ -197,7 +211,16 @@ export function deriveGraph(input: DeriveInput): DerivedGraph {
       total: collapse.total,
       shown: collapse.shown,
       maxNodes: input.maxNodes,
-      warning: collapse.total > input.maxNodes,
+      warning: collapse.total > input.maxNodes || (collapse.lines?.collapsed.size ?? 0) > 0,
+      ...(collapse.lines === undefined
+        ? {}
+        : {
+            lines: {
+              drawn: collapse.lines.drawn,
+              limit: MODULE_GRAPH_LINE_BUDGET,
+              collapsed: collapse.lines.collapsed.size,
+            },
+          }),
     },
   };
 }
@@ -272,15 +295,12 @@ function mergeEdges(
 ): DerivedEdge[] {
   const buckets = new Map<string, { source: string; target: string; edges: Edge[] }>();
   for (const edge of edges) {
-    const source = shownAs.get(edge.source);
-    const target = shownAs.get(edge.target);
-    if (source === undefined || target === undefined) {
-      continue;
-    }
     // A genuine self-loop stays (a recursive call); one that collapsing made does not.
-    if (source === target && (edge.source !== source || edge.target !== target)) {
+    const ends = drawnEnds(edge, shownAs);
+    if (ends === undefined) {
       continue;
     }
+    const [source, target] = ends;
     const key = JSON.stringify([edge.kind, source, target]);
     const bucket = buckets.get(key);
     if (bucket === undefined) {

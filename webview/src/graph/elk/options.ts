@@ -59,6 +59,14 @@ export const NESTED_LAYOUT_OPTIONS: Readonly<LayoutOptions> = Object.freeze({
 /** Nested package boxes only up to this many boxes; above, the module graph stays flat (D12). */
 export const MAX_NESTED_BOXES = 100;
 
+/**
+ * The module graph's line budget (D12, owner decision of 2026-12-06, ADR 018): while it draws more
+ * edges than this, the size policy collapses packages, those that bring the most drawn lines first
+ * (collapse.ts). ELK's time grows with the edges more than with the boxes: a module graph of 208
+ * boxes and 2,232 edges took 5.8 s, one of 1,187 edges 2.8 s.
+ */
+export const MODULE_GRAPH_LINE_BUDGET = 800;
+
 /** The fast variant: one crossing-minimization pass and no greedy switch. */
 export const FAST_VARIANT_OPTIONS: Readonly<LayoutOptions> = Object.freeze({
   'elk.layered.thoroughness': '1',

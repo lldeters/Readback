@@ -114,7 +114,8 @@ they build on is described below.
 
 **Size policy (D12).** `hearback.graph.maxNodes` (default 300) counts visible GraphDocument nodes,
 member rows included. Above it the webview collapses groups, deepest and largest first, and keeps
-the focused symbol's group open. The module graph is flat by default; control flow gets one
+the focused symbol's group open; the module graph also has a line budget (below). The module graph
+is flat by default; control flow gets one
 terminal per return and raise. The engine caps a result at 10 × maxNodes, at most 10,000 nodes, and
 a control flow or a call graph at most 3,000 nodes (below), and sets `meta.truncated`. The
 webview's graph model collapses (below).
@@ -133,6 +134,42 @@ maxNodes does, which goes up to 5,000. The worker therefore answers a RangeError
 `hearback.graph.maxNodes` (since the second fix round of milestone 4 only where that makes the
 graph smaller, below), reports the error to the log, and keeps the worker. The VS Code gate
 (WP27) lays out a document of the largest size, since only a real worker shows the limit.
+
+**The module graph's line budget**, decided by the owner on 2026-12-06 (D-M4-3, a refinement of
+D12 that the plan records). The size policy counted boxes only, but ELK's time grows with the drawn
+edges: at the default maxNodes of 300 a workspace of 500 modules (208 boxes, 2,232 edges) took
+5.8 s, and 1,000 modules in packages of 50 were too large to lay out. Beside maxNodes, the module
+graph therefore has a budget of `MODULE_GRAPH_LINE_BUDGET` (800) drawn lines
+(`webview/src/graph/elk/options.ts`, next to `MAX_NESTED_BOXES`). After maxNodes has done its part,
+`collapseGroups()` counts the lines as `derive.ts` draws them (an edge whose end lies in a
+collapsed group ends at the group, and the edges of one kind between the same two boxes merge,
+through the shared `drawnEnds()`), and while there are more than the budget it collapses one
+package at a time: among the innermost open packages the policy may collapse (those without such a
+package inside), the one that brings the most drawn lines, a line with an end inside it counting
+once, ties in document order. It stops when the budget holds or nothing is left to collapse.
+Innermost first keeps the policy's "deepest first": the package around them collapses only after
+its subpackages, since it always brings at least as many lines. The user's choices win as for
+maxNodes (a package the user expanded stays open, one the user collapsed counts as collapsed), and
+the focused symbol's packages stay open. `GraphSize.lines` names the drawn lines, the budget and
+the packages it collapsed; a graph whose budget collapsed a package shows the size banner "Showing
+N of M nodes: packages with many imports are collapsed to draw at most 800 edges", localized. The
+other views have no line budget.
+
+Measured (synthetic graphs in the engine's shape, `webview/test/graph/moduleGraphs.ts`, 8 imports
+of workspace modules and 3 of the standard library per module): 500 modules in 5 packages leave
+8 boxes and 35 lines (all five packages collapsed, two by the budget), and the time to the first
+view in Chromium (development build, the review harness) fell from 5.9 to 6.1 s (layout 4.8 s) to
+0.38 to 0.40 s (layout 0.12 to 0.13 s); 1,000 modules in packages of 50 leave 23 boxes and 440
+lines and show after 1.3 to 1.5 s (layout 0.69 to 0.79 s, longest task about 0.26 s), where they
+ran into the layout timeout before. `npm run test:perf` gates both (`denseModules500`,
+`denseModules1000`, medians about 20 ms and 0.44 s in Node). The budget bounds the time to about
+the gate, not below it: just below the budget, 200 modules without packages and 799 lines took
+1.6 to 1.7 s in Node and 1.8 to 2.0 s in Chromium (first view 2.4 to 2.6 s), 700 lines 0.7 to
+1.2 s and 600 lines 0.6 to 0.7 s; `moduleLines800` reports that case without gating it. Limits:
+modules without packages cannot be collapsed (500 of them with 5,460 lines took 35 s in Node, past
+the layout timeout), and neither can the lines between collapsed packages (40 packages of
+50 densely connected modules still draw 1,680 lines, 4 s in Node); a package the user expands can
+bring the lines above the budget again.
 
 **Graph model (`webview/src/graph/`, WP20).** Pure functions from the document and the UI state
 to the laid-out React Flow graph. `documentIndex.ts` checks and indexes the engine's output and is
