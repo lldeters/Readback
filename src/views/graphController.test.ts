@@ -23,6 +23,7 @@ import {
   PANEL_REQUEST_KEY,
   type SourceLocation,
 } from './graphController';
+import type { EditorCursor } from './editorSync';
 import type { GraphTarget } from './targets';
 
 const ROOT = '/work';
@@ -114,7 +115,9 @@ function harness(
   const posts: HostToWebviewMessage[] = [];
   const timers: { callback: () => void; ms: number; cleared: boolean }[] = [];
   let settings: AnalysisSettings = DEFAULT_ANALYSIS_SETTINGS;
+  let clock = 0;
   const state = {
+    cursor: undefined as EditorCursor | undefined,
     visible: true,
     dirty: options.dirty ?? [],
     baseFor: options.baseFor ?? { kind: 'unchanged', revision: REVISION },
@@ -205,10 +208,12 @@ function harness(
       reveal: vi.fn((_location: SourceLocation, _focusEditor: boolean) => undefined),
       explainExternal: vi.fn((_name: string) => undefined),
     },
+    editor: { cursor: vi.fn(() => state.cursor) },
     notifier: { notify: vi.fn() },
     engineVersion: '0.0.1',
     log: { trace: vi.fn(), debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     platform: 'linux' as const,
+    now: () => clock,
     setTimeout: (callback: () => void, ms: number) => {
       const timer = { callback, ms, cleared: false };
       timers.push(timer);
@@ -228,6 +233,12 @@ function harness(
     posts,
     setSettings(next: Partial<AnalysisSettings>) {
       settings = { ...settings, ...next };
+    },
+    advance(ms: number) {
+      clock += ms;
+    },
+    highlights(): (string | null)[] {
+      return posts.flatMap((message) => (message.type === 'highlight' ? [message.nodeId] : []));
     },
     /** The params the n-th request sends, built as the client would at dispatch. */
     params(index: number): Record<string, unknown> {
@@ -329,6 +340,7 @@ describe('GraphController: showing a target', () => {
       banner: null,
       history: { index: 0, length: 1 },
       stale: false,
+      highlight: null,
     });
   });
 
@@ -1016,6 +1028,97 @@ describe("GraphController: the page's requests", () => {
   });
 });
 
+function cursorAt(line: number, character: number, file = FILE): EditorCursor {
+  const position = { line, character };
+  return { file, selection: { start: position, end: position }, active: position };
+}
+
+describe('GraphController: cursor sync (P1-103)', () => {
+  const ATTRIBUTE: Node = {
+    id: 'py:retrying_client.RetryingClient._cache',
+    kind: 'attribute',
+    label: '_cache',
+    range: { file: FILE, start: { line: 11, character: 8 }, end: { line: 11, character: 40 } },
+  };
+
+  async function shownWith(h: Harness) {
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    await answer(h, 0, documentOf('classAnatomy', { focus: GET.id, nodes: [GET, ATTRIBUTE] }));
+  }
+
+  it('highlights the node at the cursor once a document is shown, and follows the cursor', async () => {
+    const h = harness();
+    // Nothing shown yet: nothing to highlight.
+    h.controller.cursorMoved(cursorAt(19, 12));
+    expect(h.highlights()).toEqual([]);
+    h.state.cursor = cursorAt(19, 12);
+    await shownWith(h);
+    expect(h.highlights()).toEqual([GET.id]);
+    expect(h.controller.state().highlight).toBe(GET.id);
+    h.advance(200);
+    h.controller.cursorMoved(cursorAt(11, 10));
+    expect(h.highlights()).toEqual([GET.id, ATTRIBUTE.id]);
+    // The same node again posts nothing; another file clears the highlight.
+    h.advance(200);
+    h.controller.cursorMoved(cursorAt(11, 12));
+    h.advance(200);
+    h.controller.cursorMoved(cursorAt(11, 12, OTHER));
+    expect(h.highlights()).toEqual([GET.id, ATTRIBUTE.id, null]);
+    expect(h.controller.state().highlight).toBeNull();
+  });
+
+  it('replays the highlight to a page that loads', async () => {
+    const h = harness();
+    h.state.cursor = cursorAt(19, 12);
+    await shownWith(h);
+    h.posts.length = 0;
+    h.controller.pageReady();
+    expect(h.posts.map((message) => message.type)).toEqual(['setGraph', 'highlight']);
+    expect(h.highlights()).toEqual([GET.id]);
+  });
+
+  it("does not echo its own reveal of a node's name back as a highlight", async () => {
+    const h = harness();
+    h.state.cursor = cursorAt(11, 10);
+    await shownWith(h);
+    expect(h.highlights()).toEqual([ATTRIBUTE.id]);
+    h.controller.pageRequest({ type: 'openNode', nodeId: GET.id, focusEditor: false });
+    const name = GET.selectionRange;
+    h.advance(200);
+    h.controller.cursorMoved({
+      file: FILE,
+      selection: {
+        start: name?.start ?? { line: 0, character: 0 },
+        end: name?.end ?? { line: 0, character: 0 },
+      },
+      active: name?.end ?? { line: 0, character: 0 },
+    });
+    expect(h.highlights()).toEqual([ATTRIBUTE.id]);
+    // The user's own move afterwards highlights again.
+    h.advance(200);
+    h.controller.cursorMoved(cursorAt(19, 12));
+    expect(h.highlights()).toEqual([ATTRIBUTE.id, GET.id]);
+  });
+
+  it('keeps the highlight when a newer document does not parse, and forgets it on close', async () => {
+    const h = harness();
+    h.state.cursor = cursorAt(19, 12);
+    await shownWith(h);
+    h.controller.documentSaved(FILE);
+    h.fireTimers();
+    await h.requests(2);
+    h.state.cursor = cursorAt(11, 10);
+    await answer(h, 1, documentOf('classAnatomy', { nodes: [], diagnostics: [SYNTAX_ERROR] }));
+    // The page keeps the last graph (P1-025), and so does the highlight.
+    expect(h.highlights()).toEqual([GET.id]);
+    h.controller.closed();
+    expect(h.controller.state().highlight).toBeNull();
+    h.controller.cursorMoved(cursorAt(11, 10));
+    expect(h.highlights()).toEqual([GET.id]);
+  });
+});
+
 describe('GraphController: test documents and closing', () => {
   it('shows a test document without the engine and forgets the history', async () => {
     const h = harness();
@@ -1058,6 +1161,7 @@ describe('GraphController: test documents and closing', () => {
       banner: null,
       history: { index: -1, length: 0 },
       stale: false,
+      highlight: null,
     });
     // A late answer changes nothing.
     h.sent[0]?.settle({ status: 'ok', result: documentOf('classAnatomy'), hostDiagnostics: [] });

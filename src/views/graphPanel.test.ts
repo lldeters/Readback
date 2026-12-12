@@ -116,6 +116,8 @@ const fake = vi.hoisted(() => {
     changed: new Emitter(),
     saved: new Emitter(),
     trusted: new Emitter(),
+    selection: new Emitter(),
+    activeEditor: new Emitter(),
   };
 });
 
@@ -155,6 +157,8 @@ vi.mock('vscode', async (importOriginal) => {
       },
       showTextDocument: fake.shown,
       setStatusBarMessage: fake.statusBar,
+      onDidChangeTextEditorSelection: fake.selection.event,
+      onDidChangeActiveTextEditor: fake.activeEditor.event,
       createWebviewPanel: (
         viewType: string,
         title: string,
@@ -566,6 +570,7 @@ describe('registerGraphPanel', () => {
       banner: null,
       history: { index: -1, length: 0 },
       stale: false,
+      highlight: null,
     });
     expect(first.webview.received.listenerCount).toBe(0);
     expect(services.analysis.cancelOwner).toHaveBeenCalledWith('panel');
@@ -751,6 +756,55 @@ describe('registerGraphPanel', () => {
     const first = fake.statusBar.mock.results[0]?.value as { dispose: () => void } | undefined;
     expect(first?.dispose).toHaveBeenCalledOnce();
     expect(fake.shown).not.toHaveBeenCalled();
+  });
+
+  it('reports cursor moves of file editors to the controller, and the cursor of the last one', () => {
+    const moved = vi.spyOn(handle.controller, 'cursorMoved');
+    const position = (line: number, character: number) => ({ line, character });
+    const selection = (line: number, character: number) => ({
+      start: position(line, character),
+      end: position(line, character + 2),
+      active: position(line, character + 2),
+    });
+    const file = Uri.file('/ws/m.py');
+    const editor = { document: { uri: file }, selection: selection(3, 4), viewColumn: 1 };
+    fake.selection.fire({ textEditor: editor, selections: [selection(5, 6)] });
+    expect(moved).toHaveBeenCalledExactlyOnceWith({
+      file: '/ws/m.py',
+      selection: { start: position(5, 6), end: position(5, 8) },
+      active: position(5, 8),
+    });
+    // Another file editor takes over: its cursor counts.
+    fake.activeEditor.fire(editor);
+    expect(moved).toHaveBeenLastCalledWith({
+      file: '/ws/m.py',
+      selection: { start: position(3, 4), end: position(3, 6) },
+      active: position(3, 6),
+    });
+    // The output, a base version or no editor at all (the panel has the focus): nothing.
+    const output = { scheme: 'output', fsPath: 'x', toString: () => 'output:x' };
+    fake.selection.fire({
+      textEditor: { ...editor, document: { uri: output } },
+      selections: [selection(1, 1)],
+    });
+    fake.activeEditor.fire(undefined);
+    expect(moved).toHaveBeenCalledTimes(2);
+    // A new document highlights the node at the cursor of the last file editor while it is
+    // visible, also when the panel has the focus.
+    fake.editors.push(editor as unknown as (typeof fake.editors)[number]);
+    const node = {
+      id: 'py:m.A',
+      kind: 'class' as const,
+      label: 'A',
+      range: { file: '/ws/m.py', start: position(0, 0), end: position(9, 0) },
+    };
+    register(TEST);
+    fake.selection.fire({ textEditor: editor, selections: [selection(3, 4)] });
+    handle.showDocument({ ...DOCUMENT, nodes: [node] });
+    expect(panelState().highlight).toBe(node.id);
+    fake.editors.length = 0;
+    handle.showDocument({ ...DOCUMENT, nodes: [{ ...node, id: 'py:m.B' }] });
+    expect(panelState().highlight).toBeNull();
   });
 
   it('rejects something that is not a graph document', () => {

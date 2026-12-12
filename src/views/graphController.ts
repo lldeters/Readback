@@ -78,6 +78,7 @@ import {
   sourceChangesPartialDiagnostic,
   withDiagnostics,
 } from './hostDiagnostics';
+import { EditorSync, type EditorCursor } from './editorSync';
 import { diagnosticLocation, nodeNavigation, type SourceLocation } from './navigation';
 import { isInside, retarget, sameTarget, type GraphTarget } from './targets';
 
@@ -133,6 +134,12 @@ export interface UserPort {
   explainExternal(name: string): void;
 }
 
+/** The editors as cursor sync reads them; src/views/graphPanel.ts implements it. */
+export interface EditorPort {
+  /** The cursor of the file editor the user works in (the active one, else the last one). */
+  cursor(): EditorCursor | undefined;
+}
+
 export interface GraphControllerPorts {
   readonly analysis: Pick<AnalysisClient, 'request' | 'cancelOwner' | 'settings'>;
   readonly indexer: Pick<WorkspaceIndexer, 'index'>;
@@ -153,6 +160,8 @@ export interface GraphControllerPorts {
   readonly workspace: WorkspacePort;
   readonly page: PagePort;
   readonly user: UserPort;
+  /** Cursor sync; without it, only cursor moves the adapter reports count. */
+  readonly editor?: EditorPort;
   /** The one notification of a failed user action the client did not show itself. */
   readonly notifier: FailureNotifier;
   /** The extension's version, which is the engine's, for the documents the host makes itself. */
@@ -161,6 +170,7 @@ export interface GraphControllerPorts {
   readonly platform?: NodeJS.Platform;
   readonly setTimeout?: (callback: () => void, ms: number) => unknown;
   readonly clearTimeout?: (handle: unknown) => void;
+  readonly now?: () => number;
 }
 
 /** What the controller shows, for hearback._test.graphPanelState and lastGraph. */
@@ -174,6 +184,8 @@ export interface GraphControllerState {
   readonly history: HistoryState;
   /** Whether a hidden panel waits to be analyzed again when it is shown. */
   readonly stale: boolean;
+  /** The node cursor sync highlights (P1-103), or null. */
+  readonly highlight: string | null;
 }
 
 interface Run {
@@ -219,11 +231,25 @@ export class GraphController {
   private timer: unknown;
   /** A test document is shown (hearback._test.showDocument): nothing to analyze again. */
   private testDocument = false;
+  /** The node cursor sync highlights; a reloaded page gets it again. */
+  private highlighted: string | null = null;
+  private readonly sync: EditorSync;
 
   constructor(private readonly ports: GraphControllerPorts) {
     this.platform = ports.platform ?? process.platform;
     this.session = new GraphSession(this.platform);
     this.log = safeLogger(ports.log);
+    this.sync = new EditorSync({
+      document: () => this.shown.document,
+      highlight: (nodeId) => {
+        this.highlight(nodeId);
+      },
+      cursor: () => ports.editor?.cursor(),
+      platform: this.platform,
+      ...(ports.now === undefined ? {} : { now: ports.now }),
+      ...(ports.setTimeout === undefined ? {} : { setTimeout: ports.setTimeout }),
+      ...(ports.clearTimeout === undefined ? {} : { clearTimeout: ports.clearTimeout }),
+    });
   }
 
   /** The current target, if the panel shows one. */
@@ -240,6 +266,7 @@ export class GraphController {
       banner: this.banner,
       history: this.session.state,
       stale: this.stale,
+      highlight: this.highlighted,
     };
   }
 
@@ -288,6 +315,7 @@ export class GraphController {
     this.setBusy({ type: 'setBusy', busy: false });
     this.ports.page.reveal();
     this.ports.page.post(message);
+    this.sync.documentShown();
     return message.serial ?? 0;
   }
 
@@ -303,6 +331,9 @@ export class GraphController {
     }
     if (this.busy.busy) {
       page.post(this.busy);
+    }
+    if (this.highlighted !== null) {
+      page.post({ type: 'highlight', nodeId: this.highlighted });
     }
     if (this.stale) {
       this.stale = false;
@@ -324,6 +355,8 @@ export class GraphController {
     this.stale = false;
     this.again = false;
     this.testDocument = false;
+    this.highlighted = null;
+    this.sync.reset();
   }
 
   dispose(): void {
@@ -425,6 +458,22 @@ export class GraphController {
     this.schedule(0);
   }
 
+  /** The cursor moved in an editor of a file: cursor sync highlights the node there (P1-103). */
+  cursorMoved(cursor: EditorCursor): void {
+    if (this.shown.document !== null) {
+      this.sync.cursorMoved(cursor);
+    }
+  }
+
+  /** Highlights a node of the shown document, or nothing; the page maps it to its box. */
+  private highlight(nodeId: string | null): void {
+    if (nodeId === this.highlighted) {
+      return;
+    }
+    this.highlighted = nodeId;
+    this.ports.page.post({ type: 'highlight', nodeId });
+  }
+
   // --- The page's requests ---------------------------------------------------------------------
 
   /**
@@ -484,6 +533,8 @@ export class GraphController {
     const navigation = nodeNavigation(this.shown.document, nodeId);
     switch (navigation.kind) {
       case 'location':
+        // Selecting it moves the editor's cursor: that echo must not move the highlight.
+        this.sync.revealed(navigation.location);
         this.ports.user.reveal(navigation.location, focusEditor);
         return;
       case 'external':
@@ -507,6 +558,7 @@ export class GraphController {
       this.log.debug('Graph view: openDiagnostic for a diagnostic without a location.');
       return;
     }
+    this.sync.revealed(location);
     this.ports.user.reveal(location, true);
   }
 
@@ -1011,6 +1063,9 @@ export class GraphController {
       this.session.update({ ...target, focus });
     }
     this.ports.page.post(message);
+    if (!keepsLast) {
+      this.sync.documentShown();
+    }
     this.finish(run, null);
   }
 

@@ -19,8 +19,10 @@ import {
   type HostToWebviewMessage,
   type WebviewBootData,
 } from '../shared/webviewProtocol';
+import type { EditorCursor } from './editorSync';
 import {
   GraphController,
+  type EditorPort,
   type GraphControllerState,
   type PagePort,
   type SourceLocation,
@@ -86,7 +88,8 @@ export function registerGraphPanel(
   services: GraphPanelServices,
 ): GraphPanelHandle {
   const testMode = context.extensionMode === vscode.ExtensionMode.Test;
-  const panel = new GraphPanel(context.extensionUri, log, testMode, services);
+  const editors = new FileEditors();
+  const panel = new GraphPanel(context.extensionUri, log, testMode, services, editors);
   const { controller } = panel;
   const isPython = (document: vscode.TextDocument) =>
     document.uri.scheme === 'file' && document.languageId === 'python';
@@ -109,6 +112,20 @@ export function registerGraphPanel(
     }),
     vscode.workspace.onDidGrantWorkspaceTrust(() => {
       controller.trustGranted();
+    }),
+    // Cursor sync (WP17): selection changes of file editors, and another file editor taking over.
+    vscode.window.onDidChangeTextEditorSelection((event) => {
+      const cursor = editors.moved(event.textEditor, event.selections[0]);
+      if (cursor !== undefined) {
+        controller.cursorMoved(cursor);
+      }
+    }),
+    vscode.window.onDidChangeActiveTextEditor((editor) => {
+      // undefined when the focus moves to the panel or another non-editor: keep the highlight.
+      const cursor = editor === undefined ? undefined : editors.moved(editor, editor.selection);
+      if (cursor !== undefined) {
+        controller.cursorMoved(cursor);
+      }
     }),
     services.changes.onDidChange(() => {
       controller.changesChanged();
@@ -148,6 +165,7 @@ class GraphPanel implements vscode.Disposable, PagePort {
     private readonly log: vscode.LogOutputChannel,
     private readonly testMode: boolean,
     private readonly services: GraphPanelServices,
+    editors: EditorPort,
   ) {
     this.controller = new GraphController({
       analysis: services.analysis,
@@ -156,6 +174,7 @@ class GraphPanel implements vscode.Disposable, PagePort {
       workspace: workspacePort(log),
       page: this,
       user: this.userPort(),
+      editor: editors,
       notifier: services.notifier,
       engineVersion: services.engineVersion,
       log,
@@ -403,6 +422,54 @@ class GraphPanel implements vscode.Disposable, PagePort {
     // showTextDocument has no reveal type: center the selection only when it is out of view.
     editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
   }
+}
+
+/**
+ * The file editor the user works in, for cursor sync: the active text editor, or while the panel
+ * (or another non-editor) has the focus, the last file editor that was active and is still
+ * visible. Only editors of files on disk count: the output, a git: base version and untitled
+ * documents never sync.
+ */
+class FileEditors implements EditorPort {
+  private last: vscode.TextEditor | undefined;
+
+  /** The cursor of an editor whose selection changed, if it shows a file; remembers the editor. */
+  moved(
+    editor: vscode.TextEditor,
+    selection: vscode.Selection | undefined,
+  ): EditorCursor | undefined {
+    const cursor = cursorOf(editor, selection);
+    if (cursor !== undefined) {
+      this.last = editor;
+    }
+    return cursor;
+  }
+
+  cursor(): EditorCursor | undefined {
+    const active = vscode.window.activeTextEditor;
+    const editor =
+      active?.document.uri.scheme === 'file'
+        ? active
+        : this.last !== undefined && vscode.window.visibleTextEditors.includes(this.last)
+          ? this.last
+          : undefined;
+    return editor === undefined ? undefined : cursorOf(editor, editor.selection);
+  }
+}
+
+function cursorOf(
+  editor: vscode.TextEditor,
+  selection: vscode.Selection | undefined,
+): EditorCursor | undefined {
+  if (editor.document.uri.scheme !== 'file' || selection === undefined) {
+    return undefined;
+  }
+  const position = (at: vscode.Position) => ({ line: at.line, character: at.character });
+  return {
+    file: editor.document.uri.fsPath,
+    selection: { start: position(selection.start), end: position(selection.end) },
+    active: position(selection.active),
+  };
 }
 
 /** The workspace as the controller reads it. */
