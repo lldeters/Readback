@@ -1,4 +1,4 @@
-# ADR 017: Host integration: the graph panel, its commands and the test hooks
+# ADR 017: Host integration: the graph panel, its commands, the Changes view and the test hooks
 
 - Status: Accepted
 - Date: 2026-12-12
@@ -47,7 +47,8 @@ hides the code it shows.
 
 Activation registers commands and listeners and creates the log; it starts no engine, resolves no
 interpreter and acquires no Git. The engine starts on a user action: a Show command, a CodeLens
-click, a tree item, Refresh or Retry. The first view request acquires Git (`ChangeTracker.start()`).
+click, expanding a file or clicking a symbol in the Changes view, Refresh or Retry. The first view
+request, or the Changes view once it is shown, acquires Git (`ChangeTracker.start()`).
 Only user actions start the engine interactively (ADR 011) and may show one notification (P1-018);
 re-analysis never does. Background problems go to banners, the log or the tree message.
 
@@ -147,8 +148,8 @@ the document it sent, so a page can never name a location the engine did not rep
 
 - **One comparison of paths.** `src/shared/pathKey.ts` is the only comparison of a `Range.file`
   with an editor's `Uri.fsPath`, of Git's paths with the workspace's and (WP19) of the tree's
-  paths with the shown document's: case-insensitive on Windows and macOS (so 'C:' and 'c:' name the same
-  drive), NFC on macOS (Git reports precomposed names), and on Windows `/` and `\` alike.
+  paths with the shown document's: case-insensitive on Windows and macOS (so 'C:' and 'c:' name
+  the same drive), NFC on macOS (Git reports precomposed names), and on Windows `/` and `\` alike.
 - **A click reveals the code** (`navigation.ts`). A click or Enter (`openNode` with `focusEditor`
   false) selects the node's name (`selectionRange`, else the start of its range, D22) without
   taking the focus; a double-click or Shift+Enter focuses the editor. The selection is centred
@@ -193,11 +194,76 @@ the document it sent, so a page can never name a location the engine did not rep
 
 No contributed commands beyond the four Show commands and Refresh Changes.
 
-### The Changes tree (D17)
+### The Changes tree (D17, WP19)
 
 Repository and file levels come from Git; symbols are computed only when the user expands a file
 or presses Refresh; welcome states use the context key `hearback.changes.state`; no activity-bar
-badge; ghost symbols are listed; tooltips are plain text. WP19 builds it and adds its details here.
+badge; ghost symbols are listed; tooltips are plain text. `src/views/changesTreeModel.ts`
+(vscode-free) decides what the tree lists and when the engine runs; `src/views/changesTree.ts`
+words the items and adapts the `TreeView`.
+
+- **Where.** The activity bar container `hearback` ("Hearback", `media/hearback-activitybar.svg`,
+  24 × 24, allowlisted in `.vscodeignore`) holds the view `hearback.changes` ("Changes").
+  Contributing the view activates the extension implicitly (`onView`), so `activationEvents` stays
+  `['onLanguage:python']`.
+- **Levels.** The top level lists the repositories the change tracker follows that have changed
+  Python files, sorted by root, each with its base in the description ("vs HEAD (abc1234)", "vs the
+  merge base with main (abc1234)"); below them their changed files, sorted by repository-relative
+  path, with the marker and the folder in the description; below a file its added, modified and
+  deleted symbols in `diff/compare`'s order (each ghost after its parent's children), named by
+  their qualified name inside the module (a module by its dotted name). Unchanged symbols, also
+  containers with changed descendants and formatting-only changes, are not listed.
+- **Git when shown, the engine on expansion only.** Showing the view, or VS Code asking for its top
+  level, acquires Git (`ChangeTracker.start()`), never the engine. A file's symbols come from
+  `diff/compare` only once VS Code reports the user's expansion (`onDidExpandElement`) or on
+  Refresh. `getChildren` never sends a request: VS Code also asks for the children of an expanded
+  file whenever the tree refreshes. It waits up to 1 s for the expansion event and otherwise shows
+  a note that says how to show the symbols. The request is keyed by the owner `changes`, the view
+  `diffCompare`, the repository and the file. It has the priority `expanded`, the user action for
+  an expansion and the first file of a Refresh, the document's text when it has unsaved changes
+  (`text: null` for a deleted file), the base of `ChangeTracker.baseFor()` (a renamed file's with
+  `base.file`) and the innermost workspace folder as `workspace.root`. An unsaved text above 1 MiB
+  gets `file-too-large` without a request, because `diff/compare` cannot withhold its source.
+- **Kept until something changes.** A file keeps its symbols until Refresh, or until a new snapshot
+  reports another change kind, base path, conflict state or base revision for it; the file then
+  gets a new item id, VS Code shows it collapsed, and its next expansion computes the symbols anew.
+  Edits of a file whose Git status stays the same show after Refresh.
+- **Refresh** (the view title's button, Hearback: Refresh Changes) refreshes the tracker and, once
+  it has settled (`ready()`), recomputes the symbols of every expanded file.
+- **Notes under a file.** The diagnostics that explain missing change information
+  (`syntax-error`, `newer-syntax`, `base-syntax-error`, `file-too-large`, `file-unreadable`,
+  `changes-partial`, `git-unavailable`, `base-unavailable`), worded by `diagnosticMessage()`; a
+  failed analysis, worded by `describeAnalysisFailure()` (a user action's failure also gets the
+  client's one notification, whose Retry computes the file again); "No class, function, method or
+  property changed." for a file with formatting or comment changes only.
+- **Items.** Labels, descriptions and tooltips are plain strings, with bidirectional controls shown
+  as escapes; a string tooltip is plain text in a tree. The description carries the marker + ~ −
+  and a detail ("docstring only", "imports reordered only", "members reordered only", "renamed from
+  …"); the tooltip names the kind, the status and the detail in sentences; each item has an
+  accessibility label. Icons are theme icons in the core `charts.*` colors: `diff-added`,
+  `diff-modified`, `diff-removed` and `diff-renamed` for files, `symbol-module`, `symbol-class`,
+  `symbol-function`, `symbol-method` and `symbol-property` for symbols; green for added, yellow for
+  modified, red for deleted, blue for a renamed file. Context values: `hearback.repository`,
+  `hearback.file.<kind>`, `hearback.symbol.<kind>.<change>`, `hearback.note`.
+- **A click on a symbol** runs the hidden `hearback.openChangedSymbol` (not contributed, registered
+  in every mode) with `{file, nodeId, kind}`, which it checks like any argument: a class, method or
+  property opens the class anatomy focused on it, a function its control flow, a module the class
+  anatomy of its file, ghosts included (the views look a ghost's id up in the base version). The
+  context menu of a symbol (`view/item/context`, when the view is `hearback.changes` and
+  `viewItem =~ /^hearback\.symbol\./`) offers the four Show commands, which take the symbol as a
+  `SymbolReference`.
+- **Welcome states.** `hearback.changes.state` is `loading`, `untrusted`, `extensionDisabled`,
+  `gitDisabled`, `gitMissing`, `noRepository`, `notOpened`, `baseNotFound`, `noChanges` (each with
+  welcome content) or `changes`. When the only repository has no base,
+  `hearback.changes.baseProblem` (`noCommit`, `invalidMainBranch`, `mainBranchNotFound`,
+  `noMainBranch`) selects its welcome content, with a button that opens the `hearback.diff`
+  settings. VS Code shows welcome content only while the tree is empty and its message is empty,
+  and the content is static: the base problems of several repositories, which name branches, go
+  into `TreeView.message`, one sentence per repository; the base that all repositories share goes
+  into `TreeView.description`.
+- **Limits the tree does not detect** (`git.untrackedChanges` set to hidden, `git.statusLimit`,
+  `diff.renames=copies`, owner decision D-M4-6) are documented in the README (WP28), not shown in
+  the tree.
 
 ### CodeLens placement (D23) and the quiet start (WP18)
 
@@ -230,8 +296,10 @@ anatomy. WP18 builds them from the host scanner, never from the engine.
   runs before every suite, whatever order Mocha loads the files in: it activates the extension,
   opens `retrying_client.py` in an editor, waits 3 s, collects the lenses with
   `vscode.executeCodeLensProvider` and records `hearback._test.engineState`, which must still be
-  `idle` (P1-017, P1-089). The suites that run the Show commands later see it `running`. WP19 adds
-  the Hearback container to the same hook.
+  `idle` (P1-017, P1-089). The suites that run the Show commands later see it `running`. The same
+  hook shows the Hearback container (WP19) before its wait, and after it waits until the Changes
+  view and the change tracker agree (the view read before and after the tracker, every repository
+  with its base), before it collects the lenses.
 
 ### Localizing engine texts by code (D24)
 
@@ -253,20 +321,20 @@ P1-015) and live in `src/testing/testCommands.ts`. Those that only report are re
 mode; those that act exist only in `ExtensionMode.Test`, which VS Code sets for an extension's
 tests.
 
-| Command                             | Mode      | What it does                                                                                                                   |
-| ----------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `hearback._test.graphPanelState`    | always    | What the page reported (`GraphPanelState`) and what the host shows (view, target, busy, banner, history, highlight).           |
-| `hearback._test.lastGraph`          | always    | The last `setGraph` the host sent, the unparsed one of P1-025 included.                                                        |
-| `hearback._test.engineState`        | always    | The engine's state; starts nothing.                                                                                            |
-| `hearback._test.changeTrackerState` | always    | The change tracker's state; `{start}` and `{baseOf, dirty}` act in Test mode only.                                             |
-| `hearback._test.showDocument`       | Test only | Shows a `GraphDocument` without the engine and returns its serial, which `layoutDone` repeats (`GraphPanelState.shownLayout`). |
-| `hearback._test.webviewAction`      | Test only | Sends a test action to the page: `clickNode`, `setFilters`, `setViewport`.                                                     |
-| `hearback._test.resetRestartPolicy` | Test only | Clears the engine's crash history after kill tests.                                                                            |
-| `hearback._test.restartEngine`      | Test only | Restarts the engine without a notification.                                                                                    |
-| `hearback._test.engineStatus`       | Test only | Pings the engine, starting it, and returns its status.                                                                         |
-| `hearback._test.resolveInterpreter` | Test only | Resolves an interpreter without asking.                                                                                        |
-| `hearback._test.exportTo`           | Test only | WP25: exports the shown graph to a path.                                                                                       |
-| `hearback._test.changesTree`        | always    | WP19: the Changes tree's items.                                                                                                |
+| Command                             | Mode      | What it does                                                                                                                     |
+| ----------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `hearback._test.graphPanelState`    | always    | What the page reported (`GraphPanelState`) and what the host shows (view, target, busy, banner, history, highlight).             |
+| `hearback._test.lastGraph`          | always    | The last `setGraph` the host sent, the unparsed one of P1-025 included.                                                          |
+| `hearback._test.engineState`        | always    | The engine's state; starts nothing.                                                                                              |
+| `hearback._test.changeTrackerState` | always    | The change tracker's state; `{start}` and `{baseOf, dirty}` act in Test mode only.                                               |
+| `hearback._test.showDocument`       | Test only | Shows a `GraphDocument` without the engine and returns its serial, which `layoutDone` repeats (`GraphPanelState.shownLayout`).   |
+| `hearback._test.webviewAction`      | Test only | Sends a test action to the page: `clickNode`, `setFilters`, `setViewport`.                                                       |
+| `hearback._test.resetRestartPolicy` | Test only | Clears the engine's crash history after kill tests.                                                                              |
+| `hearback._test.restartEngine`      | Test only | Restarts the engine without a notification.                                                                                      |
+| `hearback._test.engineStatus`       | Test only | Pings the engine, starting it, and returns its status.                                                                           |
+| `hearback._test.resolveInterpreter` | Test only | Resolves an interpreter without asking.                                                                                          |
+| `hearback._test.exportTo`           | Test only | WP25: exports the shown graph to a path.                                                                                         |
+| `hearback._test.changesTree`        | always    | The Changes view: its state, message, description and items; `{expand: [file]}` (Test mode only) expands files as the user does. |
 
 The page honors test hooks only with `testMode` in its boot data: the `test` message runs a test
 action, and the page reports `viewState` (its filters and the viewport its canvas shows, null
@@ -374,6 +442,45 @@ To be reported to the owner for confirmation:
   Show commands and the editor's submenu do; D20 lists `.pyi` as unsupported, so what a click
   shows there is a known limit.
 
+### Refinements of the approved plan (WP19)
+
+To be reported to the owner for confirmation:
+
+- **Welcome states.** The plan names untrusted, gitDisabled, gitMissing, noRepository, notOpened and
+  baseNotFound. The tree adds `extensionDisabled` (the built-in Git extension is disabled, a reason
+  of its own since milestone 2), `loading` (Git is being acquired) and `noChanges` (nothing changed
+  since the base), and a second context key, `hearback.changes.baseProblem`, so that the welcome
+  content of baseNotFound can say which base problem it is (the schema has four, none called
+  baseNotFound).
+- **Dynamic text only where welcome content cannot show.** "Dynamic text goes into TreeView.message"
+  would hide the welcome content, which VS Code shows only while the message is empty. The message
+  therefore carries only the base problems of several repositories; a single repository's problem
+  is its static welcome content, and the base is in the description.
+- **Git when the view is shown.** D10 acquires Git "only when needed": the tree's repository level
+  needs it as soon as the view is shown, so showing the view acquires Git, never the engine.
+- **The expansion event decides.** `getChildren` of a file never starts a request (VS Code also
+  calls it when the tree refreshes); the user's expansion (`onDidExpandElement`) and Refresh do. A
+  file whose expansion event does not come within 1 s shows a note on how to show its symbols.
+- **Symbols are kept.** A file keeps its symbols until Refresh or until its Git status or base
+  changes; it then gets a new item id and shows collapsed, so that only the next expansion computes
+  them. Edits whose Git status stays the same show after Refresh.
+- **Item ids.** `<root>|<file>|<nodeId>` can collide, since a path may contain `|`, and VS Code
+  rejects a duplicate id: the ids are JSON arrays (`[repository, file, node id]`); a file's id adds
+  the generation of its change.
+- **A module opens the class anatomy of its file**; the plan names no view for modules. Unchanged
+  containers and formatting-only changes are not listed, repositories without changed Python files
+  neither.
+- **No side effects in the tree.** The notes of milestone 4 asked for `sideEffectRuleText()`, but
+  `diff/compare` reports no props; the views show side effects.
+- **The context menu's when clause** adds `view == hearback.changes` to the plan's
+  `viewItem =~ /^hearback\.symbol\./`, and Refresh Changes gets the `$(refresh)` icon for the view
+  title.
+- **The integration label's checkout.** VS Code 1.105 does not open the repository in the parent
+  folder of the integration workspace, so the Changes view shows `notOpened` (P1-096). Newer VS Code
+  versions (1.150 in this sandbox) open it for the workspace folder, so there the view lists the
+  checkout's changed Python files or shows `noChanges`; the root hook's test accepts what the
+  tracker reports.
+
 ## Consequences
 
 - The Show commands, the view switcher, Back and Forward and Retry run the engine; the panel
@@ -399,6 +506,16 @@ To be reported to the owner for confirmation:
   event (P1-016) and the setting. Unit tests: `codeLens.test.ts` (lens lines and views from the
   scanner, the setting, the command's target and its checks).
 
+- Changes view (WP19): the root hook shows the Hearback container with the engine idle (P1-017)
+  and its welcome content (P1-096); `test/changes/changesTree.test.ts` lists the fixture
+  repository's changed files, expands them through `TreeView.reveal`, and clicks a method, a
+  function and a ghost function (P1-094, P1-095); `test/repo/manifest.test.ts` pins the container,
+  the view, its welcome content and menus (P1-093). Unit tests: `changesTreeModel.test.ts`
+  (grouping, ghosts, welcome states, symbols on expansion and Refresh only) and
+  `changesTree.test.ts` (P1-096 with the real analysis client, hostile names as plain text for
+  P1-100, the context keys). Restricted Mode shows the `untrusted` welcome content (P1-051); the
+  untrusted suite's case for it belongs to WP26.
+
 ## Alternatives considered
 
 - One panel per view kind, or a serializer that restores the panel with a placeholder (D09): more
@@ -409,3 +526,7 @@ To be reported to the owner for confirmation:
   would get the result only on reload anyway.
 - Cancelling a run on every Git change: Git reports several changes while it starts, and the first
   result would wait for the last of them.
+- Computing a file's symbols in `getChildren`: VS Code calls it again for expanded files whenever
+  the tree refreshes, so a Git change would start the engine without a user action.
+- Base problems in `TreeView.message` for a single repository too: the message would hide the
+  welcome content and its settings button.

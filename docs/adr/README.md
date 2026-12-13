@@ -28,7 +28,7 @@ resulting design.
 | [014](014-side-effect-rules.md)                  | Side-effect rules and exceptions                            | Accepted                                                                                                      |
 | [015](015-jedi-and-sandbox-rules.md)             | Jedi as resolution step 3, its configuration and sandbox    | Accepted                                                                                                      |
 | [016](016-change-detection.md)                   | Change detection: modified, Git access, a base in each view | Accepted                                                                                                      |
-| [017](017-host-integration.md)                   | Host integration: graph panel, commands, test hooks         | Accepted                                                                                                      |
+| [017](017-host-integration.md)                   | Host integration: panel, commands, Changes view, test hooks | Accepted                                                                                                      |
 | [018](018-elk-layout-and-size-policy.md)         | ELK packaging, layout worker and graph size policy          | Accepted                                                                                                      |
 
 New records use the next number and this outline:
