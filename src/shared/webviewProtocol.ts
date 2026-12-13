@@ -289,7 +289,8 @@ export type HostToWebviewMessage =
   | SettingsMessage
   | FocusSearchMessage
   | ExportDoneMessage
-  | TestMessage;
+  | TestMessage
+  | LanguageServerMessage;
 
 /** What the host sends while it has no graph, also in reply to 'ready'. */
 export const EMPTY_GRAPH_MESSAGE: SetGraphMessage = Object.freeze({
@@ -742,6 +743,8 @@ export function isHostToWebviewMessage(value: unknown): value is HostToWebviewMe
       );
     case 'test':
       return hasOnlyKeys(value, ['type', 'action']) && isTestAction(value.action);
+    case 'languageServer':
+      return isLanguageServerMessage(value);
     default:
       return false;
   }
@@ -884,4 +887,71 @@ export interface OpenDiffMessage {
 
 function isOpenDiff(value: UnknownRecord): boolean {
   return hasOnlyKeys(value, ['type', 'nodeId']) && isNodeId(value.nodeId);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The language-server comparison (WP24, ADR 017): the page's compareWithLanguageServer (above)
+// and the host's answer. The host sends the merged call graph with setGraph, then this message;
+// the page shows it as a banner until the next setGraph.
+
+/**
+ * How a comparison of the shown call graph with the language server ended. compared: the host
+ * merged what the language server reported (the document's edges carry the results). unavailable:
+ * the language server reported no call hierarchy at the call graph's function (VS Code answers
+ * the same when no installed language server provides one). baseOnly: the function exists only in
+ * the base version, which the language server does not know. failed: asking failed.
+ */
+export type LanguageServerOutcome = 'compared' | 'unavailable' | 'baseOnly' | 'failed';
+
+const LANGUAGE_SERVER_OUTCOMES: Readonly<Record<LanguageServerOutcome, true>> = {
+  compared: true,
+  unavailable: true,
+  baseOnly: true,
+  failed: true,
+};
+
+/** The result of a comparison, with the number of edges it judged and added. */
+export interface LanguageServerComparison {
+  readonly outcome: LanguageServerOutcome;
+  /**
+   * compared: false when the language server did not answer every call within the call graph's
+   * hops in time, or reported more than the graph can hold.
+   */
+  readonly complete: boolean;
+  /** Engine edges the language server reports too (CallEdgeProps.languageServer). */
+  readonly confirmed: number;
+  /** Engine edges it was asked about and does not report. */
+  readonly notReported: number;
+  /** Engine edges into unresolved targets that it resolved. */
+  readonly resolved: number;
+  /** Edges only it reports (resolvedBy 'languageServer'). */
+  readonly added: number;
+}
+
+/** The end of a comparison of the shown call graph with the language server. */
+export interface LanguageServerMessage {
+  readonly type: 'languageServer';
+  readonly comparison: LanguageServerComparison;
+}
+
+function isCount(value: unknown): value is number {
+  return isIntegerIn(value, 0, Number.MAX_SAFE_INTEGER);
+}
+
+/** Whether value is a valid LanguageServerComparison. */
+export function isLanguageServerComparison(value: unknown): value is LanguageServerComparison {
+  return (
+    isRecord(value) &&
+    hasOnlyKeys(value, ['outcome', 'complete', 'confirmed', 'notReported', 'resolved', 'added']) &&
+    isOneOf(LANGUAGE_SERVER_OUTCOMES, value.outcome) &&
+    typeof value.complete === 'boolean' &&
+    isCount(value.confirmed) &&
+    isCount(value.notReported) &&
+    isCount(value.resolved) &&
+    isCount(value.added)
+  );
+}
+
+function isLanguageServerMessage(value: UnknownRecord): boolean {
+  return hasOnlyKeys(value, ['type', 'comparison']) && isLanguageServerComparison(value.comparison);
 }

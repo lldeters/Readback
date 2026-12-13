@@ -577,3 +577,47 @@ describe("the details pane's comparison of a ghost", () => {
     expect(isWebviewToHostMessage(message)).toBe(false);
   });
 });
+
+// The language-server comparison (WP24, ADR 017).
+describe("the language-server comparison's result", () => {
+  const COMPARED = {
+    outcome: 'compared',
+    complete: true,
+    confirmed: 3,
+    notReported: 1,
+    resolved: 0,
+    added: 2,
+  } as const;
+
+  it.each(['compared', 'unavailable', 'baseOnly', 'failed'])(
+    'accepts the outcome %s',
+    (outcome) => {
+      expect(
+        isHostToWebviewMessage({ type: 'languageServer', comparison: { ...COMPARED, outcome } }),
+      ).toBe(true);
+    },
+  );
+
+  it.each([
+    ['no comparison', { type: 'languageServer' }],
+    ['an unknown outcome', { type: 'languageServer', comparison: { ...COMPARED, outcome: 'x' } }],
+    ['a negative count', { type: 'languageServer', comparison: { ...COMPARED, confirmed: -1 } }],
+    ['a fractional count', { type: 'languageServer', comparison: { ...COMPARED, added: 0.5 } }],
+    [
+      'a missing count',
+      { type: 'languageServer', comparison: { ...COMPARED, resolved: undefined } },
+    ],
+    ['text for the banner', { type: 'languageServer', comparison: { ...COMPARED, text: '<b>' } }],
+    ['an extra field', { type: 'languageServer', comparison: COMPARED, document: null }],
+    [
+      'complete as a string',
+      { type: 'languageServer', comparison: { ...COMPARED, complete: 'true' } },
+    ],
+  ])('rejects %s', (_name, message) => {
+    expect(isHostToWebviewMessage(message)).toBe(false);
+  });
+
+  it('is a message from the host only', () => {
+    expect(isWebviewToHostMessage({ type: 'languageServer', comparison: COMPARED })).toBe(false);
+  });
+});
