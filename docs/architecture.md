@@ -389,7 +389,8 @@ View), opened beside the active editor without taking the focus; the Show comman
   and since 1.118 such requests hang (microsoft/vscode#315494).
 - **Messages** (`src/shared/webviewProtocol.ts`, version 2 in ADR 018): host to webview
   `setGraph`, `setBusy`, `setBanner`, `highlight`, `focusNode`, `settings`, `focusSearch`,
-  `exportDone` and, in test mode only, `test`; webview to host `ready`, `workerReady`,
+  `exportDone`, `languageServer` (the result of the call graph's language-server comparison,
+  [ADR 017](adr/017-host-integration.md)) and, in test mode only, `test`; webview to host `ready`, `workerReady`,
   `workerError`, `cspViolation`, `error`, `openNode`, `requestView`, `navigate`, `retry`,
   `selectInterpreter`, `openDiagnostic`, `openDiff`, `exportFile`, `copyText`,
   `compareWithLanguageServer`, `layoutDone` and, in test mode only, `viewState` and `banners`.

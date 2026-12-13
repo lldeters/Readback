@@ -9,7 +9,8 @@ The approved Phase 1 plan puts the editor side of the views into this record: on
 that the commands retarget (D09), quiet operation (D10), three small UI additions (D14), the
 Changes tree (D17), the test hooks (D19), what 0.1.0 does not support (D20), where the CodeLenses
 sit (D23) and how engine texts are localized (D24). WP16 builds the panel controller and the Show
-commands; WP17 (editor sync and navigation), WP18 (CodeLens) and WP19 (Changes tree) follow it.
+commands; WP17 (editor sync and navigation), WP18 (CodeLens), WP19 (Changes tree) and WP24 (the
+call graph's comparison with the language server, resolution step 4 of D05) follow it.
 
 What the host builds on:
 
@@ -138,7 +139,8 @@ the editor) runs the analysis of a target and tells the page what it shows.
   `navigate` moves through the history; `retry` analyzes again as a user action (after Hearback:
   Restart Engine for a crash loop); `selectInterpreter` runs Hearback: Select Python Interpreter,
   then analyzes again. `openNode`, `openDiagnostic` and `openDiff` are WP17's (see Editor sync
-  and navigation). `compareWithLanguageServer` is WP24's, `exportFile` and `copyText` are WP25's.
+  and navigation). `compareWithLanguageServer` is WP24's (see The language-server comparison),
+  `exportFile` and `copyText` are WP25's.
 
 ### Editor sync and navigation (WP17)
 
@@ -181,6 +183,70 @@ the document it sent, so a page can never name a location the engine did not rep
 - **No echo.** Our own reveal moves the editor's cursor; a selection equal to the revealed range
   within 500 ms is its echo and leaves the highlight alone, so a click on a node never moves the
   highlight to its container or to the function around an unresolved call.
+
+### The language-server comparison (WP24)
+
+Resolution step 4 of D05 (ADR 013) is an explicit action without a setting: the call graph's
+button "Compare with language server" sends `compareWithLanguageServer`, and the panel controller
+(`GraphController.compareWithLanguageServer()`) compares the call graph it shows with VS Code's call
+hierarchy, which a Python language server such as Pylance or basedpyright provides (P1-071). It is a
+user action that starts no engine and shows no notification; the page's busy state shows while it
+runs, and its result is part of the page.
+
+- **Asking** (`src/views/callHierarchyCompare.ts`, vscode-free, over the adapter
+  `src/views/callHierarchyCommands.ts`). `vscode.prepareCallHierarchy` at the name of the call
+  graph's function (the `selectionRange` of `document.focus`), then `vscode.provideOutgoingCalls`
+  and `vscode.provideIncomingCalls` level by level up to the call graph's hops (the history entry's
+  hops, else `hearback.graph.defaultHops`), in both directions, as the engine's request has them.
+  Only items inside the call graph's workspace folder (for a file outside every folder: the file)
+  are asked for their calls, as the engine does not follow calls into external code; at most 100
+  items per direction, with at most 8 calls in flight. Everything within 5 s: VS Code runs the
+  providers with `CancellationToken.None`, so Hearback cannot cancel them and ignores late answers.
+  VS Code asks only the first provider for the document, returns only its first root, and answers
+  `[]` both without a provider and when the provider knows nothing at the position.
+- **Mapping** (`src/views/callHierarchyMerge.ts`, vscode-free). An item of the language server is
+  the document's node in the same file (pathKey) whose name contains the item's name position, or
+  whose range contains it while the item's range contains the node's name (the engine measures a
+  definition from its first decorator, a language server may from `def`); the innermost such node
+  wins. Ghosts of a compared document and edges that only the base has take no part: the language
+  server knows the working tree only.
+- **Merging.** A call between two nodes with an engine edge confirms it
+  (`CallEdgeProps.languageServer` `confirmed`). Otherwise the call's sites (in the caller's file)
+  are matched with the evidence of the caller's engine edges, the smallest evidence first: an edge
+  into an unresolved node becomes `resolved`, and the language server's target gets an edge of its
+  own; an edge into another node is confirmed when the language server names the same target in a
+  form the document does not have (a class around the engine's `__init__`, a stub of the standard
+  library for an external node). A call only the language server reports becomes an edge
+  `ls:calls:<source>-><target>` with `confidence` `inferred`, `props.resolvedBy` `languageServer`
+  and its sites as evidence. An end the document lacks becomes a node `ls:<file>:<line>:<character>`
+  (its name position), of the kind its symbol kind maps to (module, class, method, function),
+  labeled with the language server's name (shortened to 120 characters, bidi controls escaped), with
+  its range and name range and without props or change status. Callees outside the folder that match
+  no engine call site, such as builtins (D05: no call targets), and callers outside the folder are
+  not drawn. An engine edge whose caller's outgoing calls or whose callee's incoming calls the
+  language server answered, and that it did not report, is `notReported`; edges into unresolved
+  nodes stay unmarked unless resolved. The merged document keeps the engine's cap for call graphs,
+  min(10 × maxNodes, 3,000) nodes (`callGraphNodeCap()`, pinned against `graph.py` in
+  `test/repo/limits.test.ts`); calls beyond it are left out.
+- **What the page gets.** A new `setGraph` with the merged document for the same target, comparison
+  and settings (a new serial), then `languageServer {comparison}`: the outcome (`compared`,
+  `unavailable`, `baseOnly` for a function that only the base version has, `failed` when a command
+  rejects), whether it is `complete` (every item within the hops answered in time, nothing left out
+  at the cap) and the numbers of confirmed, not reported, resolved and added edges. The page shows
+  it as a banner (a status, not an alert) until the next `setGraph`; a reloaded page gets both
+  again. A newer unparsed document of P1-025 is sent again after the merged one, so that its error
+  stays over the merged graph. Comparing again merges into the engine's document
+  (`withoutComparison()`). Re-analysis (an edit, a save, a Git change, a setting) shows the engine's
+  document and drops the comparison; only the user repeats it.
+- **On the page.** The two disagreements are labeled on the canvas in the middle of the edge, as the
+  module graph's cycle marks are placed (near the start, where a control flow's branch labels sit,
+  the call graph's edges leave a box together): "language server only" and "not in language server";
+  the legend explains both labels when the graph shows them. The aria labels and the details pane's
+  edge buttons name every result: "reported only by the language server", "not reported by the
+  language server", "resolved by the language server", "confirmed by the language server", and
+  Jedi's "found by Jedi" (step 3). The texts are `Record<…>` tables over `ResolvedBy` and
+  `LanguageServerCheck` in `webview/src/graph/languageServer.ts`, checked by
+  `test/repo/l10nCodes.test.ts`; the host shows none of them and has no table.
 
 ### Small UI additions (D14, approved with the plan)
 
@@ -321,20 +387,21 @@ P1-015) and live in `src/testing/testCommands.ts`. Those that only report are re
 mode; those that act exist only in `ExtensionMode.Test`, which VS Code sets for an extension's
 tests.
 
-| Command                             | Mode      | What it does                                                                                                                     |
-| ----------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `hearback._test.graphPanelState`    | always    | What the page reported (`GraphPanelState`) and what the host shows (view, target, busy, banner, history, highlight).             |
-| `hearback._test.lastGraph`          | always    | The last `setGraph` the host sent, the unparsed one of P1-025 included.                                                          |
-| `hearback._test.engineState`        | always    | The engine's state; starts nothing.                                                                                              |
-| `hearback._test.changeTrackerState` | always    | The change tracker's state; `{start}` and `{baseOf, dirty}` act in Test mode only.                                               |
-| `hearback._test.showDocument`       | Test only | Shows a `GraphDocument` without the engine and returns its serial, which `layoutDone` repeats (`GraphPanelState.shownLayout`).   |
-| `hearback._test.webviewAction`      | Test only | Sends a test action to the page: `clickNode`, `setFilters`, `setViewport`.                                                       |
-| `hearback._test.resetRestartPolicy` | Test only | Clears the engine's crash history after kill tests.                                                                              |
-| `hearback._test.restartEngine`      | Test only | Restarts the engine without a notification.                                                                                      |
-| `hearback._test.engineStatus`       | Test only | Pings the engine, starting it, and returns its status.                                                                           |
-| `hearback._test.resolveInterpreter` | Test only | Resolves an interpreter without asking.                                                                                          |
-| `hearback._test.exportTo`           | Test only | WP25: exports the shown graph to a path.                                                                                         |
-| `hearback._test.changesTree`        | always    | The Changes view: its state, message, description and items; `{expand: [file]}` (Test mode only) expands files as the user does. |
+| Command                                    | Mode      | What it does                                                                                                                                       |
+| ------------------------------------------ | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hearback._test.graphPanelState`           | always    | What the page reported (`GraphPanelState`) and what the host shows (view, target, busy, banner, history, highlight, comparison).                   |
+| `hearback._test.lastGraph`                 | always    | The last `setGraph` the host sent, the unparsed one of P1-025 included.                                                                            |
+| `hearback._test.engineState`               | always    | The engine's state; starts nothing.                                                                                                                |
+| `hearback._test.changeTrackerState`        | always    | The change tracker's state; `{start}` and `{baseOf, dirty}` act in Test mode only.                                                                 |
+| `hearback._test.showDocument`              | Test only | Shows a `GraphDocument` without the engine and returns its serial, which `layoutDone` repeats (`GraphPanelState.shownLayout`).                     |
+| `hearback._test.webviewAction`             | Test only | Sends a test action to the page: `clickNode`, `setFilters`, `setViewport`.                                                                         |
+| `hearback._test.resetRestartPolicy`        | Test only | Clears the engine's crash history after kill tests.                                                                                                |
+| `hearback._test.restartEngine`             | Test only | Restarts the engine without a notification.                                                                                                        |
+| `hearback._test.engineStatus`              | Test only | Pings the engine, starting it, and returns its status.                                                                                             |
+| `hearback._test.resolveInterpreter`        | Test only | Resolves an interpreter without asking.                                                                                                            |
+| `hearback._test.exportTo`                  | Test only | WP25: exports the shown graph to a path.                                                                                                           |
+| `hearback._test.changesTree`               | always    | The Changes view: its state, message, description and items; `{expand: [file]}` (Test mode only) expands files as the user does.                   |
+| `hearback._test.compareWithLanguageServer` | Test only | WP24: compares the shown call graph with the language server as the page's button does; returns the result once it is sent to the page, else null. |
 
 The page honors test hooks only with `testMode` in its boot data: the `test` message runs a test
 action, and the page reports `viewState` (its filters and the viewport its canvas shows, null
@@ -481,6 +548,47 @@ To be reported to the owner for confirmation:
   checkout's changed Python files or shows `noChanges`; the root hook's test accepts what the
   tracker reports.
 
+### Refinements of the approved plan (WP24)
+
+To be reported to the owner for confirmation:
+
+- **A host-to-page message for the result.** "Without a provider, a banner explains why" had no
+  message: `setBanner` carries analysis failures only, and no `DiagnosticCode` fits. The new message
+  `languageServer {comparison}` (closed: a known outcome, a boolean and four integer counts; no
+  text) carries the outcome, and the page words it. A host-only diagnostic code would have changed
+  the contract and its mirror in the engine for something that is no fact about the document. The
+  CSP is unchanged.
+- **No provider and no answer look alike.** VS Code answers `[]` without a provider and when the
+  provider knows nothing at the position, so the banner names both causes. A function that only the
+  base version has is not asked about (`baseOnly`), and a command that rejects ends the comparison
+  as `failed`; both are banners, not notifications.
+- **Nodes for what the document lacks.** The plan names edges only; a call into or from a definition
+  that the engine's graph does not hold needs an end, so the comparison adds a node `ls:…` for it
+  (above). Callees outside the folder are drawn only where they resolve an unresolved call, since
+  the host cannot name the external package the engine would collapse them into.
+- **What counts as a disagreement.** `notReported` only for edges of items whose calls the language
+  server answered within the budget; unresolved edges stay unmarked unless resolved; at an engine
+  call site, a class around the engine's `__init__` and a stub for an external node confirm the
+  edge. An edge is `resolved` only together with the edge that shows its target, so not beyond the
+  node cap.
+- **Limits.** 5 s for the whole comparison (the plan's budget), at most 100 items per direction and
+  8 calls in flight; a prepare that misses the budget gives a `compared` result that is incomplete
+  and judges nothing. The merged document keeps the engine's node cap of call graphs.
+- **How disagreements are flagged.** Labels on the canvas for the two disagreements (also drawn by
+  the SVG and PNG export, which draws the edge labels); agreements only in aria labels and the
+  details pane; legend entries for the labels. Jedi's "found by Jedi" comes with this package, as
+  `ResolvedBy` covers steps 3 and 4.
+- **A snapshot.** Re-analysis drops the comparison, and nothing repeats it automatically (D10: no
+  language server work the user did not ask for).
+- **A test command.** `hearback._test.compareWithLanguageServer` (Test mode only) runs the
+  controller's method, so the integration test needs no page test action; the page's button is
+  covered by `webview/test/CallGraphView.test.tsx`.
+- **Files beyond the plan's list.** `src/views/callHierarchyCommands.ts` (the adapter, so that
+  `callHierarchyCompare.ts` stays vscode-free) and its test, `callHierarchyCompare.test.ts`, the
+  controller, the panel, the protocol and the test command; on the page `App.tsx`, `Banner.tsx`,
+  `Legend.tsx`, `DetailsPanel.tsx`, `aria.ts`, `toReactFlow.ts`, `theme.css` and the new
+  `webview/src/graph/languageServer.ts`; `test/repo/l10nCodes.test.ts` and `limits.test.ts`.
+
 ## Consequences
 
 - The Show commands, the view switcher, Back and Forward and Retry run the engine; the panel
@@ -515,6 +623,14 @@ To be reported to the owner for confirmation:
   `changesTree.test.ts` (P1-096 with the real analysis client, hostile names as plain text for
   P1-100, the context keys). Restricted Mode shows the `untrusted` welcome content (P1-051); the
   untrusted suite's case for it belongs to WP26.
+- Language-server comparison (WP24, P1-071): `test/integration/callHierarchy.test.ts` registers a
+  call hierarchy provider of its own, compares the call graph of `RetryingClient.get` and checks the
+  confirmed, not reported and added edges and the page's banner, and without a provider the
+  `unavailable` banner with the graph unchanged. Unit tests: `callHierarchyMerge.test.ts` (stubbed
+  answers on the engine's call graph of place_order), `callHierarchyCompare.test.ts` (hops, folder,
+  budget, limits, outcomes), `callHierarchyCommands.test.ts`, the controller's and the protocol's
+  tests, and on the page `CallGraphView`, `DetailsPanel`, `Legend` and `Banner`. The manual check
+  with Pylance and basedpyright stays the owner's.
 
 ## Alternatives considered
 
@@ -530,3 +646,9 @@ To be reported to the owner for confirmation:
   the tree refreshes, so a Git change would start the engine without a user action.
 - Base problems in `TreeView.message` for a single repository too: the message would hide the
   welcome content and its settings button.
+- A host-only diagnostic code for the comparison's result, in the merged document: a contract
+  change with its engine mirror, for an outcome that is no fact about the document.
+- A line style for the language server's disagreements instead of labels: a fourth dash pattern
+  beside the confidences', which only the legend would explain.
+- Repeating the comparison after every re-analysis: language server work nobody asked for, and a
+  graph that changes twice for one edit.
