@@ -1,14 +1,15 @@
 // The banners above the canvas (WP23, spec 5.5): the host's failure banner (engine unavailable or
 // crashed with Retry, a timeout, P1-023, P1-024), the indexing progress, the diagnostics about the
 // whole document (a syntax error with a button to its position, P1-025; newer syntax with Select
-// Interpreter…; Git unavailable with its reason; a cut-off graph; files left out) and the
-// large-graph warning (P1-110). The last graph stays visible below them. Banners are status
-// messages; only the failure of an analysis the user waits for is an alert. A diagnostic about
-// another file than the shown one names that file, relative to the workspace folder.
+// Interpreter…; Git unavailable with its reason; a cut-off graph; files left out), the result of
+// the language-server comparison (WP24) and the large-graph warning (P1-110). The last graph stays
+// visible below them. Banners are status messages; only the failure of an analysis the user waits
+// for is an alert. A diagnostic about another file than the shown one names that file, relative to
+// the workspace folder.
 import * as l10n from '@vscode/l10n';
 import { useState } from 'react';
 import type { Diagnostic, DiagnosticCode, Severity } from '../../../src/shared/generated/graph';
-import type { FailureBanner } from '../../../src/shared/webviewProtocol';
+import type { FailureBanner, LanguageServerComparison } from '../../../src/shared/webviewProtocol';
 import type { GraphSize } from '../graph/derive';
 import { diagnosticText } from '../l10n/diagnostics';
 import { diagnosticFile } from '../../../src/shared/text';
@@ -126,6 +127,64 @@ export function progressBanner(progress: { readonly done: number; readonly total
     }),
     actions: [],
   } satisfies BannerModel;
+}
+
+/**
+ * The result of the language-server comparison (WP24): what it confirmed, disputed and added, or
+ * why there is none. Not an alert: the user asked for it and waits for the graph to change.
+ */
+export function languageServerBanner(comparison: LanguageServerComparison): BannerModel {
+  const key = `languageServer:${comparison.outcome}`;
+  switch (comparison.outcome) {
+    case 'compared': {
+      const summary = l10n.t(
+        'Compared with the language server: {confirmed} confirmed, {notReported} not reported, {added} reported only by the language server, {resolved} unresolved calls resolved.',
+        {
+          confirmed: String(comparison.confirmed),
+          notReported: String(comparison.notReported),
+          added: String(comparison.added),
+          resolved: String(comparison.resolved),
+        },
+      );
+      return comparison.complete
+        ? { key, tone: 'info', text: summary, actions: [] }
+        : {
+            key,
+            tone: 'warning',
+            text: `${summary} ${l10n.t(
+              'The comparison is incomplete: the language server did not answer within 5 seconds, or reported more calls than the graph can show.',
+            )}`,
+            actions: [],
+          };
+    }
+    case 'unavailable':
+      return {
+        key,
+        tone: 'warning',
+        text: l10n.t(
+          'No language server reported a call hierarchy here: either no Python language server with call hierarchy support, such as Pylance or basedpyright, is installed and enabled, or it does not know this function.',
+        ),
+        actions: [],
+      };
+    case 'baseOnly':
+      return {
+        key,
+        tone: 'info',
+        text: l10n.t(
+          'Only code of the working tree can be compared with the language server; this function exists only in the base version.',
+        ),
+        actions: [],
+      };
+    case 'failed':
+      return {
+        key,
+        tone: 'error',
+        text: l10n.t(
+          'The comparison with the language server failed. See the Hearback log for details.',
+        ),
+        actions: [],
+      };
+  }
 }
 
 /** Where the diagnostics of a document are shown. */

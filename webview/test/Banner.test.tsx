@@ -1,14 +1,15 @@
 // The banners above the canvas (WP23): the host's failure banner with Retry, Restart Engine and
 // Select Interpreter… (P1-023 a timeout, P1-024 a crash), the last graph staying below them; a
 // syntax error over the earlier nodes with a button to its position (P1-025); newer syntax; Git
-// unavailable with its reason; a cut-off graph; the indexing progress; the large-graph warning.
+// unavailable with its reason; a cut-off graph; the indexing progress; the large-graph warning;
+// the result of the language-server comparison (WP24) until the next document.
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
 import german from '../../l10n/bundle.l10n.de.json';
 import type { Diagnostic, GraphDocument } from '../../src/shared/generated/graph';
 import { isWebviewToHostMessage } from '../../src/shared/webviewProtocol';
-import { sizeBanner } from '../src/components/Banner';
+import { languageServerBanner, sizeBanner } from '../src/components/Banner';
 import { renderApp } from './app';
 import { DOCUMENT, graphMessage, postFromHost } from './fakes';
 import { moduleGraphSnapshot } from './graph/fixtures';
@@ -419,5 +420,66 @@ describe('the banners', () => {
       german['The Hearback analysis failed. See the Hearback log for details.'],
     );
     expect(within(failure).getByRole('button', { name: german.Retry })).toBeDefined();
+  });
+  it('shows the result of the language-server comparison until the next document (WP24)', async () => {
+    const page = renderApp();
+    await shown(page);
+    const comparison = {
+      outcome: 'compared',
+      complete: true,
+      confirmed: 4,
+      notReported: 1,
+      resolved: 1,
+      added: 2,
+    } as const;
+    act(() => {
+      postFromHost({ type: 'languageServer', comparison });
+    });
+    const text =
+      'Compared with the language server: 4 confirmed, 1 not reported, 2 reported only by the language server, 1 unresolved calls resolved.';
+    // A status, not an alert: the user asked for it.
+    expect(banner(page.container, text).getAttribute('role')).toBe('status');
+    // The next document is not compared: the banner goes.
+    await shown(page);
+    expect(banners(page.container)).not.toContain(text);
+    expect(
+      page.host.types().filter((type) => type !== 'layoutDone' && type !== 'workerReady'),
+    ).toEqual(['ready']);
+  });
+
+  it('words every outcome of the comparison, in English and German', () => {
+    const counts = { complete: true, confirmed: 0, notReported: 0, resolved: 0, added: 0 };
+    const incomplete = languageServerBanner({ ...counts, outcome: 'compared', complete: false });
+    expect(incomplete.key).toBe('languageServer:compared');
+    expect(incomplete.tone).toBe('warning');
+    expect(incomplete.text).toContain('The comparison is incomplete');
+    expect(languageServerBanner({ ...counts, outcome: 'unavailable' })).toMatchObject({
+      key: 'languageServer:unavailable',
+      tone: 'warning',
+      actions: [],
+    });
+    expect(languageServerBanner({ ...counts, outcome: 'unavailable' }).text).toContain(
+      'such as Pylance or basedpyright',
+    );
+    expect(languageServerBanner({ ...counts, outcome: 'baseOnly' }).text).toContain(
+      'exists only in the base version',
+    );
+    expect(languageServerBanner({ ...counts, outcome: 'failed' })).toMatchObject({
+      tone: 'error',
+      text: 'The comparison with the language server failed. See the Hearback log for details.',
+    });
+    l10n.config({ contents: german });
+    expect(languageServerBanner({ ...counts, outcome: 'failed' }).text).toBe(
+      german['The comparison with the language server failed. See the Hearback log for details.'],
+    );
+    expect(languageServerBanner({ ...counts, outcome: 'compared', added: 3 }).text).toBe(
+      german[
+        'Compared with the language server: {confirmed} confirmed, {notReported} not reported, {added} reported only by the language server, {resolved} unresolved calls resolved.'
+      ]
+        .replace('{confirmed}', '0')
+        .replace('{notReported}', '0')
+        .replace('{added}', '3')
+        .replace('{resolved}', '0'),
+    );
   });
 });

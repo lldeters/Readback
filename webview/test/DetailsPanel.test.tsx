@@ -10,7 +10,14 @@ import type { GraphDocument } from '../../src/shared/generated/graph';
 import { DetailsPanel } from '../src/components/DetailsPanel';
 import type { ShownSnapshot } from '../src/views/graphView';
 import { laidOut } from './anatomy';
-import { anatomyCasesDocument, anatomyDocument, id, moduleGraphSnapshot } from './graph/fixtures';
+import {
+  LANGUAGE_SERVER_POST,
+  anatomyCasesDocument,
+  anatomyDocument,
+  id,
+  languageServerDocument,
+  moduleGraphSnapshot,
+} from './graph/fixtures';
 
 afterEach(() => {
   l10n.config({ contents: {} });
@@ -221,6 +228,27 @@ describe('the details pane', () => {
         'shop.orders imports shop.audit, inside a function, part of import cycle 2 through deferred or type-only imports',
       ]),
     );
+  });
+
+  it('names what Jedi and the language server say about each call (WP24)', async () => {
+    const page = renderDetails(
+      await laidOut(languageServerDocument()),
+      'py:shop.orders.place_order',
+    );
+    const buttons = within(section('place_order'))
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+    expect(buttons).toEqual(
+      expect.arrayContaining([
+        'place_order calls validate, confirmed by the language server',
+        'place_order calls total, not reported by the language server',
+        'place_order calls json, found by Jedi',
+        'place_order calls post, inferred, reported only by the language server',
+      ]),
+    );
+    // The node the language server added opens in the editor like the engine's nodes.
+    page.select(LANGUAGE_SERVER_POST);
+    expect(within(section('post')).getByRole('button', { name: 'Show in editor' })).toBeDefined();
   });
 
   it('compares a ghost with the working tree, besides showing its base version (WP17)', async () => {

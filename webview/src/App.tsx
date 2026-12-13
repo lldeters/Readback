@@ -14,6 +14,7 @@ import {
 import type {
   FailureBanner,
   HostToWebviewMessage,
+  LanguageServerComparison,
   PanelView,
   WebviewBootData,
 } from '../../src/shared/webviewProtocol';
@@ -21,6 +22,7 @@ import {
   BannerList,
   diagnosticBanners,
   failureBanner,
+  languageServerBanner,
   progressBanner,
   sizeBanner,
   type BannerHandlers,
@@ -92,6 +94,8 @@ export function App({ host, boot, layout }: AppProps) {
   const [query, setQuery] = useState('');
   const [searchSignal, setSearchSignal] = useState(0);
   const [failure, setFailure] = useState<FailureBanner | null>(null);
+  // The language-server comparison of the shown call graph (WP24), until the next document.
+  const [comparison, setComparison] = useState<LanguageServerComparison | undefined>();
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | undefined>();
   const [announcement, setAnnouncement] = useState<Announcement | undefined>();
@@ -168,6 +172,7 @@ export function App({ host, boot, layout }: AppProps) {
     switch (message.type) {
       case 'setGraph':
         layout.show(message, receivedAt);
+        setComparison(undefined);
         return;
       case 'settings':
         // maxNodes and defaultHops apply to the shown graph at once (P1-123).
@@ -183,6 +188,9 @@ export function App({ host, boot, layout }: AppProps) {
         return;
       case 'setBanner':
         setFailure(message.banner);
+        return;
+      case 'languageServer':
+        setComparison(message.comparison);
         return;
       case 'highlight':
         setHighlighted(message.nodeId ?? undefined);
@@ -390,6 +398,9 @@ export function App({ host, boot, layout }: AppProps) {
   }
   if (busy && progress !== undefined && progress.total > 0) {
     banners.push(progressBanner(progress));
+  }
+  if (comparison !== undefined) {
+    banners.push(languageServerBanner(comparison));
   }
   const size =
     derived === undefined ? undefined : sizeBanner(derived.size, hasClassCards(derived.view));

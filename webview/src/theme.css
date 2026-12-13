@@ -1036,7 +1036,10 @@ span.graph-box__count {
   stroke-dasharray: 10 6;
 }
 
-/* Branch labels of the control flow, placed by the view near the start of the route. */
+/*
+ * Branch labels of the control flow and the language server's flags on the call graph's edges
+ * (WP24), placed by the view near the start of the route.
+ */
 .elk-edge__label {
   position: absolute;
   max-width: 160px;
@@ -1398,6 +1401,21 @@ span.graph-box__count {
 /* The mark of a collapsed group that hides changes frames nothing: the group keeps its own frame. */
 .legend__change--inside {
   outline: none;
+}
+
+/*
+ * A flag of the language-server comparison as the canvas labels an edge with it (WP24), in the
+ * label's colors (React Flow's label color is not defined outside the canvas).
+ */
+.legend__flag {
+  flex: none;
+  padding: 0 4px;
+  color: var(--vscode-descriptionForeground, inherit);
+  background-color: var(--xy-edge-label-background-color);
+  border-radius: 3px;
+  font-size: 0.85em;
+  line-height: 16px;
+  white-space: nowrap;
 }
 
 .legend__cycles .cycle-legend__entry {
@@ -1973,7 +1991,9 @@ body.vscode-high-contrast-light .react-flow__node.selected > .module-box--contai
 }
 
 body.vscode-high-contrast .elk-edge__label,
-body.vscode-high-contrast-light .elk-edge__label {
+body.vscode-high-contrast-light .elk-edge__label,
+body.vscode-high-contrast .legend__flag,
+body.vscode-high-contrast-light .legend__flag {
   outline: 1px solid var(--vscode-contrastBorder, CanvasText);
   outline-offset: -1px;
 }

@@ -574,6 +574,7 @@ describe('registerGraphPanel', () => {
       history: { index: -1, length: 0 },
       stale: false,
       highlight: null,
+      languageServer: null,
     });
     expect(first.webview.received.listenerCount).toBe(0);
     expect(services.analysis.cancelOwner).toHaveBeenCalledWith('panel');

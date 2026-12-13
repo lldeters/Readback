@@ -1,7 +1,8 @@
 // The call graph page (WP22) on the engine's own snapshots (test_call_graph): every node a box, the
 // unresolved target with its localized reason (P1-073), change markers from a compared document
 // (P1-046), the hop control that asks the host for another k (requestView), the language-server
-// comparison (WP24's message) and expanding a collapsed group.
+// comparison (WP24: its message, and the flags and texts of a merged document) and expanding a
+// collapsed group.
 import { fireEvent, screen } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -10,7 +11,7 @@ import type { ChangeStatus, GraphDocument } from '../../src/shared/generated/gra
 import { MAX_HOPS, MIN_HOPS } from '../../src/shared/webviewProtocol';
 import { HOP_CHOICES } from '../src/views/CallGraphView';
 import { flowNode, laidOut } from './anatomy';
-import { callGraphSnapshot } from './graph/fixtures';
+import { LANGUAGE_SERVER_POST, callGraphSnapshot, languageServerDocument } from './graph/fixtures';
 import { renderCallGraph } from './views';
 
 afterEach(() => {
@@ -204,6 +205,42 @@ describe('CallGraphView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Compare with language server' }));
     expect(page.comparisons).toEqual(['compareWithLanguageServer']);
     expect(page.requests).toEqual([]);
+  });
+
+  // P1-071: what the language server reports only, and what it does not report, is flagged.
+  it("flags the language server's disagreements on the edges and names every result", async () => {
+    const page = renderCallGraph(await laidOut(languageServerDocument()));
+    const labels = (container: HTMLElement) =>
+      [...container.querySelectorAll('.elk-edge__label')].map((label) => label.textContent);
+    const aria = (edgeId: string) => flowEdge(page.container, edgeId).getAttribute('aria-label');
+    const only = `ls:calls:${PLACE_ORDER}->${LANGUAGE_SERVER_POST}`;
+    // One label for each disagreement; agreements are not drawn, the aria labels name them.
+    expect(labels(page.container).sort()).toEqual([
+      'language server only',
+      'not in language server',
+    ]);
+    expect(aria(only)).toBe(
+      'place_order calls post, inferred, reported only by the language server',
+    );
+    expect(aria(callEdge(PLACE_ORDER, 'py:shop.pricing.total'))).toBe(
+      'place_order calls total, not reported by the language server',
+    );
+    expect(aria(callEdge(PLACE_ORDER, 'py:shop.pricing.validate'))).toBe(
+      'place_order calls validate, confirmed by the language server',
+    );
+    expect(aria(callEdge(PLACE_ORDER, CLIENT_POST))).toContain('resolved by the language server');
+    expect(aria(callEdge(PLACE_ORDER, 'py:json'))).toBe('place_order calls json, found by Jedi');
+    // The node the language server added is a box like the others, inferred like its edge.
+    const path = flowEdge(page.container, only).querySelector('.react-flow__edge-path');
+    expect(path?.classList.contains('elk-edge--inferred')).toBe(true);
+    expect(flowNode(page.container, LANGUAGE_SERVER_POST).textContent).toContain('post');
+    page.unmount();
+
+    l10n.config({ contents: german });
+    const translated = renderCallGraph(await laidOut(languageServerDocument()));
+    expect(labels(translated.container).sort()).toEqual(
+      [german['language server only'], german['not in language server']].sort(),
+    );
   });
 
   it('labels its controls in German', async () => {

@@ -368,6 +368,7 @@ describe('package.json', () => {
         'hearback._test.resetRestartPolicy',
         'hearback._test.restartEngine',
         'hearback._test.changesTree',
+        'hearback._test.compareWithLanguageServer',
         'hearback.focusGraphSearch',
         'hearback.visualize',
         'hearback.openChangedSymbol',

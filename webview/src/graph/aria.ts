@@ -410,12 +410,18 @@ export interface EdgeLabelFacts {
   readonly importFlags?: readonly string[];
   /** Module graph: the import cycle the edge belongs to. */
   readonly cycle?: ImportCycle;
+  /**
+   * Call graph: what Jedi and the language-server comparison say about the calls behind the edge
+   * (resolutionTexts() of languageServer.ts), localized.
+   */
+  readonly resolution?: readonly string[];
 }
 
 /**
  * The aria label of an edge: the relation between the two names, then the branch or the import
- * flags, a confidence below certain, the change status, the import cycle and the number of merged
- * edges, e.g. "get calls _send, inferred, added" or "ring.c imports ring.a, part of import cycle 1".
+ * flags, a confidence below certain, what the optional resolution steps say, the change status,
+ * the import cycle and the number of merged edges, e.g. "get calls _send, inferred, found by
+ * Jedi, added" or "ring.c imports ring.a, part of import cycle 1".
  */
 export function edgeAriaLabel(source: string, target: string, facts: EdgeLabelFacts): string {
   const parts = [edgeSentence(facts.kind, source, target)];
@@ -428,6 +434,7 @@ export function edgeAriaLabel(source: string, target: string, facts: EdgeLabelFa
   if (facts.confidence !== 'certain') {
     parts.push(confidenceText(facts.confidence));
   }
+  parts.push(...(facts.resolution ?? []));
   if (facts.change !== undefined && facts.change !== 'unchanged') {
     parts.push(changeText(facts.change));
   }

@@ -11,7 +11,8 @@
 // panel is visible whenever it asks. A hidden panel only remembers that it is stale and analyzes
 // again once its page is back (no engine work for a panel nobody sees). Only commands, the page's
 // requests and Retry are user actions (D10): re-analysis never starts the engine interactively and
-// never shows a notification.
+// never shows a notification. The page's "Compare with language server" merges what the language
+// server reports into the shown call graph (WP24, callHierarchyCompare.ts).
 import path from 'node:path';
 import { CancellationTokenSource, type CancellationToken } from 'vscode-jsonrpc/node';
 import type { BaseLookup, ComparisonLookup } from '../changes/changeTracker';
@@ -60,6 +61,7 @@ import {
   EMPTY_GRAPH_MESSAGE,
   type FailureBanner,
   type HostToWebviewMessage,
+  type LanguageServerComparison,
   type PanelView,
   type SetBusyMessage,
   type SetGraphMessage,
@@ -68,6 +70,7 @@ import {
   type WebviewToHostMessage,
 } from '../shared/webviewProtocol';
 import { errorMessage, safeLogger, type Logger } from '../util/log';
+import { compareCallGraph, type CallHierarchyPort } from './callHierarchyCompare';
 import { GraphSession, type HistoryState } from './graphSession';
 import {
   baseUnavailableDiagnostic,
@@ -173,6 +176,11 @@ export interface GraphControllerPorts {
   readonly user: UserPort;
   /** Cursor sync; without it, only cursor moves the adapter reports count. */
   readonly editor?: EditorPort;
+  /**
+   * VS Code's call hierarchy for the language-server comparison (WP24); without it the page's
+   * compareWithLanguageServer is ignored.
+   */
+  readonly languageServer?: CallHierarchyPort;
   /** The one notification of a failed user action the client did not show itself. */
   readonly notifier: FailureNotifier;
   /** The extension's version, which is the engine's, for the documents the host makes itself. */
@@ -197,6 +205,8 @@ export interface GraphControllerState {
   readonly stale: boolean;
   /** The node cursor sync highlights (P1-103), or null. */
   readonly highlight: string | null;
+  /** The language-server comparison of the shown call graph (WP24), or null. */
+  readonly languageServer: LanguageServerComparison | null;
 }
 
 interface Run {
@@ -244,6 +254,10 @@ export class GraphController {
   private testDocument = false;
   /** The node cursor sync highlights; a reloaded page gets it again. */
   private highlighted: string | null = null;
+  /** The language-server comparison of the shown document; a reloaded page gets it again. */
+  private comparison: LanguageServerComparison | null = null;
+  /** Counts the comparisons, so that only the last one shows its result. */
+  private comparisons = 0;
   private readonly sync: EditorSync;
 
   constructor(private readonly ports: GraphControllerPorts) {
@@ -278,6 +292,7 @@ export class GraphController {
       history: this.session.state,
       stale: this.stale,
       highlight: this.highlighted,
+      languageServer: this.comparison,
     };
   }
 
@@ -322,6 +337,7 @@ export class GraphController {
     this.shown = message;
     this.shownFor = undefined;
     this.broken = undefined;
+    this.comparison = null;
     this.setBanner(null);
     this.setBusy({ type: 'setBusy', busy: false });
     this.ports.page.reveal();
@@ -346,6 +362,9 @@ export class GraphController {
     if (this.highlighted !== null) {
       page.post({ type: 'highlight', nodeId: this.highlighted });
     }
+    if (this.comparison !== null) {
+      page.post({ type: 'languageServer', comparison: this.comparison });
+    }
     if (this.stale) {
       this.stale = false;
       this.refreshNow();
@@ -367,6 +386,8 @@ export class GraphController {
     this.again = false;
     this.testDocument = false;
     this.highlighted = null;
+    this.comparison = null;
+    this.comparisons += 1;
     this.sync.reset();
   }
 
@@ -397,6 +418,9 @@ export class GraphController {
         return;
       case 'openDiff':
         void this.openDiff(message.nodeId);
+        return;
+      case 'compareWithLanguageServer':
+        void this.compareWithLanguageServer();
         return;
       default:
         this.log.debug(`Graph view: '${message.type}' is not handled by the panel controller.`);
@@ -602,6 +626,76 @@ export class GraphController {
     if (target !== undefined && !this.testDocument) {
       this.start(target, true);
     }
+  }
+
+  /**
+   * The page's "Compare with language server" (WP24): asks the language server for the calls
+   * within the shown call graph's hops, then shows the merged document for the same target and
+   * the result, which the page shows as a banner. A user action that starts no engine and shows no
+   * notification: a failure is part of the result. Resolves with the result, or with undefined when
+   * the panel shows no call graph, or when a newer document or comparison took over meanwhile.
+   */
+  async compareWithLanguageServer(): Promise<LanguageServerComparison | undefined> {
+    const shown = this.shown;
+    const { document } = shown;
+    const port = this.ports.languageServer;
+    if (document?.view !== 'callGraph' || port === undefined) {
+      this.log.debug('Graph view: compareWithLanguageServer without a call graph is ignored.');
+      return undefined;
+    }
+    const id = ++this.comparisons;
+    const root = shown.target?.root ?? '';
+    const settings = this.ports.analysis.settings(root === '' ? undefined : root);
+    const hops =
+      (this.shownFor?.view === 'callGraph' ? this.shownFor.hops : undefined) ??
+      settings.defaultHops;
+    if (this.running === undefined) {
+      this.setBusy({ type: 'setBusy', busy: true });
+    }
+    const result = await compareCallGraph(
+      port,
+      { document, root, hops, maxNodes: settings.maxNodes, platform: this.platform },
+      {
+        log: this.log,
+        ...(this.ports.now === undefined || this.ports.setTimeout === undefined
+          ? {}
+          : {
+              clock: {
+                now: this.ports.now,
+                setTimeout: this.ports.setTimeout,
+                clearTimeout: this.ports.clearTimeout ?? (() => undefined),
+              },
+            }),
+      },
+    );
+    if (id !== this.comparisons) {
+      // A newer comparison, or the panel closed: that one decides about the busy state.
+      return undefined;
+    }
+    if (this.running === undefined && this.busy.busy) {
+      this.setBusy({ type: 'setBusy', busy: false });
+    }
+    if (this.shown !== shown) {
+      this.log.debug('Graph view: a newer document replaced the compared call graph.');
+      return undefined;
+    }
+    if (result.document !== undefined) {
+      const message: SetGraphMessage = {
+        ...shown,
+        document: result.document,
+        serial: ++this.serials,
+      };
+      this.shown = message;
+      this.ports.page.post(message);
+      if (this.broken !== undefined) {
+        // A newer unparsed document stays over the merged graph (P1-025).
+        this.ports.page.post(this.broken);
+      }
+      this.sync.documentShown();
+    }
+    this.comparison = result.comparison;
+    this.ports.page.post({ type: 'languageServer', comparison: result.comparison });
+    return result.comparison;
   }
 
   // --- Re-analysis ------------------------------------------------------------------------------
@@ -1092,6 +1186,8 @@ export class GraphController {
       this.shownFor = target;
       this.broken = undefined;
     }
+    // The page drops the comparison's banner with every document; the edges carry its results.
+    this.comparison = null;
     const focus = focusSymbol(document);
     if (focus !== undefined && this.session.current === target) {
       this.session.update({ ...target, focus });

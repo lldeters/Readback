@@ -23,6 +23,7 @@ import {
   PANEL_REQUEST_KEY,
   type SourceLocation,
 } from './graphController';
+import type { CallHierarchyPort, PortCall, PortItem } from './callHierarchyCompare';
 import type { EditorCursor } from './editorSync';
 import type { GraphTarget } from './targets';
 
@@ -108,6 +109,7 @@ function harness(
     readonly dirty?: { file: string; text: string }[];
     readonly missing?: readonly string[];
     readonly saved?: Readonly<Record<string, string>>;
+    readonly languageServer?: CallHierarchyPort;
   } = {},
 ) {
   const sent: Sent[] = [];
@@ -210,6 +212,7 @@ function harness(
       diff: vi.fn((_base: SourceLocation, _working: string) => undefined),
     },
     editor: { cursor: vi.fn(() => state.cursor) },
+    ...(options.languageServer === undefined ? {} : { languageServer: options.languageServer }),
     notifier: { notify: vi.fn() },
     engineVersion: '0.0.1',
     log: { trace: vi.fn(), debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -342,6 +345,7 @@ describe('GraphController: showing a target', () => {
       history: { index: 0, length: 1 },
       stale: false,
       highlight: null,
+      languageServer: null,
     });
   });
 
@@ -1069,12 +1073,14 @@ describe("GraphController: the page's requests", () => {
     );
   });
 
-  it('leaves the language-server comparison to WP24 and export to WP25', () => {
+  it('leaves export to WP25 and ignores a comparison without a call graph', async () => {
     const h = harness();
     h.controller.pageRequest({ type: 'compareWithLanguageServer' });
     h.controller.pageRequest({ type: 'copyText', text: 'x' });
     expect(h.sent).toHaveLength(0);
     expect(h.ports.log.debug).toHaveBeenCalledTimes(2);
+    expect(await h.controller.compareWithLanguageServer()).toBeUndefined();
+    expect(h.posts).toHaveLength(0);
   });
 
   it('says that the module graph needs a folder when the page asks for it outside one', async () => {
@@ -1224,10 +1230,241 @@ describe('GraphController: test documents and closing', () => {
       history: { index: -1, length: 0 },
       stale: false,
       highlight: null,
+      languageServer: null,
     });
     // A late answer changes nothing.
     h.sent[0]?.settle({ status: 'ok', result: documentOf('classAnatomy'), hostDiagnostics: [] });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(h.graphs()).toHaveLength(0);
+  });
+});
+
+describe('GraphController: the language-server comparison (WP24)', () => {
+  const CALL_GRAPH: GraphTarget = {
+    view: 'callGraph',
+    root: ROOT,
+    file: FILE,
+    position: { line: 18, character: 8 },
+  };
+  const SEND: Node = {
+    id: 'py:retrying_client.RetryingClient._send',
+    kind: 'method',
+    label: '_send',
+    range: { file: FILE, start: { line: 32, character: 4 }, end: { line: 33, character: 71 } },
+    selectionRange: {
+      file: FILE,
+      start: { line: 32, character: 8 },
+      end: { line: 32, character: 13 },
+    },
+  };
+  const CALL_DOCUMENT: GraphDocument = {
+    ...documentOf('callGraph', { focus: GET.id, nodes: [GET, SEND] }),
+    edges: [
+      {
+        id: `e:calls:${GET.id}->${SEND.id}`,
+        kind: 'calls',
+        source: GET.id,
+        target: SEND.id,
+        confidence: 'certain',
+        evidence: [
+          { file: FILE, start: { line: 20, character: 15 }, end: { line: 20, character: 30 } },
+        ],
+      },
+    ],
+  };
+
+  function portItem(node: Node): PortItem {
+    const range = node.range ?? GET.range;
+    const name = node.selectionRange ?? GET.selectionRange;
+    return {
+      item: {
+        file: FILE,
+        name: node.label,
+        kind: 'method',
+        range: {
+          start: range?.start ?? { line: 0, character: 0 },
+          end: range?.end ?? { line: 0, character: 0 },
+        },
+        selectionRange: {
+          start: name?.start ?? { line: 0, character: 0 },
+          end: name?.end ?? { line: 0, character: 0 },
+        },
+      },
+      handle: node.id,
+    };
+  }
+
+  /** A language server that confirms get's call of _send, and can be held back. */
+  function fakeServer(outgoing: readonly PortCall[] = [{ other: portItem(SEND), sites: [] }]) {
+    let release: () => void = () => undefined;
+    let held = Promise.resolve();
+    const port = {
+      prepare: vi.fn(async () => {
+        await held;
+        return [portItem(GET)];
+      }),
+      outgoing: vi.fn((item: PortItem) => Promise.resolve(item.handle === GET.id ? outgoing : [])),
+      incoming: vi.fn(() => Promise.resolve([] as PortCall[])),
+    } satisfies CallHierarchyPort;
+    return {
+      port,
+      hold() {
+        held = new Promise((resolve) => {
+          release = resolve;
+        });
+      },
+      release: () => {
+        release();
+      },
+    };
+  }
+
+  async function shownCallGraph(h: Harness, target: GraphTarget = CALL_GRAPH) {
+    h.controller.show(target);
+    await h.indexed(h.indexing.length + 1);
+    h.indexing.at(-1)?.settle({ status: 'ok', files: 2, parsed: 0, reused: 2, diagnostics: [] });
+    await h.requests(h.sent.length + 1);
+    await answer(h, h.sent.length - 1, structuredClone(CALL_DOCUMENT));
+  }
+
+  it('shows the merged call graph for the same target and then the result', async () => {
+    const server = fakeServer();
+    const h = harness({ languageServer: server.port });
+    await shownCallGraph(h);
+    const before = h.graphs().at(-1);
+    h.posts.length = 0;
+    const result = await h.controller.compareWithLanguageServer();
+    expect(result).toEqual({
+      outcome: 'compared',
+      complete: true,
+      confirmed: 1,
+      notReported: 0,
+      resolved: 0,
+      added: 0,
+    });
+    expect(server.port.prepare).toHaveBeenCalledWith(FILE, { line: 17, character: 8 });
+    expect(h.posts.map((message) => message.type)).toEqual([
+      'setBusy',
+      'setBusy',
+      'setGraph',
+      'languageServer',
+    ]);
+    const merged = h.graphs().at(-1);
+    expect(merged?.target).toEqual(before?.target);
+    expect(merged?.compare).toEqual(before?.compare);
+    expect(merged?.serial).toBe((before?.serial ?? 0) + 1);
+    expect(merged?.document?.edges[0]?.props).toEqual({ languageServer: 'confirmed' });
+    expect(h.posts.at(-1)).toEqual({ type: 'languageServer', comparison: result });
+    expect(h.controller.state().languageServer).toEqual(result);
+    expect(h.controller.lastGraph()).toBe(merged);
+    // A reloaded page gets the merged graph and then the result again.
+    h.posts.length = 0;
+    h.controller.pageReady();
+    expect(h.posts.map((message) => message.type)).toEqual(['setGraph', 'languageServer']);
+  });
+
+  it('asks the language server for the hops the call graph has, and starts no engine request', async () => {
+    const server = fakeServer([
+      { other: portItem(SEND), sites: [] },
+      { other: { ...portItem(SEND), handle: 'deeper' }, sites: [] },
+    ]);
+    const h = harness({ languageServer: server.port });
+    await shownCallGraph(h, { ...CALL_GRAPH, hops: 1 });
+    const requests = h.sent.length;
+    await h.controller.compareWithLanguageServer();
+    // k = 1: only the function itself is asked.
+    expect(server.port.outgoing).toHaveBeenCalledTimes(1);
+    expect(h.sent).toHaveLength(requests);
+    expect(h.ports.notifier.notify).not.toHaveBeenCalled();
+  });
+
+  it('runs for the page request and says why there is nothing to compare', async () => {
+    const server = fakeServer();
+    server.port.prepare.mockResolvedValueOnce([]);
+    const h = harness({ languageServer: server.port });
+    await shownCallGraph(h);
+    const graphs = h.graphs().length;
+    h.controller.pageRequest({ type: 'compareWithLanguageServer' });
+    await vi.waitFor(() => {
+      expect(h.posts.at(-1)?.type).toBe('languageServer');
+    });
+    expect(h.posts.at(-1)).toMatchObject({ comparison: { outcome: 'unavailable' } });
+    // No new document: the shown one stays.
+    expect(h.graphs()).toHaveLength(graphs);
+  });
+
+  it('drops the result when a newer document replaced the call graph meanwhile', async () => {
+    const server = fakeServer();
+    const h = harness({ languageServer: server.port });
+    await shownCallGraph(h);
+    server.hold();
+    const comparing = h.controller.compareWithLanguageServer();
+    h.controller.pageRequest({ type: 'retry' });
+    await h.indexed(2);
+    h.indexing[1]?.settle({ status: 'ok', files: 2, parsed: 0, reused: 2, diagnostics: [] });
+    await h.requests(2);
+    await answer(h, 1, structuredClone(CALL_DOCUMENT));
+    server.release();
+    expect(await comparing).toBeUndefined();
+    expect(h.posts.some((message) => message.type === 'languageServer')).toBe(false);
+    expect(h.controller.state().languageServer).toBeNull();
+    expect(h.posts.at(-1)).toEqual({ type: 'setBusy', busy: false });
+  });
+
+  it('forgets the result with the next document, and a later comparison replaces an earlier one', async () => {
+    const server = fakeServer();
+    const h = harness({ languageServer: server.port });
+    await shownCallGraph(h);
+    server.hold();
+    const first = h.controller.compareWithLanguageServer();
+    const second = h.controller.compareWithLanguageServer();
+    server.release();
+    expect(await first).toBeUndefined();
+    expect((await second)?.outcome).toBe('compared');
+    expect(h.posts.filter((message) => message.type === 'languageServer')).toHaveLength(1);
+    // Comparing again merges into the engine's document, not into the merged one.
+    await h.controller.compareWithLanguageServer();
+    expect(h.graphs().at(-1)?.document?.edges).toHaveLength(1);
+    h.controller.pageRequest({ type: 'retry' });
+    await h.indexed(2);
+    h.indexing[1]?.settle({ status: 'ok', files: 2, parsed: 0, reused: 2, diagnostics: [] });
+    await h.requests(2);
+    await answer(h, 1, structuredClone(CALL_DOCUMENT));
+    expect(h.controller.state().languageServer).toBeNull();
+    h.posts.length = 0;
+    h.controller.pageReady();
+    expect(h.posts.map((message) => message.type)).toEqual(['setGraph']);
+  });
+
+  it('keeps a newer unparsed document over the merged graph (P1-025)', async () => {
+    const server = fakeServer();
+    const h = harness({ languageServer: server.port });
+    await shownCallGraph(h);
+    h.controller.documentChanged(FILE);
+    h.fireTimers();
+    await h.indexed(2);
+    h.indexing[1]?.settle({ status: 'ok', files: 2, parsed: 0, reused: 2, diagnostics: [] });
+    await h.requests(2);
+    await answer(h, 1, documentOf('callGraph', { nodes: [], diagnostics: [SYNTAX_ERROR] }));
+    const broken = h.controller.lastGraph();
+    h.posts.length = 0;
+    await h.controller.compareWithLanguageServer();
+    const graphs = h.graphs();
+    expect(graphs).toHaveLength(2);
+    expect(graphs[0]?.document?.edges[0]?.props).toEqual({ languageServer: 'confirmed' });
+    expect(graphs[1]).toBe(broken);
+    expect(h.controller.lastGraph()).toBe(broken);
+  });
+
+  it('forgets a comparison under way when the panel closes', async () => {
+    const server = fakeServer();
+    const h = harness({ languageServer: server.port });
+    await shownCallGraph(h);
+    server.hold();
+    const comparing = h.controller.compareWithLanguageServer();
+    h.controller.closed();
+    server.release();
+    expect(await comparing).toBeUndefined();
+    expect(h.controller.state().languageServer).toBeNull();
   });
 });

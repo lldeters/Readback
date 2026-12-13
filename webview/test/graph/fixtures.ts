@@ -32,6 +32,48 @@ export function callGraphSnapshot(name: 'placeOrder' | 'retryingGet'): GraphDocu
   return structuredClone(snapshots[name]) as unknown as GraphDocument;
 }
 
+/** The node the language server adds for client.post in languageServerDocument(). */
+export const LANGUAGE_SERVER_POST = 'ls:<fixtures>/python/ws_calls/shop/client.py:15:8';
+
+/**
+ * The place_order call graph after the host merged a comparison with the language server into it
+ * (WP24, src/views/callHierarchyMerge.ts): validate confirmed, total not reported, client.post
+ * resolved to a method the language server names, with its own inferred edge, and json found by
+ * Jedi.
+ */
+export function languageServerDocument(): GraphDocument {
+  const document = callGraphSnapshot('placeOrder');
+  const marks: Readonly<Record<string, Edge['props']>> = {
+    'e:calls:py:shop.orders.place_order->py:shop.pricing.validate': { languageServer: 'confirmed' },
+    'e:calls:py:shop.orders.place_order->py:shop.pricing.total': { languageServer: 'notReported' },
+    'e:calls:py:shop.orders.place_order->unresolved:py:shop.orders.place_order/client.post': {
+      languageServer: 'resolved',
+    },
+    'e:calls:py:shop.orders.place_order->py:json': { resolvedBy: 'jedi' },
+  };
+  document.edges = document.edges.map((entry) => {
+    const props = marks[entry.id];
+    return props === undefined ? entry : { ...entry, props };
+  });
+  const file = '<fixtures>/python/ws_calls/shop/client.py';
+  document.nodes.push({
+    id: LANGUAGE_SERVER_POST,
+    kind: 'method',
+    label: 'post',
+    range: { file, start: { line: 15, character: 4 }, end: { line: 16, character: 76 } },
+    selectionRange: { file, start: { line: 15, character: 8 }, end: { line: 15, character: 12 } },
+  });
+  document.edges.push({
+    id: `ls:calls:py:shop.orders.place_order->${LANGUAGE_SERVER_POST}`,
+    kind: 'calls',
+    source: 'py:shop.orders.place_order',
+    target: LANGUAGE_SERVER_POST,
+    confidence: 'inferred',
+    props: { resolvedBy: 'languageServer' },
+  });
+  return document;
+}
+
 /**
  * python/controlFlow of the cfg_cases.py fixture (engine/tests/snapshots/test_control_flow):
  * classify (if, elif, else), dispatch (match), retry (Gateway._request_with_retry: a loop around

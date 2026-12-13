@@ -19,6 +19,7 @@ import {
   type HostToWebviewMessage,
   type WebviewBootData,
 } from '../shared/webviewProtocol';
+import { vscodeCallHierarchy } from './callHierarchyCommands';
 import type { EditorCursor } from './editorSync';
 import type { GhostDiff } from './navigation';
 import {
@@ -178,6 +179,7 @@ class GraphPanel implements vscode.Disposable, PagePort {
       page: this,
       user: this.userPort(),
       editor: editors,
+      languageServer: vscodeCallHierarchy(),
       notifier: services.notifier,
       engineVersion: services.engineVersion,
       log,

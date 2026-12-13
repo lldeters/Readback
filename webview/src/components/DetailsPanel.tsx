@@ -26,6 +26,7 @@ import { changeNotes } from '../graph/cardContent';
 import { classOf, detailClasses, nameOfId } from '../graph/classDetails';
 import { changeOf, hasKind, propsOf, type DocumentIndex } from '../graph/documentIndex';
 import type { EdgeModel } from '../graph/elk/layoutModel';
+import { resolutionTexts } from '../graph/languageServer';
 import { diagnosticText } from '../l10n/diagnostics';
 import { factConfidenceText, sideEffectCategoryText } from '../l10n/facts';
 import { sideEffectRuleText } from '../l10n/sideEffectRules';
@@ -127,7 +128,10 @@ function nameOf(id: string, index: DocumentIndex): string {
   return node === undefined ? nameOfId(id, index) : nodeText(node);
 }
 
-/** What an edge button says: the edge's aria label, e.g. "get calls _send, inferred". */
+/**
+ * What an edge button says: the edge's aria label, e.g. "get calls _send, inferred" or "get calls
+ * _send, inferred, reported only by the language server".
+ */
 export function edgeButtonText(model: EdgeModel, index: DocumentIndex): string {
   const { edge } = model;
   const branch =
@@ -142,6 +146,7 @@ export function edgeButtonText(model: EdgeModel, index: DocumentIndex): string {
     ...(branch === undefined ? {} : { branch }),
     ...(model.importFlags === undefined ? {} : { importFlags: model.importFlags }),
     ...(model.cycle === undefined ? {} : { cycle: model.cycle }),
+    resolution: resolutionTexts(edge.edges),
   });
 }
 

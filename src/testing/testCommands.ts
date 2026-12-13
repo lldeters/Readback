@@ -45,6 +45,12 @@ export const RESTART_ENGINE_COMMAND = 'hearback._test.restartEngine';
 export const ENGINE_STATUS_COMMAND = 'hearback._test.engineStatus';
 /** Test mode only: resolves an interpreter without asking, probing the candidates. */
 export const RESOLVE_INTERPRETER_COMMAND = 'hearback._test.resolveInterpreter';
+/**
+ * Test mode only (WP24): compares the shown call graph with the language server, as the page's
+ * "Compare with language server" does; returns the result once the panel shows it (null when the
+ * panel shows no call graph or something newer took over).
+ */
+export const COMPARE_WITH_LANGUAGE_SERVER_COMMAND = 'hearback._test.compareWithLanguageServer';
 
 /** JSON-safe copies for the test commands (Error objects do not survive executeCommand). */
 export function plain(value: unknown): unknown {
@@ -116,6 +122,10 @@ export function registerTestCommands(
         }
         return plain(engine.status());
       }),
+      vscode.commands.registerCommand(
+        COMPARE_WITH_LANGUAGE_SERVER_COMMAND,
+        async () => (await panel.controller.compareWithLanguageServer()) ?? null,
+      ),
     );
   }
   return vscode.Disposable.from(...registrations);

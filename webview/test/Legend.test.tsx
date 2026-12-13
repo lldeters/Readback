@@ -15,6 +15,7 @@ import {
   callGraphSnapshot,
   controlFlowSnapshot,
   id,
+  languageServerDocument,
   moduleGraphSnapshot,
 } from './graph/fixtures';
 
@@ -141,6 +142,23 @@ describe('the legend', () => {
     expect(entries(german['Import cycles'])).toEqual([
       german['Import cycle'],
       german['Import cycle through deferred or type-only imports'],
+    ]);
+  });
+  it("explains the language server's flags when the call graph shows them (WP24)", async () => {
+    await renderLegend(languageServerDocument());
+    expect(entries('Language server')).toEqual([
+      'language server onlyA call that only the language server reports',
+      'not in language serverA call that the language server does not report',
+    ]);
+    cleanup();
+    await renderLegend(callGraphSnapshot('placeOrder'));
+    expect(screen.queryByRole('list', { name: 'Language server' })).toBeNull();
+    cleanup();
+    l10n.config({ contents: german });
+    await renderLegend(languageServerDocument());
+    expect(entries(german['Language server'])).toEqual([
+      `${german['language server only']}${german['A call that only the language server reports']}`,
+      `${german['not in language server']}${german['A call that the language server does not report']}`,
     ]);
   });
 });
