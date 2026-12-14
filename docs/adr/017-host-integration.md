@@ -141,11 +141,24 @@ the editor) runs the analysis of a target and tells the page what it shows.
   function) and where its name was in the working text; later requests name that symbol (before
   the one the entry was opened for) with that position as the fallback, so the view stays on its
   symbol while edits move it and follows it when it is renamed. The call graph and the class
-  anatomy fall back to the position by themselves, and the host drops their `symbol-not-found` of
-  the old name when the position found the renamed one. The control flow does not: when its
-  answer has no such function or only the ghost of a base that still has the old name, the same
-  run asks once more at the name's position, quietly (never as a user action); a function there
-  wins, else the first answer stands (a deleted function's ghost).
+  anatomy fall back to the position by themselves; the control flow does not, so when its answer
+  has no such function or only the ghost of a base that still has the old name, the same run asks
+  once more at the name's position, quietly (never as a user action). What the position finds
+  takes the lost symbol's place only where it was renamed or is new. Without change statuses (no
+  base, or one that does not parse) the position decides. In a compared document an added node
+  does, one whose `renamedFrom` is the old id, and the one under the id the base has for the lost
+  focus (renamed back, an undo): the entry also remembers that id (`focusBase`: the focus's
+  `renamedFrom`, else the base id of the one the view followed it from, else its own id where the
+  base has it). A control flow's entry has no `renamedFrom`; after a ghost (the engine builds one
+  only for a function it did not find renamed) only an added entry takes the place, after a
+  `symbol-not-found` also the one under the base id, a modified one and one that keeps the old
+  name (a class or function around it was renamed). Another function the base has does not:
+  deleting the shown function with the blank lines after it moves the next one up to the name's
+  position. Then the first answer stands (the control flow's ghost, or its `symbol-not-found`),
+  and a call graph or class anatomy that fell back to that function keeps the old name's
+  `symbol-not-found`; the entry keeps its symbol, so every later analysis says so again until the
+  user shows something else. Where the found one takes the place, the host drops the old name's
+  `symbol-not-found`, and the entry follows the new name.
 - **The page's requests.** `requestView {view, nodeId?, hops?}` looks the node up in the host's
   copy of the shown document (an id it does not have names nothing, P1-101) and opens that view of
   it: a class, function, method, property or attribute by id with its name as the fallback
@@ -626,12 +639,23 @@ To be reported to the owner for confirmation:
   page that loads while a user action's run has not answered yet would cancel that run and leave
   the user without its interactive engine start and its one notification (P1-018); the run that
   replaces it carries the user action instead. Once a run answered, re-analysis is quiet again.
-- **A renamed function stays in view.** The plan says only that the view follows its symbol. An
-  entry that named the old id after a rename showed an empty control flow (or the old name's
-  ghost) until the next Show command, and the call graph a `symbol-not-found` banner. The entry
-  now also keeps the working position of its focus's name, and the control flow asks a second
-  time there (History, above). A function deleted in a file the base has keeps showing as its
-  ghost; one whose name position another function takes over switches to that function.
+- **A renamed function stays in view, a deleted one does not hand over to its neighbour.** The
+  plan says only that the view follows its symbol. An entry that named the old id after a rename
+  showed an empty control flow (or the old name's ghost) until the next Show command, and the call
+  graph a `symbol-not-found` banner. The entry now also keeps the working position of its focus's
+  name, and the control flow asks a second time there (History, above). The usual way to delete a
+  function, with the blank lines after it, puts the next function's name where the old one was;
+  the position alone would switch the view to that function without a word. So in a compared
+  document only a renamed or new function takes the place (History, above; an entry remembers its
+  focus's base id, `focusBase`, so that an undo of a rename comes back): a deleted function keeps
+  showing as its control flow's ghost, and a call graph or class anatomy that fell back to the
+  next function keeps the warning that the old one was not found, for as long as the entry is
+  shown. Known limits: a document without a base (no repository, an untracked file, a base that
+  does not parse) cannot tell a rename from a deletion and follows the position, so deleting the
+  shown function there switches to the next one silently; a control flow of a function new in the
+  working tree, then deleted, gives way to a next function whose header changed; and a control
+  flow opened on a function the working tree renamed does not follow the user's rename back to its
+  base name (its entry names no `renamedFrom`; the call graph and the class anatomy do follow).
 - **A failing language server judges nothing.** VS Code answers `[]` when a call hierarchy provider
   throws in its outgoing or incoming calls, so a crashing or unready language server looked like
   one that reports no calls, and every engine call of the asked items was flagged "not in language
@@ -661,8 +685,10 @@ To be reported to the owner for confirmation:
 - The integration suite `Show commands` (`test/integration/views.test.ts`) runs every Show command
   through the real engine on the workspace's copy of the fixture, with a Uri, the workspace folder
   and a folder inside it (`test/fixtures/workspace/pkg/`) that scopes the module graph (P1-092),
-  sees the syntax error of an unsaved edit over the last graph (P1-025), and follows a renamed
-  function. `test/changes/unsaved.test.ts` shows that an unsaved edit makes a node modified and its
+  sees the syntax error of an unsaved edit over the last graph (P1-025), follows a renamed
+  function, and keeps a deleted one's ghost (control flow) or its `symbol-not-found` (call graph)
+  where the workspace has a base (VS Code stable opens the checkout's repository; 1.105 does not,
+  and the tests then check that the position decides). `test/changes/unsaved.test.ts` shows that an unsaved edit makes a node modified and its
   revert unchanged again (the host part of P1-050; committing the edit is WP26's scenario).
 - Unit tests: `graphController.test.ts` (runs, cancellation, bases, host diagnostics, re-analysis,
   history, the page's requests), `graphSession.test.ts`, `targets.test.ts`, `commands.test.ts`,

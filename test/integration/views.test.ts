@@ -223,6 +223,7 @@ suite('Graph views', function () {
 
 const GET = 'py:retrying_client.RetryingClient.get';
 const REQUEST_WITH_RETRY = 'py:retrying_client.RetryingClient._request_with_retry';
+const SEND = 'py:retrying_client.RetryingClient._send';
 
 suite('Show commands', function () {
   this.timeout(180_000);
@@ -331,6 +332,98 @@ suite('Show commands', function () {
       (document) =>
         document.view === 'controlFlow' && document.focus === `${REQUEST_WITH_RETRY}@entry`,
       'the control flow after the revert',
+    );
+  });
+
+  test('deleting the shown function keeps its control flow ghost where the file has a base', async () => {
+    await cursorAt(25, 8);
+    let after = await serialNow();
+    await command('hearback.showControlFlow');
+    const before = await shownAfter(
+      after,
+      (document) =>
+        document.view === 'controlFlow' && document.focus === `${REQUEST_WITH_RETRY}@entry`,
+      'the control flow of RetryingClient._request_with_retry',
+    );
+    // Deleted with the blank line after it: _send moves up to the position of the old name.
+    after = before.graph.serial ?? 0;
+    const edit = new vscode.WorkspaceEdit();
+    edit.delete(fixtureUri(), new vscode.Range(24, 0, 32, 0));
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    const { graph } = await shownAfter(
+      after,
+      (document) =>
+        document.view === 'controlFlow' &&
+        (document.focus === `${REQUEST_WITH_RETRY}@entry` || document.focus === `${SEND}@entry`),
+      'the control flow after the deletion',
+    );
+    const compared = graph.document.meta.baseRevision !== undefined;
+    const detail = JSON.stringify({ focus: graph.document.focus, compared });
+    if (compared) {
+      // The base has the function: its ghost stays, not the function that moved up.
+      assert.strictEqual(graph.document.focus, `${REQUEST_WITH_RETRY}@entry`, detail);
+      assert.ok(
+        graph.document.nodes.every((node) => node.change === 'deleted'),
+        JSON.stringify(graph.document.nodes.map((node) => node.change)),
+      );
+    } else {
+      // No base (VS Code 1.105 opens no repository for the workspace): the position decides.
+      assert.strictEqual(graph.document.focus, `${SEND}@entry`, detail);
+    }
+    after = await serialNow();
+    await vscode.window.showTextDocument(fixtureUri(), { preview: false });
+    await vscode.commands.executeCommand('workbench.action.files.revert');
+    // With a base the entry kept its function, which the revert brings back.
+    await shownAfter(
+      after,
+      (document) =>
+        document.view === 'controlFlow' &&
+        document.focus === `${compared ? REQUEST_WITH_RETRY : SEND}@entry` &&
+        document.nodes.every((node) => node.change !== 'deleted'),
+      'the control flow after the revert',
+    );
+  });
+
+  test('deleting the shown function keeps the call graph warning where the file has a base', async () => {
+    await cursorAt(25, 8);
+    let after = await serialNow();
+    await command('hearback.showCallGraph');
+    const before = await shownAfter(
+      after,
+      (document) => document.view === 'callGraph' && document.focus === REQUEST_WITH_RETRY,
+      'the call graph of RetryingClient._request_with_retry',
+    );
+    after = before.graph.serial ?? 0;
+    const edit = new vscode.WorkspaceEdit();
+    edit.delete(fixtureUri(), new vscode.Range(24, 0, 32, 0));
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    // The call graph falls back to the position by itself and finds _send there.
+    const { graph } = await shownAfter(
+      after,
+      (document) => document.view === 'callGraph' && document.focus === SEND,
+      'the call graph after the deletion',
+    );
+    const lost = (document: GraphDocument): boolean =>
+      document.diagnostics.some(
+        (diagnostic) =>
+          diagnostic.code === 'symbol-not-found' &&
+          (diagnostic.args as { readonly symbol?: unknown } | undefined)?.symbol ===
+            REQUEST_WITH_RETRY,
+      );
+    const compared = graph.document.meta.baseRevision !== undefined;
+    const detail = JSON.stringify({ diagnostics: graph.document.diagnostics, compared });
+    // With a base, _send was there before: it does not take the deleted function's place, so the
+    // warning says that the view lost its function. Without one, the position decides.
+    assert.strictEqual(lost(graph.document), compared, detail);
+    after = await serialNow();
+    await vscode.window.showTextDocument(fixtureUri(), { preview: false });
+    await vscode.commands.executeCommand('workbench.action.files.revert');
+    // With a base the entry kept its function, which the revert brings back.
+    await shownAfter(
+      after,
+      (document) =>
+        document.view === 'callGraph' && document.focus === (compared ? REQUEST_WITH_RETRY : SEND),
+      'the call graph after the revert',
     );
   });
 

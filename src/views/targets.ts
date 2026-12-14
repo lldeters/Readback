@@ -46,6 +46,13 @@ export interface GraphTarget {
    * Not part of what makes two entries the same.
    */
   readonly focusAt?: TextPosition;
+  /**
+   * The id the base version has for the focus, where the entry knows it: the id it was renamed
+   * from, the base id of the function the view followed it from, or its own (GraphController's
+   * focusBase()). When the focus is gone, a function found at its position under that id takes its
+   * place: it was renamed back. Not part of what makes two entries the same.
+   */
+  readonly focusBase?: string;
   /** Call graph: the levels the page asked for; undefined follows hearback.graph.defaultHops. */
   readonly hops?: number;
   /** Module graph: the folders and files selected in the Explorer; none means the whole folder. */
