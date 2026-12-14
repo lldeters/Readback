@@ -289,7 +289,8 @@ export type HostToWebviewMessage =
   | SettingsMessage
   | FocusSearchMessage
   | ExportDoneMessage
-  | TestMessage;
+  | TestMessage
+  | LanguageServerMessage;
 
 /** What the host sends while it has no graph, also in reply to 'ready'. */
 export const EMPTY_GRAPH_MESSAGE: SetGraphMessage = Object.freeze({
@@ -367,7 +368,9 @@ export type WebviewToHostMessage =
   | { readonly type: 'copyText'; readonly text: string }
   | { readonly type: 'compareWithLanguageServer' }
   | LayoutDoneMessage
-  | ViewStateMessage;
+  | ViewStateMessage
+  | BannersShownMessage
+  | OpenDiffMessage;
 
 /**
  * Test mode only: the page's filters and viewport, after every change of its view state and after
@@ -610,6 +613,10 @@ export function isWebviewToHostMessage(value: unknown): value is WebviewToHostMe
         isTestFilters(value.filters) &&
         (value.viewport === null || isTestViewport(value.viewport))
       );
+    case 'banners':
+      return isBannersShown(value);
+    case 'openDiff':
+      return isOpenDiff(value);
     default:
       return false;
   }
@@ -736,6 +743,8 @@ export function isHostToWebviewMessage(value: unknown): value is HostToWebviewMe
       );
     case 'test':
       return hasOnlyKeys(value, ['type', 'action']) && isTestAction(value.action);
+    case 'languageServer':
+      return isLanguageServerMessage(value);
     default:
       return false;
   }
@@ -828,4 +837,125 @@ export interface GraphPanelState {
   readonly shownLayout: LayoutReport | undefined;
   /** Test mode: the filters and viewport the current page reported last (viewState). */
   readonly viewState: Omit<ViewStateMessage, 'type'> | undefined;
+  /** Test mode: the banners the current page reported last (BannersShownMessage). */
+  readonly banners: readonly string[] | undefined;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The graph panel controller (WP16, ADR 017): the page's report of its banners in test mode.
+
+/** At most this many banners travel in one BannersShownMessage. */
+export const MAX_REPORTED_BANNERS = 50;
+
+/** Longest entry of a BannersShownMessage. */
+const MAX_BANNER_KEY_LENGTH = 100;
+
+/**
+ * Test mode only: the banners the page shows, after it loaded and after each change, so that a
+ * test can see a banner that the host cannot (P1-025: an edit that breaks the file shows its
+ * syntax error over the last graph). One entry per banner, in order: 'failure:<kind>', 'progress',
+ * 'size', and 'diagnostic:<code>' for a diagnostic of the document.
+ */
+export interface BannersShownMessage {
+  readonly type: 'banners';
+  readonly banners: readonly string[];
+}
+
+function isBannersShown(value: UnknownRecord): boolean {
+  const { banners } = value;
+  return (
+    hasOnlyKeys(value, ['type', 'banners']) &&
+    Array.isArray(banners) &&
+    banners.length <= MAX_REPORTED_BANNERS &&
+    banners.every((banner) => isText(banner, MAX_BANNER_KEY_LENGTH) && banner !== '')
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Editor sync and navigation (WP17, ADR 017): the details pane compares a ghost with the working
+// tree.
+
+/**
+ * The details pane's "Compare with Working Tree" on a ghost (a node whose range has a revision):
+ * the host opens VS Code's diff of the base version with the working file. Like openNode, the page
+ * sends the node id only; the host resolves both sides from its copy of the document.
+ */
+export interface OpenDiffMessage {
+  readonly type: 'openDiff';
+  readonly nodeId: string;
+}
+
+function isOpenDiff(value: UnknownRecord): boolean {
+  return hasOnlyKeys(value, ['type', 'nodeId']) && isNodeId(value.nodeId);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The language-server comparison (WP24, ADR 017): the page's compareWithLanguageServer (above)
+// and the host's answer. The host sends the merged call graph with setGraph, then this message;
+// the page shows it as a banner until the next setGraph.
+
+/**
+ * How a comparison of the shown call graph with the language server ended. compared: the host
+ * merged what the language server reported (the document's edges carry the results). unavailable:
+ * the language server reported no call hierarchy at the call graph's function (VS Code answers
+ * the same when no installed language server provides one). baseOnly: the function exists only in
+ * the base version, which the language server does not know. failed: asking failed. graphChanged:
+ * a re-analysis showed a newer call graph of the same view before the answer arrived, so nothing
+ * was merged.
+ */
+export type LanguageServerOutcome =
+  'compared' | 'unavailable' | 'baseOnly' | 'failed' | 'graphChanged';
+
+const LANGUAGE_SERVER_OUTCOMES: Readonly<Record<LanguageServerOutcome, true>> = {
+  compared: true,
+  unavailable: true,
+  baseOnly: true,
+  failed: true,
+  graphChanged: true,
+};
+
+/** The result of a comparison, with the number of edges it judged and added. */
+export interface LanguageServerComparison {
+  readonly outcome: LanguageServerOutcome;
+  /**
+   * compared: false when the language server did not answer every call within the call graph's
+   * hops in time, or reported more than the graph can hold.
+   */
+  readonly complete: boolean;
+  /** Engine edges the language server reports too (CallEdgeProps.languageServer). */
+  readonly confirmed: number;
+  /** Engine edges it was asked about and does not report. */
+  readonly notReported: number;
+  /** Engine edges into unresolved targets that it resolved. */
+  readonly resolved: number;
+  /** Edges only it reports (resolvedBy 'languageServer'). */
+  readonly added: number;
+}
+
+/** The end of a comparison of the shown call graph with the language server. */
+export interface LanguageServerMessage {
+  readonly type: 'languageServer';
+  readonly comparison: LanguageServerComparison;
+}
+
+function isCount(value: unknown): value is number {
+  return isIntegerIn(value, 0, Number.MAX_SAFE_INTEGER);
+}
+
+/** Whether value is a valid LanguageServerComparison. */
+export function isLanguageServerComparison(value: unknown): value is LanguageServerComparison {
+  return (
+    isRecord(value) &&
+    hasOnlyKeys(value, ['outcome', 'complete', 'confirmed', 'notReported', 'resolved', 'added']) &&
+    isOneOf(LANGUAGE_SERVER_OUTCOMES, value.outcome) &&
+    typeof value.complete === 'boolean' &&
+    isCount(value.confirmed) &&
+    isCount(value.notReported) &&
+    isCount(value.resolved) &&
+    isCount(value.added)
+  );
+}
+
+function isLanguageServerMessage(value: UnknownRecord): boolean {
+  return hasOnlyKeys(value, ['type', 'comparison']) && isLanguageServerComparison(value.comparison);
 }

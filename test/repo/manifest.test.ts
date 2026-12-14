@@ -2,6 +2,7 @@
 import { Ajv2020 } from 'ajv/dist/2020';
 import { describe, expect, it } from 'vitest';
 import {
+  CODE_LENS_SETTING,
   DEFAULT_ANALYSIS_SETTINGS,
   DEFAULT_CHANGE_SETTINGS,
   DEFAULT_HOPS_BOUNDS,
@@ -21,19 +22,19 @@ import {
   MIN_HOPS,
   MIN_MAX_NODES,
 } from '../../src/shared/webviewProtocol';
+import type { BaseProblem } from '../../src/changes/baseResolver';
+import { CHANGES_STATES } from '../../src/views/changesTreeModel';
+import { DEFINITION_KINDS } from '../../src/views/targets';
 import { asRecord, readJson, readText } from './helpers';
 
 const manifest = asRecord(readJson('package.json'));
 const contributes = asRecord(manifest.contributes);
 
 describe('package.json', () => {
-  it('never activates eagerly (spec 8: no engine start, no * activation)', () => {
-    const events = manifest.activationEvents as string[];
-    for (const event of events) {
-      expect(event).not.toBe('*');
-      expect(event).not.toBe('onStartupFinished');
-      expect(event).toMatch(/^(onCommand|onView|onLanguage|onWebviewPanel):/);
-    }
+  it('activates on Python documents only, never eagerly (P1-016, spec 8, D09)', () => {
+    // The contributed commands activate the extension implicitly (VS Code 1.74 and later); the
+    // CodeLenses need it once a Python document opens. No serializer, so no onWebviewPanel event.
+    expect(manifest.activationEvents).toEqual(['onLanguage:python']);
   });
 
   it('runs where the code lives', () => {
@@ -126,6 +127,14 @@ describe('package.json', () => {
       scope: 'resource',
       order: 40,
       markdownDescription: '%config.sideEffects.rulesFile.markdownDescription%',
+    });
+    // P1-121, D16: the Visualize lenses, read live.
+    expect(setting(CODE_LENS_SETTING)).toEqual({
+      type: 'boolean',
+      default: true,
+      scope: 'window',
+      order: 20,
+      markdownDescription: '%config.codeLens.enabled.markdownDescription%',
     });
     // The timeout stays the single per-request timeout (D21).
     expect(setting('hearback.engine.timeoutMs')).toMatchObject({ default: 30000, scope: 'window' });
@@ -294,5 +303,259 @@ describe('package.json', () => {
   it('does not hard-depend on other extensions (spec 2.5)', () => {
     expect(manifest.extensionDependencies).toBeUndefined();
     expect(manifest.extensionPack).toBeUndefined();
+  });
+
+  it('uses no proposed API and supports VS Code 1.105 and later (P1-013)', () => {
+    expect(manifest.enabledApiProposals).toBeUndefined();
+    expect(asRecord(manifest.engines).vscode).toBe('^1.105.0');
+  });
+
+  it('contributes the Show commands and Refresh Changes with localized titles (P1-091)', () => {
+    const commands = (contributes.commands as Record<string, unknown>[]).map(
+      (command) => command.command,
+    );
+    expect(commands).toEqual([
+      'hearback.showEngineStatus',
+      'hearback.selectInterpreter',
+      'hearback.restartEngine',
+      'hearback.showLog',
+      'hearback.openGraphView',
+      'hearback.showClassAnatomy',
+      'hearback.showCallGraph',
+      'hearback.showControlFlow',
+      'hearback.showModuleGraph',
+      'hearback.refreshChanges',
+    ]);
+    for (const locale of ['', '.de']) {
+      const nls = asRecord(readJson(`package.nls${locale}.json`));
+      for (const key of [
+        'command.showClassAnatomy.title',
+        'command.showCallGraph.title',
+        'command.showControlFlow.title',
+        'command.showModuleGraph.title',
+        'command.refreshChanges.title',
+        'submenu.context.label',
+      ]) {
+        expect(nls[key], `${key} in package.nls${locale}.json`).toMatch(/\S/);
+      }
+    }
+  });
+
+  it('contributes no hidden command: no hearback._test.*, no keybinding or CodeLens command (P1-015, D19)', () => {
+    const commands = (contributes.commands as Record<string, unknown>[]).map((command) =>
+      String(command.command),
+    );
+    expect(commands.filter((command) => command.includes('_test'))).toEqual([]);
+    // The hidden commands the extension registers; none of them may be contributed.
+    const sources = [
+      'src/testing/testCommands.ts',
+      'src/views/graphPanel.ts',
+      'src/views/codeLens.ts',
+      'src/views/changesTree.ts',
+    ].map(readText);
+    const hidden = sources.flatMap((source) =>
+      [
+        ...source.matchAll(
+          /'(hearback\.(?:_test\.[A-Za-z]+|focusGraphSearch|visualize|openChangedSymbol))'/g,
+        ),
+      ].map((match) => match[1] ?? ''),
+    );
+    expect(hidden).toEqual(
+      expect.arrayContaining([
+        'hearback._test.graphPanelState',
+        'hearback._test.lastGraph',
+        'hearback._test.showDocument',
+        'hearback._test.webviewAction',
+        'hearback._test.resetRestartPolicy',
+        'hearback._test.restartEngine',
+        'hearback._test.changesTree',
+        'hearback._test.compareWithLanguageServer',
+        'hearback.focusGraphSearch',
+        'hearback.visualize',
+        'hearback.openChangedSymbol',
+      ]),
+    );
+    for (const command of hidden) {
+      expect(commands, command).not.toContain(command);
+    }
+  });
+
+  it('puts the views into a Hearback submenu of the editor and the Explorer (P1-092)', () => {
+    expect(contributes.submenus).toEqual([
+      { id: 'hearback.context', label: '%submenu.context.label%' },
+    ]);
+    const menus = asRecord(contributes.menus);
+    expect(menus['editor/context']).toEqual([
+      {
+        submenu: 'hearback.context',
+        when: 'editorLangId == python && resourceScheme == file',
+        group: '1_hearback',
+      },
+    ]);
+    expect(menus['explorer/context']).toEqual([
+      {
+        submenu: 'hearback.context',
+        when: 'resourceLangId == python || explorerResourceIsFolder',
+        group: '1_hearback',
+      },
+    ]);
+    // A Python file offers every view, a folder only its module graph.
+    expect(menus['hearback.context']).toEqual([
+      {
+        command: 'hearback.showClassAnatomy',
+        when: 'resourceLangId == python',
+        group: '1_views@1',
+      },
+      { command: 'hearback.showCallGraph', when: 'resourceLangId == python', group: '1_views@2' },
+      { command: 'hearback.showControlFlow', when: 'resourceLangId == python', group: '1_views@3' },
+      { command: 'hearback.showModuleGraph', group: '1_views@4' },
+    ]);
+  });
+
+  it('offers the Show commands in the Command Palette only where they apply', () => {
+    const palette = "editorLangId == python || activeWebviewPanelId == 'hearback.graph'";
+    expect(asRecord(contributes.menus).commandPalette).toEqual([
+      { command: 'hearback.showClassAnatomy', when: palette },
+      { command: 'hearback.showCallGraph', when: palette },
+      { command: 'hearback.showControlFlow', when: palette },
+      { command: 'hearback.showModuleGraph', when: `${palette} || workspaceFolderCount > 0` },
+    ]);
+  });
+
+  it('contributes the Hearback container with the Changes view and its icon (P1-093)', () => {
+    expect(contributes.viewsContainers).toEqual({
+      activitybar: [
+        {
+          id: 'hearback',
+          title: '%viewsContainer.hearback.title%',
+          icon: 'media/hearback-activitybar.svg',
+        },
+      ],
+    });
+    expect(contributes.views).toEqual({
+      hearback: [
+        {
+          id: 'hearback.changes',
+          name: '%view.changes.name%',
+          icon: 'media/hearback-activitybar.svg',
+          contextualTitle: '%view.changes.contextualTitle%',
+        },
+      ],
+    });
+    for (const locale of ['', '.de']) {
+      const nls = asRecord(readJson(`package.nls${locale}.json`));
+      for (const key of [
+        'viewsContainer.hearback.title',
+        'view.changes.name',
+        'view.changes.contextualTitle',
+      ]) {
+        expect(nls[key], `${key} in package.nls${locale}.json`).toMatch(/\S/);
+      }
+    }
+    // A 24 x 24 SVG that the VSIX carries (vsce includes what an allow pattern matches).
+    const icon = readText('media/hearback-activitybar.svg');
+    expect(icon).toMatch(/^<svg [^>]*viewBox="0 0 24 24"/);
+    expect(icon).not.toMatch(/<script|<image|href=/i);
+    expect(readText('.vscodeignore').split(/\r?\n/)).toContain('!media/hearback-activitybar.svg');
+  });
+
+  it('explains every empty state of the Changes view with welcome content (D17)', () => {
+    const welcome = contributes.viewsWelcome as Record<string, unknown>[];
+    const problems: Record<BaseProblem['kind'], true> = {
+      noCommit: true,
+      invalidMainBranch: true,
+      mainBranchNotFound: true,
+      noMainBranch: true,
+    };
+    const expected = [
+      ...CHANGES_STATES.filter((state) => state !== 'changes' && state !== 'baseNotFound').map(
+        (state) => ({ key: state, when: `hearback.changes.state == ${state}` }),
+      ),
+      ...Object.keys(problems).map((problem) => ({
+        key: problem,
+        when: `hearback.changes.state == baseNotFound && hearback.changes.baseProblem == ${problem}`,
+      })),
+    ];
+    expect(new Set(welcome.map((entry) => entry.when))).toEqual(
+      new Set(expected.map((entry) => entry.when)),
+    );
+    // Commands the welcome content may run: VS Code's own, read-only or settings, and Refresh.
+    const allowed = new Set([
+      'workbench.trust.manage',
+      'workbench.extensions.search',
+      'workbench.action.openSettings',
+      'workbench.view.scm',
+      'hearback.refreshChanges',
+    ]);
+    for (const { key, when } of expected) {
+      const entry = welcome.find((candidate) => candidate.when === when);
+      expect(entry, when).toMatchObject({
+        view: 'hearback.changes',
+        contents: `%welcome.changes.${key}%`,
+      });
+      for (const locale of ['', '.de']) {
+        const nls = asRecord(readJson(`package.nls${locale}.json`));
+        const value = nls[`welcome.changes.${key}`];
+        const text = typeof value === 'string' ? value : '';
+        expect(text, `welcome.changes.${key} in package.nls${locale}.json`).toMatch(/\S/);
+        for (const match of text.matchAll(/\]\(command:([\w.]+)/g)) {
+          expect(allowed.has(match[1] ?? ''), `${key}: ${match[1] ?? ''}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('puts Refresh into the view title and the Show commands on changed symbols', () => {
+    const menus = asRecord(contributes.menus);
+    expect(menus['view/title']).toEqual([
+      { command: 'hearback.refreshChanges', when: 'view == hearback.changes', group: 'navigation' },
+    ]);
+    // The function views only on the kinds they can show (DEFINITION_KINDS in targets.ts): a
+    // module's or a class's call graph would always be empty.
+    const symbol = 'view == hearback.changes && viewItem =~ /^hearback\\.symbol\\./';
+    const calls =
+      'view == hearback.changes && viewItem =~ /^hearback\\.symbol\\.(function|method)\\./';
+    const flow =
+      'view == hearback.changes && viewItem =~ /^hearback\\.symbol\\.(function|method|property)\\./';
+    expect(menus['view/item/context']).toEqual([
+      { command: 'hearback.showClassAnatomy', when: symbol, group: '1_views@1' },
+      { command: 'hearback.showCallGraph', when: calls, group: '1_views@2' },
+      { command: 'hearback.showControlFlow', when: flow, group: '1_views@3' },
+      { command: 'hearback.showModuleGraph', when: symbol, group: '1_views@4' },
+    ]);
+    const kinds = (when: string) =>
+      ['module', 'class', 'function', 'method', 'property'].filter((kind) =>
+        new RegExp(/\/(.*)\//.exec(when)?.[1] ?? '$^').test(`hearback.symbol.${kind}.modified`),
+      );
+    expect(kinds(calls)).toEqual([...DEFINITION_KINDS.callGraph]);
+    expect(kinds(flow)).toEqual([...DEFINITION_KINDS.controlFlow]);
+    expect(kinds(symbol)).toHaveLength(5);
+    const refresh = (contributes.commands as Record<string, unknown>[]).find(
+      (command) => command.command === 'hearback.refreshChanges',
+    );
+    expect(refresh?.icon).toBe('$(refresh)');
+    // No badge on the container (D17): nothing in the manifest sets one, and the view sets none.
+    expect(readText('src/views/changesTree.ts')).not.toMatch(/\.badge\s*=/);
+  });
+
+  it('lets every menu entry name a contributed command or a declared submenu', () => {
+    const commands = new Set(
+      (contributes.commands as Record<string, unknown>[]).map((command) => command.command),
+    );
+    const submenus = new Set(
+      (contributes.submenus as Record<string, unknown>[]).map((submenu) => submenu.id),
+    );
+    for (const [menu, entries] of Object.entries(asRecord(contributes.menus))) {
+      for (const entry of entries as Record<string, unknown>[]) {
+        if (entry.submenu !== undefined) {
+          expect(menu, 'the Command Palette has no submenus').not.toBe('commandPalette');
+          expect(submenus.has(entry.submenu), JSON.stringify(entry.submenu)).toBe(true);
+        } else {
+          expect(commands.has(entry.command), `${menu}: ${JSON.stringify(entry.command)}`).toBe(
+            true,
+          );
+        }
+      }
+    }
   });
 });

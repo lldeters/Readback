@@ -7,7 +7,8 @@
 // base. Paths are compared repository-relative, case-insensitively on win32 and darwin.
 // vscode-free.
 import path from 'node:path';
-import { isAnalyzedFile, pathKey } from '../engine/analysis/fileSet';
+import { isAnalyzedFile } from '../engine/analysis/fileSet';
+import { pathKey } from '../shared/pathKey';
 import type { Change, Status as GitStatus } from './git';
 import type { GitRepositoryState } from './gitAccess';
 import { Status } from './gitConstants';

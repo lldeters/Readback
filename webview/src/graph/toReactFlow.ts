@@ -7,6 +7,7 @@ import { Position, type Edge, type Node, type NodeHandle, type XYPosition } from
 import type { ElkExtendedEdge, ElkNode } from 'elkjs/lib/elk-api';
 import { cycleNumber, edgeAriaLabel, flowEdgeLabel, nodeAriaLabel, nodeText } from './aria';
 import { CYCLE_MARK_CHROME, placeLabelsInOrder, type LabeledRoute } from './edgeLabels';
+import { languageServerFlag, languageServerFlagLabel, resolutionTexts } from './languageServer';
 import { ROW_HEIGHT } from './elk/buildClassAnatomy';
 import type {
   BoxModel,
@@ -298,19 +299,28 @@ export function toReactFlow(input: LayoutInput, laidOut: ElkNode): FlowGraph {
   const shown = input.edges.map((model) => {
     const route = model.rowLoop ? [] : (routed.get(model.id) ?? []);
     const points = model.reversed === true ? [...route].reverse() : route;
-    const label =
+    const branch =
       model.branch === undefined && model.text === undefined
         ? undefined
         : flowEdgeLabel(model.branch, model.text);
-    return { model, points, label };
+    // A call graph's edge on which the language server disagrees (WP24) is flagged with a label.
+    const flag = branch === undefined ? languageServerFlag(model.edge.edges) : undefined;
+    const label = branch ?? (flag === undefined ? undefined : languageServerFlagLabel(flag));
+    return { model, points, label, branch };
   });
-  // Branch labels sit near the start of their route, cycle marks near the middle; placed together,
-  // so that none covers another.
+  // Branch labels sit near the start of their route, the language server's flags and cycle marks
+  // near the middle; placed together, so that none covers another.
   const labeled: LabeledRoute[] = [];
   const owners: { readonly edge: number; readonly cycle: boolean }[] = [];
-  for (const [position, { model, points, label }] of shown.entries()) {
+  for (const [position, { model, points, label, branch }] of shown.entries()) {
     if (label !== undefined) {
-      labeled.push({ id: model.id, points, label });
+      // A flag sits in the middle: near the start, the call graph's edges leave one box together.
+      labeled.push({
+        id: model.id,
+        points,
+        label,
+        ...(branch === undefined ? { at: 'middle' } : {}),
+      });
       owners.push({ edge: position, cycle: false });
     }
     if (model.cycle !== undefined) {
@@ -338,7 +348,7 @@ export function toReactFlow(input: LayoutInput, laidOut: ElkNode): FlowGraph {
       labelAts.set(owner.edge, place);
     }
   }
-  const edges = shown.map(({ model, points, label }, position): GraphEdge => {
+  const edges = shown.map(({ model, points, label, branch }, position): GraphEdge => {
     const { edge } = model;
     const labelAt = labelAts.get(position);
     const cycleAt = cycleAts.get(position);
@@ -364,9 +374,10 @@ export function toReactFlow(input: LayoutInput, laidOut: ElkNode): FlowGraph {
           confidence: edge.confidence,
           ...(edge.change === undefined ? {} : { change: edge.change }),
           count: edge.edges.length,
-          ...(label === undefined ? {} : { branch: label }),
+          ...(branch === undefined ? {} : { branch }),
           ...(model.importFlags === undefined ? {} : { importFlags: model.importFlags }),
           ...(model.cycle === undefined ? {} : { cycle: model.cycle }),
+          resolution: resolutionTexts(edge.edges),
         },
       ),
     };

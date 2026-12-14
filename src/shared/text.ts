@@ -28,6 +28,18 @@ export function escapeBidi(text: string): string {
   );
 }
 
+/**
+ * A notification's text with names from the workspace in it (a file name, an engine's error
+ * message, a setting's value): bidi controls escaped, and every '](' broken with a zero-width
+ * space. VS Code renders '[label](command:…)', '(https://…)' and '(file:…)' in an extension's
+ * notification as a link that runs the command with its arguments when clicked, so a file named
+ * '[Fix it](command:…).py' would otherwise put a link that seems to come from Hearback into it.
+ * Modal dialogs and the status bar render no links.
+ */
+export function notificationText(text: string): string {
+  return escapeBidi(text).replaceAll('](', ']\u200B(');
+}
+
 /** Windows paths: a drive letter or a UNC prefix. */
 const WINDOWS_PATH = /^(?:[a-zA-Z]:[\\/]|\\\\)/;
 

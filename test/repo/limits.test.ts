@@ -8,6 +8,10 @@ import { ENGINE_FILE_LIMIT, MAX_FILES_PER_ROOT } from '../../src/engine/analysis
 import { MAX_BATCH_FILES } from '../../src/engine/analysis/workspaceIndexer';
 import { MAX_HOPS, MAX_MAX_NODES, MIN_HOPS, MIN_MAX_NODES } from '../../src/shared/webviewProtocol';
 import {
+  ENGINE_MAX_CALL_GRAPH_NODES,
+  ENGINE_NODE_FACTOR as COMPARE_NODE_FACTOR,
+} from '../../src/views/callHierarchyCompare';
+import {
   ENGINE_CHAIN_VIEWS,
   ENGINE_EDGE_FACTOR,
   ENGINE_MAX_CHAIN_VIEW_NODES,
@@ -108,5 +112,13 @@ describe('limits shared by host and engine', () => {
     expect(views, 'CHAIN_VIEWS in graph.py').toBeDefined();
     const names = [...(views ?? '').matchAll(/"([^"]+)"/g)].map((match) => match[1]);
     expect(names.sort()).toEqual([...ENGINE_CHAIN_VIEWS].sort());
+  });
+
+  it("keeps the language-server comparison's call graph within the engine's cap (WP24)", () => {
+    expect([
+      engineInteger('graph.py', '_CAP_FACTOR'),
+      engineInteger('graph.py', 'MAX_CHAIN_VIEW_NODES'),
+    ]).toEqual([COMPARE_NODE_FACTOR, ENGINE_MAX_CALL_GRAPH_NODES]);
+    expect(ENGINE_CHAIN_VIEWS).toContain('callGraph');
   });
 });

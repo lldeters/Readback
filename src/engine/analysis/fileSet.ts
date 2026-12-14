@@ -14,6 +14,7 @@ import type {
   WorkspaceFiles,
 } from '../../shared/generated/engineProtocol';
 import type { Diagnostic } from '../../shared/generated/graph';
+import { pathKey } from '../../shared/pathKey';
 
 /** Files per workspace folder (WorkspaceFiles.files); a banner tells when a folder has more. */
 export const MAX_FILES_PER_ROOT = 5_000;
@@ -59,17 +60,6 @@ function caseInsensitive(platform: NodeJS.Platform): boolean {
 
 function pathApi(platform: NodeJS.Platform): path.PlatformPath {
   return platform === 'win32' ? path.win32 : path.posix;
-}
-
-/**
- * Compares file paths the way the platform's default file system does: case-insensitively on
- * Windows and macOS, and on macOS also regardless of Unicode normalization, as APFS and HFS+ do.
- * Git on macOS reports precomposed (NFC) names (core.precomposeUnicode), while a path from the
- * editor keeps the form the file was created in, which may be decomposed (NFD).
- */
-export function pathKey(file: string, platform: NodeJS.Platform = process.platform): string {
-  const form = platform === 'darwin' ? file.normalize('NFC') : file;
-  return caseInsensitive(platform) ? form.toLowerCase() : form;
 }
 
 /**

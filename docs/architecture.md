@@ -66,6 +66,8 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 | Analysis client           | `src/engine/analysis/`                                            | Schedules the analysis requests (one in flight, foreground first), builds the file set within its budgets, reads the rules file, indexes the workspace.                                                                               |
 | Change detection          | `src/changes/`                                                    | Diff base (HEAD or merge base) and changed Python files of every repository, through a read-only subset of the Git extension's API.                                                                                                   |
 | Graph panel               | `src/views/graphPanel.ts`, `graphPanelState.ts`, `webviewHtml.ts` | Creates the webview panel, renders the HTML with CSP and boot data, validates and records webview messages.                                                                                                                           |
+| Panel controller          | `src/views/graphController.ts`, `graphSession.ts`, `targets.ts`   | Turns a target into analysis requests, sends results, progress and banners to the page, keeps the history, re-analyzes ([ADR 017](adr/017-host-integration.md)).                                                                      |
+| Show commands             | `src/views/commands.ts`, `src/testing/testCommands.ts`            | The Show commands and their menus, Refresh Changes, and the hidden test commands (the acting ones in Test mode only).                                                                                                                 |
 | Definition scanner        | `src/views/pythonDefinitions.ts`                                  | Finds the classes, functions and properties of a Python text on the host without the engine, with the engine's ids, for CodeLenses and Quick Picks.                                                                                   |
 | Webview app               | `webview/src/`                                                    | React app with the React Flow canvas, theme mapping, CSP and error reporting, and the view state with its cache of finished layouts.                                                                                                  |
 | Views and interaction     | `webview/src/views/`, `components/`, `hooks/`, `l10n/`            | The views (class anatomy, state matrix, call graph, control flow, module graph), the toolbar, search, filters, legend, details pane and banners, the keyboard model and screen reader names, the localized diagnostic and fact texts. |
@@ -79,10 +81,14 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 
 ## Process model
 
-- **Activation.** `activationEvents` is empty: since VS Code 1.74 each contributed command
-  activates the extension implicitly. Activation only registers commands and creates the log
-  channel. It does not resolve an interpreter, start the engine or activate the Python extension
-  (spec sections 2.6 and 8).
+- **Activation.** `activationEvents` is `['onLanguage:python']`: the first Python document
+  activates the extension for its Visualize CodeLenses, and since VS Code 1.74 each contributed
+  command and the Changes view of the Hearback sidebar activate it implicitly as well. Activation
+  only registers commands, listeners, the CodeLens provider and the Changes view and creates the
+  log channel. It does not resolve an interpreter, start the engine, acquire Git or activate the
+  Python extension (spec sections 2.6 and 8); the lenses come from the host's definition scanner,
+  and only a click on one starts the engine. The Changes view acquires Git once it is shown, and
+  only expanding a file or Refresh starts the engine ([ADR 017](adr/017-host-integration.md)).
 - **One engine per window.** The extension owns one `EngineService`. Settings are read for the
   first workspace folder; in a multi-root workspace one engine serves all folders.
 - **Lazy start.** The first request that needs the engine (in Phase 0: Hearback: Show Engine
@@ -358,7 +364,8 @@ handshake's are the engine's results for the fixture `retrying_client.py` and eq
 ## Webview
 
 The graph view is one webview panel per window (`hearback.graph`, command Hearback: Open Graph
-View), opened beside the active editor ([ADR 008](adr/008-webview.md)).
+View), opened beside the active editor without taking the focus; the Show commands retarget it
+([ADR 008](adr/008-webview.md), [ADR 017](adr/017-host-integration.md)).
 
 - **Options:** scripts enabled; forms and command URIs disabled; `retainContextWhenHidden` off (the
   page is cheap to rebuild and announces itself with `ready` after every reload);
@@ -382,16 +389,18 @@ View), opened beside the active editor ([ADR 008](adr/008-webview.md)).
   and since 1.118 such requests hang (microsoft/vscode#315494).
 - **Messages** (`src/shared/webviewProtocol.ts`, version 2 in ADR 018): host to webview
   `setGraph`, `setBusy`, `setBanner`, `highlight`, `focusNode`, `settings`, `focusSearch`,
-  `exportDone` and, in test mode only, `test`; webview to host `ready`, `workerReady`,
-  `workerError`, `cspViolation`, `error`, `openNode`, `requestView`, `navigate`, `retry`,
-  `selectInterpreter`, `openDiagnostic`, `exportFile`, `copyText`, `compareWithLanguageServer`,
-  `layoutDone` and, in test mode only, `viewState`. Messages are closed: both sides validate them
-  with type guards that reject unknown types, unknown keys and oversized values. The page sends
-  node ids only, and it forwards every `securitypolicyviolation` event, so the integration test can
-  assert that there are none. `setGraph` may carry the host's serial for its document, which the
-  page's `layoutDone` repeats: a reloaded page lays the current document out again, and a page
-  may finish the layout of an earlier one after the host sent the next, so the host records the
-  first layout of the document it shows (`shownLayout`, which the integration tests wait for).
+  `exportDone`, `languageServer` (the result of the call graph's language-server comparison,
+  [ADR 017](adr/017-host-integration.md)) and, in test mode only, `test`; webview to host
+  `ready`, `workerReady`, `workerError`, `cspViolation`, `error`, `openNode`, `requestView`,
+  `navigate`, `retry`, `selectInterpreter`, `openDiagnostic`, `openDiff`, `exportFile`,
+  `copyText`, `compareWithLanguageServer`, `layoutDone` and, in test mode only, `viewState` and
+  `banners`. Messages are closed: both sides validate them with type guards that reject unknown
+  types, unknown keys and oversized values. The page sends node ids only, and it forwards every
+  `securitypolicyviolation` event, so the integration test can assert that there are none.
+  `setGraph` may carry the host's serial for its document, which the page's `layoutDone` repeats:
+  a reloaded page lays the current document out again, and a page may finish the layout of an
+  earlier one after the host sent the next, so the host records the first layout of the document
+  it shows (`shownLayout`, which the integration tests wait for).
 - **Theme:** `theme.css` maps VS Code's `--vscode-*` variables onto the page and onto React Flow's
   `--xy-*` variables, each with a fallback, because VS Code defines a variable only if the theme has
   that color. High contrast themes (`vscode-high-contrast`, `vscode-high-contrast-light`) get

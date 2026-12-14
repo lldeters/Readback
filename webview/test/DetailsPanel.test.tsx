@@ -10,7 +10,14 @@ import type { GraphDocument } from '../../src/shared/generated/graph';
 import { DetailsPanel } from '../src/components/DetailsPanel';
 import type { ShownSnapshot } from '../src/views/graphView';
 import { laidOut } from './anatomy';
-import { anatomyCasesDocument, anatomyDocument, id, moduleGraphSnapshot } from './graph/fixtures';
+import {
+  LANGUAGE_SERVER_POST,
+  anatomyCasesDocument,
+  anatomyDocument,
+  id,
+  languageServerDocument,
+  moduleGraphSnapshot,
+} from './graph/fixtures';
 
 afterEach(() => {
   l10n.config({ contents: {} });
@@ -20,11 +27,12 @@ interface Calls {
   readonly selected: string[];
   readonly moved: string[];
   readonly opened: [string, boolean][];
+  readonly compared: string[];
   readonly expanded: string[];
 }
 
 function renderDetails(snapshot: ShownSnapshot, selected?: string) {
-  const calls: Calls = { selected: [], moved: [], opened: [], expanded: [] };
+  const calls: Calls = { selected: [], moved: [], opened: [], compared: [], expanded: [] };
   const element = (shown: string | undefined) => (
     <DetailsPanel
       id="details"
@@ -34,6 +42,7 @@ function renderDetails(snapshot: ShownSnapshot, selected?: string) {
       onSelect={(nodeId) => calls.selected.push(nodeId)}
       onMoveTo={(nodeId) => calls.moved.push(nodeId)}
       onOpen={(nodeId, focusEditor) => calls.opened.push([nodeId, focusEditor])}
+      onDiff={(nodeId) => calls.compared.push(nodeId)}
       onExpand={(nodeId) => calls.expanded.push(nodeId)}
     />
   );
@@ -219,6 +228,70 @@ describe('the details pane', () => {
         'shop.orders imports shop.audit, inside a function, part of import cycle 2 through deferred or type-only imports',
       ]),
     );
+  });
+
+  it('names what Jedi and the language server say about each call (WP24)', async () => {
+    const page = renderDetails(
+      await laidOut(languageServerDocument()),
+      'py:shop.orders.place_order',
+    );
+    const buttons = within(section('place_order'))
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+    expect(buttons).toEqual(
+      expect.arrayContaining([
+        'place_order calls validate, confirmed by the language server',
+        'place_order calls total, not reported by the language server',
+        'place_order calls json, found by Jedi',
+        'place_order calls post, inferred, reported only by the language server',
+      ]),
+    );
+    // The node the language server added opens in the editor like the engine's nodes.
+    page.select(LANGUAGE_SERVER_POST);
+    expect(within(section('post')).getByRole('button', { name: 'Show in editor' })).toBeDefined();
+  });
+
+  it('compares a ghost with the working tree, besides showing its base version (WP17)', async () => {
+    const document = anatomyDocument();
+    const ghost = document.nodes.find((node) => node.id === id('RetryingClient._log_retry'));
+    if (ghost?.range === undefined) {
+      throw new Error('no _log_retry');
+    }
+    ghost.change = 'deleted';
+    ghost.range = { ...ghost.range, revision: '0123456789abcdef0123456789abcdef01234567' };
+    const page = renderDetails(await laidOut(document), ghost.id);
+    // The heading starts with the change mark of a deleted node.
+    const details = within(pane()).getByRole('region', { name: /_log_retry$/ });
+    fireEvent.click(within(details).getByRole('button', { name: 'Compare with Working Tree' }));
+    fireEvent.click(within(details).getByRole('button', { name: 'Show in editor' }));
+    expect(page.calls.compared).toEqual([ghost.id]);
+    expect(page.calls.opened).toEqual([[ghost.id, false]]);
+    // A node of the working tree offers no comparison.
+    page.select(id('RetryingClient._send'));
+    expect(
+      within(section('_send')).queryByRole('button', { name: 'Compare with Working Tree' }),
+    ).toBeNull();
+  });
+
+  it('explains why an external package has no location, and offers no editor for a package (WP17)', async () => {
+    const page = renderDetails(await laidOut(moduleGraphSnapshot('workspace')), 'py:json');
+    const json = section('json');
+    expect(
+      within(json).getByText(
+        'Outside the workspace: Hearback has no location to show for the standard library or installed packages.',
+      ),
+    ).toBeDefined();
+    expect(within(json).queryByRole('button', { name: 'Show in editor' })).toBeNull();
+    // A package directory has no file to show; an unresolved import opens at its evidence.
+    page.select('py:ring');
+    expect(within(section('ring')).queryByRole('button', { name: 'Show in editor' })).toBeNull();
+    page.select('unresolved:py:plugins.loader/plugins.legacy');
+    const unresolved = within(pane()).getAllByRole('region')[0];
+    if (unresolved === undefined) {
+      throw new Error('no section');
+    }
+    fireEvent.click(within(unresolved).getByRole('button', { name: 'Show in editor' }));
+    expect(page.calls.opened).toEqual([['unresolved:py:plugins.loader/plugins.legacy', false]]);
   });
 
   it('names the pane and its parts in German', async () => {

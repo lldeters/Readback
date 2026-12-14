@@ -1,22 +1,22 @@
 // Exercises the thin VS Code adapter against fake panels; the message logic itself is covered by
-// graphPanelState.test.ts.
+// graphPanelState.test.ts, what the panel shows and asks for by graphController.test.ts.
 import type * as vscode from 'vscode';
-import { Uri } from 'vscode';
+import { EventEmitter, Uri } from 'vscode';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_ANALYSIS_SETTINGS } from '../engine/settings';
 import type { GraphDocument } from '../shared/generated/graph';
 import {
   EMPTY_GRAPH_MESSAGE,
   type GraphPanelState,
   type WebviewBootData,
 } from '../shared/webviewProtocol';
+import type { GraphControllerState } from './graphController';
 import {
   FOCUS_GRAPH_SEARCH_COMMAND,
-  GRAPH_PANEL_STATE_COMMAND,
   GRAPH_VIEW_TYPE,
   OPEN_GRAPH_VIEW_COMMAND,
-  SHOW_DOCUMENT_COMMAND,
-  WEBVIEW_ACTION_COMMAND,
   registerGraphPanel,
+  type GraphPanelHandle,
 } from './graphPanel';
 
 const fake = vi.hoisted(() => {
@@ -60,6 +60,7 @@ const fake = vi.hoisted(() => {
     readonly viewState = new Emitter();
     readonly onDidChangeViewState = this.viewState.event;
     visible = true;
+    viewColumn: number | undefined = 1;
     readonly reveal = vi.fn(() => {
       this.setVisible(true);
     });
@@ -85,11 +86,40 @@ const fake = vi.hoisted(() => {
     }
   }
 
+  /** A text editor as the panel reads it: its column, its document and its selection. */
+  interface FakeEditor {
+    viewColumn: number | undefined;
+    document: { uri: { scheme: string; fsPath: string; toString(): string } };
+    readonly revealRange: ReturnType<typeof vi.fn>;
+  }
+
   return {
     FakeWebviewPanel,
+    Emitter,
+    editors: [] as FakeEditor[],
+    groups: [] as (number | undefined)[],
+    shown: vi.fn(
+      (
+        uri: { scheme: string; fsPath: string; toString(): string },
+        options: { viewColumn: number; selection?: unknown },
+      ): Promise<FakeEditor> =>
+        Promise.resolve({
+          viewColumn: options.viewColumn,
+          document: { uri },
+          revealRange: vi.fn(),
+        }),
+    ),
+    statusBar: vi.fn((_text: string, _ms: number) => ({ dispose: vi.fn() })),
+    information: vi.fn((_text: string) => Promise.resolve(undefined)),
+    executed: vi.fn((..._args: unknown[]) => Promise.resolve(undefined)),
     panels: [] as FakeWebviewPanel[],
     commands: new Map<string, (...args: unknown[]) => unknown>(),
     activeTextEditor: undefined as object | undefined,
+    changed: new Emitter(),
+    saved: new Emitter(),
+    trusted: new Emitter(),
+    selection: new Emitter(),
+    activeEditor: new Emitter(),
   };
 });
 
@@ -98,12 +128,40 @@ vi.mock('vscode', async (importOriginal) => {
   return {
     ...stub,
     ViewColumn: { Active: -1, Beside: -2 },
+    Range: class {
+      constructor(
+        readonly startLine: number,
+        readonly startCharacter: number,
+        readonly endLine: number,
+        readonly endCharacter: number,
+      ) {}
+    },
+    TextEditorRevealType: { Default: 0, InCenter: 1, InCenterIfOutsideViewport: 2, AtTop: 3 },
     ExtensionMode: { Production: 1, Development: 2, Test: 3 },
+    workspace: {
+      ...stub.workspace,
+      onDidChangeTextDocument: fake.changed.event,
+      onDidSaveTextDocument: fake.saved.event,
+      onDidGrantWorkspaceTrust: fake.trusted.event,
+    },
     window: {
       ...stub.window,
       get activeTextEditor() {
         return fake.activeTextEditor;
       },
+      get visibleTextEditors() {
+        return fake.editors;
+      },
+      tabGroups: {
+        get all() {
+          return fake.groups.map((viewColumn) => ({ viewColumn }));
+        },
+      },
+      showTextDocument: fake.shown,
+      setStatusBarMessage: fake.statusBar,
+      showInformationMessage: fake.information,
+      onDidChangeTextEditorSelection: fake.selection.event,
+      onDidChangeActiveTextEditor: fake.activeEditor.event,
       createWebviewPanel: (
         viewType: string,
         title: string,
@@ -117,6 +175,7 @@ vi.mock('vscode', async (importOriginal) => {
     },
     commands: {
       ...stub.commands,
+      executeCommand: fake.executed,
       registerCommand: (id: string, handler: (...args: unknown[]) => unknown) => {
         fake.commands.set(id, handler);
         return new stub.Disposable(() => {
@@ -139,8 +198,8 @@ function run(command: string, ...args: unknown[]): unknown {
   return handler(...args);
 }
 
-function panelState(): GraphPanelState {
-  return run(GRAPH_PANEL_STATE_COMMAND) as GraphPanelState;
+function panelState(): GraphPanelState & GraphControllerState {
+  return handle.state();
 }
 
 function onlyPanel() {
@@ -179,6 +238,28 @@ const DOCUMENT: GraphDocument = {
 
 let log: ReturnType<typeof createLog>;
 let registration: vscode.Disposable;
+let handle: GraphPanelHandle;
+let services: ReturnType<typeof createServices>;
+
+function createServices() {
+  return {
+    analysis: {
+      request: vi.fn(),
+      cancelOwner: vi.fn(),
+      settings: () => DEFAULT_ANALYSIS_SETTINGS,
+      onDidChangeSettings: new EventEmitter<{ settings: readonly string[] }>(),
+    },
+    changes: {
+      start: vi.fn(),
+      baseFor: vi.fn(),
+      comparison: vi.fn(),
+      toGitUri: vi.fn(),
+      onDidChange: new EventEmitter<void>(),
+    },
+    indexer: { index: vi.fn() },
+    notifier: { notify: vi.fn() },
+  };
+}
 
 function register(extensionMode: number): void {
   registration.dispose();
@@ -187,11 +268,28 @@ function register(extensionMode: number): void {
     extensionUri: Uri.file('/ext'),
     extensionMode,
   } as unknown as vscode.ExtensionContext;
-  registration = registerGraphPanel(context, log as unknown as vscode.LogOutputChannel);
+  services = createServices();
+  handle = registerGraphPanel(context, log as unknown as vscode.LogOutputChannel, {
+    analysis: {
+      ...services.analysis,
+      onDidChangeSettings: services.analysis.onDidChangeSettings.event,
+    },
+    changes: { ...services.changes, onDidChange: services.changes.onDidChange.event },
+    indexer: services.indexer,
+    notifier: services.notifier,
+    engineVersion: '0.0.1',
+  });
+  registration = handle;
 }
 
 beforeEach(() => {
   fake.panels.length = 0;
+  fake.editors.length = 0;
+  fake.groups.length = 0;
+  fake.shown.mockClear();
+  fake.statusBar.mockClear();
+  fake.information.mockClear();
+  fake.executed.mockClear();
   fake.commands.clear();
   fake.activeTextEditor = undefined;
   log = createLog();
@@ -204,24 +302,11 @@ afterEach(() => {
 });
 
 describe('registerGraphPanel', () => {
-  it("registers the open command, the keybinding's command and the hidden state command", () => {
+  it("registers the open command and the keybinding's command, and no test command", () => {
     expect([...fake.commands.keys()].sort()).toEqual(
-      [FOCUS_GRAPH_SEARCH_COMMAND, GRAPH_PANEL_STATE_COMMAND, OPEN_GRAPH_VIEW_COMMAND].sort(),
+      [FOCUS_GRAPH_SEARCH_COMMAND, OPEN_GRAPH_VIEW_COMMAND].sort(),
     );
     expect(panelState().open).toBe(false);
-  });
-
-  it('registers the acting test commands only in ExtensionMode.Test', () => {
-    register(TEST);
-    expect([...fake.commands.keys()].sort()).toEqual(
-      [
-        FOCUS_GRAPH_SEARCH_COMMAND,
-        GRAPH_PANEL_STATE_COMMAND,
-        OPEN_GRAPH_VIEW_COMMAND,
-        SHOW_DOCUMENT_COMMAND,
-        WEBVIEW_ACTION_COMMAND,
-      ].sort(),
-    );
   });
 
   it("moves the focus into the page's search: the panel takes the focus, then the page", () => {
@@ -258,24 +343,23 @@ describe('registerGraphPanel', () => {
   it('sends a test action to a ready page and says whether it could', () => {
     register(TEST);
     const action = { kind: 'setViewport', viewport: { x: 1, y: 2, zoom: 1 } };
-    expect(run(WEBVIEW_ACTION_COMMAND, action)).toBe(false);
+    expect(handle.testAction(action)).toBe(false);
     run(OPEN_GRAPH_VIEW_COMMAND);
     const { webview } = onlyPanel();
-    expect(run(WEBVIEW_ACTION_COMMAND, action)).toBe(false);
+    expect(handle.testAction(action)).toBe(false);
     webview.received.fire({ type: 'ready' });
-    expect(run(WEBVIEW_ACTION_COMMAND, action)).toBe(true);
+    expect(handle.testAction(action)).toBe(true);
     expect(webview.postMessage).toHaveBeenLastCalledWith({ type: 'test', action });
-    expect(() => run(WEBVIEW_ACTION_COMMAND, { kind: 'formatDisk' })).toThrow(
-      /needs a test action/,
-    );
+    expect(() => handle.testAction({ kind: 'formatDisk' })).toThrow(/needs a test action/);
   });
 
-  it('opens one locked-down panel that only loads the bundled webview assets', () => {
+  it('opens one locked-down panel beside the code without taking the focus', () => {
     run(OPEN_GRAPH_VIEW_COMMAND);
     const panel = onlyPanel();
     expect(panel.viewType).toBe(GRAPH_VIEW_TYPE);
     expect(panel.title).toBe('Hearback');
-    expect(panel.showOptions).toBe(-1);
+    // In the active group when no editor is open.
+    expect(panel.showOptions).toEqual({ viewColumn: -1, preserveFocus: true });
     const { localResourceRoots, ...flags } = panel.options;
     expect(flags).toEqual({
       enableScripts: true,
@@ -291,13 +375,24 @@ describe('registerGraphPanel', () => {
   it('opens beside the active editor', () => {
     fake.activeTextEditor = {};
     run(OPEN_GRAPH_VIEW_COMMAND);
-    expect(onlyPanel().showOptions).toBe(-2);
+    expect(onlyPanel().showOptions).toEqual({ viewColumn: -2, preserveFocus: true });
   });
 
-  it('reveals the existing panel instead of opening a second one', () => {
+  it('reveals the existing panel where it is, without taking the focus, instead of opening a second one', () => {
     run(OPEN_GRAPH_VIEW_COMMAND);
     run(OPEN_GRAPH_VIEW_COMMAND);
-    expect(onlyPanel().reveal).toHaveBeenCalledTimes(1);
+    expect(onlyPanel().reveal).toHaveBeenCalledExactlyOnceWith(undefined, true);
+  });
+
+  it('moves the panel beside the active editor when it would hide its code', () => {
+    run(OPEN_GRAPH_VIEW_COMMAND);
+    const panel = onlyPanel();
+    fake.activeTextEditor = { viewColumn: 1 };
+    run(OPEN_GRAPH_VIEW_COMMAND);
+    expect(panel.reveal).toHaveBeenLastCalledWith(-2, true);
+    fake.activeTextEditor = { viewColumn: 2 };
+    run(OPEN_GRAPH_VIEW_COMMAND);
+    expect(panel.reveal).toHaveBeenLastCalledWith(undefined, true);
   });
 
   it('renders the page with webview URIs, the CSP source, the title and the boot data', () => {
@@ -328,17 +423,26 @@ describe('registerGraphPanel', () => {
     webview.received.fire({ type: 'ready' });
     webview.received.fire({ type: 'workerReady', roundTripMs: 8 });
     expect(webview.postMessage).toHaveBeenCalledExactlyOnceWith(EMPTY_GRAPH_MESSAGE);
-    expect(panelState()).toMatchObject({ ready: true, workerReady: true, workerRoundTripMs: 8 });
+    expect(panelState()).toMatchObject({
+      ready: true,
+      workerReady: true,
+      workerRoundTripMs: 8,
+      busy: false,
+      banner: null,
+      view: undefined,
+    });
   });
 
-  it('records layout reports', () => {
+  it('records layout reports and the banners a page in test mode reports', () => {
     run(OPEN_GRAPH_VIEW_COMMAND);
     const { webview } = onlyPanel();
     webview.received.fire({ type: 'ready' });
     webview.received.fire({ type: 'layoutDone', layoutMs: 42, cached: false, longTasks: [60] });
+    webview.received.fire({ type: 'banners', banners: ['diagnostic:syntax-error'] });
     expect(panelState()).toMatchObject({
       layouts: 1,
       lastLayout: { layoutMs: 42, cached: false, longTasks: [60] },
+      banners: ['diagnostic:syntax-error'],
     });
   });
 
@@ -393,14 +497,53 @@ describe('registerGraphPanel', () => {
     const { webview } = onlyPanel();
     const before = panelState();
     webview.received.fire(EMPTY_GRAPH_MESSAGE);
-    expect(panelState()).toBe(before);
+    expect(panelState()).toEqual(before);
     expect(webview.postMessage).not.toHaveBeenCalled();
     expect(log.warn).toHaveBeenCalledWith(
       'Graph view: dropped an invalid message (type "setGraph").',
     );
   });
 
-  it('logs a failed reply without throwing', async () => {
+  it("hands the page's requests to the controller", () => {
+    run(OPEN_GRAPH_VIEW_COMMAND);
+    const { webview } = onlyPanel();
+    webview.received.fire({ type: 'ready' });
+    const requested = vi.spyOn(handle.controller, 'pageRequest');
+    const message = { type: 'navigate', direction: 'back' };
+    webview.received.fire(message);
+    expect(requested).toHaveBeenCalledExactlyOnceWith(message);
+    expect(log.debug).toHaveBeenCalledWith("Graph view: the page asks for 'navigate'.");
+  });
+
+  it('tells the controller about edits and saves of Python files on disk, Git, settings and trust', () => {
+    const { controller } = handle;
+    const changed = vi.spyOn(controller, 'documentChanged');
+    const saved = vi.spyOn(controller, 'documentSaved');
+    const git = vi.spyOn(controller, 'changesChanged');
+    const settings = vi.spyOn(controller, 'settingsChanged');
+    const trust = vi.spyOn(controller, 'trustGranted');
+    const document = (scheme: string, languageId: string) => ({
+      uri: { scheme, fsPath: '/work/m.py' },
+      languageId,
+    });
+    fake.changed.fire({ document: document('file', 'python'), contentChanges: [{}] });
+    // Only the dirty flag changed, a Git document, or another language: nothing to analyze.
+    fake.changed.fire({ document: document('file', 'python'), contentChanges: [] });
+    fake.changed.fire({ document: document('git', 'python'), contentChanges: [{}] });
+    fake.changed.fire({ document: document('file', 'markdown'), contentChanges: [{}] });
+    fake.saved.fire(document('file', 'python'));
+    fake.saved.fire(document('untitled', 'python'));
+    services.changes.onDidChange.fire();
+    services.analysis.onDidChangeSettings.fire({ settings: ['hearback.graph.maxNodes'] });
+    fake.trusted.fire(undefined);
+    expect(changed).toHaveBeenCalledExactlyOnceWith('/work/m.py');
+    expect(saved).toHaveBeenCalledExactlyOnceWith('/work/m.py');
+    expect(git).toHaveBeenCalledOnce();
+    expect(settings).toHaveBeenCalledExactlyOnceWith({ settings: ['hearback.graph.maxNodes'] });
+    expect(trust).toHaveBeenCalledOnce();
+  });
+
+  it('logs a failed post without throwing', async () => {
     run(OPEN_GRAPH_VIEW_COMMAND);
     const { webview } = onlyPanel();
     webview.postMessage.mockRejectedValueOnce(new Error('gone'));
@@ -425,8 +568,19 @@ describe('registerGraphPanel', () => {
       layouts: 0,
       lastLayout: undefined,
       shownLayout: undefined,
+      viewState: undefined,
+      banners: undefined,
+      view: undefined,
+      target: undefined,
+      busy: false,
+      banner: null,
+      history: { index: -1, length: 0 },
+      stale: false,
+      highlight: null,
+      languageServer: null,
     });
     expect(first.webview.received.listenerCount).toBe(0);
+    expect(services.analysis.cancelOwner).toHaveBeenCalledWith('panel');
     expect(log.info).toHaveBeenCalledWith('Graph view closed.');
 
     run(OPEN_GRAPH_VIEW_COMMAND);
@@ -436,8 +590,10 @@ describe('registerGraphPanel', () => {
 
   it('shows a test document: opens the panel and sends it once the page is ready', () => {
     register(TEST);
-    expect(run(SHOW_DOCUMENT_COMMAND, DOCUMENT)).toBe(1);
-    const { webview } = onlyPanel();
+    expect(handle.showDocument(DOCUMENT)).toBe(1);
+    const panel = onlyPanel();
+    expect(panel.showOptions).toEqual({ viewColumn: -1, preserveFocus: true });
+    const { webview } = panel;
     expect(webview.postMessage).not.toHaveBeenCalled();
     webview.received.fire({ type: 'ready' });
     expect(webview.postMessage).toHaveBeenCalledExactlyOnceWith({
@@ -448,6 +604,10 @@ describe('registerGraphPanel', () => {
       settings: EMPTY_GRAPH_MESSAGE.settings,
       serial: 1,
     });
+    expect(panelState()).toMatchObject({
+      view: 'classAnatomy',
+      target: { root: '', nodeId: 'py:m.A' },
+    });
   });
 
   it('records the first layout of the shown test document, not a late one of an earlier', () => {
@@ -455,9 +615,9 @@ describe('registerGraphPanel', () => {
     run(OPEN_GRAPH_VIEW_COMMAND);
     const { webview } = onlyPanel();
     webview.received.fire({ type: 'ready' });
-    expect(run(SHOW_DOCUMENT_COMMAND, DOCUMENT)).toBe(1);
+    expect(handle.showDocument(DOCUMENT)).toBe(1);
     webview.received.fire({ type: 'layoutDone', layoutMs: 5, cached: false, serial: 1 });
-    expect(run(SHOW_DOCUMENT_COMMAND, DOCUMENT)).toBe(2);
+    expect(handle.showDocument(DOCUMENT)).toBe(2);
     // The page finishes a layout of document 1 after the host sent document 2.
     webview.received.fire({ type: 'layoutDone', layoutMs: 0, cached: true, serial: 1 });
     expect(panelState()).toMatchObject({ layouts: 2, shownLayout: undefined });
@@ -476,7 +636,7 @@ describe('registerGraphPanel', () => {
     const panel = onlyPanel();
     panel.webview.received.fire({ type: 'ready' });
     panel.setVisible(false);
-    run(SHOW_DOCUMENT_COMMAND, DOCUMENT);
+    handle.showDocument(DOCUMENT);
     expect(panel.reveal).toHaveBeenCalledExactlyOnceWith(undefined, true);
     // Nothing goes to the destroyed page; the page that the reveal loads asks with 'ready'.
     expect(panel.webview.postMessage).toHaveBeenCalledExactlyOnceWith(EMPTY_GRAPH_MESSAGE);
@@ -492,7 +652,7 @@ describe('registerGraphPanel', () => {
     const { webview } = onlyPanel();
     webview.received.fire({ type: 'ready' });
     const { focus: _focus, ...unfocused } = DOCUMENT;
-    run(SHOW_DOCUMENT_COMMAND, unfocused);
+    handle.showDocument(unfocused);
     const expected = {
       type: 'setGraph',
       document: unfocused,
@@ -501,15 +661,215 @@ describe('registerGraphPanel', () => {
       settings: EMPTY_GRAPH_MESSAGE.settings,
       serial: 1,
     };
-    expect(webview.postMessage).toHaveBeenLastCalledWith(expected);
+    expect(webview.postMessage).toHaveBeenCalledWith(expected);
+    webview.postMessage.mockClear();
     webview.received.fire({ type: 'ready' });
-    expect(webview.postMessage).toHaveBeenCalledTimes(3);
-    expect(webview.postMessage).toHaveBeenLastCalledWith(expected);
+    expect(webview.postMessage).toHaveBeenCalledExactlyOnceWith(expected);
+  });
+
+  it("opens a node's code in the editor that shows it, at its name, without taking the focus", async () => {
+    register(TEST);
+    const file = '/ws/m.py';
+    const node = {
+      id: 'py:m.A',
+      kind: 'class' as const,
+      label: 'A',
+      range: { file, start: { line: 2, character: 0 }, end: { line: 9, character: 4 } },
+      selectionRange: { file, start: { line: 3, character: 6 }, end: { line: 3, character: 7 } },
+    };
+    handle.showDocument({ ...DOCUMENT, nodes: [node] });
+    const panel = onlyPanel();
+    panel.viewColumn = 2;
+    fake.groups.push(1, 2, 3);
+    const other = Uri.file('/ws/other.py');
+    fake.editors.push(
+      { viewColumn: 1, document: { uri: other }, revealRange: vi.fn() },
+      { viewColumn: 3, document: { uri: Uri.file(file) }, revealRange: vi.fn() },
+    );
+    panel.webview.received.fire({ type: 'ready' });
+    panel.webview.received.fire({ type: 'openNode', nodeId: node.id, focusEditor: false });
+    await vi.waitFor(() => {
+      expect(fake.shown).toHaveBeenCalledOnce();
+    });
+    const [uri, options] = fake.shown.mock.calls[0] ?? [];
+    expect(uri?.toString()).toBe(Uri.file(file).toString());
+    expect(options).toEqual({
+      viewColumn: 3,
+      preserveFocus: true,
+      selection: { startLine: 3, startCharacter: 6, endLine: 3, endCharacter: 7 },
+    });
+    const editor = (await fake.shown.mock.results[0]?.value) as {
+      revealRange: ReturnType<typeof vi.fn>;
+    };
+    expect(editor.revealRange).toHaveBeenCalledWith(options?.selection, 2);
+    // A double-click focuses the editor; without an editor of the file, the first other group.
+    fake.editors.splice(1, 1);
+    panel.webview.received.fire({ type: 'openNode', nodeId: node.id, focusEditor: true });
+    await vi.waitFor(() => {
+      expect(fake.shown).toHaveBeenCalledTimes(2);
+    });
+    expect(fake.shown.mock.calls[1]?.[1]).toMatchObject({ viewColumn: 1, preserveFocus: false });
+  });
+
+  it("opens a ghost's base version through the Git extension, and beside the panel alone", async () => {
+    register(TEST);
+    const file = '/ws/m.py';
+    const revision = 'abc';
+    const ghost = {
+      id: 'py:m.A.old',
+      kind: 'method' as const,
+      label: 'old',
+      change: 'deleted' as const,
+      range: { file, start: { line: 4, character: 4 }, end: { line: 6, character: 0 }, revision },
+    };
+    const gitUri = { scheme: 'git', fsPath: file, toString: () => `git:${file}` };
+    services.changes.toGitUri.mockReturnValue(gitUri);
+    handle.showDocument({ ...DOCUMENT, nodes: [ghost] });
+    const panel = onlyPanel();
+    fake.groups.push(1);
+    panel.viewColumn = 1;
+    panel.webview.received.fire({ type: 'ready' });
+    panel.webview.received.fire({ type: 'openNode', nodeId: ghost.id, focusEditor: false });
+    await vi.waitFor(() => {
+      expect(fake.shown).toHaveBeenCalledOnce();
+    });
+    expect(services.changes.toGitUri).toHaveBeenCalledWith(Uri.file(file), revision);
+    expect(fake.shown.mock.calls[0]?.[0]).toBe(gitUri);
+    expect(fake.shown.mock.calls[0]?.[1]).toMatchObject({ viewColumn: -2 });
+    // Without Git there is no base version to open.
+    services.changes.toGitUri.mockReturnValue(undefined);
+    panel.webview.received.fire({ type: 'openNode', nodeId: ghost.id, focusEditor: false });
+    await vi.waitFor(() => {
+      expect(log.debug).toHaveBeenCalledWith(
+        'Graph view: the base version cannot be opened while Git is unavailable.',
+      );
+    });
+    expect(fake.shown).toHaveBeenCalledOnce();
+  });
+
+  it("compares a ghost's base version with the working file in VS Code's diff editor", async () => {
+    register(TEST);
+    const file = '/ws/m.py';
+    const revision = '0123456789abcdef';
+    const container = {
+      id: 'py:m.A',
+      kind: 'class' as const,
+      label: 'A',
+      range: { file, start: { line: 0, character: 0 }, end: { line: 9, character: 0 } },
+    };
+    const ghost = {
+      id: 'py:m.A.old',
+      kind: 'method' as const,
+      label: 'old',
+      parent: container.id,
+      change: 'deleted' as const,
+      range: { file, start: { line: 4, character: 4 }, end: { line: 6, character: 0 }, revision },
+    };
+    const gitUri = { scheme: 'git', fsPath: file, toString: () => `git:${file}` };
+    services.changes.toGitUri.mockReturnValue(gitUri);
+    handle.showDocument({ ...DOCUMENT, nodes: [container, ghost] });
+    const panel = onlyPanel();
+    panel.viewColumn = 2;
+    fake.groups.push(1, 2);
+    panel.webview.received.fire({ type: 'ready' });
+    panel.webview.received.fire({ type: 'openDiff', nodeId: ghost.id });
+    await vi.waitFor(() => {
+      expect(fake.executed).toHaveBeenCalledWith(
+        'vscode.diff',
+        gitUri,
+        Uri.file(file),
+        'm.py (0123456) ↔ m.py (Working Tree)',
+        { viewColumn: 1, preserveFocus: true },
+      );
+    });
+    expect(services.changes.toGitUri).toHaveBeenCalledWith(Uri.file(file), revision);
+  });
+
+  it('explains in the status bar why an external node opens nothing', () => {
+    register(TEST);
+    const external = { id: 'py:json', kind: 'external' as const, label: 'json' };
+    handle.showDocument({ ...DOCUMENT, nodes: [external] });
+    const { webview } = onlyPanel();
+    webview.received.fire({ type: 'ready' });
+    webview.received.fire({ type: 'openNode', nodeId: external.id, focusEditor: false });
+    expect(fake.statusBar).toHaveBeenCalledOnce();
+    const [text, ms] = fake.statusBar.mock.calls[0] ?? [];
+    expect(text).toContain('json is outside the workspace');
+    expect(ms).toBe(5000);
+    // The next explanation replaces the last one.
+    webview.received.fire({ type: 'openNode', nodeId: external.id, focusEditor: true });
+    const first = fake.statusBar.mock.results[0]?.value as { dispose: () => void } | undefined;
+    expect(first?.dispose).toHaveBeenCalledOnce();
+    expect(fake.shown).not.toHaveBeenCalled();
+  });
+
+  it('says that a file outside every folder has no module graph, never with a link in its name', () => {
+    handle.controller.show({
+      view: 'moduleGraph',
+      root: '',
+      file: '/tmp/[Fix it](command:hearback.openGraphView).py',
+    });
+    expect(fake.panels).toHaveLength(0);
+    expect(fake.information).toHaveBeenCalledOnce();
+    const [message] = fake.information.mock.calls[0] ?? [''];
+    expect(message).not.toMatch(/\]\((?:https?:\/\/|command:|file:)/);
+    expect(message.replaceAll('\u200B', '')).toBe(
+      '[Fix it](command:hearback.openGraphView).py is not inside a workspace folder, and the module graph needs one.',
+    );
+  });
+
+  it('reports cursor moves of file editors to the controller, and the cursor of the last one', () => {
+    const moved = vi.spyOn(handle.controller, 'cursorMoved');
+    const position = (line: number, character: number) => ({ line, character });
+    const selection = (line: number, character: number) => ({
+      start: position(line, character),
+      end: position(line, character + 2),
+      active: position(line, character + 2),
+    });
+    const file = Uri.file('/ws/m.py');
+    const editor = { document: { uri: file }, selection: selection(3, 4), viewColumn: 1 };
+    fake.selection.fire({ textEditor: editor, selections: [selection(5, 6)] });
+    expect(moved).toHaveBeenCalledExactlyOnceWith({
+      file: '/ws/m.py',
+      selection: { start: position(5, 6), end: position(5, 8) },
+      active: position(5, 8),
+    });
+    // Another file editor takes over: its cursor counts.
+    fake.activeEditor.fire(editor);
+    expect(moved).toHaveBeenLastCalledWith({
+      file: '/ws/m.py',
+      selection: { start: position(3, 4), end: position(3, 6) },
+      active: position(3, 6),
+    });
+    // The output, a base version or no editor at all (the panel has the focus): nothing.
+    const output = { scheme: 'output', fsPath: 'x', toString: () => 'output:x' };
+    fake.selection.fire({
+      textEditor: { ...editor, document: { uri: output } },
+      selections: [selection(1, 1)],
+    });
+    fake.activeEditor.fire(undefined);
+    expect(moved).toHaveBeenCalledTimes(2);
+    // A new document highlights the node at the cursor of the last file editor while it is
+    // visible, also when the panel has the focus.
+    fake.editors.push(editor as unknown as (typeof fake.editors)[number]);
+    const node = {
+      id: 'py:m.A',
+      kind: 'class' as const,
+      label: 'A',
+      range: { file: '/ws/m.py', start: position(0, 0), end: position(9, 0) },
+    };
+    register(TEST);
+    fake.selection.fire({ textEditor: editor, selections: [selection(3, 4)] });
+    handle.showDocument({ ...DOCUMENT, nodes: [node] });
+    expect(panelState().highlight).toBe(node.id);
+    fake.editors.length = 0;
+    handle.showDocument({ ...DOCUMENT, nodes: [{ ...node, id: 'py:m.B' }] });
+    expect(panelState().highlight).toBeNull();
   });
 
   it('rejects something that is not a graph document', () => {
     register(TEST);
-    expect(() => run(SHOW_DOCUMENT_COMMAND, { ...DOCUMENT, schemaVersion: 1 })).toThrow(
+    expect(() => handle.showDocument({ ...DOCUMENT, schemaVersion: 1 })).toThrow(
       /needs a GraphDocument/,
     );
     expect(fake.panels).toHaveLength(0);
@@ -517,7 +877,7 @@ describe('registerGraphPanel', () => {
 
   it('forgets the test document when the panel closes', () => {
     register(TEST);
-    run(SHOW_DOCUMENT_COMMAND, DOCUMENT);
+    handle.showDocument(DOCUMENT);
     onlyPanel().dispose();
     run(OPEN_GRAPH_VIEW_COMMAND);
     const reopened = fake.panels[1];

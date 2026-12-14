@@ -46,6 +46,18 @@ export const MAIN_BRANCH_SETTING = `${SETTING_SECTION}.${MAIN_BRANCH_KEY}`;
  */
 export const MAIN_BRANCH_PATTERN = '^$|^[A-Za-z0-9._][A-Za-z0-9._/-]*$';
 
+/**
+ * The 'Visualize' CodeLenses (WP18, src/views/codeLens.ts). Read every time VS Code asks for
+ * lenses; a change makes it ask again. It shapes no analysis result.
+ */
+export const CODE_LENS_KEY = 'codeLens.enabled';
+export const CODE_LENS_SETTING = `${SETTING_SECTION}.${CODE_LENS_KEY}`;
+
+/** Whether the CodeLenses show: the manifest default (true) unless the setting is false. */
+export function readCodeLensEnabled(get: (key: string) => unknown): boolean {
+  return get(CODE_LENS_KEY) !== false;
+}
+
 /** The settings that select the diff base; a change recomputes every repository's base. */
 export const CHANGE_SETTINGS: readonly string[] = [DIFF_BASE_SETTING, MAIN_BRANCH_SETTING];
 

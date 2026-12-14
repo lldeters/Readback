@@ -1,6 +1,7 @@
 // The legend of the shown graph (WP23, P1-108): the kinds of nodes and edges it draws, the line
-// styles of the confidences, the change statuses, the mark of collapsed groups that hide changes
-// and the import cycles among them, so it never explains what the graph does not show. The
+// styles of the confidences, the change statuses, the mark of collapsed groups that hide changes,
+// the import cycles and the language server's flags among them (WP24), so it never explains what
+// the graph does not show. The
 // samples use the classes of the graph itself where they can (the cycle marker), so they look like
 // it in every theme. Edges of every kind look alike, so the kinds of edges are listed without a
 // sample, with a note that the details pane names the kind of each edge.
@@ -24,6 +25,13 @@ import {
 import type { DerivedGraph } from '../graph/derive';
 import { changeOf } from '../graph/documentIndex';
 import type { BoxModel, LayoutInput } from '../graph/elk/layoutModel';
+import {
+  LANGUAGE_SERVER_FLAG_ORDER,
+  languageServerFlag,
+  languageServerFlagDescription,
+  languageServerFlagLabel,
+  type LanguageServerFlag,
+} from '../graph/languageServer';
 import { HIDDEN_CHANGES_SYMBOL, changeClass, changeSymbol, slotHiddenChanges } from './ChangeMark';
 import { CycleLegendEntry } from './CycleLegend';
 import { KindIcon } from './icons/KindIcon';
@@ -61,6 +69,8 @@ export interface LegendContent {
   readonly cycles: readonly CycleKind[];
   /** The control flow draws exception edges dashed. */
   readonly exceptional: boolean;
+  /** The labels of the language-server comparison on the call graph's edges (WP24). */
+  readonly languageServer: readonly LanguageServerFlag[];
 }
 
 /** Whether a drawn box shows the mark of the changes a collapsed group hides, as the views do. */
@@ -111,6 +121,7 @@ export function legendContent(
   const edgeKinds = new Set<string>();
   const confidences = new Set<string>();
   const cycles = new Set<string>();
+  const flags = new Set<LanguageServerFlag>();
   let exceptional = false;
   for (const model of edges) {
     edgeKinds.add(model.edge.kind);
@@ -122,6 +133,14 @@ export function legendContent(
       cycles.add(model.cycle.kind);
     }
     exceptional ||= model.exceptional === true;
+    // As toReactFlow(): a branch label takes the place of a flag.
+    const flag =
+      model.branch === undefined && model.text === undefined
+        ? languageServerFlag(model.edge.edges)
+        : undefined;
+    if (flag !== undefined) {
+      flags.add(flag);
+    }
   }
   return {
     nodes: NODE_KIND_ORDER.flatMap((kind) => {
@@ -134,6 +153,7 @@ export function legendContent(
     hiddenChanges: boxes.some((box) => !omitted.has(box.id) && showsHiddenChanges(box)),
     cycles: CYCLE_ORDER.filter((kind) => cycles.has(kind)),
     exceptional,
+    languageServer: LANGUAGE_SERVER_FLAG_ORDER.filter((flag) => flags.has(flag)),
   };
 }
 
@@ -152,7 +172,8 @@ export interface LegendProps {
 
 export function Legend({ content }: LegendProps) {
   const headingId = useId();
-  const { nodes, edges, confidences, changes, hiddenChanges, cycles, exceptional } = content;
+  const { nodes, edges, confidences, changes, hiddenChanges, cycles, exceptional, languageServer } =
+    content;
   return (
     <section className="legend details__section" aria-labelledby={headingId}>
       <h2 className="details__heading" id={headingId}>
@@ -233,6 +254,19 @@ export function Legend({ content }: LegendProps) {
         <ul className="legend__list legend__cycles" aria-label={l10n.t('Import cycles')}>
           {cycles.map((kind) => (
             <CycleLegendEntry key={kind} kind={kind} />
+          ))}
+        </ul>
+      )}
+      {languageServer.length === 0 ? null : (
+        <ul className="legend__list" aria-label={l10n.t('Language server')}>
+          {languageServer.map((flag) => (
+            <li key={flag} className="legend__entry">
+              {/* The label as the canvas shows it; the description says what it means. */}
+              <span className="legend__flag" aria-hidden="true">
+                {languageServerFlagLabel(flag)}
+              </span>
+              <span>{languageServerFlagDescription(flag)}</span>
+            </li>
           ))}
         </ul>
       )}

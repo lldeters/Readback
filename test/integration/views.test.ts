@@ -1,23 +1,29 @@
-// The views of the graph panel in the real webview (WP21, WP22): documents of the class anatomy,
-// the state matrix, the call graph, the control flow and the module graph reach layoutDone in the
-// real blob worker, with no CSP violations and no page or React Flow errors while the page renders
-// them; every view of the panel does so on the engine's fixture (WP22). The documents are the
-// engine's snapshots of its fixtures, so the page gets what the engine really returns. What the
-// cards, rows, boxes, edges and labels show, the change markers of compared documents included, is
-// checked by the webview's unit tests (ClassCard, StateMatrix, MroPanel, ClassAnatomyView,
-// CallGraphView, ControlFlowView, ModuleGraphView); showing the views through the engine (Hearback:
-// Show Class Anatomy and the others), and P1-025's "types an error and sees the banner", follow
-// with WP16's commands.
+// The views of the graph panel in the real webview (WP21, WP22, WP16): documents of the class
+// anatomy, the state matrix, the call graph, the control flow and the module graph reach
+// layoutDone in the real blob worker, with no CSP violations and no page or React Flow errors
+// while the page renders them; every view of the panel does so on the engine's fixture (WP22). The
+// documents are the engine's snapshots of its fixtures, so the page gets what the engine really
+// returns. What the cards, rows, boxes, edges and labels show, the change markers of compared
+// documents included, is checked by the webview's unit tests (ClassCard, StateMatrix, MroPanel,
+// ClassAnatomyView, CallGraphView, ControlFlowView, ModuleGraphView). The suite 'Show commands'
+// runs Hearback: Show Class Anatomy and the others through the engine on the workspace's copy of
+// the fixture (P1-091, P1-092), and P1-025's "types an error and sees the banner".
 import * as assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import * as vscode from 'vscode';
 import type { GraphDocument, ViewKind } from '../../src/shared/generated/graph';
 import type { PanelView } from '../../src/shared/webviewProtocol';
 import {
   command,
+  cursorAt,
   extension,
+  fixtureUri,
   graphPanelState,
+  lastGraph,
+  serialNow,
   showGraph as show,
+  shownAfter,
   waitFor,
   type ShownState,
 } from './helpers';
@@ -211,6 +217,341 @@ suite('Graph views', function () {
           'e:imports:py:app->py:requests': 'deleted',
         }),
       ),
+    );
+  });
+});
+
+const GET = 'py:retrying_client.RetryingClient.get';
+const REQUEST_WITH_RETRY = 'py:retrying_client.RetryingClient._request_with_retry';
+const SEND = 'py:retrying_client.RetryingClient._send';
+
+suite('Show commands', function () {
+  this.timeout(180_000);
+
+  suiteTeardown(async () => {
+    // Leave the fixture as it is on disk, and no editor that could ask to save it.
+    await vscode.window.showTextDocument(fixtureUri(), { preview: false });
+    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  });
+
+  test('Show Class Anatomy shows the method at the cursor and keeps the focus in the editor', async () => {
+    await cursorAt(18, 8);
+    const after = await serialNow();
+    await command('hearback.showClassAnatomy');
+    const { graph, state } = await shownAfter(
+      after,
+      (document) => document.view === 'classAnatomy' && document.focus === GET,
+      'the class anatomy of RetryingClient.get',
+    );
+    assert.deepStrictEqual(graph.target, {
+      root: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+      nodeId: GET,
+    });
+    assert.strictEqual(state.view, 'classAnatomy');
+    assert.strictEqual(state.target?.nodeId, GET);
+    assert.ok(graph.document.nodes.some((node) => node.id === 'py:retrying_client.BaseClient'));
+    // The panel opened beside the code without taking the focus (ADR 017).
+    assert.strictEqual(
+      vscode.window.activeTextEditor?.document.uri.toString(),
+      fixtureUri().toString(),
+    );
+    // P1-017: the Show command started the engine.
+    assert.strictEqual(await command<string>('hearback._test.engineState'), 'running');
+  });
+
+  test('Show Call Graph shows the callers and callees of the function at the cursor', async () => {
+    await cursorAt(18, 8);
+    const after = await serialNow();
+    await command('hearback.showCallGraph');
+    const { graph } = await shownAfter(
+      after,
+      (document) => document.view === 'callGraph' && document.focus === GET,
+      'the call graph of RetryingClient.get',
+    );
+    assert.ok(graph.document.nodes.some((node) => node.id === REQUEST_WITH_RETRY));
+  });
+
+  test('Show Control Flow shows the flowchart of the function at the cursor', async () => {
+    await cursorAt(25, 8);
+    const after = await serialNow();
+    await command('hearback.showControlFlow');
+    await shownAfter(
+      after,
+      (document) =>
+        document.view === 'controlFlow' && document.focus === `${REQUEST_WITH_RETRY}@entry`,
+      'the control flow of RetryingClient._request_with_retry',
+    );
+  });
+
+  test('renaming the shown function keeps its control flow in view', async () => {
+    await cursorAt(25, 8);
+    let after = await serialNow();
+    await command('hearback.showControlFlow');
+    const before = await shownAfter(
+      after,
+      (document) =>
+        document.view === 'controlFlow' && document.focus === `${REQUEST_WITH_RETRY}@entry`,
+      'the control flow of RetryingClient._request_with_retry',
+    );
+    // An unsaved rename: the function the view names is gone, a base may still have it.
+    after = before.graph.serial ?? 0;
+    const renamed = `${REQUEST_WITH_RETRY}_once`;
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(fixtureUri(), new vscode.Position(24, 27), '_once');
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    const { graph } = await shownAfter(
+      after,
+      (document) => document.view === 'controlFlow' && document.focus === `${renamed}@entry`,
+      'the control flow of the renamed function',
+    );
+    assert.ok(graph.document.nodes.length > 2, JSON.stringify(graph.document.nodes.length));
+    assert.ok(
+      !graph.document.diagnostics.some((diagnostic) => diagnostic.code === 'symbol-not-found'),
+      JSON.stringify(graph.document.diagnostics),
+    );
+    assert.ok(
+      graph.document.nodes.every((node) => node.change !== 'deleted'),
+      'the renamed function, not the ghost of its old name',
+    );
+    // The entry follows the new name: a further edit keeps it.
+    after = graph.serial ?? 0;
+    const more = new vscode.WorkspaceEdit();
+    more.insert(fixtureUri(), new vscode.Position(30, 0), '        pass\n');
+    assert.ok(await vscode.workspace.applyEdit(more));
+    await shownAfter(
+      after,
+      (document) => document.view === 'controlFlow' && document.focus === `${renamed}@entry`,
+      'the control flow of the renamed function after another edit',
+    );
+    // Revert: the old name is back, and the view follows it again.
+    after = await serialNow();
+    await vscode.window.showTextDocument(fixtureUri(), { preview: false });
+    await vscode.commands.executeCommand('workbench.action.files.revert');
+    await shownAfter(
+      after,
+      (document) =>
+        document.view === 'controlFlow' && document.focus === `${REQUEST_WITH_RETRY}@entry`,
+      'the control flow after the revert',
+    );
+  });
+
+  test('deleting the shown function keeps its control flow ghost where the file has a base', async () => {
+    await cursorAt(25, 8);
+    let after = await serialNow();
+    await command('hearback.showControlFlow');
+    const before = await shownAfter(
+      after,
+      (document) =>
+        document.view === 'controlFlow' && document.focus === `${REQUEST_WITH_RETRY}@entry`,
+      'the control flow of RetryingClient._request_with_retry',
+    );
+    // Deleted with the blank line after it: _send moves up to the position of the old name.
+    after = before.graph.serial ?? 0;
+    const edit = new vscode.WorkspaceEdit();
+    edit.delete(fixtureUri(), new vscode.Range(24, 0, 32, 0));
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    const { graph } = await shownAfter(
+      after,
+      (document) =>
+        document.view === 'controlFlow' &&
+        (document.focus === `${REQUEST_WITH_RETRY}@entry` || document.focus === `${SEND}@entry`),
+      'the control flow after the deletion',
+    );
+    const compared = graph.document.meta.baseRevision !== undefined;
+    const detail = JSON.stringify({ focus: graph.document.focus, compared });
+    if (compared) {
+      // The base has the function: its ghost stays, not the function that moved up.
+      assert.strictEqual(graph.document.focus, `${REQUEST_WITH_RETRY}@entry`, detail);
+      assert.ok(
+        graph.document.nodes.every((node) => node.change === 'deleted'),
+        JSON.stringify(graph.document.nodes.map((node) => node.change)),
+      );
+    } else {
+      // No base (VS Code 1.105 opens no repository for the workspace): the position decides.
+      assert.strictEqual(graph.document.focus, `${SEND}@entry`, detail);
+    }
+    after = await serialNow();
+    await vscode.window.showTextDocument(fixtureUri(), { preview: false });
+    await vscode.commands.executeCommand('workbench.action.files.revert');
+    // With a base the entry kept its function, which the revert brings back.
+    await shownAfter(
+      after,
+      (document) =>
+        document.view === 'controlFlow' &&
+        document.focus === `${compared ? REQUEST_WITH_RETRY : SEND}@entry` &&
+        document.nodes.every((node) => node.change !== 'deleted'),
+      'the control flow after the revert',
+    );
+  });
+
+  test('deleting the shown function keeps the call graph warning where the file has a base', async () => {
+    await cursorAt(25, 8);
+    let after = await serialNow();
+    await command('hearback.showCallGraph');
+    const before = await shownAfter(
+      after,
+      (document) => document.view === 'callGraph' && document.focus === REQUEST_WITH_RETRY,
+      'the call graph of RetryingClient._request_with_retry',
+    );
+    after = before.graph.serial ?? 0;
+    const edit = new vscode.WorkspaceEdit();
+    edit.delete(fixtureUri(), new vscode.Range(24, 0, 32, 0));
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    // The call graph falls back to the position by itself and finds _send there.
+    const { graph } = await shownAfter(
+      after,
+      (document) => document.view === 'callGraph' && document.focus === SEND,
+      'the call graph after the deletion',
+    );
+    const lost = (document: GraphDocument): boolean =>
+      document.diagnostics.some(
+        (diagnostic) =>
+          diagnostic.code === 'symbol-not-found' &&
+          (diagnostic.args as { readonly symbol?: unknown } | undefined)?.symbol ===
+            REQUEST_WITH_RETRY,
+      );
+    const compared = graph.document.meta.baseRevision !== undefined;
+    const detail = JSON.stringify({ diagnostics: graph.document.diagnostics, compared });
+    // With a base, _send was there before: it does not take the deleted function's place, so the
+    // warning says that the view lost its function. Without one, the position decides.
+    assert.strictEqual(lost(graph.document), compared, detail);
+    after = await serialNow();
+    await vscode.window.showTextDocument(fixtureUri(), { preview: false });
+    await vscode.commands.executeCommand('workbench.action.files.revert');
+    // With a base the entry kept its function, which the revert brings back.
+    await shownAfter(
+      after,
+      (document) =>
+        document.view === 'callGraph' && document.focus === (compared ? REQUEST_WITH_RETRY : SEND),
+      'the call graph after the revert',
+    );
+  });
+
+  test('Show Module Graph shows the folder, focused on the module of the editor', async () => {
+    await cursorAt(0, 0);
+    const after = await serialNow();
+    await command('hearback.showModuleGraph');
+    const { graph } = await shownAfter(
+      after,
+      (document) => document.view === 'moduleGraph' && document.focus === 'py:retrying_client',
+      'the module graph of the workspace',
+    );
+    assert.ok(graph.document.nodes.some((node) => node.id === 'py:sample'));
+  });
+
+  test('takes the Uri of the Explorer and its folder selection (P1-092)', async () => {
+    await cursorAt(18, 8);
+    // A file that no editor shows: its whole class anatomy, without a cursor.
+    let after = await serialNow();
+    await command('hearback.showClassAnatomy', fixtureUri('sample.py'), [fixtureUri('sample.py')]);
+    const sample = await shownAfter(
+      after,
+      (document) => document.view === 'classAnatomy' && document.focus === undefined,
+      'the class anatomy of sample.py',
+    );
+    assert.strictEqual(sample.graph.target?.nodeId, undefined);
+    // The folder itself: the whole folder's module graph, without a focus file.
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+    assert.ok(folder);
+    after = await serialNow();
+    await command('hearback.showModuleGraph', folder, [folder]);
+    const modules = await shownAfter(
+      after,
+      (document) => document.view === 'moduleGraph' && document.focus === undefined,
+      'the module graph of the folder',
+    );
+    assert.ok(modules.graph.document.nodes.some((node) => node.id === 'py:retrying_client'));
+    // A folder inside it scopes the module graph: its modules and the modules they import, in the
+    // workspace folder's namespace (P1-092).
+    const pkg = vscode.Uri.joinPath(folder, 'pkg');
+    after = await serialNow();
+    await command('hearback.showModuleGraph', pkg, [pkg]);
+    const scoped = await shownAfter(
+      after,
+      (document) =>
+        document.view === 'moduleGraph' &&
+        document.nodes.some((node) => node.id === 'py:pkg.greeter'),
+      'the module graph of the folder pkg',
+    );
+    const ids = scoped.graph.document.nodes.map((node) => node.id);
+    assert.ok(ids.includes('py:sample'), JSON.stringify(ids));
+    assert.ok(!ids.includes('py:retrying_client'), JSON.stringify(ids));
+    assert.ok(!ids.includes('py:non_ascii'), JSON.stringify(ids));
+    assert.ok(
+      scoped.graph.document.edges.some(
+        (edge) =>
+          edge.kind === 'imports' &&
+          edge.source === 'py:pkg.greeter' &&
+          edge.target === 'py:sample',
+      ),
+      JSON.stringify(scoped.graph.document.edges.map((edge) => edge.id)),
+    );
+    assert.strictEqual(scoped.graph.target?.root, folder.fsPath);
+  });
+
+  test('an edit that breaks the file shows its syntax error over the last graph (P1-025)', async () => {
+    const editor = await cursorAt(18, 8);
+    let after = await serialNow();
+    await command('hearback.showClassAnatomy');
+    const good = await shownAfter(
+      after,
+      (document) => document.view === 'classAnatomy' && document.focus === GET,
+      'the class anatomy before the edit',
+    );
+    after = good.graph.serial ?? 0;
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(
+      fixtureUri(),
+      new vscode.Position(editor.document.lineCount - 1, 0),
+      'def broken(:\n',
+    );
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    // The host sends the unparsed document with the shown target; the page keeps the last graph
+    // (no new layout) and shows the syntax error as a banner.
+    const broken = await waitFor(
+      async () => {
+        const graph = await lastGraph();
+        return (graph.serial ?? 0) > after &&
+          graph.document?.nodes.length === 0 &&
+          graph.document.diagnostics.some((diagnostic) => diagnostic.code === 'syntax-error')
+          ? graph
+          : undefined;
+      },
+      60_000,
+      'the unparsed document after the edit',
+    );
+    assert.deepStrictEqual(broken.target, good.graph.target);
+    const state = await waitFor(
+      async () => {
+        const current = await graphPanelState();
+        return current.banners?.includes('diagnostic:syntax-error') === true ? current : undefined;
+      },
+      30_000,
+      'the page to show the syntax error as a banner',
+    );
+    assert.strictEqual(state.target?.nodeId, GET);
+    // The page laid out no document since: it keeps the last graph under the banner.
+    assert.ok(
+      (state.lastLayout?.serial ?? 0) < (broken.serial ?? 0),
+      JSON.stringify(state.lastLayout),
+    );
+    assert.deepStrictEqual(state.cspViolations, []);
+    assert.deepStrictEqual(state.errors, []);
+    // Reverting the edit shows the class anatomy again.
+    after = broken.serial ?? 0;
+    await vscode.window.showTextDocument(fixtureUri(), { preview: false });
+    await vscode.commands.executeCommand('workbench.action.files.revert');
+    const fixed = await shownAfter(
+      after,
+      (document) =>
+        document.view === 'classAnatomy' &&
+        document.focus === GET &&
+        !document.diagnostics.some((diagnostic) => diagnostic.code === 'syntax-error'),
+      'the class anatomy after the revert',
+    );
+    assert.ok(
+      !(fixed.state.banners ?? []).includes('diagnostic:syntax-error'),
+      JSON.stringify(fixed.state.banners),
     );
   });
 });

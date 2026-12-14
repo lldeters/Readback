@@ -8,6 +8,7 @@ import {
   MAX_EXPORT_PNG_BYTES,
   MAX_EXPORT_TEXT_LENGTH,
   MAX_LONG_TASKS,
+  MAX_REPORTED_BANNERS,
   MAX_TEXT_LENGTH,
   isGraphDocument,
   isHostToWebviewMessage,
@@ -529,5 +530,94 @@ describe('parseWebviewBootData', () => {
     ['a testMode string', { ...boot, testMode: 'yes' }, 'testMode is not a boolean'],
   ])('rejects %s', (_name, value, reason) => {
     expect(parseWebviewBootData(value)).toEqual({ ok: false, reason });
+  });
+});
+
+// The graph panel controller's block (WP16, ADR 017).
+describe('the banners report of test mode', () => {
+  it('accepts the banners the page shows, none included', () => {
+    for (const banners of [
+      [],
+      ['failure:timeout', 'progress', 'size', 'diagnostic:syntax-error'],
+      Array.from({ length: MAX_REPORTED_BANNERS }, () => 'diagnostic:graph-truncated'),
+    ]) {
+      expect(isWebviewToHostMessage({ type: 'banners', banners })).toBe(true);
+    }
+  });
+
+  it.each([
+    ['a missing list', { type: 'banners' }],
+    ['a string', { type: 'banners', banners: 'size' }],
+    ['an empty entry', { type: 'banners', banners: [''] }],
+    ['a number', { type: 'banners', banners: [1] }],
+    ['a long entry', { type: 'banners', banners: ['x'.repeat(101)] }],
+    [
+      'too many entries',
+      { type: 'banners', banners: Array.from({ length: MAX_REPORTED_BANNERS + 1 }, () => 'size') },
+    ],
+    ['an unknown key', { type: 'banners', banners: [], text: 'x' }],
+  ])('rejects %s', (_name, message) => {
+    expect(isWebviewToHostMessage(message)).toBe(false);
+  });
+});
+
+// Editor sync and navigation (WP17, ADR 017).
+describe("the details pane's comparison of a ghost", () => {
+  it('accepts a node id', () => {
+    expect(isWebviewToHostMessage({ type: 'openDiff', nodeId: 'py:m.A.old' })).toBe(true);
+  });
+
+  it.each([
+    ['no node id', { type: 'openDiff' }],
+    ['an empty node id', { type: 'openDiff', nodeId: '' }],
+    ['a number', { type: 'openDiff', nodeId: 1 }],
+    ['a long node id', { type: 'openDiff', nodeId: 'x'.repeat(2001) }],
+    ['a location', { type: 'openDiff', nodeId: 'py:m', file: '/etc/passwd' }],
+  ])('rejects %s', (_name, message) => {
+    expect(isWebviewToHostMessage(message)).toBe(false);
+  });
+});
+
+// The language-server comparison (WP24, ADR 017).
+describe("the language-server comparison's result", () => {
+  const COMPARED = {
+    outcome: 'compared',
+    complete: true,
+    confirmed: 3,
+    notReported: 1,
+    resolved: 0,
+    added: 2,
+  } as const;
+
+  it.each(['compared', 'unavailable', 'baseOnly', 'failed', 'graphChanged'])(
+    'accepts the outcome %s',
+    (outcome) => {
+      expect(
+        isHostToWebviewMessage({ type: 'languageServer', comparison: { ...COMPARED, outcome } }),
+      ).toBe(true);
+    },
+  );
+
+  it.each([
+    ['no comparison', { type: 'languageServer' }],
+    ['an unknown outcome', { type: 'languageServer', comparison: { ...COMPARED, outcome: 'x' } }],
+    ['a negative count', { type: 'languageServer', comparison: { ...COMPARED, confirmed: -1 } }],
+    ['a fractional count', { type: 'languageServer', comparison: { ...COMPARED, added: 0.5 } }],
+    [
+      'a missing count',
+      { type: 'languageServer', comparison: { ...COMPARED, resolved: undefined } },
+    ],
+    ['text for the banner', { type: 'languageServer', comparison: { ...COMPARED, text: '<b>' } }],
+    ['an extra field', { type: 'languageServer', comparison: COMPARED, document: null }],
+    [
+      'complete as a string',
+      { type: 'languageServer', comparison: { ...COMPARED, complete: 'true' } },
+    ],
+  ])('rejects %s', (_name, message) => {
+    expect(isHostToWebviewMessage(message)).toBe(false);
+  });
+
+  it('is a message from the host only', () => {
+    expect(isWebviewToHostMessage({ type: 'languageServer', comparison: COMPARED })).toBe(false);
   });
 });

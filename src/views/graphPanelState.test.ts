@@ -28,6 +28,8 @@ describe('panel states', () => {
       layouts: 0,
       lastLayout: undefined,
       shownLayout: undefined,
+      viewState: undefined,
+      banners: undefined,
     });
     expect(Object.isFrozen(CLOSED_PANEL_STATE)).toBe(true);
   });
@@ -38,31 +40,12 @@ describe('panel states', () => {
 });
 
 describe('handleWebviewMessage', () => {
-  it('answers ready with an empty graph and records readiness', () => {
+  it('records readiness and tells that the page loaded, which then gets what the panel shows', () => {
     const outcome = handleWebviewMessage(openedPanelState(), { type: 'ready' });
-    expect(outcome.reply).toBe(EMPTY_GRAPH_MESSAGE);
+    expect(outcome.loaded).toBe(true);
+    expect(outcome.request).toBeUndefined();
     expect(outcome.state.ready).toBe(true);
     expect(outcome.log.level).toBe('debug');
-  });
-
-  it('answers ready with the graph the panel shows', () => {
-    const current: SetGraphMessage = {
-      type: 'setGraph',
-      document: {
-        schemaVersion: 2,
-        view: 'callGraph',
-        nodes: [],
-        edges: [],
-        diagnostics: [],
-        meta: { engineVersion: '0.0.1', durationMs: 0 },
-      },
-      target: { root: '/work', nodeId: 'py:m.f' },
-      compare: { base: 'HEAD', revision: '0123abc' },
-      settings: { maxNodes: 500, defaultHops: 3 },
-    };
-    expect(handleWebviewMessage(openedPanelState(), { type: 'ready' }, current).reply).toBe(
-      current,
-    );
   });
 
   it('forgets the previous worker and layout results when the page reloads', () => {
@@ -161,15 +144,28 @@ describe('handleWebviewMessage', () => {
     { type: 'exportFile', format: 'svg', suggestedName: 'graph', data: '<svg/>' },
     { type: 'copyText', text: 'classDiagram' },
     { type: 'compareWithLanguageServer' },
-  ])('accepts $type without acting on it yet', (message) => {
+    { type: 'openDiff', nodeId: 'py:m.A.old' },
+  ])('hands $type to the panel controller', (message) => {
     const before = readyState();
     const outcome = handleWebviewMessage(before, message);
     expect(outcome.state).toBe(before);
-    expect(outcome.reply).toBeUndefined();
+    expect(outcome.request).toEqual(message);
+    expect(outcome.loaded).toBeUndefined();
     expect(outcome.log).toEqual({
       level: 'debug',
-      message: `Graph view: '${message.type}' is not handled yet.`,
+      message: `Graph view: the page asks for '${message.type}'.`,
     });
+  });
+
+  it('records the banners a page in test mode reports, and forgets them with the page', () => {
+    const reported = handleWebviewMessage(readyState(), {
+      type: 'banners',
+      banners: ['failure:timeout', 'diagnostic:syntax-error'],
+    });
+    expect(reported.request).toBeUndefined();
+    expect(reported.state.banners).toEqual(['failure:timeout', 'diagnostic:syntax-error']);
+    expect(hiddenPanelState(reported.state).banners).toBeUndefined();
+    expect(handleWebviewMessage(reported.state, { type: 'ready' }).state.banners).toBeUndefined();
   });
 
   it('records the view state a page in test mode reports, and forgets it with the page', () => {
@@ -186,7 +182,7 @@ describe('handleWebviewMessage', () => {
       filters,
       viewport: { x: 1, y: 2, zoom: 0.5 },
     });
-    expect(reported.reply).toBeUndefined();
+    expect(reported.request).toBeUndefined();
     expect(reported.log.level).toBe('debug');
     expect(reported.state.viewState).toEqual({ filters, viewport: { x: 1, y: 2, zoom: 0.5 } });
     // A hidden panel's page is gone, and so is what it reported; a reloaded page starts over.
@@ -197,7 +193,7 @@ describe('handleWebviewMessage', () => {
   it('records a working layout worker', () => {
     const outcome = handleWebviewMessage(readyState(), { type: 'workerReady', roundTripMs: 12.6 });
     expect(outcome.state).toMatchObject({ workerReady: true, workerRoundTripMs: 12.6 });
-    expect(outcome.reply).toBeUndefined();
+    expect(outcome.request).toBeUndefined();
     expect(outcome.log).toEqual({
       level: 'info',
       message: 'Graph view: layout worker ready (round trip 13 ms).',
@@ -311,7 +307,7 @@ describe('handleWebviewMessage', () => {
     const before = readyState();
     const outcome = handleWebviewMessage(before, message);
     expect(outcome.state).toBe(before);
-    expect(outcome.reply).toBeUndefined();
+    expect(outcome.request).toBeUndefined();
     expect(outcome.log).toEqual({
       level: 'warn',
       message: `Graph view: dropped an invalid message (${description}).`,

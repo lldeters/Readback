@@ -27,6 +27,9 @@ export function installDiagnostics(view: Window, host: HostApi): () => void {
     });
   };
   const onError = (event: ErrorEvent): void => {
+    if (isResizeObserverLoop(event)) {
+      return;
+    }
     report({ type: 'error', message: truncate(describeErrorEvent(event)) });
   };
   const onRejection = (event: PromiseRejectionEvent): void => {
@@ -54,6 +57,21 @@ export function installDiagnostics(view: Window, host: HostApi): () => void {
 export function isStylesheetApplied(view: Window): boolean {
   const style = view.getComputedStyle(view.document.documentElement);
   return style.getPropertyValue(STYLESHEET_MARKER).trim() !== '';
+}
+
+/**
+ * Chromium's notice that ResizeObserver callbacks resized observed elements again within one
+ * frame: the remaining notifications arrive with the next frame, nothing failed. The canvas
+ * measures its nodes with a ResizeObserver, and moving or resizing the panel (the Show commands
+ * move it beside the editor, ADR 017) makes the notice likely; it is no error of the page.
+ */
+function isResizeObserverLoop(event: ErrorEvent): boolean {
+  return (
+    (event.error === null || event.error === undefined) &&
+    /^ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)/.test(
+      event.message,
+    )
+  );
 }
 
 function describeErrorEvent(event: ErrorEvent): string {

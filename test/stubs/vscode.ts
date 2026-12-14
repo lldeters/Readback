@@ -126,6 +126,8 @@ export const workspace = {
   findFiles: (): Promise<Uri[]> => Promise.resolve([]),
   onDidChangeConfiguration: new EventEmitter<unknown>().event,
   onDidGrantWorkspaceTrust: new EventEmitter<void>().event,
+  onDidChangeTextDocument: new EventEmitter<unknown>().event,
+  onDidSaveTextDocument: new EventEmitter<unknown>().event,
 };
 
 export const extensions = {

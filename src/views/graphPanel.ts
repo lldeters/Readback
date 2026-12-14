@@ -1,16 +1,37 @@
-// The "Hearback" graph panel: a single webview panel that hosts the React app from webview/src.
-// This file only adapts the VS Code API; message handling and state live in graphPanelState.ts.
+// The "Hearback" graph panel: a single webview panel that hosts the React app from webview/src
+// (D09, ADR 017). This file only adapts the VS Code API: the panel, the workspace and the editor
+// for the panel controller (graphController.ts), which decides what the panel shows, and the
+// events that make it analyze again. Message handling and the recorded state live in
+// graphPanelState.ts.
+import { promises as fsPromises } from 'node:fs';
+import path from 'node:path';
 import * as vscode from 'vscode';
+import type { ChangeTracker } from '../changes/changeTracker';
+import type { AnalysisClient, FailureNotifier } from '../engine/analysis/analysisClient';
+import { dirtyDocuments, findPythonFiles, vscodeSettings } from '../engine/analysis/editorAdapters';
+import { readRulesFile } from '../engine/analysis/rulesFile';
+import type { WorkspaceIndexer } from '../engine/analysis/workspaceIndexer';
+import { readChangeSettings } from '../engine/settings';
+import { notificationText } from '../shared/text';
 import {
-  DEFAULT_WEBVIEW_SETTINGS,
-  EMPTY_GRAPH_MESSAGE,
   isGraphDocument,
   isHostToWebviewMessage,
   type GraphPanelState,
   type HostToWebviewMessage,
-  type SetGraphMessage,
   type WebviewBootData,
 } from '../shared/webviewProtocol';
+import { vscodeCallHierarchy } from './callHierarchyCommands';
+import type { EditorCursor } from './editorSync';
+import type { GhostDiff } from './navigation';
+import {
+  GraphController,
+  type EditorPort,
+  type GraphControllerState,
+  type PagePort,
+  type SourceLocation,
+  type UserPort,
+  type WorkspacePort,
+} from './graphController';
 import {
   CLOSED_PANEL_STATE,
   handleWebviewMessage,
@@ -18,55 +39,116 @@ import {
   openedPanelState,
   type LogLine,
 } from './graphPanelState';
+import { chooseColumn, type OpenTarget } from './columnChoice';
 import { createNonce, renderWebviewHtml } from './webviewHtml';
 
 export const GRAPH_VIEW_TYPE = 'hearback.graph';
 export const OPEN_GRAPH_VIEW_COMMAND = 'hearback.openGraphView';
-/** Not contributed in package.json: integration tests read the panel state through it. */
-export const GRAPH_PANEL_STATE_COMMAND = 'hearback._test.graphPanelState';
-/**
- * Not contributed, and registered only in ExtensionMode.Test: shows a GraphDocument given by the
- * test without the engine, for example a layout benchmark document.
- */
-export const SHOW_DOCUMENT_COMMAND = 'hearback._test.showDocument';
 /**
  * Not contributed: the Ctrl+F (Cmd+F) keybinding of the graph panel runs it (D14). It moves the
  * keyboard focus into the page's search.
  */
 export const FOCUS_GRAPH_SEARCH_COMMAND = 'hearback.focusGraphSearch';
-/**
- * Not contributed, and registered only in ExtensionMode.Test: sends a test action to the page
- * (clickNode, setFilters, setViewport); returns whether a page was there to receive it.
- */
-export const WEBVIEW_ACTION_COMMAND = 'hearback._test.webviewAction';
+/** How long the status bar explains why a node has no location. */
+const EXPLANATION_MS = 5000;
+/** The length of a revision in the title of a comparison, as Git abbreviates it. */
+const SHORT_REVISION = 7;
 
-/** Registers the graph panel commands. Disposing the result also closes an open panel. */
+/** What the panel needs besides VS Code: the analysis layer and change detection. */
+export interface GraphPanelServices {
+  readonly analysis: Pick<
+    AnalysisClient,
+    'request' | 'cancelOwner' | 'settings' | 'onDidChangeSettings'
+  >;
+  readonly indexer: Pick<WorkspaceIndexer, 'index'>;
+  readonly changes: Pick<
+    ChangeTracker,
+    'start' | 'baseFor' | 'comparison' | 'toGitUri' | 'onDidChange'
+  >;
+  /** The one notification of a failed user action (the analysis client's notifier). */
+  readonly notifier: FailureNotifier;
+  /** The extension's version, which is the engine's (documents the host makes itself). */
+  readonly engineVersion: string;
+}
+
+/** The panel's state and test hooks, for src/testing/testCommands.ts. */
+export interface GraphPanelHandle extends vscode.Disposable {
+  readonly controller: GraphController;
+  /** What the page reported and what the host shows (hearback._test.graphPanelState). */
+  state(): GraphPanelState & GraphControllerState;
+  /** Test hook: shows a document without the engine; returns its serial. */
+  showDocument(document: unknown): number;
+  /** Test hook: sends a test action to a page that is ready; returns whether it was sent. */
+  testAction(action: unknown): boolean;
+}
+
+/**
+ * Registers the graph panel, its commands (Open Graph View and the search keybinding's) and the
+ * events that make an open panel analyze again: edits, saves, Git changes, setting changes and a
+ * granted trust. Disposing the result also closes an open panel.
+ */
 export function registerGraphPanel(
   context: vscode.ExtensionContext,
   log: vscode.LogOutputChannel,
-): vscode.Disposable {
+  services: GraphPanelServices,
+): GraphPanelHandle {
   const testMode = context.extensionMode === vscode.ExtensionMode.Test;
-  const panel = new GraphPanel(context.extensionUri, log, testMode);
-  const registrations = [
+  const editors = new FileEditors();
+  const panel = new GraphPanel(context.extensionUri, log, testMode, services, editors);
+  const { controller } = panel;
+  const isPython = (document: vscode.TextDocument) =>
+    document.uri.scheme === 'file' && document.languageId === 'python';
+  const registrations: vscode.Disposable[] = [
     vscode.commands.registerCommand(OPEN_GRAPH_VIEW_COMMAND, () => {
-      panel.show();
+      panel.reveal();
     }),
-    vscode.commands.registerCommand(GRAPH_PANEL_STATE_COMMAND, () => panel.state),
     vscode.commands.registerCommand(FOCUS_GRAPH_SEARCH_COMMAND, () => {
       panel.focusSearch();
     }),
+    vscode.workspace.onDidChangeTextDocument((event) => {
+      if (isPython(event.document) && event.contentChanges.length > 0) {
+        controller.documentChanged(event.document.uri.fsPath);
+      }
+    }),
+    vscode.workspace.onDidSaveTextDocument((document) => {
+      if (isPython(document)) {
+        controller.documentSaved(document.uri.fsPath);
+      }
+    }),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => {
+      controller.trustGranted();
+    }),
+    // Cursor sync (WP17): selection changes of file editors, and another file editor taking over.
+    vscode.window.onDidChangeTextEditorSelection((event) => {
+      const cursor = editors.moved(event.textEditor, event.selections[0]);
+      if (cursor !== undefined) {
+        controller.cursorMoved(cursor);
+      }
+    }),
+    vscode.window.onDidChangeActiveTextEditor((editor) => {
+      // undefined when the focus moves to the panel or another non-editor: keep the highlight.
+      const cursor = editor === undefined ? undefined : editors.moved(editor, editor.selection);
+      if (cursor !== undefined) {
+        controller.cursorMoved(cursor);
+      }
+    }),
+    services.changes.onDidChange(() => {
+      controller.changesChanged();
+    }),
+    services.analysis.onDidChangeSettings((change) => {
+      controller.settingsChanged(change);
+    }),
   ];
-  if (testMode) {
-    registrations.push(
-      vscode.commands.registerCommand(SHOW_DOCUMENT_COMMAND, (document: unknown) =>
-        panel.showDocument(document),
-      ),
-      vscode.commands.registerCommand(WEBVIEW_ACTION_COMMAND, (action: unknown) =>
-        panel.testAction(action),
-      ),
-    );
-  }
-  return vscode.Disposable.from(...registrations, panel);
+  const disposable = vscode.Disposable.from(...registrations, panel);
+  return {
+    controller,
+    state: () => ({ ...panel.state, ...controller.state() }),
+    showDocument: (document) => panel.showDocument(document),
+    testAction: (action) => panel.testAction(action),
+    dispose: () => {
+      disposable.dispose();
+    },
+  };
 }
 
 interface OpenPanel {
@@ -74,37 +156,70 @@ interface OpenPanel {
   readonly subscriptions: readonly vscode.Disposable[];
 }
 
-class GraphPanel implements vscode.Disposable {
+class GraphPanel implements vscode.Disposable, PagePort {
   private current: OpenPanel | undefined;
   private recorded: GraphPanelState = CLOSED_PANEL_STATE;
-  /** What the page shows; a (re)loaded page receives it in reply to 'ready'. */
-  private graph: SetGraphMessage = EMPTY_GRAPH_MESSAGE;
-  /** The serial of the last document shown (SetGraphMessage.serial). */
-  private serials = 0;
   /** The search was asked for while the page was loading: focus it once the page is ready. */
   private focusSearchWhenReady = false;
+  /** The status bar message of the last explanation (explainExternal). */
+  private explanation: vscode.Disposable | undefined;
+  readonly controller: GraphController;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly log: vscode.LogOutputChannel,
     private readonly testMode: boolean,
-  ) {}
+    private readonly services: GraphPanelServices,
+    editors: EditorPort,
+  ) {
+    this.controller = new GraphController({
+      analysis: services.analysis,
+      indexer: services.indexer,
+      changes: services.changes,
+      workspace: workspacePort(log),
+      page: this,
+      user: this.userPort(),
+      editor: editors,
+      languageServer: vscodeCallHierarchy(),
+      notifier: services.notifier,
+      engineVersion: services.engineVersion,
+      log,
+    });
+  }
 
   get state(): GraphPanelState {
     return this.recorded;
   }
 
-  show(): void {
+  /**
+   * Opens the panel beside the active editor, or reveals it where it is (beside the active editor
+   * when it shares its group), and leaves the keyboard focus where it was (ADR 017): a Show
+   * command keeps the user in the code.
+   */
+  reveal(): void {
     if (this.current) {
-      this.current.panel.reveal();
+      const { panel } = this.current;
+      // In the group of the active editor it would hide the code it shows: move it beside.
+      const editorColumn = vscode.window.activeTextEditor?.viewColumn;
+      panel.reveal(
+        editorColumn !== undefined && panel.viewColumn === editorColumn
+          ? vscode.ViewColumn.Beside
+          : undefined,
+        true,
+      );
       return;
     }
     const assets = vscode.Uri.joinPath(this.extensionUri, 'dist', 'webview');
     const panel = vscode.window.createWebviewPanel(
       GRAPH_VIEW_TYPE,
       vscode.l10n.t('Hearback'),
-      // Beside the code it visualizes; in the active group when no editor is open.
-      vscode.window.activeTextEditor ? vscode.ViewColumn.Beside : vscode.ViewColumn.Active,
+      {
+        // Beside the code it visualizes; in the active group when no editor is open.
+        viewColumn: vscode.window.activeTextEditor
+          ? vscode.ViewColumn.Beside
+          : vscode.ViewColumn.Active,
+        preserveFocus: true,
+      },
       {
         enableScripts: true,
         enableForms: false,
@@ -137,34 +252,37 @@ class GraphPanel implements vscode.Disposable {
     this.log.info('Graph view opened.');
   }
 
+  isVisible(): boolean {
+    return this.current?.panel.visible === true;
+  }
+
+  /** Posts to a page that is ready; a page that loads later asks with 'ready'. */
+  post(message: HostToWebviewMessage): void {
+    if (!this.current || !this.recorded.ready) {
+      return;
+    }
+    const type = message.type;
+    void this.current.panel.webview.postMessage(message).then(
+      (delivered) => {
+        if (!delivered) {
+          this.log.debug(`Graph view: '${type}' was not delivered (page not loaded).`);
+        }
+      },
+      (error: unknown) => {
+        this.log.warn(`Graph view: posting '${type}' failed: ${String(error)}`);
+      },
+    );
+  }
+
   /**
    * Test hook: shows the given document, opening or revealing the panel as needed. Returns the
    * document's serial, which the page's layoutDone for it repeats (GraphPanelState.shownLayout).
    */
   showDocument(document: unknown): number {
     if (!isGraphDocument(document)) {
-      throw new Error(`${SHOW_DOCUMENT_COMMAND} needs a GraphDocument (schema version 2).`);
+      throw new Error('hearback._test.showDocument needs a GraphDocument (schema version 2).');
     }
-    this.serials += 1;
-    this.graph = {
-      type: 'setGraph',
-      document,
-      target: { root: '', ...(document.focus === undefined ? {} : { nodeId: document.focus }) },
-      compare: null,
-      settings: DEFAULT_WEBVIEW_SETTINGS,
-      serial: this.serials,
-    };
-    if (this.current) {
-      // A hidden panel has no page: revealing it loads one. A page that is still loading gets
-      // the document in reply to its 'ready'.
-      this.current.panel.reveal(undefined, true);
-      if (this.recorded.ready) {
-        this.post(this.current.panel.webview, this.graph);
-      }
-    } else {
-      this.show();
-    }
-    return this.serials;
+    return this.controller.showDocument(document);
   }
 
   /**
@@ -178,22 +296,21 @@ class GraphPanel implements vscode.Disposable {
     }
     this.current.panel.reveal(undefined, false);
     if (this.recorded.ready) {
-      this.post(this.current.panel.webview, { type: 'focusSearch' });
+      this.post({ type: 'focusSearch' });
     } else {
       this.focusSearchWhenReady = true;
     }
   }
 
-  /** Test hook: sends a test action to a page that is ready; returns whether it was sent. */
   testAction(action: unknown): boolean {
     const message: unknown = { type: 'test', action };
     if (!isHostToWebviewMessage(message)) {
-      throw new Error(`${WEBVIEW_ACTION_COMMAND} needs a test action of the webview protocol.`);
+      throw new Error('hearback._test.webviewAction needs a test action of the webview protocol.');
     }
     if (!this.current || !this.recorded.ready) {
       return false;
     }
-    this.post(this.current.panel.webview, message);
+    this.post(message);
     return true;
   }
 
@@ -201,33 +318,26 @@ class GraphPanel implements vscode.Disposable {
     const current = this.current;
     this.closed();
     current?.panel.dispose();
+    this.explanation?.dispose();
   }
 
   private receive(webview: vscode.Webview, message: unknown): void {
-    const outcome = handleWebviewMessage(this.recorded, message, this.graph);
+    if (this.current?.panel.webview !== webview) {
+      return;
+    }
+    const outcome = handleWebviewMessage(this.recorded, message, this.controller.lastGraph());
     this.recorded = outcome.state;
     write(this.log, outcome.log);
-    if (outcome.reply) {
-      this.post(webview, outcome.reply);
+    if (outcome.loaded === true) {
+      this.controller.pageReady();
+      if (this.focusSearchWhenReady) {
+        this.focusSearchWhenReady = false;
+        this.post({ type: 'focusSearch' });
+      }
     }
-    if (this.focusSearchWhenReady && this.recorded.ready) {
-      this.focusSearchWhenReady = false;
-      this.post(webview, { type: 'focusSearch' });
+    if (outcome.request !== undefined) {
+      this.controller.pageRequest(outcome.request);
     }
-  }
-
-  private post(webview: vscode.Webview, message: HostToWebviewMessage): void {
-    const type = message.type;
-    void webview.postMessage(message).then(
-      (delivered) => {
-        if (!delivered) {
-          this.log.debug(`Graph view: '${type}' was not delivered (page not loaded).`);
-        }
-      },
-      (error: unknown) => {
-        this.log.warn(`Graph view: posting '${type}' failed: ${String(error)}`);
-      },
-    );
   }
 
   private closed(): void {
@@ -239,10 +349,201 @@ class GraphPanel implements vscode.Disposable {
     }
     this.current = undefined;
     this.recorded = CLOSED_PANEL_STATE;
-    this.graph = EMPTY_GRAPH_MESSAGE;
     this.focusSearchWhenReady = false;
+    this.controller.closed();
     this.log.info('Graph view closed.');
   }
+
+  private userPort(): UserPort {
+    return {
+      restartEngine: async () => {
+        await vscode.commands.executeCommand('hearback.restartEngine');
+      },
+      selectInterpreter: async () => {
+        await vscode.commands.executeCommand('hearback.selectInterpreter');
+      },
+      moduleGraphUnavailable: (file) => {
+        // The file's name is the workspace's: never a link in the notification.
+        void vscode.window.showInformationMessage(
+          file === undefined
+            ? vscode.l10n.t('The module graph needs a workspace folder. Open a folder first.')
+            : notificationText(
+                vscode.l10n.t(
+                  '{0} is not inside a workspace folder, and the module graph needs one.',
+                  path.basename(file),
+                ),
+              ),
+        );
+      },
+      reveal: (location, focusEditor) => {
+        void this.revealLocation(location, focusEditor).catch((error: unknown) => {
+          this.log.warn(`Graph view: the location could not be shown: ${String(error)}`);
+        });
+      },
+      explainExternal: (name) => {
+        // The user clicked it: a status bar message says why nothing opens, never a notification.
+        this.explanation?.dispose();
+        this.explanation = vscode.window.setStatusBarMessage(
+          vscode.l10n.t(
+            '{0} is outside the workspace (the standard library or an installed package), so Hearback has no location to show for it.',
+            name,
+          ),
+          EXPLANATION_MS,
+        );
+      },
+      diff: (base, working) => {
+        void this.openDiff(base, working).catch((error: unknown) => {
+          this.log.warn(`Graph view: the comparison could not be opened: ${String(error)}`);
+        });
+      },
+    };
+  }
+
+  /**
+   * Opens VS Code's diff editor: the base version (read-only, through the Git extension's git:
+   * URI) on the left, the working file on the right, in the column chooseColumn() picks for the
+   * working file, without taking the focus.
+   */
+  private async openDiff(base: GhostDiff['base'], working: string): Promise<void> {
+    const left = this.services.changes.toGitUri(vscode.Uri.file(base.file), base.revision);
+    if (left === undefined) {
+      this.log.debug('Graph view: the base version cannot be opened while Git is unavailable.');
+      return;
+    }
+    const right = vscode.Uri.file(working);
+    const column = this.columnFor({ uri: right.toString(), file: working });
+    const title = vscode.l10n.t(
+      '{0} ({1}) ↔ {2} (Working Tree)',
+      path.basename(base.file),
+      base.revision.slice(0, SHORT_REVISION),
+      path.basename(working),
+    );
+    await vscode.commands.executeCommand('vscode.diff', left, right, title, {
+      viewColumn: column,
+      preserveFocus: true,
+    } satisfies vscode.TextDocumentShowOptions);
+  }
+
+  /** The column to open a document in (chooseColumn), as a ViewColumn. */
+  private columnFor(target: OpenTarget): vscode.ViewColumn {
+    const column = chooseColumn({
+      editors: vscode.window.visibleTextEditors.map((editor) => ({
+        column: editor.viewColumn,
+        uri: editor.document.uri.toString(),
+        file: editor.document.uri.fsPath,
+      })),
+      groups: vscode.window.tabGroups.all.map((group) => group.viewColumn),
+      panelColumn: this.current?.panel.viewColumn,
+      target,
+      platform: process.platform,
+    });
+    return column === 'beside' ? vscode.ViewColumn.Beside : column;
+  }
+
+  /**
+   * Shows a location in an editor and selects it (openNode, openDiagnostic): in the column
+   * chooseColumn() picks (the editor that shows the file, else the first group without the panel,
+   * else beside), centred if it is outside the viewport. A base revision opens read-only through
+   * the Git extension's git: URI.
+   */
+  private async revealLocation(location: SourceLocation, focusEditor: boolean): Promise<void> {
+    const file = vscode.Uri.file(location.file);
+    const uri =
+      location.revision === undefined
+        ? file
+        : this.services.changes.toGitUri(file, location.revision);
+    if (uri === undefined) {
+      this.log.debug('Graph view: the base version cannot be opened while Git is unavailable.');
+      return;
+    }
+    const { start, end } = location.range;
+    const range = new vscode.Range(start.line, start.character, end.line, end.character);
+    const editor = await vscode.window.showTextDocument(uri, {
+      viewColumn: this.columnFor({ uri: uri.toString(), file: location.file }),
+      preserveFocus: !focusEditor,
+      selection: range,
+    });
+    // showTextDocument has no reveal type: center the selection only when it is out of view.
+    editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+  }
+}
+
+/**
+ * The file editor the user works in, for cursor sync: the active text editor, or while the panel
+ * (or another non-editor) has the focus, the last file editor that was active and is still
+ * visible. Only editors of files on disk count: the output, a git: base version and untitled
+ * documents never sync.
+ */
+class FileEditors implements EditorPort {
+  private last: vscode.TextEditor | undefined;
+
+  /** The cursor of an editor whose selection changed, if it shows a file; remembers the editor. */
+  moved(
+    editor: vscode.TextEditor,
+    selection: vscode.Selection | undefined,
+  ): EditorCursor | undefined {
+    const cursor = cursorOf(editor, selection);
+    if (cursor !== undefined) {
+      this.last = editor;
+    }
+    return cursor;
+  }
+
+  cursor(): EditorCursor | undefined {
+    const active = vscode.window.activeTextEditor;
+    const editor =
+      active?.document.uri.scheme === 'file'
+        ? active
+        : this.last !== undefined && vscode.window.visibleTextEditors.includes(this.last)
+          ? this.last
+          : undefined;
+    return editor === undefined ? undefined : cursorOf(editor, editor.selection);
+  }
+}
+
+function cursorOf(
+  editor: vscode.TextEditor,
+  selection: vscode.Selection | undefined,
+): EditorCursor | undefined {
+  if (editor.document.uri.scheme !== 'file' || selection === undefined) {
+    return undefined;
+  }
+  const position = (at: vscode.Position) => ({ line: at.line, character: at.character });
+  return {
+    file: editor.document.uri.fsPath,
+    selection: { start: position(selection.start), end: position(selection.end) },
+    active: position(selection.active),
+  };
+}
+
+/** The workspace as the controller reads it. */
+function workspacePort(log: vscode.LogOutputChannel): WorkspacePort {
+  return {
+    fileSet: (root, token) => {
+      const uri = vscode.Uri.file(root);
+      const folder = vscode.workspace.getWorkspaceFolder(uri) ?? {
+        uri,
+        name: path.basename(root),
+        index: 0,
+      };
+      return findPythonFiles(folder, { token, log });
+    },
+    dirtyDocuments,
+    savedText: async (file) => {
+      // The bounded regular-file reader of the rules file: at most 1 MiB, the engine's limit.
+      const read = await readRulesFile(file);
+      return 'text' in read ? read.text : undefined;
+    },
+    exists: async (file) => {
+      try {
+        await fsPromises.stat(file);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    diffBase: (resource) => readChangeSettings((key) => vscodeSettings.get(key, resource)).base,
+  };
 }
 
 function renderPage(webview: vscode.Webview, assets: vscode.Uri, testMode: boolean): string {

@@ -46,6 +46,7 @@ const WEBVIEW_DIAGNOSTICS = 'webview/src/l10n/diagnostics.ts';
 const WEBVIEW_UNRESOLVED = 'webview/src/l10n/unresolvedReasons.ts';
 const WEBVIEW_FACTS = 'webview/src/l10n/facts.ts';
 const WEBVIEW_ARIA = 'webview/src/graph/aria.ts';
+const WEBVIEW_LANGUAGE_SERVER = 'webview/src/graph/languageServer.ts';
 const noArgs = (): readonly string[] => [];
 const HOST_RULES_FILE_PROBLEMS = [
   'accessDenied',
@@ -202,6 +203,20 @@ const TABLES: readonly Table[] = [
     variable: 'CYCLE_MEMBERSHIPS',
     codes: enumOf('CycleKind'),
     args: () => ['number'],
+  },
+  // Resolution steps 3 and 4 on the call graph's edges (WP24): CallEdgeProps.resolvedBy and
+  // CallEdgeProps.languageServer.
+  {
+    file: WEBVIEW_LANGUAGE_SERVER,
+    variable: 'RESOLVED_BY',
+    codes: enumOf('ResolvedBy'),
+    args: noArgs,
+  },
+  {
+    file: WEBVIEW_LANGUAGE_SERVER,
+    variable: 'LANGUAGE_SERVER_CHECKS',
+    codes: enumOf('LanguageServerCheck'),
+    args: noArgs,
   },
   // The built-in side-effect rules and detectors, on both sides (P1-011).
   {

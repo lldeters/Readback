@@ -1,14 +1,15 @@
 // Message handling and recorded state of the graph panel, kept free of 'vscode' so it can be
 // unit-tested. src/views/graphPanel.ts applies each outcome: it stores the state, writes the log
-// line and posts the reply.
+// line, lets the panel controller (graphController.ts) send a loaded page what the panel shows,
+// and hands the page's requests to it.
 import {
   EMPTY_GRAPH_MESSAGE,
   isWebviewToHostMessage,
   type CspViolation,
   type GraphPanelState,
-  type HostToWebviewMessage,
   type LayoutReport,
   type SetGraphMessage,
+  type WebviewToHostMessage,
 } from '../shared/webviewProtocol';
 
 /**
@@ -30,6 +31,7 @@ export const CLOSED_PANEL_STATE: GraphPanelState = Object.freeze({
   lastLayout: undefined,
   shownLayout: undefined,
   viewState: undefined,
+  banners: undefined,
 });
 
 /** State of a freshly created panel whose page has not reported anything yet. */
@@ -48,6 +50,7 @@ export function hiddenPanelState(state: GraphPanelState): GraphPanelState {
     workerReady: false,
     workerRoundTripMs: undefined,
     viewState: undefined,
+    banners: undefined,
   };
 }
 
@@ -58,16 +61,36 @@ export interface LogLine {
   readonly message: string;
 }
 
+/** The page's requests, which the panel controller carries out (or the export of WP25). */
+export type PageRequest = Extract<
+  WebviewToHostMessage,
+  {
+    readonly type:
+      | 'openNode'
+      | 'requestView'
+      | 'navigate'
+      | 'retry'
+      | 'selectInterpreter'
+      | 'openDiagnostic'
+      | 'exportFile'
+      | 'copyText'
+      | 'compareWithLanguageServer'
+      | 'openDiff';
+  }
+>;
+
 export interface MessageOutcome {
   readonly state: GraphPanelState;
   readonly log: LogLine;
-  /** Message to post back to the page, if any. */
-  readonly reply: HostToWebviewMessage | undefined;
+  /** The page (re)loaded ('ready'): it needs what the panel shows. */
+  readonly loaded?: true;
+  /** A request of the page. */
+  readonly request?: PageRequest;
 }
 
 /**
  * Validates one message from the page (untrusted input) and computes the resulting state.
- * `current` is the graph the panel shows; a (re)loaded page gets it in reply to 'ready'.
+ * `current` is the last graph the panel sent, whose serial its first layout repeats.
  */
 export function handleWebviewMessage(
   state: GraphPanelState,
@@ -77,7 +100,6 @@ export function handleWebviewMessage(
   if (!isWebviewToHostMessage(message)) {
     return {
       state,
-      reply: undefined,
       log: {
         level: 'warn',
         message: `Graph view: dropped an invalid message (${describeInvalid(message)}).`,
@@ -97,14 +119,14 @@ export function handleWebviewMessage(
           workerRoundTripMs: undefined,
           lastLayout: undefined,
           viewState: undefined,
+          banners: undefined,
         },
-        reply: current,
+        loaded: true,
         log: { level: 'debug', message: 'Graph view: page ready.' },
       };
     case 'workerReady':
       return {
         state: { ...state, workerReady: true, workerRoundTripMs: message.roundTripMs },
-        reply: undefined,
         log: {
           level: 'info',
           message: `Graph view: layout worker ready (round trip ${formatMilliseconds(message.roundTripMs)} ms).`,
@@ -118,7 +140,6 @@ export function handleWebviewMessage(
           workerRoundTripMs: undefined,
           errors: append(state.errors, `Layout worker: ${message.message}`),
         },
-        reply: undefined,
         log: {
           level: 'error',
           message: `Graph view: layout worker failed: ${oneLine(message.message)}`,
@@ -132,7 +153,6 @@ export function handleWebviewMessage(
       const blocked = message.blockedUri === '' ? 'a resource' : oneLine(message.blockedUri);
       return {
         state: { ...state, cspViolations: append(state.cspViolations, violation) },
-        reply: undefined,
         log: {
           level: 'warn',
           message: `Graph view: the Content Security Policy blocked ${blocked} (${oneLine(message.directive)}).`,
@@ -142,7 +162,6 @@ export function handleWebviewMessage(
     case 'error':
       return {
         state: { ...state, errors: append(state.errors, message.message) },
-        reply: undefined,
         log: { level: 'error', message: `Graph view: ${oneLine(message.message)}` },
       };
     case 'layoutDone': {
@@ -163,7 +182,6 @@ export function handleWebviewMessage(
           lastLayout: report,
           shownLayout: shownLayout(state.shownLayout, report, current.serial),
         },
-        reply: undefined,
         log: { level: 'debug', message: `Graph view: laid out ${how}.` },
       };
     }
@@ -177,8 +195,13 @@ export function handleWebviewMessage(
             viewport: message.viewport === null ? null : { ...message.viewport },
           },
         },
-        reply: undefined,
         log: { level: 'debug', message: 'Graph view: view state reported (test mode).' },
+      };
+    case 'banners':
+      // Sent in test mode only; the integration tests read it (P1-025).
+      return {
+        state: { ...state, banners: [...message.banners] },
+        log: { level: 'debug', message: 'Graph view: banners reported (test mode).' },
       };
     case 'openNode':
     case 'requestView':
@@ -189,11 +212,11 @@ export function handleWebviewMessage(
     case 'exportFile':
     case 'copyText':
     case 'compareWithLanguageServer':
-      // Valid requests that the panel controller of the next work packages carries out.
+    case 'openDiff':
       return {
         state,
-        reply: undefined,
-        log: { level: 'debug', message: `Graph view: '${message.type}' is not handled yet.` },
+        request: message,
+        log: { level: 'debug', message: `Graph view: the page asks for '${message.type}'.` },
       };
   }
 }

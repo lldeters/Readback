@@ -2,6 +2,7 @@
 // configuration changes and the one notification of a failed user action. Thin adapters over the
 // vscode API; the logic lives in the vscode-free modules next to this one.
 import * as vscode from 'vscode';
+import { notificationText } from '../../shared/text';
 import { MANAGE_TRUST_COMMAND } from '../failureUi';
 import { describeFailure, describeRequestFailure } from '../messages';
 import type { Logger } from '../../util/log';
@@ -179,8 +180,9 @@ export class FailureNotifications implements FailureNotifier {
         break;
     }
     actions.push(showLog);
+    // Paths and engine output are the workspace's: never a link in the notification.
     const choice = await vscode.window.showErrorMessage(
-      describeAnalysisFailure(failure),
+      notificationText(describeAnalysisFailure(failure)),
       ...actions,
     );
     if (choice === select) {
