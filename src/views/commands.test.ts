@@ -26,6 +26,7 @@ const fake = vi.hoisted(() => ({
   textDocuments: [] as object[],
   folders: [] as { uri: { scheme: string; fsPath: string } }[],
   directories: new Set<string>(),
+  stat: undefined as (() => Promise<{ type: number }>) | undefined,
   quickPick: vi.fn(),
   folderPick: vi.fn(),
   information: vi.fn(),
@@ -55,7 +56,7 @@ vi.mock('vscode', async (importOriginal) => {
       },
       fs: {
         stat: (uri: { fsPath: string }) =>
-          Promise.resolve({ type: fake.directories.has(uri.fsPath) ? 2 : 1 }),
+          fake.stat?.() ?? Promise.resolve({ type: fake.directories.has(uri.fsPath) ? 2 : 1 }),
       },
     },
     commands: {
@@ -107,6 +108,7 @@ beforeEach(() => {
   fake.textDocuments = [];
   fake.folders = [{ uri: Uri.file('/work') }];
   fake.directories = new Set(['/work', '/work/pkg']);
+  fake.stat = undefined;
   fake.quickPick.mockReset();
   fake.folderPick.mockReset();
   fake.information.mockReset();
@@ -234,6 +236,10 @@ describe('the Show commands', () => {
     editorAt('/work/client.py', 2, 8);
     await run(SHOW_COMMANDS.classAnatomy, Uri.file('/work/client.py'));
     await run(SHOW_COMMANDS.classAnatomy, Uri.file('/work/other.py'), [Uri.file('/work/other.py')]);
+    // The Explorer's file is the active editor's document: still no cursor.
+    await run(SHOW_COMMANDS.classAnatomy, Uri.file('/work/client.py'), [
+      Uri.file('/work/client.py'),
+    ]);
     expect(shown()).toEqual([
       {
         view: 'classAnatomy',
@@ -242,7 +248,34 @@ describe('the Show commands', () => {
         position: { line: 2, character: 8 },
       },
       { view: 'classAnatomy', root: '/work', file: '/work/other.py' },
+      { view: 'classAnatomy', root: '/work', file: '/work/client.py' },
     ]);
+  });
+
+  it('shows what the command the user ran last asks for, even when an earlier one resolves later', async () => {
+    editorAt('/work/client.py', 2, 8);
+    let statted: () => void = () => undefined;
+    fake.stat = () =>
+      new Promise((resolve) => {
+        statted = () => {
+          resolve({ type: 1 });
+        };
+      });
+    const first = run(SHOW_COMMANDS.classAnatomy, Uri.file('/work/client.py'));
+    await run(SHOW_COMMANDS.controlFlow);
+    statted();
+    await first;
+    expect(shown().map((target) => target.view)).toEqual(['controlFlow']);
+  });
+
+  it('asks for the folder of a module graph when the active editor shows no file', async () => {
+    editorAt('Untitled-1', 0, 0, 'untitled');
+    fake.folders = [{ uri: Uri.file('/a') }, { uri: Uri.file('/b') }];
+    fake.folderPick.mockResolvedValue({ uri: Uri.file('/a') });
+    await run(SHOW_COMMANDS.moduleGraph);
+    expect(fake.folderPick).toHaveBeenCalledOnce();
+    expect(fake.information).not.toHaveBeenCalled();
+    expect(shown()).toEqual([{ view: 'moduleGraph', root: '/a' }]);
   });
 
   it('gives a file outside every folder the root of its own', async () => {

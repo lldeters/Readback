@@ -84,10 +84,14 @@ export function registerViewCommands(
   changes: { refresh(): void },
   log: vscode.LogOutputChannel,
 ): vscode.Disposable {
+  // Targets resolve asynchronously (a stat, a file read, a Quick Pick): the command the user ran
+  // last wins, even when an earlier one resolves after it.
+  let invocations = 0;
   const show = (view: ShowView) => async (argument?: unknown, selection?: unknown) => {
+    const invocation = ++invocations;
     try {
       const target = await targetOf(view, argument, selection, controller);
-      if (target !== undefined) {
+      if (target !== undefined && invocation === invocations) {
         controller.show(target);
       }
     } catch (error) {
@@ -127,6 +131,12 @@ async function targetOf(
   }
   // The Command Palette: the active editor, else what the panel shows, else a folder.
   const editor = vscode.window.activeTextEditor;
+  if (editor !== undefined && editor.document.uri.scheme !== 'file' && view === 'moduleGraph') {
+    // An untitled document, a git: version or the output names no folder; the module graph needs
+    // no file.
+    const root = await pickFolder(folders);
+    return root === undefined ? undefined : { view, root };
+  }
   if (editor !== undefined) {
     const { document } = editor;
     if (document.uri.scheme !== 'file') {
@@ -190,10 +200,11 @@ async function targetOfUri(
     // The submenu offers only the module graph for folders.
     return undefined;
   }
-  // The editor's context menu passes the document of the active editor: its cursor counts.
+  // The editor's context menu passes the document of the active editor: its cursor counts. The
+  // Explorer passes its selection too, and a file chosen there has no cursor, even when it is open.
   const editor = vscode.window.activeTextEditor;
   const position =
-    editor?.document.uri.toString() === uri.toString()
+    !Array.isArray(selection) && editor?.document.uri.toString() === uri.toString()
       ? positionOf(editor.selection.active)
       : undefined;
   return targetOfFile(view, uri.fsPath, position, folders);

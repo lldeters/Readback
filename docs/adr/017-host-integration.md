@@ -67,12 +67,15 @@ Hearback: Show Class Anatomy, Show Call Graph, Show Control Flow and Show Module
 - **Arguments.** The Command Palette passes nothing: the active editor and its cursor count; with
   the graph panel focused, the command switches the panel's view as its switcher does; without
   either, Show Module Graph takes the only workspace folder or asks which one
-  (`showWorkspaceFolderPick`), and the other views ask the user to open a Python file. The editor's
-  submenu passes the document's Uri, whose editor's cursor counts. The Explorer passes its Uri and
-  the selection: a single Python file is the focus of its folder's module graph, folders and
-  several files are the module graph's scopes inside the folder of the first, and a file's other
-  views have no cursor. A Changes tree item passes a `SymbolReference` (`{file, nodeId}`), which
-  the views name as `params.symbol`.
+  (`showWorkspaceFolderPick`), as it also does while the active editor shows no file (an untitled
+  document, a `git:` version, the output), and the other views ask the user to open a Python file.
+  The editor's submenu passes the document's Uri, whose editor's cursor counts. The Explorer passes
+  its Uri and the selection: a single Python file is the focus of its folder's module graph,
+  folders and several files are the module graph's scopes inside the folder of the first, and a
+  file's other views have no cursor, even when the active editor shows that file. A Changes tree
+  item passes a `SymbolReference` (`{file, nodeId}`), which the views name as `params.symbol`.
+  Targets resolve asynchronously (a stat, a file read, a Quick Pick); only the Show command the user
+  ran last shows its target.
 - **Function at the cursor.** The class anatomy takes the cursor as the position and focuses the
   class or method there. The call graph and the control flow take the function at the cursor as
   the host scanner finds it (`definitionAt()`, ADR 013): functions and methods for the call graph,
@@ -617,6 +620,9 @@ To be reported to the owner for confirmation:
   now also keeps the working position of its focus's name, and the control flow asks a second
   time there (History, above). A function deleted in a file the base has keeps showing as its
   ghost; one whose name position another function takes over switches to that function.
+- **The last Show command wins.** A Show command with a Uri waits for a stat, one for an unopened
+  file for its text, so an earlier command could resolve after a later one and replace its view.
+  Only the command the user ran last shows its target.
 - **No links in notifications.** VS Code renders `[label](command:…)`, `(https://…)` and
   `(file:…)` in an extension's notification as a link that runs the command with its arguments,
   and Linux and macOS allow these characters in file names. Every notification that carries a name
