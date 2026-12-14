@@ -508,6 +508,11 @@ To be reported to the owner for confirmation:
   every cursor move would also overwrite the viewport the page keeps across hiding (P1-117).
 - **Echo suppression** also covers `openDiagnostic`'s reveal and a document shown within the
   500 ms; a base version's reveal never echoes, because git: editors never sync.
+- **`focusNode` stays unused in 0.1.0.** The protocol and the page keep the host-to-page message
+  that the plan, ADR 018 and the notes of milestone 4 name, but the host never sends it: a Show
+  command, a CodeLens or a tree item that names a node re-requests the view, and `setGraph`'s
+  target focuses that node; cursor sync only highlights (above). It is there for a later use, such
+  as a click that names a node of the document already shown.
 
 ### Refinements of the approved plan (WP18)
 

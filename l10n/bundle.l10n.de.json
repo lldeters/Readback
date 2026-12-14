@@ -518,7 +518,7 @@
   "No class, function, method or property changed.": "Keine Klasse, Funktion, Methode oder Eigenschaft hat sich geändert.",
   "Git has not reported this repository yet. Press Refresh to try again.": "Git hat dieses Repository noch nicht gemeldet. Klicken Sie auf „Aktualisieren“, um es erneut zu versuchen.",
   "Collapse and expand the file, or press Refresh, to show its changes.": "Klappen Sie die Datei zu und wieder auf, oder klicken Sie auf „Aktualisieren“, um ihre Änderungen anzuzeigen.",
-  "It has merge conflicts.": "Sie hat Merge-Konflikte.",
+  "It has merge conflicts.": "Die Datei hat Merge-Konflikte.",
   "{path}, {status}": "{path}, {status}",
   "Show Changed Symbol": "Geändertes Symbol anzeigen",
   "{kind} {name}, {status}": "{kind} {name}, {status}",
