@@ -652,8 +652,11 @@ To be reported to the owner for confirmation:
   re-analyzes on its own only while it is visible, and a reloaded page shows the last state at
   once.
 - The integration suite `Show commands` (`test/integration/views.test.ts`) runs every Show command
-  through the real engine on the workspace's copy of the fixture, with a Uri and a folder, and sees
-  the syntax error of an unsaved edit over the last graph (P1-025).
+  through the real engine on the workspace's copy of the fixture, with a Uri, the workspace folder
+  and a folder inside it (`test/fixtures/workspace/pkg/`) that scopes the module graph (P1-092),
+  sees the syntax error of an unsaved edit over the last graph (P1-025), and follows a renamed
+  function. `test/changes/unsaved.test.ts` shows that an unsaved edit makes a node modified and its
+  revert unchanged again (the host part of P1-050; committing the edit is WP26's scenario).
 - Unit tests: `graphController.test.ts` (runs, cancellation, bases, host diagnostics, re-analysis,
   history, the page's requests), `graphSession.test.ts`, `targets.test.ts`, `commands.test.ts`,
   `hostDiagnostics.test.ts`, `graphPanel.test.ts` and `graphPanelState.test.ts`;

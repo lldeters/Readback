@@ -368,6 +368,32 @@ suite('Show commands', function () {
       'the module graph of the folder',
     );
     assert.ok(modules.graph.document.nodes.some((node) => node.id === 'py:retrying_client'));
+    // A folder inside it scopes the module graph: its modules and the modules they import, in the
+    // workspace folder's namespace (P1-092).
+    const pkg = vscode.Uri.joinPath(folder, 'pkg');
+    after = await serialNow();
+    await command('hearback.showModuleGraph', pkg, [pkg]);
+    const scoped = await shownAfter(
+      after,
+      (document) =>
+        document.view === 'moduleGraph' &&
+        document.nodes.some((node) => node.id === 'py:pkg.greeter'),
+      'the module graph of the folder pkg',
+    );
+    const ids = scoped.graph.document.nodes.map((node) => node.id);
+    assert.ok(ids.includes('py:sample'), JSON.stringify(ids));
+    assert.ok(!ids.includes('py:retrying_client'), JSON.stringify(ids));
+    assert.ok(!ids.includes('py:non_ascii'), JSON.stringify(ids));
+    assert.ok(
+      scoped.graph.document.edges.some(
+        (edge) =>
+          edge.kind === 'imports' &&
+          edge.source === 'py:pkg.greeter' &&
+          edge.target === 'py:sample',
+      ),
+      JSON.stringify(scoped.graph.document.edges.map((edge) => edge.id)),
+    );
+    assert.strictEqual(scoped.graph.target?.root, folder.fsPath);
   });
 
   test('an edit that breaks the file shows its syntax error over the last graph (P1-025)', async () => {

@@ -57,6 +57,15 @@ async function selected(
   );
 }
 
+/** What the active tab group shows: 'panel' for the graph panel, else a text tab's Uri. */
+function activeTab(): string | undefined {
+  const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+  if (input instanceof vscode.TabInputWebview) {
+    return input.viewType.endsWith('hearback.graph') ? 'panel' : input.viewType;
+  }
+  return input instanceof vscode.TabInputText ? input.uri.toString() : undefined;
+}
+
 async function highlighted(nodeId: string | null, description: string): Promise<void> {
   await waitFor(
     async () => ((await graphPanelState()).highlight === nodeId ? true : undefined),
@@ -72,7 +81,7 @@ suite('Navigation and cursor sync', function () {
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   });
 
-  test("a click selects the node's name in the editor of its file, without taking the focus (P1-102)", async () => {
+  test("a click selects the node's name in the editor of its file without taking the focus, a double-click takes it (P1-102)", async () => {
     await cursorAt(0, 0);
     const after = await serialNow();
     await command('hearback.showClassAnatomy');
@@ -84,6 +93,14 @@ suite('Navigation and cursor sync', function () {
     const send = graph.document.nodes.find((node) => node.id === SEND);
     const name = send?.selectionRange;
     assert.ok(name, JSON.stringify(send));
+    // The keyboard focus goes into the panel (its search): its group is the active one. VS Code
+    // keeps activeTextEditor at the last text editor then, so the tab groups tell where it is.
+    await command('hearback.focusGraphSearch');
+    await waitFor(
+      () => Promise.resolve(activeTab() === 'panel' ? true : undefined),
+      30_000,
+      'the focus in the graph panel',
+    );
     assert.ok(
       await command<boolean>('hearback._test.webviewAction', {
         kind: 'clickNode',
@@ -92,11 +109,8 @@ suite('Navigation and cursor sync', function () {
       }),
     );
     const editor = await selected(fixtureUri(), name, "the selection of _send's name");
-    // The panel and the keyboard focus stay where they were: the editor beside the panel.
-    assert.strictEqual(
-      vscode.window.activeTextEditor?.document.uri.toString(),
-      fixtureUri().toString(),
-    );
+    // A click keeps the keyboard focus in the panel.
+    assert.strictEqual(activeTab(), 'panel');
     assert.strictEqual(editor.document.getText(editor.selection), '_send');
     assert.notStrictEqual(editor.viewColumn, undefined);
     // A double-click (focusEditor) selects it too, in the same editor.
@@ -110,6 +124,16 @@ suite('Navigation and cursor sync', function () {
     const again = await selected(fixtureUri(), timeout, "the selection of timeout's name");
     assert.strictEqual(again.viewColumn, editor.viewColumn);
     assert.strictEqual(again.document.getText(again.selection), 'timeout');
+    // The double-click moves the keyboard focus into the editor.
+    await waitFor(
+      () => Promise.resolve(activeTab() === fixtureUri().toString() ? true : undefined),
+      30_000,
+      'the focus in the editor after the double-click',
+    );
+    assert.strictEqual(
+      vscode.window.activeTextEditor?.document.uri.toString(),
+      fixtureUri().toString(),
+    );
     const state = await graphPanelState();
     assert.deepStrictEqual(state.cspViolations, []);
     assert.deepStrictEqual(state.errors, []);
