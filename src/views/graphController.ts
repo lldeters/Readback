@@ -11,7 +11,8 @@
 // panel is visible whenever it asks. A hidden panel only remembers that it is stale and analyzes
 // again once its page is back (no engine work for a panel nobody sees). Only commands, the page's
 // requests and Retry are user actions (D10): re-analysis never starts the engine interactively and
-// never shows a notification. The page's "Compare with language server" merges what the language
+// never shows a notification, except where it replaces a user action's run that has not answered
+// yet, which it then answers. The page's "Compare with language server" merges what the language
 // server reports into the shown call graph (WP24, callHierarchyCompare.ts).
 import path from 'node:path';
 import { CancellationTokenSource, type CancellationToken } from 'vscode-jsonrpc/node';
@@ -740,7 +741,11 @@ export class GraphController {
     }
   }
 
-  /** Analyzes the current target again, or marks a hidden panel stale. */
+  /**
+   * Analyzes the current target again, or marks a hidden panel stale. A user action whose run has
+   * not answered yet stays one: the run that replaces it answers it, with its interactive engine
+   * start and its one notification (D10, P1-018).
+   */
   private refreshNow(): void {
     const target = this.session.current;
     if (target === undefined || this.testDocument) {
@@ -750,7 +755,7 @@ export class GraphController {
       this.stale = true;
       return;
     }
-    this.start(target, false);
+    this.start(target, this.running?.userAction === true);
   }
 
   // --- Runs -------------------------------------------------------------------------------------
@@ -759,6 +764,8 @@ export class GraphController {
     this.cancelRun();
     this.clearTimer();
     this.again = false;
+    // Every run reads the current state: a page that loads meanwhile has nothing to refresh.
+    this.stale = false;
     const run: Run = {
       id: ++this.runs,
       target,

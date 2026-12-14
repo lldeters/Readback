@@ -780,6 +780,66 @@ describe('GraphController: failures, retry and re-analysis', () => {
     expect(h.controller.state().stale).toBe(false);
   });
 
+  it('keeps the user action of a Show command on a hidden, stale panel when its page is back', async () => {
+    const h = harness();
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    await answer(h, 0, documentOf('classAnatomy', { focus: GET.id, nodes: [GET] }));
+    h.state.visible = false;
+    h.controller.documentSaved(FILE);
+    h.fireTimers();
+    expect(h.controller.state().stale).toBe(true);
+    // A CodeLens click reveals the panel; its new page reports ready while the run works.
+    h.state.visible = true;
+    h.controller.show({ view: 'controlFlow', root: ROOT, file: FILE, symbol: GET.id });
+    expect(h.controller.state().stale).toBe(false);
+    await h.requests(2);
+    h.controller.pageReady();
+    await Promise.resolve();
+    expect(h.sent).toHaveLength(2);
+    expect(h.sent[1]?.cancelled).toBe(false);
+    expect(h.sent[1]?.request.userAction).toBe(true);
+
+    // The module graph's quiet first attempt keeps the user action's one notification.
+    const m = harness();
+    m.controller.show(ANATOMY);
+    await m.requests(1);
+    await answer(m, 0, documentOf('classAnatomy'));
+    m.state.visible = false;
+    m.controller.documentSaved(FILE);
+    m.fireTimers();
+    m.state.visible = true;
+    m.controller.show({ view: 'moduleGraph', root: ROOT });
+    m.controller.pageReady();
+    await m.indexed(1);
+    m.indexing[0]?.settle({ status: 'ok', files: 2, parsed: 2, reused: 0, diagnostics: [] });
+    await m.requests(2);
+    expect(m.indexing).toHaveLength(1);
+    expect(m.indexing[0]?.options.userAction).toBe(true);
+    m.sent[1]?.settle({ status: 'failed', failure: failure('engineError') });
+    await vi.waitFor(() => {
+      expect(m.ports.notifier.notify).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('keeps the user action when an edit re-analyzes before its run answered', async () => {
+    const h = harness();
+    h.controller.show(ANATOMY);
+    await h.requests(1);
+    h.controller.documentChanged(FILE);
+    h.fireTimers();
+    await h.requests(2);
+    expect(h.sent[0]?.cancelled).toBe(true);
+    // The user's run did not answer yet: the one that replaces it is still the user's action.
+    expect(h.sent[1]?.request.userAction).toBe(true);
+    await answer(h, 1, documentOf('classAnatomy', { focus: GET.id, nodes: [GET] }));
+    // Once it answered, re-analysis is quiet again.
+    h.controller.documentChanged(FILE);
+    h.fireTimers();
+    await h.requests(3);
+    expect(h.sent[2]?.request.userAction).toBe(false);
+  });
+
   it('lets a run finish before a Git change analyzes again', async () => {
     const h = harness();
     h.controller.show(ANATOMY);

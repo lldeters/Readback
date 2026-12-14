@@ -97,7 +97,10 @@ the editor) runs the analysis of a target and tells the page what it shows.
 - **Runs.** One at a time: a newer target or a re-analysis cancels the run before it, its index
   batches and its request, and only the current run posts. Every request of the panel has one key
   (`{owner: 'panel', view: 'graph'}`), so the client drops a superseded one before it is sent, also
-  across files. Requests are foreground work, because the panel asks only while it is visible.
+  across files. Requests are foreground work, because the panel asks only while it is visible. A
+  re-analysis that replaces a user action's run before it answered stays that user action (its
+  interactive engine start, its one notification), and every run clears the stale mark, so a page
+  that loads while a Show command's run works does not replace it.
 - **Index first.** The call graph and the module graph read the workspace index (ADR 013), so their
   folder's `python/indexFiles` batches run first, with the dirty documents as overlays; the page's
   busy banner shows "Indexing the workspace: {done} of {total} files" from their progress (D21).
@@ -588,6 +591,15 @@ To be reported to the owner for confirmation:
   controller, the panel, the protocol and the test command; on the page `App.tsx`, `Banner.tsx`,
   `Legend.tsx`, `DetailsPanel.tsx`, `aria.ts`, `toReactFlow.ts`, `theme.css` and the new
   `webview/src/graph/languageServer.ts`; `test/repo/l10nCodes.test.ts` and `limits.test.ts`.
+
+### Refinements of the review of milestone 5
+
+To be reported to the owner for confirmation:
+
+- **A user action outlives its re-analysis.** D10 makes re-analysis quiet. An edit, a save or a
+  page that loads while a user action's run has not answered yet would cancel that run and leave
+  the user without its interactive engine start and its one notification (P1-018); the run that
+  replaces it carries the user action instead. Once a run answered, re-analysis is quiet again.
 
 ## Consequences
 
