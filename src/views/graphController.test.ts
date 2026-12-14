@@ -892,6 +892,63 @@ describe('GraphController: failures, retry and re-analysis', () => {
     expect(h.sent).toHaveLength(6);
   });
 
+  it('asks at the last position quietly, also for a user action, and keeps the first answer when that fails', async () => {
+    const h = harness();
+    const range: Range = {
+      file: FILE,
+      start: { line: 30, character: 0 },
+      end: { line: 30, character: 12 },
+    };
+    const name: Range = {
+      file: FILE,
+      start: { line: 30, character: 4 },
+      end: { line: 30, character: 10 },
+    };
+    const entry: Node = {
+      id: 'py:retrying_client.helper@entry',
+      kind: 'entry',
+      label: 'def helper()',
+      range,
+      selectionRange: name,
+    };
+    const ghost: Node = {
+      ...entry,
+      range: { ...range, revision: REVISION },
+      selectionRange: { ...name, revision: REVISION },
+      change: 'deleted',
+    };
+    h.controller.show({
+      view: 'controlFlow',
+      root: ROOT,
+      file: FILE,
+      position: { line: 31, character: 8 },
+    });
+    await h.requests(1);
+    await answer(h, 0, documentOf('controlFlow', { focus: entry.id, nodes: [entry] }));
+    h.controller.show({ view: 'classAnatomy', root: ROOT, file: FILE });
+    await h.requests(2);
+    await answer(h, 1, documentOf('classAnatomy'));
+    // Back to the control flow (a user action), whose function only the base has now.
+    h.controller.pageRequest({ type: 'navigate', direction: 'back' });
+    await h.requests(3);
+    expect(h.sent[2]?.request.userAction).toBe(true);
+    expect(h.params(2)).toMatchObject({ symbol: 'py:retrying_client.helper' });
+    h.sent[2]?.settle({
+      status: 'ok',
+      result: documentOf('controlFlow', { focus: ghost.id, nodes: [ghost] }),
+      hostDiagnostics: [],
+    });
+    await h.requests(4);
+    expect(h.params(3)).toMatchObject({ position: { line: 30, character: 4 } });
+    expect(h.sent[3]?.request.userAction).toBe(false);
+    h.sent[3]?.settle({ status: 'failed', failure: failure('timeout') });
+    await vi.waitFor(() => {
+      expect(h.controller.state().busy).toBe(false);
+    });
+    expect(h.controller.state().banner).toBeNull();
+    expect(h.graphs().at(-1)?.document?.nodes).toEqual([ghost]);
+  });
+
   it('follows a renamed function in the call graph without its symbol-not-found', async () => {
     const h = harness();
     h.controller.show({ view: 'callGraph', root: ROOT, file: FILE, symbol: GET.id });

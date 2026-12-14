@@ -144,8 +144,8 @@ the editor) runs the analysis of a target and tells the page what it shows.
   anatomy fall back to the position by themselves, and the host drops their `symbol-not-found` of
   the old name when the position found the renamed one. The control flow does not: when its
   answer has no such function or only the ghost of a base that still has the old name, the same
-  run asks once more at the name's position; a function there wins, else the first answer stands
-  (a deleted function's ghost).
+  run asks once more at the name's position, quietly (never as a user action); a function there
+  wins, else the first answer stands (a deleted function's ghost).
 - **The page's requests.** `requestView {view, nodeId?, hops?}` looks the node up in the host's
   copy of the shown document (an id it does not have names nothing, P1-101) and opens that view of
   it: a class, function, method, property or attribute by id with its name as the fallback

@@ -873,9 +873,10 @@ export class GraphController {
       // The working function the entry showed is gone, renamed perhaps: unlike the other views, the
       // control flow does not fall back to the position by itself (control_flow.py find_function),
       // and a base that still has the old name answers with its ghost. Ask once more where its name
-      // was; a function there wins, else the first answer stands (a deleted function's ghost).
+      // was; a function there wins, else the first answer stands (a deleted function's ghost). The
+      // question is quiet: the first answer stands if it fails, so the user action did not.
       this.log.debug('Graph view: the shown function is gone; asking at its last position.');
-      const again = await this.request(run, gathered, { position: target.focusAt });
+      const again = await this.request(run, gathered, { position: target.focusAt }, true);
       if (again === undefined || this.running !== run) {
         return;
       }
@@ -1084,18 +1085,22 @@ export class GraphController {
     };
   }
 
-  /** Sends the view's request for what lookup names; undefined when the run ended before. */
+  /**
+   * Sends the view's request for what lookup names; undefined when the run ended before. A quiet
+   * request is never a user action, whatever the run is.
+   */
   private async request(
     run: Run,
     gathered: Gathered,
     lookup: Lookup,
+    quiet = false,
   ): Promise<AnalysisOutcome<GraphDocument> | undefined> {
     const { target } = run;
     const folder = target.root === '' ? undefined : target.root;
     // The module graph's first attempt stays quiet: after a timeout it asks once more, and only
     // the outcome of the attempt that counts may notify (P1-018).
     const repeats = target.view === 'moduleGraph' && run.attempt === 1;
-    const userAction = run.userAction && !repeats;
+    const userAction = run.userAction && !repeats && !quiet;
     const common = {
       key: PANEL_REQUEST_KEY,
       priority: 'foreground' as const,
