@@ -1,0 +1,45 @@
+flowchart LR
+  n0["app"]
+  subgraph n1["plugins"]
+    n2["plugins.csv_export"]
+    n3["plugins.loader"]
+  end
+  subgraph n4["ring"]
+    n5["ring.a"]
+    n6["ring.b"]
+    n7["ring.c"]
+  end
+  subgraph n8["shop"]
+    n9["shop.audit"]
+    n10["shop.models"]
+    n11["shop.orders"]
+    n12["shop.pricing"]
+  end
+  n13["importlib"]
+  n14["json"]
+  n15["os"]
+  n16["requests"]
+  n17["typing"]
+  n18["ujson"]
+  n19["plugins.legacy #183; No workspace file provides the module plugins.legacy."]
+  n20["importlib.import_module#40;f#34;plugins.#123;name#125;#34;#41; #183; The module name is computed at run time."]
+  n0 --> n14
+  n0 --> n15
+  n0 --> n16
+  n0 --> n8
+  n3 --> n13
+  n3 -.-> n19
+  n3 -.-> n2
+  n3 -.-> n20
+  n5 -->|"#8635; 1"| n6
+  n6 -->|"#8635; 1"| n7
+  n7 -->|"#8635; 1"| n5
+  n8 --> n11
+  n9 -->|"#8635; 2 #40;deferred or type-only#41;"| n11
+  n11 --> n17
+  n11 --> n12
+  n11 --> n10
+  n11 -->|"#8635; 2 #40;deferred or type-only#41;"| n9
+  n12 --> n10
+  n12 --> n18
+  n12 --> n14

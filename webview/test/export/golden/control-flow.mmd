@@ -1,0 +1,15 @@
+flowchart TD
+  n0(["def #95;request_with_retry#40;self, method#58; str, url#58; str#41; -#62; bytes"])
+  n1("for attempt in range#40;self.max_retries#41;")
+  n2["try"]
+  n3(["return self.#95;send#40;method, url#41;"])
+  n4[["except TimeoutError"]]
+  n5["self.#95;log_retry#40;attempt#41;"]
+  n6(["raise RuntimeError#40;#34;retries exhausted#34;#41;"])
+  n0 --> n1
+  n1 -->|"next iteration"| n2
+  n2 --> n3
+  n2 -.->|"exception#58; TimeoutError"| n4
+  n4 --> n5
+  n5 -->|"back to the loop"| n1
+  n1 -->|"loop done"| n6

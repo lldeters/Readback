@@ -8,6 +8,7 @@ import type { GraphDocument } from '../shared/generated/graph';
 import {
   EMPTY_GRAPH_MESSAGE,
   type GraphPanelState,
+  type SetGraphMessage,
   type WebviewBootData,
 } from '../shared/webviewProtocol';
 import type { GraphControllerState } from './graphController';
@@ -120,6 +121,10 @@ const fake = vi.hoisted(() => {
     trusted: new Emitter(),
     selection: new Emitter(),
     activeEditor: new Emitter(),
+    // The export's VS Code calls (WP25).
+    showSaveDialog: vi.fn<(options: unknown) => Promise<unknown>>(),
+    writeFile: vi.fn<(uri: unknown, content: Uint8Array) => Promise<void>>(),
+    writeClipboard: vi.fn<(text: string) => Promise<void>>(),
   };
 });
 
@@ -138,14 +143,20 @@ vi.mock('vscode', async (importOriginal) => {
     },
     TextEditorRevealType: { Default: 0, InCenter: 1, InCenterIfOutsideViewport: 2, AtTop: 3 },
     ExtensionMode: { Production: 1, Development: 2, Test: 3 },
+    env: {
+      ...stub.env,
+      clipboard: { writeText: (text: string) => fake.writeClipboard(text) },
+    },
     workspace: {
       ...stub.workspace,
       onDidChangeTextDocument: fake.changed.event,
       onDidSaveTextDocument: fake.saved.event,
       onDidGrantWorkspaceTrust: fake.trusted.event,
+      fs: { writeFile: (uri: unknown, content: Uint8Array) => fake.writeFile(uri, content) },
     },
     window: {
       ...stub.window,
+      showSaveDialog: (options: unknown) => fake.showSaveDialog(options),
       get activeTextEditor() {
         return fake.activeTextEditor;
       },
@@ -292,6 +303,9 @@ beforeEach(() => {
   fake.executed.mockClear();
   fake.commands.clear();
   fake.activeTextEditor = undefined;
+  fake.showSaveDialog.mockReset();
+  fake.writeFile.mockReset().mockResolvedValue(undefined);
+  fake.writeClipboard.mockReset().mockResolvedValue(undefined);
   log = createLog();
   registration = { dispose: () => undefined };
   register(PRODUCTION);
@@ -891,5 +905,168 @@ describe('registerGraphPanel', () => {
     registration.dispose();
     expect(panel.isDisposed).toBe(true);
     expect(fake.commands.size).toBe(0);
+  });
+});
+
+// WP25 (ADR 019): the page's exports go to exportFile.ts, not to the controller.
+describe('exports', () => {
+  /** The graph the controller shows, in the folder `root`. */
+  function shownIn(root: string): SetGraphMessage {
+    return {
+      type: 'setGraph',
+      document: DOCUMENT,
+      target: { root, nodeId: 'py:m.A' },
+      compare: null,
+      settings: { maxNodes: 300, defaultHops: 2 },
+      serial: 1,
+    };
+  }
+
+  function readyPanel() {
+    run(OPEN_GRAPH_VIEW_COMMAND);
+    const panel = onlyPanel();
+    panel.webview.received.fire({ type: 'ready' });
+    panel.webview.postMessage.mockClear();
+    return panel;
+  }
+
+  const SVG = {
+    type: 'exportFile',
+    format: 'svg',
+    suggestedName: 'A-class-anatomy.svg',
+    data: '<svg/>',
+  };
+
+  it("saves an export through the save dialog in the shown graph's folder and answers the page", async () => {
+    const { webview } = readyPanel();
+    vi.spyOn(handle.controller, 'lastGraph').mockReturnValue(shownIn('/work/shop'));
+    const requested = vi.spyOn(handle.controller, 'pageRequest');
+    fake.showSaveDialog.mockResolvedValue(Uri.file('/work/shop/out.svg'));
+    webview.received.fire(SVG);
+    await vi.waitFor(() => {
+      expect(webview.postMessage).toHaveBeenCalledExactlyOnceWith({
+        type: 'exportDone',
+        format: 'svg',
+        outcome: 'saved',
+      });
+    });
+    expect(fake.showSaveDialog).toHaveBeenCalledOnce();
+    const [options] = fake.showSaveDialog.mock.calls[0] ?? [];
+    expect(options).toMatchObject({ filters: { 'SVG image': ['svg'] }, saveLabel: 'Export' });
+    expect((options as vscode.SaveDialogOptions).defaultUri?.fsPath).toBe(
+      '/work/shop/A-class-anatomy.svg',
+    );
+    expect(fake.writeFile).toHaveBeenCalledExactlyOnceWith(
+      Uri.file('/work/shop/out.svg'),
+      new TextEncoder().encode('<svg/>'),
+    );
+    expect(requested).not.toHaveBeenCalled();
+  });
+
+  it('starts the dialog in the folder of a file outside every folder, else where VS Code starts it', async () => {
+    const { webview } = readyPanel();
+    vi.spyOn(handle.controller, 'lastGraph').mockReturnValue(shownIn(''));
+    const target = vi.spyOn(handle.controller, 'target', 'get');
+    target.mockReturnValue({ view: 'classAnatomy', root: '', file: '/loose/m.py' });
+    fake.showSaveDialog.mockResolvedValue(undefined);
+    webview.received.fire(SVG);
+    await vi.waitFor(() => {
+      expect(webview.postMessage).toHaveBeenLastCalledWith({
+        type: 'exportDone',
+        format: 'svg',
+        outcome: 'cancelled',
+      });
+    });
+    const [first] = fake.showSaveDialog.mock.calls[0] ?? [];
+    expect((first as vscode.SaveDialogOptions).defaultUri?.fsPath).toBe(
+      '/loose/A-class-anatomy.svg',
+    );
+
+    // A test document has neither.
+    target.mockReturnValue(undefined);
+    webview.received.fire(SVG);
+    await vi.waitFor(() => {
+      expect(fake.showSaveDialog).toHaveBeenCalledTimes(2);
+    });
+    const [second] = fake.showSaveDialog.mock.calls[1] ?? [];
+    expect(second).not.toHaveProperty('defaultUri');
+    expect(fake.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('copies Mermaid to the clipboard and answers the page', async () => {
+    const { webview } = readyPanel();
+    webview.received.fire({ type: 'copyText', text: 'flowchart LR\n' });
+    await vi.waitFor(() => {
+      expect(webview.postMessage).toHaveBeenCalledExactlyOnceWith({
+        type: 'exportDone',
+        format: 'mermaid',
+        outcome: 'copied',
+      });
+    });
+    expect(fake.writeClipboard).toHaveBeenCalledExactlyOnceWith('flowchart LR\n');
+  });
+
+  it('answers only the page of the panel that asked', async () => {
+    const { webview } = readyPanel();
+    let close: (uri: unknown) => void = () => undefined;
+    fake.showSaveDialog.mockReturnValue(
+      new Promise((resolve) => {
+        close = resolve;
+      }),
+    );
+    webview.received.fire(SVG);
+    onlyPanel().dispose();
+    run(OPEN_GRAPH_VIEW_COMMAND);
+    const reopened = fake.panels[1];
+    reopened?.webview.received.fire({ type: 'ready' });
+    reopened?.webview.postMessage.mockClear();
+    close(Uri.file('/work/out.svg'));
+    await vi.waitFor(() => {
+      expect(log.info).toHaveBeenCalledWith(expect.stringContaining('Export: saved SVG'));
+    });
+    // Every answer that was coming has come.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(reopened?.webview.postMessage).not.toHaveBeenCalled();
+  });
+
+  it('checks the arguments of a test export', () => {
+    expect(() => handle.exportTo('pdf', '/tmp/g.pdf')).toThrow(/needs a format/);
+    expect(() => handle.exportTo('svg', 'g.svg')).toThrow(/absolute file path/);
+    expect(() => handle.exportTo('svg', '/tmp/g.svg', -1)).toThrow(/timeout/);
+    expect(() => handle.exportTo('svg', '/tmp/g.svg', 300_001)).toThrow(/timeout/);
+  });
+
+  it('exports to a path for a test: the page exports, the host writes without a dialog', async () => {
+    register(TEST);
+    expect(await handle.exportTo('png', '/tmp/g.png')).toEqual({
+      outcome: 'failed',
+      reason: 'no page is ready to export',
+    });
+    const { webview } = readyPanel();
+    const result = handle.exportTo('png', '/tmp/g.png', 10_000);
+    expect(webview.postMessage).toHaveBeenCalledExactlyOnceWith({
+      type: 'test',
+      action: { kind: 'export', format: 'png' },
+    });
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]);
+    webview.received.fire({ type: 'exportFile', format: 'png', suggestedName: 'g.png', data: png });
+    expect(await result).toEqual({ outcome: 'saved', bytes: png.byteLength });
+    expect(fake.showSaveDialog).not.toHaveBeenCalled();
+    expect(fake.writeFile).toHaveBeenCalledExactlyOnceWith(Uri.file('/tmp/g.png'), png);
+    await vi.waitFor(() => {
+      expect(webview.postMessage).toHaveBeenLastCalledWith({
+        type: 'exportDone',
+        format: 'png',
+        outcome: 'saved',
+      });
+    });
+  });
+
+  it('ends a test export when the panel closes', async () => {
+    register(TEST);
+    readyPanel();
+    const result = handle.exportTo('svg', '/tmp/g.svg');
+    onlyPanel().dispose();
+    expect(await result).toEqual({ outcome: 'failed', reason: 'the panel was closed' });
   });
 });

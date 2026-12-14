@@ -3,7 +3,11 @@
 // reports its filters and the viewport its canvas shows (viewState) so that a test can check that
 // they survive hiding and showing the panel (P1-117), and the banners it shows (banners), so that
 // a test can see the syntax error over the last graph (P1-025).
-import { MAX_REPORTED_BANNERS, type TestAction } from '../../src/shared/webviewProtocol';
+import {
+  MAX_REPORTED_BANNERS,
+  type ExportFormat,
+  type TestAction,
+} from '../../src/shared/webviewProtocol';
 import type { HostApi } from './hostApi';
 import type { ViewState, Viewport } from './state/viewState';
 
@@ -19,6 +23,7 @@ export function runTestAction(
   shown: TestTarget,
   host: Pick<HostApi, 'postMessage'>,
   moveViewport: (viewport: Viewport) => void,
+  exportGraph: (format: ExportFormat) => void = () => undefined,
 ): void {
   switch (action.kind) {
     case 'clickNode':
@@ -38,6 +43,10 @@ export function runTestAction(
     case 'setViewport':
       // Like panning and zooming: the canvas moves, and reports where it ended.
       moveViewport(action.viewport);
+      return;
+    case 'export':
+      // Like the export menu (WP25): the page posts exportFile, which the host writes.
+      exportGraph(action.format);
       return;
   }
 }

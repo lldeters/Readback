@@ -30,6 +30,7 @@ resulting design.
 | [016](016-change-detection.md)                   | Change detection: modified, Git access, a base in each view | Accepted                                                                                                      |
 | [017](017-host-integration.md)                   | Host integration: panel, commands, Changes view, test hooks | Accepted                                                                                                      |
 | [018](018-elk-layout-and-size-policy.md)         | ELK packaging, layout worker and graph size policy          | Accepted                                                                                                      |
+| [019](019-export-formats.md)                     | Export formats: SVG, PNG, Mermaid and JSON                  | Accepted                                                                                                      |
 
 New records use the next number and this outline:
 

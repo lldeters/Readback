@@ -1,0 +1,28 @@
+classDiagram
+  class c0["#126; BaseClient #183; formatting only"] {
+    session
+    #95;#95;init#95;#95;(self, session) None
+  }
+  class c1["RetryingClient"] {
+    max_retries#58; int = 3
+    #95;timeout
+    #95;cache#58; dict#91;str, bytes#93;
+    session #40;BaseClient#41;
+    timeout
+    #43; get(self, url#58; str) bytes
+    call_by_name(self, name#58; str)
+    #95;request_with_retry(self, method#58; str, url#58; str) bytes
+    #126; #95;send(self, method#58; str, url#58; str) bytes
+    #8722; #95;log_retry(self, attempt#58; int) None
+    #95;#95;init#95;#95;(self, session, timeout#58; float = 5.0) None
+  }
+  class c2["getattr#40;self, name#41;#40;#41;"] {
+    <<Unresolved target>>
+  }
+  c0 <|-- c1 : #43;
+  c1 --> c0 : Overrides
+  c1 --> c0 : Calls
+  c1 --> c0 : Reads
+  c1 ..> c2 : Calls
+  c1 --> c0 : #8722; Reads
+  c1 ..> c0 : Calls

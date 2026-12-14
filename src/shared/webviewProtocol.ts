@@ -271,7 +271,7 @@ export interface SetViewportAction {
 }
 
 /** Actions the integration tests drive through the hidden test commands. */
-export type TestAction = ClickNodeAction | SetFiltersAction | SetViewportAction;
+export type TestAction = ClickNodeAction | SetFiltersAction | SetViewportAction | ExportTestAction;
 
 /** Test hooks: the page honors them only when the boot data has testMode. */
 export interface TestMessage {
@@ -684,6 +684,8 @@ function isTestAction(value: unknown): value is TestAction {
       return hasOnlyKeys(value, ['kind', 'filters']) && isTestFilters(value.filters);
     case 'setViewport':
       return hasOnlyKeys(value, ['kind', 'viewport']) && isTestViewport(value.viewport);
+    case 'export':
+      return isExportTestAction(value);
     default:
       return false;
   }
@@ -748,6 +750,23 @@ export function isHostToWebviewMessage(value: unknown): value is HostToWebviewMe
     default:
       return false;
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Export (WP25, ADR 019). The page sends exportFile and copyText (above) and the host answers with
+// exportDone; this block adds the test action behind hearback._test.exportTo.
+
+/**
+ * Test mode: exports the shown graph in a format, as the export menu does; the host then writes
+ * the exportFile it receives to the path the test gave, without a save dialog.
+ */
+export interface ExportTestAction {
+  readonly kind: 'export';
+  readonly format: ExportFormat;
+}
+
+function isExportTestAction(value: UnknownRecord): boolean {
+  return hasOnlyKeys(value, ['kind', 'format']) && isOneOf(EXPORT_FORMATS, value.format);
 }
 
 // ---------------------------------------------------------------------------------------------

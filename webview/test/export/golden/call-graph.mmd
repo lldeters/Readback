@@ -1,0 +1,13 @@
+flowchart LR
+  n0["RetryingClient.get"]
+  n1["RetryingClient.#95;request_with_retry"]
+  n2["RetryingClient.#95;send"]
+  n3["RetryingClient.#95;log_retry"]
+  n4["RuntimeError"]
+  n5["TimeoutError"]
+  n0 --> n1
+  n1 --> n2
+  n1 --> n3
+  n0 -.->|"Raises"| n4
+  n1 -->|"Raises"| n4
+  n1 -->|"Catches"| n5

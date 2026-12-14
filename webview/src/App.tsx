@@ -30,11 +30,13 @@ import {
 } from './components/Banner';
 import { DetailsPanel } from './components/DetailsPanel';
 import { EmptyState } from './components/EmptyState';
+import { ExportMenu } from './components/ExportMenu';
 import { GraphCanvas } from './components/GraphCanvas';
 import { LiveRegion, type Announcement } from './components/LiveRegion';
 import { SearchBox } from './components/SearchBox';
 import { Toolbar } from './components/Toolbar';
 import { ViewError } from './components/ViewError';
+import { Exporter } from './export/exporter';
 import { EDGE_KIND_ORDER, nodeText } from './graph/aria';
 import { hasClassCards } from './graph/inherited';
 import { searchNodes } from './graph/search';
@@ -100,6 +102,7 @@ export function App({ host, boot, layout }: AppProps) {
   const [progress, setProgress] = useState<{ done: number; total: number } | undefined>();
   const [announcement, setAnnouncement] = useState<Announcement | undefined>();
   const [viewportRequest, setViewportRequest] = useState<ViewportRequest | undefined>();
+  const [exporter] = useState(() => new Exporter({ host }));
   const detailsId = useId();
 
   const graph = shown.status === 'pending' || shown.status === 'done' ? shown : undefined;
@@ -203,13 +206,21 @@ export function App({ host, boot, layout }: AppProps) {
         return;
       case 'test':
         if (boot.testMode) {
-          runTestAction(message.action, layout, host, (viewport) => {
-            setViewportRequest((last) => ({ viewport, sequence: (last?.sequence ?? 0) + 1 }));
-          });
+          runTestAction(
+            message.action,
+            layout,
+            host,
+            (viewport) => {
+              setViewportRequest((last) => ({ viewport, sequence: (last?.sequence ?? 0) + 1 }));
+            },
+            (format) => {
+              void exporter.run(format, layout.getSnapshot(), undefined);
+            },
+          );
         }
         return;
       case 'exportDone':
-        // The export of WP25.
+        exporter.done(message);
         return;
     }
   });
@@ -546,6 +557,7 @@ export function App({ host, boot, layout }: AppProps) {
       onToggleDetails={() => {
         layout.updateViewState({ showDetails: !viewState.showDetails });
       }}
+      exportMenu={<ExportMenu exporter={exporter} snapshot={shown} selected={validSelected} />}
     />
   );
 
