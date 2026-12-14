@@ -225,6 +225,17 @@ describe('FailureNotifications', () => {
     );
     expect(tooLarge.notification?.actions).toEqual(['Show Log']);
   });
+
+  it('never turns an engine message into a link', async () => {
+    const { notification } = await notify({
+      kind: 'engineError',
+      message: "cannot read '[Fix it](command:hearback.openGraphView).py'",
+    });
+    expect(notification?.message).not.toMatch(/\]\((?:https?:\/\/|command:|file:)/);
+    expect(notification?.message.replaceAll('\u200B', '')).toBe(
+      "The Hearback analysis failed: cannot read '[Fix it](command:hearback.openGraphView).py'",
+    );
+  });
 });
 
 describe('describeAnalysisFailure', () => {

@@ -110,6 +110,7 @@ const fake = vi.hoisted(() => {
         }),
     ),
     statusBar: vi.fn((_text: string, _ms: number) => ({ dispose: vi.fn() })),
+    information: vi.fn((_text: string) => Promise.resolve(undefined)),
     executed: vi.fn((..._args: unknown[]) => Promise.resolve(undefined)),
     panels: [] as FakeWebviewPanel[],
     commands: new Map<string, (...args: unknown[]) => unknown>(),
@@ -158,6 +159,7 @@ vi.mock('vscode', async (importOriginal) => {
       },
       showTextDocument: fake.shown,
       setStatusBarMessage: fake.statusBar,
+      showInformationMessage: fake.information,
       onDidChangeTextEditorSelection: fake.selection.event,
       onDidChangeActiveTextEditor: fake.activeEditor.event,
       createWebviewPanel: (
@@ -286,6 +288,7 @@ beforeEach(() => {
   fake.groups.length = 0;
   fake.shown.mockClear();
   fake.statusBar.mockClear();
+  fake.information.mockClear();
   fake.executed.mockClear();
   fake.commands.clear();
   fake.activeTextEditor = undefined;
@@ -798,6 +801,21 @@ describe('registerGraphPanel', () => {
     const first = fake.statusBar.mock.results[0]?.value as { dispose: () => void } | undefined;
     expect(first?.dispose).toHaveBeenCalledOnce();
     expect(fake.shown).not.toHaveBeenCalled();
+  });
+
+  it('says that a file outside every folder has no module graph, never with a link in its name', () => {
+    handle.controller.show({
+      view: 'moduleGraph',
+      root: '',
+      file: '/tmp/[Fix it](command:hearback.openGraphView).py',
+    });
+    expect(fake.panels).toHaveLength(0);
+    expect(fake.information).toHaveBeenCalledOnce();
+    const [message] = fake.information.mock.calls[0] ?? [''];
+    expect(message).not.toMatch(/\]\((?:https?:\/\/|command:|file:)/);
+    expect(message.replaceAll('\u200B', '')).toBe(
+      '[Fix it](command:hearback.openGraphView).py is not inside a workspace folder, and the module graph needs one.',
+    );
   });
 
   it('reports cursor moves of file editors to the controller, and the cursor of the last one', () => {

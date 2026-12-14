@@ -600,6 +600,12 @@ To be reported to the owner for confirmation:
   page that loads while a user action's run has not answered yet would cancel that run and leave
   the user without its interactive engine start and its one notification (P1-018); the run that
   replaces it carries the user action instead. Once a run answered, re-analysis is quiet again.
+- **No links in notifications.** VS Code renders `[label](command:…)`, `(https://…)` and
+  `(file:…)` in an extension's notification as a link that runs the command with its arguments,
+  and Linux and macOS allow these characters in file names. Every notification that carries a name
+  from the workspace (a file name, a setting's value, an interpreter's or the engine's message)
+  goes through `notificationText()` (`src/shared/text.ts`), which escapes bidi controls and breaks
+  each `](` with a zero-width space. Modal dialogs and the status bar render no links.
 
 ## Consequences
 

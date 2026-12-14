@@ -1,5 +1,6 @@
 // Error notification for engine failures, shared by the commands and the interpreter picker.
 import * as vscode from 'vscode';
+import { notificationText } from '../shared/text';
 import type { EngineFailure } from './engineService';
 import { describeFailure } from './messages';
 
@@ -14,7 +15,11 @@ export async function showEngineFailure(
   const showLog = vscode.l10n.t('Show Log');
   const manageTrust = vscode.l10n.t('Manage Workspace Trust');
   const actions = vscode.workspace.isTrusted ? [select, showLog] : [select, manageTrust, showLog];
-  const choice = await vscode.window.showErrorMessage(describeFailure(failure), ...actions);
+  // Paths, setting values and engine output are the workspace's: never a link in the notification.
+  const choice = await vscode.window.showErrorMessage(
+    notificationText(describeFailure(failure)),
+    ...actions,
+  );
   if (choice === select) {
     await vscode.commands.executeCommand('hearback.selectInterpreter');
   } else if (choice === manageTrust) {

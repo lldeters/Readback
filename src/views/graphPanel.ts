@@ -12,6 +12,7 @@ import { dirtyDocuments, findPythonFiles, vscodeSettings } from '../engine/analy
 import { readRulesFile } from '../engine/analysis/rulesFile';
 import type { WorkspaceIndexer } from '../engine/analysis/workspaceIndexer';
 import { readChangeSettings } from '../engine/settings';
+import { notificationText } from '../shared/text';
 import {
   isGraphDocument,
   isHostToWebviewMessage,
@@ -362,12 +363,15 @@ class GraphPanel implements vscode.Disposable, PagePort {
         await vscode.commands.executeCommand('hearback.selectInterpreter');
       },
       moduleGraphUnavailable: (file) => {
+        // The file's name is the workspace's: never a link in the notification.
         void vscode.window.showInformationMessage(
           file === undefined
             ? vscode.l10n.t('The module graph needs a workspace folder. Open a folder first.')
-            : vscode.l10n.t(
-                '{0} is not inside a workspace folder, and the module graph needs one.',
-                path.basename(file),
+            : notificationText(
+                vscode.l10n.t(
+                  '{0} is not inside a workspace folder, and the module graph needs one.',
+                  path.basename(file),
+                ),
               ),
         );
       },

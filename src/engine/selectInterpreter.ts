@@ -3,6 +3,7 @@
 // restarts with it. A pythonPath in workspace settings would override that choice, so the user
 // decides first whether to ignore it.
 import * as vscode from 'vscode';
+import { notificationText } from '../shared/text';
 import { errorMessage } from '../util/log';
 import { EngineUnavailableError, type EngineService } from './engineService';
 import { showEngineFailure } from './failureUi';
@@ -117,7 +118,7 @@ async function pickInterpreter(service: EngineService, log: vscode.LogOutputChan
       if (item?.action === 'rejected') {
         // Not usable: explain why and keep the picker open instead of storing a broken path.
         void vscode.window.showWarningMessage(
-          vscode.l10n.t('This interpreter cannot be used: {0}', item.reason),
+          notificationText(vscode.l10n.t('This interpreter cannot be used: {0}', item.reason)),
         );
         return;
       }

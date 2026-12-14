@@ -182,6 +182,19 @@ describe('the Show commands', () => {
     expect(shown()).toEqual([]);
   });
 
+  it('never puts a file name into a notification as a link', async () => {
+    const file = '/work/[Fix it](command:hearback.openGraphView).py';
+    const document = documentOf(file, 'X = 1\n');
+    fake.textDocuments = [document];
+    fake.activeTextEditor = { document, selection: { active: { line: 0, character: 0 } } };
+    await run(SHOW_COMMANDS.controlFlow);
+    const [message] = fake.information.mock.calls[0] as [string];
+    expect(message).not.toMatch(/\]\((?:https?:\/\/|command:|file:)/);
+    expect(message.replaceAll('\u200B', '')).toBe(
+      '[Fix it](command:hearback.openGraphView).py has no function or method to show.',
+    );
+  });
+
   it('shows only files on disk (D20)', async () => {
     editorAt('Untitled-1', 0, 0, 'untitled');
     await run(SHOW_COMMANDS.classAnatomy);

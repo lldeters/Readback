@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import { ENGINE_FILE_LIMIT } from '../engine/analysis/fileSet';
 import { readRulesFile } from '../engine/analysis/rulesFile';
 import type { TextPosition } from '../shared/generated/engineProtocol';
+import { notificationText } from '../shared/text';
 import type { PanelView } from '../shared/webviewProtocol';
 import type { GraphController } from './graphController';
 import { scanPythonDefinitions, type PythonDefinition } from './pythonDefinitions';
@@ -227,8 +228,11 @@ async function targetOfFile(
       }
       const choices = definitionChoices(definitions, DEFINITION_KINDS[view]);
       if (choices.length === 0) {
+        // The file's name is the workspace's: never a link in the notification.
         void vscode.window.showInformationMessage(
-          vscode.l10n.t('{0} has no function or method to show.', path.basename(file)),
+          notificationText(
+            vscode.l10n.t('{0} has no function or method to show.', path.basename(file)),
+          ),
         );
         return undefined;
       }
