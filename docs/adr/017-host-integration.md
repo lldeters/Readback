@@ -640,7 +640,9 @@ To be reported to the owner for confirmation:
   the syntax error of an unsaved edit over the last graph (P1-025).
 - Unit tests: `graphController.test.ts` (runs, cancellation, bases, host diagnostics, re-analysis,
   history, the page's requests), `graphSession.test.ts`, `targets.test.ts`, `commands.test.ts`,
-  `hostDiagnostics.test.ts`, `graphPanel.test.ts` and `graphPanelState.test.ts`.
+  `hostDiagnostics.test.ts`, `graphPanel.test.ts` and `graphPanelState.test.ts`;
+  `src/testing/testCommands.test.ts` pins which test commands exist in which mode (P1-015), since
+  the integration tests always run in Test mode.
 - Back and Forward stay enabled at either end of the history; a disabled state would need a host
   message.
 - Navigation (WP17): `test/integration/navigation.test.ts` clicks nodes and moves the cursor in

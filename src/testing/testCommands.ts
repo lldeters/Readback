@@ -85,8 +85,9 @@ export function registerTestCommands(
       CHANGE_TRACKER_STATE_COMMAND,
       (options?: ChangeTrackerTestOptions) => changeTrackerTestState(changes, options, testMode),
     ),
+    // The tree honors { expand } only in Test mode as well; outside it, the command only reports.
     vscode.commands.registerCommand(CHANGES_TREE_COMMAND, (options?: ChangesTreeTestOptions) =>
-      changesTree.testState(options),
+      changesTree.testState(testMode ? options : undefined),
     ),
   ];
   if (testMode) {
