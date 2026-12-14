@@ -133,7 +133,14 @@ the editor) runs the analysis of a target and tells the page what it shows.
 - **History.** At most 50 entries (`graphSession.ts`); Show commands, tree items and view switches
   open an entry after the current one, Back and Forward move through them and do nothing at either
   end. An entry remembers the symbol its last analysis focused (`document.focus`, a control flow's
-  function), which later requests name, so the view stays on its symbol while edits move it.
+  function) and where its name was in the working text; later requests name that symbol (before
+  the one the entry was opened for) with that position as the fallback, so the view stays on its
+  symbol while edits move it and follows it when it is renamed. The call graph and the class
+  anatomy fall back to the position by themselves, and the host drops their `symbol-not-found` of
+  the old name when the position found the renamed one. The control flow does not: when its
+  answer has no such function or only the ghost of a base that still has the old name, the same
+  run asks once more at the name's position; a function there wins, else the first answer stands
+  (a deleted function's ghost).
 - **The page's requests.** `requestView {view, nodeId?, hops?}` looks the node up in the host's
   copy of the shown document (an id it does not have names nothing, P1-101) and opens that view of
   it: a class, function, method, property or attribute by id with its name as the fallback
@@ -600,6 +607,12 @@ To be reported to the owner for confirmation:
   page that loads while a user action's run has not answered yet would cancel that run and leave
   the user without its interactive engine start and its one notification (P1-018); the run that
   replaces it carries the user action instead. Once a run answered, re-analysis is quiet again.
+- **A renamed function stays in view.** The plan says only that the view follows its symbol. An
+  entry that named the old id after a rename showed an empty control flow (or the old name's
+  ghost) until the next Show command, and the call graph a `symbol-not-found` banner. The entry
+  now also keeps the working position of its focus's name, and the control flow asks a second
+  time there (History, above). A function deleted in a file the base has keeps showing as its
+  ghost; one whose name position another function takes over switches to that function.
 - **No links in notifications.** VS Code renders `[label](command:…)`, `(https://…)` and
   `(file:…)` in an extension's notification as a link that runs the command with its arguments,
   and Linux and macOS allow these characters in file names. Every notification that carries a name

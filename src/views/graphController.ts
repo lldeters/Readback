@@ -54,6 +54,7 @@ import type {
   ControlFlowParams,
   ModuleGraphParams,
   SourceFile,
+  TextPosition,
   WorkspaceFiles,
 } from '../shared/generated/engineProtocol';
 import type { Diagnostic, GraphDocument, ViewKind } from '../shared/generated/graph';
@@ -90,7 +91,7 @@ import {
   type GhostDiff,
   type SourceLocation,
 } from './navigation';
-import { isInside, retarget, sameTarget, type GraphTarget } from './targets';
+import { isInside, retarget, sameTarget, workingPosition, type GraphTarget } from './targets';
 
 export type { SourceLocation } from './navigation';
 
@@ -834,15 +835,38 @@ export class GraphController {
       );
       return;
     }
-    const outcome = await this.request(run, gathered);
+    const lookup = lookupOf(target);
+    let outcome = await this.request(run, gathered, lookup);
     if (outcome === undefined || this.running !== run) {
       return;
+    }
+    if (
+      outcome.status === 'ok' &&
+      target.view === 'controlFlow' &&
+      target.focusAt !== undefined &&
+      lostFunction(target, lookup, outcome.result)
+    ) {
+      // The working function the entry showed is gone, renamed perhaps: unlike the other views, the
+      // control flow does not fall back to the position by itself (control_flow.py find_function),
+      // and a base that still has the old name answers with its ghost. Ask once more where its name
+      // was; a function there wins, else the first answer stands (a deleted function's ghost).
+      this.log.debug('Graph view: the shown function is gone; asking at its last position.');
+      const again = await this.request(run, gathered, { position: target.focusAt });
+      if (again === undefined || this.running !== run) {
+        return;
+      }
+      if (again.status === 'ok' && again.result.focus !== undefined) {
+        outcome = again;
+      }
     }
     switch (outcome.status) {
       case 'ok':
         this.showResult(
           run,
-          withDiagnostics(outcome.result, [...outcome.hostDiagnostics, ...gathered.diagnostics]),
+          withDiagnostics(withoutLostFocus(target, lookup, outcome.result), [
+            ...outcome.hostDiagnostics,
+            ...gathered.diagnostics,
+          ]),
         );
         return;
       case 'dropped':
@@ -1036,10 +1060,11 @@ export class GraphController {
     };
   }
 
-  /** Sends the view's request; undefined when the run ended before. */
+  /** Sends the view's request for what lookup names; undefined when the run ended before. */
   private async request(
     run: Run,
     gathered: Gathered,
+    lookup: Lookup,
   ): Promise<AnalysisOutcome<GraphDocument> | undefined> {
     const { target } = run;
     const folder = target.root === '' ? undefined : target.root;
@@ -1056,10 +1081,10 @@ export class GraphController {
         void this.retry();
       },
     };
-    const symbol = target.symbol ?? target.focus;
+    const { symbol, position } = lookup;
     const at = {
       ...(symbol === undefined ? {} : { symbol }),
-      ...(target.position === undefined ? {} : { position: target.position }),
+      ...(position === undefined ? {} : { position }),
     };
     const base = gathered.base === undefined ? {} : { base: gathered.base };
     let handle: AnalysisHandle<GraphDocument>;
@@ -1098,11 +1123,7 @@ export class GraphController {
           // A symbol wins without a fallback to the position (control_flow.py find_function).
           params: (): Omit<ControlFlowParams, 'options'> => ({
             source: required(gathered.source),
-            ...(symbol === undefined
-              ? target.position === undefined
-                ? {}
-                : { position: target.position }
-              : { symbol }),
+            ...(symbol === undefined ? (position === undefined ? {} : { position }) : { symbol }),
             ...base,
             ...(folder === undefined ? {} : { workspace: { root: folder } }),
           }),
@@ -1197,7 +1218,9 @@ export class GraphController {
     this.comparison = null;
     const focus = focusSymbol(document);
     if (focus !== undefined && this.session.current === target) {
-      this.session.update({ ...target, focus });
+      const at = focusPosition(document, target.file, this.platform);
+      const { focusAt: _focusAt, ...rest } = target;
+      this.session.update({ ...rest, focus, ...(at === undefined ? {} : { focusAt: at }) });
     }
     this.ports.page.post(message);
     if (!keepsLast) {
@@ -1232,6 +1255,98 @@ export class GraphController {
     this.busy = message;
     this.ports.page.post(message);
   }
+}
+
+/** What a request names: a symbol, else or as the fallback a position (ADR 012). */
+interface Lookup {
+  readonly symbol?: string;
+  readonly position?: TextPosition;
+}
+
+/**
+ * What a request of a target names: the symbol its last analysis focused, else the one it was
+ * opened for; the position of the focus's name then, else the position it was opened for.
+ */
+function lookupOf(target: GraphTarget): Lookup {
+  const symbol = target.focus ?? target.symbol;
+  const position = target.focusAt ?? target.position;
+  return {
+    ...(symbol === undefined ? {} : { symbol }),
+    ...(position === undefined ? {} : { position }),
+  };
+}
+
+/**
+ * Whether a request named the symbol its entry focused before, and the engine no longer found it:
+ * symbol-not-found for it (the file changed under the view, a function was renamed).
+ */
+function lostFocus(target: GraphTarget, lookup: Lookup, document: GraphDocument): boolean {
+  return (
+    target.focus !== undefined &&
+    lookup.symbol === target.focus &&
+    document.diagnostics.some((diagnostic) => notFound(diagnostic, target.focus))
+  );
+}
+
+/**
+ * Whether a control flow lost the working function its entry focused: not found any more, or
+ * found only as the ghost of a base version that still has it (a renamed or deleted function).
+ */
+function lostFunction(target: GraphTarget, lookup: Lookup, document: GraphDocument): boolean {
+  if (lostFocus(target, lookup, document)) {
+    return true;
+  }
+  const focus = document.nodes.find((node) => node.id === document.focus);
+  return lookup.symbol === target.focus && focus?.change === 'deleted';
+}
+
+/** Whether a diagnostic says that the engine did not find the symbol. */
+function notFound(diagnostic: Diagnostic, symbol: string | undefined): boolean {
+  const args: unknown = diagnostic.args;
+  return (
+    diagnostic.code === 'symbol-not-found' &&
+    typeof args === 'object' &&
+    args !== null &&
+    (args as { readonly symbol?: unknown }).symbol === symbol
+  );
+}
+
+/**
+ * A document without the symbol-not-found of a focus that is gone where the position found
+ * another one in its place: the call graph and the class anatomy fall back to it by themselves,
+ * and the view simply follows the renamed function.
+ */
+function withoutLostFocus(
+  target: GraphTarget,
+  lookup: Lookup,
+  document: GraphDocument,
+): GraphDocument {
+  if (document.focus === undefined || !lostFocus(target, lookup, document)) {
+    return document;
+  }
+  return {
+    ...document,
+    diagnostics: document.diagnostics.filter((diagnostic) => !notFound(diagnostic, target.focus)),
+  };
+}
+
+/** The working position of the name of a document's focus in the target's file, if it has one. */
+function focusPosition(
+  document: GraphDocument,
+  file: string | undefined,
+  platform: NodeJS.Platform,
+): TextPosition | undefined {
+  const node = document.nodes.find((candidate) => candidate.id === document.focus);
+  const range = node?.selectionRange ?? node?.range;
+  if (
+    node === undefined ||
+    range === undefined ||
+    file === undefined ||
+    pathKey(range.file, platform) !== pathKey(file, platform)
+  ) {
+    return undefined;
+  }
+  return workingPosition(node);
 }
 
 function required<T>(value: T | undefined): T {

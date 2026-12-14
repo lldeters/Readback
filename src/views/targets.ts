@@ -33,10 +33,17 @@ export interface GraphTarget {
   readonly position?: TextPosition;
   /**
    * The symbol the engine focused when the panel last showed this entry (GraphDocument.focus, a
-   * control flow's function): later requests of the entry name it, so that the view stays on its
-   * symbol while edits move it. Not part of what makes two entries the same.
+   * control flow's function): later requests of the entry name it before the symbol it was opened
+   * for, so that the view stays on its symbol while edits move it. Not part of what makes two
+   * entries the same.
    */
   readonly focus?: string;
+  /**
+   * Where the focus's name was in the working text when the panel last showed this entry: later
+   * requests fall back to it when the focus is gone, so that a renamed function stays in view.
+   * Not part of what makes two entries the same.
+   */
+  readonly focusAt?: TextPosition;
   /** Call graph: the levels the page asked for; undefined follows hearback.graph.defaultHops. */
   readonly hops?: number;
   /** Module graph: the folders and files selected in the Explorer; none means the whole folder. */
@@ -233,7 +240,7 @@ export interface ViewRequest {
 }
 
 /** A node's position in the working text: its name, else its start; none in a base revision. */
-function workingPosition(node: Node): TextPosition | undefined {
+export function workingPosition(node: Node): TextPosition | undefined {
   const selection = node.selectionRange;
   if (selection !== undefined && selection.revision === undefined) {
     return selection.start;
@@ -267,8 +274,9 @@ export function retarget(
     request.nodeId === undefined
       ? undefined
       : document?.nodes.find((candidate) => candidate.id === request.nodeId);
-  let { file, position } = current;
-  let symbol = current.symbol ?? current.focus;
+  let { file } = current;
+  let position = current.focusAt ?? current.position;
+  let symbol = current.focus ?? current.symbol;
   if (node !== undefined) {
     const range = node.range;
     const working = range !== undefined && range.revision === undefined ? range : undefined;

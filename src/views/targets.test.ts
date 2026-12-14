@@ -301,6 +301,26 @@ describe('retarget', () => {
     });
   });
 
+  it('names what the current entry focused last, before what it was opened for', () => {
+    // The shown function was renamed: the entry's focus and its name follow it.
+    const renamed: GraphTarget = {
+      view: 'controlFlow',
+      root: '/work',
+      file: FILE,
+      symbol: 'py:pkg.client.Client.old_name',
+      position: { line: 3, character: 0 },
+      focus: method.id,
+      focusAt: { line: 9, character: 8 },
+    };
+    expect(retarget(renamed, { view: 'callGraph' }, undefined)).toEqual({
+      view: 'callGraph',
+      root: '/work',
+      file: FILE,
+      symbol: method.id,
+      position: { line: 9, character: 8 },
+    });
+  });
+
   it('keeps the current file and symbol for a node without a working file', () => {
     expect(retarget(CURRENT, { view: 'classAnatomy', nodeId: external.id }, document)).toEqual(
       CURRENT,

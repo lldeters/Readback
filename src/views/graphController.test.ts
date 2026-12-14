@@ -10,7 +10,7 @@ import { ENGINE_FILE_LIMIT, MAX_FILES_PER_ROOT, type FileSet } from '../engine/a
 import type { AnalysisParams, AnalysisResult } from '../engine/analysis/requests';
 import type { IndexOptions, IndexOutcome } from '../engine/analysis/workspaceIndexer';
 import { DEFAULT_ANALYSIS_SETTINGS, type AnalysisSettings } from '../engine/settings';
-import type { Diagnostic, GraphDocument, Node } from '../shared/generated/graph';
+import type { Diagnostic, GraphDocument, Node, Range } from '../shared/generated/graph';
 import {
   EMPTY_GRAPH_MESSAGE,
   type HostToWebviewMessage,
@@ -745,10 +745,188 @@ describe('GraphController: failures, retry and re-analysis', () => {
     ]);
     h.fireTimers();
     await h.requests(2);
-    // The entry now names the symbol the engine focused, so edits that move it keep the view on it.
-    expect(h.params(1)).toMatchObject({ symbol: GET.id, position: ANATOMY.position });
+    // The entry now names the symbol the engine focused, so edits that move it keep the view on it,
+    // and its name's position as the fallback.
+    expect(h.params(1)).toMatchObject({ symbol: GET.id, position: GET.selectionRange?.start });
     h.controller.documentSaved(FILE);
     expect(h.timers.at(-1)?.ms).toBe(0);
+  });
+
+  it('follows a renamed function: the control flow asks once more at its last position', async () => {
+    const h = harness();
+    const entryAt = (name: string, line: number): Node => ({
+      id: `py:retrying_client.${name}@entry`,
+      kind: 'entry',
+      label: `def ${name}()`,
+      range: { file: FILE, start: { line, character: 0 }, end: { line, character: 12 } },
+      selectionRange: {
+        file: FILE,
+        start: { line, character: 4 },
+        end: { line, character: 4 + name.length },
+      },
+    });
+    h.controller.show({
+      view: 'controlFlow',
+      root: ROOT,
+      file: FILE,
+      position: { line: 31, character: 8 },
+    });
+    await h.requests(1);
+    const helper = entryAt('helper', 30);
+    await answer(h, 0, documentOf('controlFlow', { focus: helper.id, nodes: [helper] }));
+    h.controller.documentChanged(FILE);
+    h.fireTimers();
+    await h.requests(2);
+    // The function's id wins without a fallback (control_flow.py find_function).
+    expect(h.params(1)).toEqual({
+      source: { file: FILE },
+      symbol: 'py:retrying_client.helper',
+      workspace: { root: ROOT },
+    });
+    const gone: Diagnostic = {
+      severity: 'warning',
+      code: 'symbol-not-found',
+      message: 'The file has no function or method with the id py:retrying_client.helper.',
+      args: { symbol: 'py:retrying_client.helper' },
+    };
+    h.sent[1]?.settle({
+      status: 'ok',
+      result: documentOf('controlFlow', { nodes: [], diagnostics: [gone] }),
+      hostDiagnostics: [],
+    });
+    // Renamed: the same run asks at the name's last position, and the page sees only that answer.
+    await h.requests(3);
+    expect(h.params(2)).toEqual({
+      source: { file: FILE },
+      position: { line: 30, character: 4 },
+      workspace: { root: ROOT },
+    });
+    expect(h.graphs()).toHaveLength(1);
+    const renamed = entryAt('helper_renamed', 30);
+    await answer(h, 2, documentOf('controlFlow', { focus: renamed.id, nodes: [renamed] }));
+    expect(h.graphs().at(-1)?.target).toEqual({ root: ROOT, nodeId: renamed.id });
+    expect(h.sent[1]?.request.userAction).toBe(false);
+    expect(h.sent[2]?.request.userAction).toBe(false);
+    // The entry follows the new name.
+    h.controller.documentChanged(FILE);
+    h.fireTimers();
+    await h.requests(4);
+    expect(h.params(3)).toEqual({
+      source: { file: FILE },
+      symbol: 'py:retrying_client.helper_renamed',
+      workspace: { root: ROOT },
+    });
+  });
+
+  it("follows a renamed function past the base's ghost, and keeps a deleted function's ghost", async () => {
+    const h = harness();
+    const range: Range = {
+      file: FILE,
+      start: { line: 30, character: 0 },
+      end: { line: 30, character: 12 },
+    };
+    const name: Range = {
+      file: FILE,
+      start: { line: 30, character: 4 },
+      end: { line: 30, character: 10 },
+    };
+    const entry: Node = {
+      id: 'py:retrying_client.helper@entry',
+      kind: 'entry',
+      label: 'def helper()',
+      range,
+      selectionRange: name,
+    };
+    const ghost: Node = {
+      ...entry,
+      range: { ...range, revision: REVISION },
+      selectionRange: { ...name, revision: REVISION },
+      change: 'deleted',
+    };
+    h.controller.show({ view: 'controlFlow', root: ROOT, file: FILE, symbol: 'py:x.helper' });
+    await h.requests(1);
+    await answer(h, 0, documentOf('controlFlow', { focus: entry.id, nodes: [entry] }));
+    // Renamed in a file the base has: the old name answers with its ghost.
+    h.controller.documentChanged(FILE);
+    h.fireTimers();
+    await h.requests(2);
+    expect(h.params(1)).toMatchObject({ symbol: 'py:retrying_client.helper' });
+    h.sent[1]?.settle({
+      status: 'ok',
+      result: documentOf('controlFlow', { focus: ghost.id, nodes: [ghost] }),
+      hostDiagnostics: [],
+    });
+    await h.requests(3);
+    expect(h.params(2)).toMatchObject({ position: { line: 30, character: 4 } });
+    const renamed: Node = { ...entry, id: 'py:retrying_client.fetch@entry', label: 'def fetch()' };
+    await answer(h, 2, documentOf('controlFlow', { focus: renamed.id, nodes: [renamed] }));
+    expect(h.graphs().at(-1)?.document?.focus).toBe(renamed.id);
+
+    // Deleted: nothing is at the name's position any more, and the ghost stays in view.
+    h.controller.documentChanged(FILE);
+    h.fireTimers();
+    await h.requests(4);
+    const fetchGhost: Node = { ...ghost, id: renamed.id };
+    h.sent[3]?.settle({
+      status: 'ok',
+      result: documentOf('controlFlow', { focus: fetchGhost.id, nodes: [fetchGhost] }),
+      hostDiagnostics: [],
+    });
+    await h.requests(5);
+    await answer(h, 4, documentOf('controlFlow', { nodes: [] }));
+    expect(h.graphs().at(-1)?.document?.focus).toBe(fetchGhost.id);
+    expect(h.graphs().at(-1)?.document?.nodes).toEqual([fetchGhost]);
+    // A ghost has no working position: later edits ask for it by its id alone.
+    h.controller.documentChanged(FILE);
+    h.fireTimers();
+    await h.requests(6);
+    expect(h.params(5)).toMatchObject({ symbol: 'py:retrying_client.fetch' });
+    h.sent[5]?.settle({
+      status: 'ok',
+      result: documentOf('controlFlow', { focus: fetchGhost.id, nodes: [fetchGhost] }),
+      hostDiagnostics: [],
+    });
+    await vi.waitFor(() => {
+      expect(h.controller.state().busy).toBe(false);
+    });
+    expect(h.sent).toHaveLength(6);
+  });
+
+  it('follows a renamed function in the call graph without its symbol-not-found', async () => {
+    const h = harness();
+    h.controller.show({ view: 'callGraph', root: ROOT, file: FILE, symbol: GET.id });
+    await h.indexed(1);
+    h.indexing[0]?.settle({ status: 'ok', files: 2, parsed: 2, reused: 0, diagnostics: [] });
+    await h.requests(1);
+    await answer(h, 0, documentOf('callGraph', { focus: GET.id, nodes: [GET] }));
+    h.controller.documentChanged(FILE);
+    h.fireTimers();
+    await h.indexed(2);
+    h.indexing[1]?.settle({ status: 'ok', files: 2, parsed: 1, reused: 1, diagnostics: [] });
+    await h.requests(2);
+    expect(h.params(1)).toMatchObject({ symbol: GET.id, position: { line: 17, character: 8 } });
+    // The engine fell back to the position and found the renamed method there.
+    const fetch: Node = { ...GET, id: 'py:retrying_client.RetryingClient.fetch', label: 'fetch' };
+    const gone: Diagnostic = {
+      severity: 'warning',
+      code: 'symbol-not-found',
+      message: `The symbol ${GET.id} was not found.`,
+      args: { symbol: GET.id },
+    };
+    await answer(
+      h,
+      1,
+      documentOf('callGraph', { focus: fetch.id, nodes: [fetch], diagnostics: [gone] }),
+    );
+    expect(h.sent).toHaveLength(2);
+    expect(h.graphs().at(-1)?.document?.diagnostics).toEqual([]);
+    expect(h.graphs().at(-1)?.target).toEqual({ root: ROOT, nodeId: fetch.id });
+    // A symbol the user asked for keeps its symbol-not-found.
+    const asked = harness();
+    asked.controller.show({ view: 'classAnatomy', root: ROOT, file: FILE, symbol: GET.id });
+    await asked.requests(1);
+    await answer(asked, 0, documentOf('classAnatomy', { nodes: [GET], diagnostics: [gone] }));
+    expect(asked.graphs().at(-1)?.document?.diagnostics).toEqual([gone]);
   });
 
   it('re-analyzes a control flow only for its own file', async () => {

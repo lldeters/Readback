@@ -282,6 +282,58 @@ suite('Show commands', function () {
     );
   });
 
+  test('renaming the shown function keeps its control flow in view', async () => {
+    await cursorAt(25, 8);
+    let after = await serialNow();
+    await command('hearback.showControlFlow');
+    const before = await shownAfter(
+      after,
+      (document) =>
+        document.view === 'controlFlow' && document.focus === `${REQUEST_WITH_RETRY}@entry`,
+      'the control flow of RetryingClient._request_with_retry',
+    );
+    // An unsaved rename: the function the view names is gone, a base may still have it.
+    after = before.graph.serial ?? 0;
+    const renamed = `${REQUEST_WITH_RETRY}_once`;
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(fixtureUri(), new vscode.Position(24, 27), '_once');
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    const { graph } = await shownAfter(
+      after,
+      (document) => document.view === 'controlFlow' && document.focus === `${renamed}@entry`,
+      'the control flow of the renamed function',
+    );
+    assert.ok(graph.document.nodes.length > 2, JSON.stringify(graph.document.nodes.length));
+    assert.ok(
+      !graph.document.diagnostics.some((diagnostic) => diagnostic.code === 'symbol-not-found'),
+      JSON.stringify(graph.document.diagnostics),
+    );
+    assert.ok(
+      graph.document.nodes.every((node) => node.change !== 'deleted'),
+      'the renamed function, not the ghost of its old name',
+    );
+    // The entry follows the new name: a further edit keeps it.
+    after = graph.serial ?? 0;
+    const more = new vscode.WorkspaceEdit();
+    more.insert(fixtureUri(), new vscode.Position(30, 0), '        pass\n');
+    assert.ok(await vscode.workspace.applyEdit(more));
+    await shownAfter(
+      after,
+      (document) => document.view === 'controlFlow' && document.focus === `${renamed}@entry`,
+      'the control flow of the renamed function after another edit',
+    );
+    // Revert: the old name is back, and the view follows it again.
+    after = await serialNow();
+    await vscode.window.showTextDocument(fixtureUri(), { preview: false });
+    await vscode.commands.executeCommand('workbench.action.files.revert');
+    await shownAfter(
+      after,
+      (document) =>
+        document.view === 'controlFlow' && document.focus === `${REQUEST_WITH_RETRY}@entry`,
+      'the control flow after the revert',
+    );
+  });
+
   test('Show Module Graph shows the folder, focused on the module of the editor', async () => {
     await cursorAt(0, 0);
     const after = await serialNow();
