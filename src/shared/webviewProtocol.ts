@@ -899,15 +899,19 @@ function isOpenDiff(value: UnknownRecord): boolean {
  * merged what the language server reported (the document's edges carry the results). unavailable:
  * the language server reported no call hierarchy at the call graph's function (VS Code answers
  * the same when no installed language server provides one). baseOnly: the function exists only in
- * the base version, which the language server does not know. failed: asking failed.
+ * the base version, which the language server does not know. failed: asking failed. graphChanged:
+ * a re-analysis showed a newer call graph of the same view before the answer arrived, so nothing
+ * was merged.
  */
-export type LanguageServerOutcome = 'compared' | 'unavailable' | 'baseOnly' | 'failed';
+export type LanguageServerOutcome =
+  'compared' | 'unavailable' | 'baseOnly' | 'failed' | 'graphChanged';
 
 const LANGUAGE_SERVER_OUTCOMES: Readonly<Record<LanguageServerOutcome, true>> = {
   compared: true,
   unavailable: true,
   baseOnly: true,
   failed: true,
+  graphChanged: true,
 };
 
 /** The result of a comparison, with the number of edges it judged and added. */

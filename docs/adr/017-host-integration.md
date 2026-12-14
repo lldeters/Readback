@@ -246,14 +246,16 @@ runs, and its result is part of the page.
 - **What the page gets.** A new `setGraph` with the merged document for the same target, comparison
   and settings (a new serial), then `languageServer {comparison}`: the outcome (`compared`,
   `unavailable`, `baseOnly` for a function that only the base version has, `failed` when a command
-  rejects), whether it is `complete` (every item within the hops answered in time and not with an
-  empty answer where the engine has a certain call, nothing left out at the cap) and the numbers
-  of confirmed, not reported, resolved and added edges. The page shows it as a banner (a status,
-  not an alert) until the next `setGraph`; a reloaded page gets both again. A newer unparsed
-  document of P1-025 is sent again after the merged one, so that its error stays over the merged
-  graph. Comparing again merges into the engine's document (`withoutComparison()`). Re-analysis
-  (an edit, a save, a Git change, a setting) shows the engine's document and drops the comparison;
-  only the user repeats it.
+  rejects, `graphChanged` when a re-analysis showed a newer document of the same call graph before
+  the answer arrived, so that nothing was merged), whether it is `complete` (every item within the
+  hops answered in time and not with an empty answer where the engine has a certain call, nothing
+  left out at the cap) and the numbers of confirmed, not reported, resolved and added edges. The
+  page shows it as a banner (a status, not an alert) until the next `setGraph`; a reloaded page
+  gets both again. A newer unparsed document of P1-025 is sent again after the merged one, so that
+  its error stays over the merged graph. Comparing again merges into the engine's document
+  (`withoutComparison()`). Re-analysis (an edit, a save, a Git change, a setting) shows the
+  engine's document and drops the comparison; only the user repeats it. A comparison that the user
+  leaves for another view or history entry before it answers shows nothing.
 - **On the page.** The two disagreements are labeled on the canvas in the middle of the edge, as the
   module graph's cycle marks are placed (near the start, where a control flow's branch labels sit,
   the call graph's edges leave a box together): "language server only" and "not in language server";
@@ -631,6 +633,9 @@ To be reported to the owner for confirmation:
   comparison is incomplete (its text names this cause). Known limit: a working language server that
   really finds no call where the engine has a certain one is not flagged either, and a provider
   that fails for an item without certain engine calls still looks like an answer of none.
+- **A comparison that a re-analysis overtakes says so.** It ended without a banner, although the
+  user clicked; the outcome `graphChanged` (a new value of the closed `languageServer` message, no
+  CSP change) now asks the user to compare again.
 - **The last Show command wins.** A Show command with a Uri waits for a stat, one for an unopened
   file for its text, so an earlier command could resolve after a later one and replace its view.
   Only the command the user ran last shows its target.

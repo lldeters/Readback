@@ -184,6 +184,15 @@ export function languageServerBanner(comparison: LanguageServerComparison): Bann
         ),
         actions: [],
       };
+    case 'graphChanged':
+      return {
+        key,
+        tone: 'info',
+        text: l10n.t(
+          'The call graph changed while it was compared with the language server, so nothing was merged. Compare again to see the result.',
+        ),
+        actions: [],
+      };
   }
 }
 

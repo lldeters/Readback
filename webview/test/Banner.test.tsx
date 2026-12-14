@@ -468,6 +468,15 @@ describe('the banners', () => {
       tone: 'error',
       text: 'The comparison with the language server failed. See the Hearback log for details.',
     });
+    // A re-analysis showed a newer call graph before the answer arrived: nothing was merged.
+    expect(languageServerBanner({ ...counts, outcome: 'graphChanged' })).toMatchObject({
+      key: 'languageServer:graphChanged',
+      tone: 'info',
+      actions: [],
+    });
+    expect(languageServerBanner({ ...counts, outcome: 'graphChanged' }).text).toContain(
+      'Compare again',
+    );
     l10n.config({ contents: german });
     expect(languageServerBanner({ ...counts, outcome: 'failed' }).text).toBe(
       german['The comparison with the language server failed. See the Hearback log for details.'],

@@ -634,8 +634,10 @@ export class GraphController {
    * The page's "Compare with language server" (WP24): asks the language server for the calls
    * within the shown call graph's hops, then shows the merged document for the same target and
    * the result, which the page shows as a banner. A user action that starts no engine and shows no
-   * notification: a failure is part of the result. Resolves with the result, or with undefined when
-   * the panel shows no call graph, or when a newer document or comparison took over meanwhile.
+   * notification: a failure is part of the result, and so is a re-analysis that showed a newer
+   * call graph of the same entry meanwhile (graphChanged: nothing is merged). Resolves with the
+   * result the page shows, or with undefined when the panel shows no call graph, or when a newer
+   * comparison or another entry took over meanwhile.
    */
   async compareWithLanguageServer(): Promise<LanguageServerComparison | undefined> {
     const shown = this.shown;
@@ -646,6 +648,7 @@ export class GraphController {
       return undefined;
     }
     const id = ++this.comparisons;
+    const comparedFor = this.shownFor;
     const root = shown.target?.root ?? '';
     const settings = this.ports.analysis.settings(root === '' ? undefined : root);
     const hops =
@@ -679,7 +682,28 @@ export class GraphController {
     }
     if (this.shown !== shown) {
       this.log.debug('Graph view: a newer document replaced the compared call graph.');
-      return undefined;
+      const now = this.shownFor;
+      if (
+        this.shown.document?.view !== 'callGraph' ||
+        now === undefined ||
+        comparedFor === undefined ||
+        !sameTarget(now, comparedFor, this.platform)
+      ) {
+        // The user moved on to another view or entry: the click has nothing to answer there.
+        return undefined;
+      }
+      // The same call graph again, newer: the user clicked, so say why nothing was merged.
+      const dropped: LanguageServerComparison = {
+        outcome: 'graphChanged',
+        complete: false,
+        confirmed: 0,
+        notReported: 0,
+        resolved: 0,
+        added: 0,
+      };
+      this.comparison = dropped;
+      this.ports.page.post({ type: 'languageServer', comparison: dropped });
+      return dropped;
     }
     if (result.document !== undefined) {
       const message: SetGraphMessage = {

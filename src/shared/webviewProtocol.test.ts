@@ -589,7 +589,7 @@ describe("the language-server comparison's result", () => {
     added: 2,
   } as const;
 
-  it.each(['compared', 'unavailable', 'baseOnly', 'failed'])(
+  it.each(['compared', 'unavailable', 'baseOnly', 'failed', 'graphChanged'])(
     'accepts the outcome %s',
     (outcome) => {
       expect(

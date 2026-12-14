@@ -48,7 +48,7 @@ export const RESOLVE_INTERPRETER_COMMAND = 'hearback._test.resolveInterpreter';
 /**
  * Test mode only (WP24): compares the shown call graph with the language server, as the page's
  * "Compare with language server" does; returns the result once the panel shows it (null when the
- * panel shows no call graph or something newer took over).
+ * panel shows no call graph, or a newer comparison or another view took over).
  */
 export const COMPARE_WITH_LANGUAGE_SERVER_COMMAND = 'hearback._test.compareWithLanguageServer';
 

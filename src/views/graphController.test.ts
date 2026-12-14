@@ -1643,10 +1643,44 @@ describe('GraphController: the language-server comparison (WP24)', () => {
     await h.requests(2);
     await answer(h, 1, structuredClone(CALL_DOCUMENT));
     server.release();
+    // The user clicked: the page says that the graph changed and nothing was merged.
+    const graphChanged = {
+      outcome: 'graphChanged',
+      complete: false,
+      confirmed: 0,
+      notReported: 0,
+      resolved: 0,
+      added: 0,
+    };
+    expect(await comparing).toEqual(graphChanged);
+    expect(h.posts.at(-1)).toEqual({ type: 'languageServer', comparison: graphChanged });
+    expect(h.controller.state().languageServer).toEqual(graphChanged);
+    expect(
+      h
+        .graphs()
+        .at(-1)
+        ?.document?.edges.every((edge) => edge.props === undefined),
+    ).toBe(true);
+    expect(h.controller.state().busy).toBe(false);
+    // A reloaded page gets it again; the next document drops it.
+    h.posts.length = 0;
+    h.controller.pageReady();
+    expect(h.posts).toContainEqual({ type: 'languageServer', comparison: graphChanged });
+  });
+
+  it('answers nothing when the user moved on to another view while comparing', async () => {
+    const server = fakeServer();
+    const h = harness({ languageServer: server.port });
+    await shownCallGraph(h);
+    server.hold();
+    const comparing = h.controller.compareWithLanguageServer();
+    h.controller.show({ view: 'classAnatomy', root: ROOT, file: FILE, symbol: GET.id });
+    await h.requests(2);
+    await answer(h, 1, documentOf('classAnatomy', { focus: GET.id, nodes: [GET] }));
+    server.release();
     expect(await comparing).toBeUndefined();
     expect(h.posts.some((message) => message.type === 'languageServer')).toBe(false);
     expect(h.controller.state().languageServer).toBeNull();
-    expect(h.posts.at(-1)).toEqual({ type: 'setBusy', busy: false });
   });
 
   it('forgets the result with the next document, and a later comparison replaces an earlier one', async () => {
