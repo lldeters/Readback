@@ -24,6 +24,7 @@ import {
 } from '../../src/shared/webviewProtocol';
 import type { BaseProblem } from '../../src/changes/baseResolver';
 import { CHANGES_STATES } from '../../src/views/changesTreeModel';
+import { DEFINITION_KINDS } from '../../src/views/targets';
 import { asRecord, readJson, readText } from './helpers';
 
 const manifest = asRecord(readJson('package.json'));
@@ -509,13 +510,26 @@ describe('package.json', () => {
     expect(menus['view/title']).toEqual([
       { command: 'hearback.refreshChanges', when: 'view == hearback.changes', group: 'navigation' },
     ]);
+    // The function views only on the kinds they can show (DEFINITION_KINDS in targets.ts): a
+    // module's or a class's call graph would always be empty.
     const symbol = 'view == hearback.changes && viewItem =~ /^hearback\\.symbol\\./';
+    const calls =
+      'view == hearback.changes && viewItem =~ /^hearback\\.symbol\\.(function|method)\\./';
+    const flow =
+      'view == hearback.changes && viewItem =~ /^hearback\\.symbol\\.(function|method|property)\\./';
     expect(menus['view/item/context']).toEqual([
       { command: 'hearback.showClassAnatomy', when: symbol, group: '1_views@1' },
-      { command: 'hearback.showCallGraph', when: symbol, group: '1_views@2' },
-      { command: 'hearback.showControlFlow', when: symbol, group: '1_views@3' },
+      { command: 'hearback.showCallGraph', when: calls, group: '1_views@2' },
+      { command: 'hearback.showControlFlow', when: flow, group: '1_views@3' },
       { command: 'hearback.showModuleGraph', when: symbol, group: '1_views@4' },
     ]);
+    const kinds = (when: string) =>
+      ['module', 'class', 'function', 'method', 'property'].filter((kind) =>
+        new RegExp(/\/(.*)\//.exec(when)?.[1] ?? '$^').test(`hearback.symbol.${kind}.modified`),
+      );
+    expect(kinds(calls)).toEqual([...DEFINITION_KINDS.callGraph]);
+    expect(kinds(flow)).toEqual([...DEFINITION_KINDS.controlFlow]);
+    expect(kinds(symbol)).toHaveLength(5);
     const refresh = (contributes.commands as Record<string, unknown>[]).find(
       (command) => command.command === 'hearback.refreshChanges',
     );

@@ -326,8 +326,10 @@ words the items and adapts the `TreeView`.
   property opens the class anatomy focused on it, a function its control flow, a module the class
   anatomy of its file, ghosts included (the views look a ghost's id up in the base version). The
   context menu of a symbol (`view/item/context`, when the view is `hearback.changes` and
-  `viewItem =~ /^hearback\.symbol\./`) offers the four Show commands, which take the symbol as a
-  `SymbolReference`.
+  `viewItem =~ /^hearback\.symbol\./`) offers the Show commands, which take the symbol as a
+  `SymbolReference`: the class anatomy and the module graph on every symbol, the call graph only on
+  functions and methods (`/^hearback\.symbol\.(function|method)\./`), the control flow also on
+  properties, as the engine looks them up (`DEFINITION_KINDS`).
 - **Welcome states.** `hearback.changes.state` is `loading`, `untrusted`, `extensionDisabled`,
   `gitDisabled`, `gitMissing`, `noRepository`, `notOpened`, `baseNotFound`, `noChanges` (each with
   welcome content) or `changes`. When the only repository has no base,
@@ -551,7 +553,9 @@ To be reported to the owner for confirmation:
   `diff/compare` reports no props; the views show side effects.
 - **The context menu's when clause** adds `view == hearback.changes` to the plan's
   `viewItem =~ /^hearback\.symbol\./`, and Refresh Changes gets the `$(refresh)` icon for the view
-  title.
+  title. Since the review of milestone 5, Show Call Graph and Show Control Flow narrow the plan's
+  regex to the kinds they can show (functions and methods; the control flow also properties): on a
+  module or a class they always ended in an empty view with `symbol-not-found`.
 - **The integration label's checkout.** VS Code 1.105 does not open the repository in the parent
   folder of the integration workspace, so the Changes view shows `notOpened` (P1-096). Newer VS Code
   versions (1.150 in this sandbox) open it for the workspace folder, so there the view lists the

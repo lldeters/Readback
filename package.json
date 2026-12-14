@@ -269,12 +269,12 @@
         },
         {
           "command": "hearback.showCallGraph",
-          "when": "view == hearback.changes && viewItem =~ /^hearback\\.symbol\\./",
+          "when": "view == hearback.changes && viewItem =~ /^hearback\\.symbol\\.(function|method)\\./",
           "group": "1_views@2"
         },
         {
           "command": "hearback.showControlFlow",
-          "when": "view == hearback.changes && viewItem =~ /^hearback\\.symbol\\./",
+          "when": "view == hearback.changes && viewItem =~ /^hearback\\.symbol\\.(function|method|property)\\./",
           "group": "1_views@3"
         },
         {
