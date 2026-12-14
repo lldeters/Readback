@@ -12,7 +12,6 @@ import {
   rootOf,
   sameTarget,
   scopesIn,
-  targetKey,
   type GraphTarget,
 } from './targets';
 
@@ -88,14 +87,6 @@ describe('folders', () => {
     expect(isInside('/', '/a.py', 'linux')).toBe(true);
   });
 
-  it('keys targets by folder and node id, the folder compared as the file system does', () => {
-    expect(targetKey('C:\\Work', 'py:m.f', 'win32')).toBe(targetKey('c:\\work', 'py:m.f', 'win32'));
-    expect(targetKey('/Work', 'py:m.f', 'linux')).not.toBe(targetKey('/work', 'py:m.f', 'linux'));
-    expect(targetKey('/work', undefined, 'linux')).toBe(JSON.stringify(['/work', null]));
-    // Two folders of a multi-root workspace with the same symbol are different targets.
-    expect(targetKey('/a', 'py:m.f', 'linux')).not.toBe(targetKey('/b', 'py:m.f', 'linux'));
-  });
-
   it('turns an Explorer selection into the scopes inside the folder', () => {
     expect(
       scopesIn('/work', ['/work/pkg', '/work/app.py', '/other/x.py', '/work/pkg'], 'linux'),
@@ -119,6 +110,20 @@ describe('folders', () => {
     expect(sameTarget(CURRENT, { ...CURRENT, view: 'stateMatrix' }, 'linux')).toBe(false);
     const module = { view: 'moduleGraph', root: '/work' } as const;
     expect(sameTarget(module, { ...module, scopes: ['/work/pkg'] }, 'linux')).toBe(false);
+    // Multi-root: two folders with the same symbol are different entries; the folders and files
+    // compare as the file system does, and the focus the engine reported is no part of the key.
+    expect(sameTarget(CURRENT, { ...CURRENT, root: '/other' }, 'linux')).toBe(false);
+    const windows: GraphTarget = { view: 'classAnatomy', root: 'C:\\Work', file: 'C:\\Work\\a.py' };
+    expect(
+      sameTarget(windows, { ...windows, root: 'c:\\work', file: 'c:/work/A.py' }, 'win32'),
+    ).toBe(true);
+    expect(
+      sameTarget(
+        CURRENT,
+        { ...CURRENT, focus: 'py:x', focusAt: { line: 1, character: 1 } },
+        'linux',
+      ),
+    ).toBe(true);
   });
 });
 

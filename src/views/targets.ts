@@ -3,10 +3,12 @@
 // one. vscode-free; src/views/commands.ts reads the editor, the Explorer selection and the Quick
 // Picks and passes plain paths and positions in.
 //
-// Multi-root: every target carries its workspace folder (root), compared like the file system
-// compares paths (pathKey), so that history entries and the test state are keyed by (root,
-// nodeId). A file outside every workspace folder has the root '' and is analyzed on its own: its
-// module is named by its stem, and the module graph, which needs a folder, is unavailable.
+// Multi-root: every target carries its workspace folder (root). History entries are told apart by
+// view, folder, file, symbol or position, hops and scopes (sameTarget()), the paths compared like
+// the file system compares them (pathKey); what the panel shows reports the folder and the focused
+// node ({root, nodeId}), which the page keys its view state by. A file outside every workspace
+// folder has the root '' and is analyzed on its own: its module is named by its stem, and the
+// module graph, which needs a folder, is unavailable.
 import type { TextPosition } from '../shared/generated/engineProtocol';
 import type { GraphDocument, Node, NodeKind } from '../shared/generated/graph';
 import { pathKey } from '../shared/pathKey';
@@ -138,18 +140,6 @@ function entryKey(target: GraphTarget, platform: NodeJS.Platform): string {
     target.hops ?? null,
     (target.scopes ?? []).map((scope) => key(scope)),
   ]);
-}
-
-/**
- * The multi-root key of what the panel shows: its folder and its node, the page's targetKey()
- * (webview/src/state/viewState.ts) with the folder compared like the file system compares it.
- */
-export function targetKey(
-  root: string,
-  nodeId: string | undefined,
-  platform: NodeJS.Platform = process.platform,
-): string {
-  return JSON.stringify([pathKey(root, platform), nodeId ?? null]);
 }
 
 /** A symbol from the Changes tree (WP19) or another caller of the Show commands. */

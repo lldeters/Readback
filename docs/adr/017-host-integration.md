@@ -86,11 +86,13 @@ Hearback: Show Class Anatomy, Show Call Graph, Show Control Flow and Show Module
   such a definition gets an information message instead of an empty list; an unreadable file, or
   one above the engine's 1 MiB limit, goes to the engine, which says why.
 - **Multi-root.** Every target carries its workspace folder: the innermost folder that holds the
-  file, compared like the file system compares paths (`pathKey`). History entries and the test
-  state are keyed by (root, nodeId). A file outside every folder has the root `''` and is analyzed
-  on its own: the class anatomy and the control flow without a workspace, the call graph with its
-  own directory as the root and the file as the only file, so its module is named by its stem.
-  The module graph needs a folder and says so in an information message.
+  file, compared like the file system compares paths (`pathKey`). History entries are told apart by
+  view, folder, file, symbol or position, hops and scopes (`sameTarget()`, paths compared with
+  `pathKey`); the test state and `setGraph` report the folder with the node (`{root, nodeId}`),
+  by which the page keys its view state. A file outside every folder has the root `''` and is
+  analyzed on its own: the class anatomy and the control flow without a workspace, the call graph
+  with its own directory as the root and the file as the only file, so its module is named by its
+  stem. The module graph needs a folder and says so in an information message.
 
 ### The panel controller
 
