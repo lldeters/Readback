@@ -168,6 +168,46 @@ suite('Language-server comparison', function () {
     await bannerShown('languageServer:compared');
   });
 
+  test('a provider that throws judges nothing, and the comparison says it is incomplete', async () => {
+    // VS Code answers [] when a provider throws: get's outgoing calls come back empty although the
+    // engine has its certain call of _request_with_retry, so they judge nothing.
+    const provider = fakeProvider();
+    registration = vscode.languages.registerCallHierarchyProvider(
+      { language: 'python', scheme: 'file' },
+      {
+        prepareCallHierarchy: provider.prepareCallHierarchy.bind(provider),
+        provideCallHierarchyIncomingCalls:
+          provider.provideCallHierarchyIncomingCalls.bind(provider),
+        provideCallHierarchyOutgoingCalls: () => {
+          throw new Error('the language server crashed (a test provider)');
+        },
+      },
+    );
+    await showCallGraph();
+    const before = await serialNow();
+    const result = await command<LanguageServerComparison | null>(COMPARE);
+    assert.deepStrictEqual(result, {
+      outcome: 'compared',
+      complete: false,
+      confirmed: 0,
+      notReported: 0,
+      resolved: 0,
+      added: 1,
+    });
+    const { graph } = await shownAfter(
+      before,
+      (document) => document.edges.some((edge) => edge.id.startsWith('ls:calls:')),
+      'the call graph merged with what the provider answered',
+    );
+    assert.ok(
+      graph.document.edges.every(
+        (edge) =>
+          (edge.props as { languageServer?: string } | undefined)?.languageServer !== 'notReported',
+      ),
+    );
+    await bannerShown('languageServer:compared');
+  });
+
   test('without a call hierarchy provider, the banner says why and the graph stays', async () => {
     await showCallGraph();
     const before = await lastGraph();

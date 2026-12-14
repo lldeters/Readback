@@ -177,7 +177,10 @@ describe('mergeCallHierarchy', () => {
     const result = mergeCallHierarchy(
       document(),
       exploration(
-        [call(HELPER_ITEM, PLACE_ORDER_ITEM, span(14, 4, 14, 15))],
+        [
+          call(HELPER_ITEM, PLACE_ORDER_ITEM, span(14, 4, 14, 15)),
+          call(HELPER_ITEM, MAIN_ITEM, span(14, 4, 14, 8)),
+        ],
         [],
         [PLACE_ORDER_ITEM, MAIN_ITEM],
       ),
@@ -191,7 +194,40 @@ describe('mergeCallHierarchy', () => {
     expect(edge(result.document, helper?.id ?? '', PLACE_ORDER)?.props).toEqual({
       resolvedBy: 'languageServer',
     });
-    expect(result.counts).toEqual({ confirmed: 0, notReported: 2, resolved: 0, added: 1 });
+    expect(result.counts).toEqual({ confirmed: 0, notReported: 2, resolved: 0, added: 2 });
+    expect(result.complete).toBe(true);
+  });
+
+  it('judges nothing by an empty answer where the engine has a certain call, as of a throwing provider', () => {
+    // VS Code answers [] also when the provider throws: place_order's outgoing calls and main's
+    // incoming calls came back empty although the engine has certain calls there.
+    const MAIN_ITEM = item(APP, 'main', span(5, 0, 6, 32), span(5, 4, 5, 8));
+    const result = mergeCallHierarchy(
+      document(),
+      exploration([], [PLACE_ORDER_ITEM], [PLACE_ORDER_ITEM, MAIN_ITEM]),
+      OPTIONS,
+    );
+    expect(
+      result.document.edges.some(
+        (entry) => check(result.document, entry.source, entry.target) !== undefined,
+      ),
+    ).toBe(false);
+    expect(result.counts).toEqual({ confirmed: 0, notReported: 0, resolved: 0, added: 0 });
+    expect(result.complete).toBe(false);
+    expect(result.silent).toBe(3);
+    // An empty answer where the engine has no certain call is an answer: total calls subtotal
+    // only, and an answer of none flags that call.
+    const quiet = mergeCallHierarchy(
+      document(),
+      exploration(
+        [call(PLACE_ORDER_ITEM, VALIDATE_ITEM, span(10, 12, 10, 20))],
+        [PLACE_ORDER_ITEM],
+      ),
+      OPTIONS,
+    );
+    expect(quiet.silent).toBe(0);
+    expect(quiet.complete).toBe(true);
+    expect(check(quiet.document, PLACE_ORDER, TOTAL)).toBe('notReported');
   });
 
   it('draws no callee outside the folder that matches no engine call, such as a builtin', () => {
@@ -300,7 +336,11 @@ describe('mergeCallHierarchy', () => {
           : entry,
       ),
     };
-    const result = mergeCallHierarchy(compared, exploration([]), OPTIONS);
+    const result = mergeCallHierarchy(
+      compared,
+      exploration([call(PLACE_ORDER_ITEM, CLIENT_ITEM, span(12, 13, 12, 19))]),
+      OPTIONS,
+    );
     expect(check(result.document, PLACE_ORDER, TOTAL)).toBeUndefined();
     expect(check(result.document, PLACE_ORDER, VALIDATE)).toBe('notReported');
   });

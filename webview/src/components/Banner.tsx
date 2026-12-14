@@ -152,7 +152,7 @@ export function languageServerBanner(comparison: LanguageServerComparison): Bann
             key,
             tone: 'warning',
             text: `${summary} ${l10n.t(
-              'The comparison is incomplete: the language server did not answer within 5 seconds, or reported more calls than the graph can show.',
+              'The comparison is incomplete: the language server did not answer within 5 seconds, answered nothing where Hearback found certain calls (as a failing language server does), or reported more calls than the graph can show.',
             )}`,
             actions: [],
           };

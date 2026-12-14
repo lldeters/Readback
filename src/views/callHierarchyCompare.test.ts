@@ -278,11 +278,12 @@ describe('compareCallGraph', () => {
     expect(prepare).toHaveBeenCalledWith(ORDERS, { line: 9, character: 4 });
     expect(result.comparison).toEqual({
       outcome: 'compared',
-      complete: true,
-      // validate confirmed; total, Client.__init__ and json not reported by the stub, nor main's
-      // call of place_order, whose incoming calls the stub answered with none.
+      // place_order's incoming calls came back empty although the engine has main's certain call:
+      // that answer judges nothing (VS Code answers [] also when a provider throws).
+      complete: false,
+      // validate confirmed; total, Client.__init__ and json not reported by the stub.
       confirmed: 1,
-      notReported: 4,
+      notReported: 3,
       resolved: 0,
       added: 0,
     });

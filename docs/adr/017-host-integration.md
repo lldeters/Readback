@@ -238,19 +238,22 @@ runs, and its result is part of the page.
   no engine call site, such as builtins (D05: no call targets), and callers outside the folder are
   not drawn. An engine edge whose caller's outgoing calls or whose callee's incoming calls the
   language server answered, and that it did not report, is `notReported`; edges into unresolved
-  nodes stay unmarked unless resolved. The merged document keeps the engine's cap for call graphs,
-  min(10 × maxNodes, 3,000) nodes (`callGraphNodeCap()`, pinned against `graph.py` in
-  `test/repo/limits.test.ts`); calls beyond it are left out.
+  nodes stay unmarked unless resolved. VS Code answers `[]` also when a provider throws (it logs the
+  error and never rejects the calls commands), so an empty answer where the engine has a `certain`
+  call is no answer: it judges nothing and makes the comparison incomplete. The merged document
+  keeps the engine's cap for call graphs, min(10 × maxNodes, 3,000) nodes (`callGraphNodeCap()`,
+  pinned against `graph.py` in `test/repo/limits.test.ts`); calls beyond it are left out.
 - **What the page gets.** A new `setGraph` with the merged document for the same target, comparison
   and settings (a new serial), then `languageServer {comparison}`: the outcome (`compared`,
   `unavailable`, `baseOnly` for a function that only the base version has, `failed` when a command
-  rejects), whether it is `complete` (every item within the hops answered in time, nothing left out
-  at the cap) and the numbers of confirmed, not reported, resolved and added edges. The page shows
-  it as a banner (a status, not an alert) until the next `setGraph`; a reloaded page gets both
-  again. A newer unparsed document of P1-025 is sent again after the merged one, so that its error
-  stays over the merged graph. Comparing again merges into the engine's document
-  (`withoutComparison()`). Re-analysis (an edit, a save, a Git change, a setting) shows the engine's
-  document and drops the comparison; only the user repeats it.
+  rejects), whether it is `complete` (every item within the hops answered in time and not with an
+  empty answer where the engine has a certain call, nothing left out at the cap) and the numbers
+  of confirmed, not reported, resolved and added edges. The page shows it as a banner (a status,
+  not an alert) until the next `setGraph`; a reloaded page gets both again. A newer unparsed
+  document of P1-025 is sent again after the merged one, so that its error stays over the merged
+  graph. Comparing again merges into the engine's document (`withoutComparison()`). Re-analysis
+  (an edit, a save, a Git change, a setting) shows the engine's document and drops the comparison;
+  only the user repeats it.
 - **On the page.** The two disagreements are labeled on the canvas in the middle of the edge, as the
   module graph's cycle marks are placed (near the start, where a control flow's branch labels sit,
   the call graph's edges leave a box together): "language server only" and "not in language server";
@@ -620,6 +623,14 @@ To be reported to the owner for confirmation:
   now also keeps the working position of its focus's name, and the control flow asks a second
   time there (History, above). A function deleted in a file the base has keeps showing as its
   ghost; one whose name position another function takes over switches to that function.
+- **A failing language server judges nothing.** VS Code answers `[]` when a call hierarchy provider
+  throws in its outgoing or incoming calls, so a crashing or unready language server looked like
+  one that reports no calls, and every engine call of the asked items was flagged "not in language
+  server" under a banner that said the comparison was complete. An empty answer where the engine
+  has a `certain` call now counts as no answer: that item flags nothing, and the banner says the
+  comparison is incomplete (its text names this cause). Known limit: a working language server that
+  really finds no call where the engine has a certain one is not flagged either, and a provider
+  that fails for an item without certain engine calls still looks like an answer of none.
 - **The last Show command wins.** A Show command with a Uri waits for a stat, one for an unopened
   file for its text, so an earlier command could resolve after a later one and replace its view.
   Only the command the user ran last shows its target.

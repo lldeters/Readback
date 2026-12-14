@@ -164,7 +164,10 @@ export async function compareCallGraph(
     `Language server comparison: ${String(explored.exploration.calls.length)} calls reported, ` +
       `${String(merged.counts.confirmed)} confirmed, ${String(merged.counts.notReported)} not ` +
       `reported, ${String(merged.counts.resolved)} resolved, ${String(merged.counts.added)} added, ` +
-      `${String(merged.notDrawn)} outside the call graph's folder.`,
+      `${String(merged.notDrawn)} outside the call graph's folder` +
+      (merged.silent === 0
+        ? '.'
+        : `; ${String(merged.silent)} empty answers where the engine has certain calls judged nothing.`),
   );
   return {
     comparison: {

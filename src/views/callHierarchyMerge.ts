@@ -22,7 +22,9 @@
 // - An engine edge whose caller's outgoing calls or whose callee's incoming calls the language
 //   server answered, and which it did not report, is 'notReported': a disagreement. Edges into
 //   unresolved nodes stay unmarked unless resolved (neither side names a target), and ghosts of a
-//   compared document take no part (the language server knows the working tree only).
+//   compared document take no part (the language server knows the working tree only). An empty
+//   answer where the engine has a certain call is no answer: VS Code also answers [] when the
+//   provider throws, so such an item judges nothing and the comparison is incomplete.
 import type {
   Edge,
   GraphDocument,
@@ -98,10 +100,18 @@ export interface ComparisonCounts {
 export interface MergeResult {
   readonly document: GraphDocument;
   readonly counts: ComparisonCounts;
-  /** False when calls were left out because the document reached maxNodes. */
+  /**
+   * False when calls were left out because the document reached maxNodes, or when an answer was
+   * empty where the engine has a certain call (silent).
+   */
   readonly complete: boolean;
   /** Calls not drawn: callees or callers outside the scope (builtins among them). */
   readonly notDrawn: number;
+  /**
+   * Answers that judged nothing: an item whose calls in one direction came back empty although the
+   * engine has a certain call there, as when the provider throws (VS Code answers [] then).
+   */
+  readonly silent: number;
 }
 
 function before(a: Position, b: Position): boolean {
@@ -375,9 +385,43 @@ export function mergeCallHierarchy(
     }
   }
 
+  // An empty answer where the engine has a certain call counts as no answer: VS Code answers []
+  // also when the provider throws or is not ready, and judging the engine's calls by it would flag
+  // them all. The comparison is then incomplete.
+  const certainFrom = new Set<string>();
+  const certainTo = new Set<string>();
+  for (const edge of engineEdge.values()) {
+    if (edge.confidence === 'certain' && byId.get(edge.target)?.kind !== 'unresolved') {
+      certainFrom.add(edge.source);
+      certainTo.add(edge.target);
+    }
+  }
+  const reportedFrom = new Set(exploration.calls.map((call) => itemKey(call.from)));
+  const reportedTo = new Set(exploration.calls.map((call) => itemKey(call.to)));
+  let silent = 0;
+  const answered = (
+    items: readonly HierarchyItem[],
+    reported: ReadonlySet<string>,
+    certain: ReadonlySet<string>,
+  ): string[] => {
+    const ids: string[] = [];
+    for (const item of items) {
+      const id = nodeOf(item);
+      if (id === undefined) {
+        continue;
+      }
+      if (!reported.has(itemKey(item)) && certain.has(id)) {
+        complete = false;
+        silent += 1;
+        continue;
+      }
+      ids.push(id);
+    }
+    return ids;
+  };
   // Disagreements: engine calls the language server was asked about and did not report.
-  const askedFrom = new Set(exploration.outgoing.map(nodeOf).filter((id) => id !== undefined));
-  const askedTo = new Set(exploration.incoming.map(nodeOf).filter((id) => id !== undefined));
+  const askedFrom = new Set(answered(exploration.outgoing, reportedFrom, certainFrom));
+  const askedTo = new Set(answered(exploration.incoming, reportedTo, certainTo));
   for (const edge of engineEdge.values()) {
     if (checks.has(edge.id) || byId.get(edge.target)?.kind === 'unresolved') {
       continue;
@@ -415,6 +459,7 @@ export function mergeCallHierarchy(
     counts,
     complete,
     notDrawn,
+    silent,
   };
 }
 
