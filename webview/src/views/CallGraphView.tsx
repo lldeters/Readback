@@ -11,6 +11,7 @@ import { useCallback, useId } from 'react';
 import { MAX_HOPS, MIN_HOPS, type PanelView } from '../../../src/shared/webviewProtocol';
 import { ElkEdge, ElkEdgeMarkers } from '../components/edges/ElkEdge';
 import { GraphCanvas } from '../components/GraphCanvas';
+import { Icon } from '../components/icons/Icon';
 import { FunctionNode } from '../components/nodes/FunctionNode';
 import { SummaryNode } from '../components/nodes/SummaryNode';
 import type { GraphEdge, GraphNode } from '../graph/toReactFlow';
@@ -55,6 +56,7 @@ export function CallGraphView({
   const shown = useLaidOutFlow(snapshot);
   const actions = useGraphActionsFor(derived, onViewStateChange);
   const hopsId = useId();
+  const compareLabel = l10n.t('Compare with language server');
   const { anchor, hops } = derived;
   const changeHops = useCallback(
     (value: string) => {
@@ -102,17 +104,31 @@ export function CallGraphView({
               ))}
             </select>
           </div>
+          {/* In a canvas narrower than about 260 px the stylesheet shows only the icon: the label
+              stays the button's name, and the title names it for the pointer. */}
           <button
             type="button"
-            className="graph-panel__button"
+            className="graph-panel__button graph-panel__button--compactable"
+            title={compareLabel}
             onClick={() => {
               onCompareWithLanguageServer();
             }}
           >
-            {l10n.t('Compare with language server')}
+            <CompareIcon />
+            <span className="graph-panel__label">{compareLabel}</span>
           </button>
         </Panel>
       </GraphCanvas>
     </GraphActionsContext.Provider>
+  );
+}
+
+/** Two opposite arrows: the comparison with the language server, in a narrow canvas. */
+function CompareIcon() {
+  return (
+    <Icon className="graph-panel__icon">
+      <path d="M2.5 5.5h10M10 3l2.5 2.5L10 8" />
+      <path d="M13.5 10.5h-10M6 8l-2.5 2.5L6 13" />
+    </Icon>
   );
 }

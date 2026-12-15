@@ -774,7 +774,13 @@ above):
   about 310 px, a panel beside the editor and a sidebar, so a pointer could not open the select.
   Both now sit in the top-left corner and wrap below each other in a narrow panel.
   `npm run check:a11y` checks at a panel width of 320 px that no control on the canvas covers
-  another or leaves the page ([ADR 018](018-elk-layout-and-size-policy.md), D-M4-9).
+  another or leaves the page ([ADR 018](018-elk-layout-and-size-policy.md), D-M4-9). A layout
+  fix of the milestone 6 follow-ups, with no change at normal widths but the button's new title,
+  keeps short canvases clear as well: below a canvas width of 260 px the button shows an icon (its
+  label stays its name, the title names it for the pointer), and the zoom controls lie in a row,
+  or give way, where their column would reach the panels in the top corners or leave the canvas
+  (`zoomLayout()` in `GraphCanvas.tsx`); `check:a11y` adds a 240 × 420 px panel in which the call
+  graph shows three banners, "Show 1 more message" and the details pane.
 - **CI cannot skip the Git labels.** Without git on PATH the 'changes' and 'multiroot' labels are
   skipped with a warning, so that the other labels still run locally; on CI (`CI=true`, which
   GitHub Actions sets) they fail instead, since CI runs `npm run test:integration` without naming

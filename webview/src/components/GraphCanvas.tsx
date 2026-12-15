@@ -168,6 +168,87 @@ function onControl(event: { readonly target: EventTarget | null }): boolean {
 
 const selectPanZoom = (state: ReactFlowState): ReactFlowState['panZoom'] => state.panZoom;
 const selectTransform = (state: ReactFlowState): ReactFlowState['transform'] => state.transform;
+const selectDomNode = (state: ReactFlowState): ReactFlowState['domNode'] => state.domNode;
+
+/** React Flow's margin around a panel (.react-flow__panel in its stylesheet). */
+const PANEL_MARGIN = 15;
+/** The room kept between the panels in the top corners and the zoom controls below them. */
+const PANEL_GAP = 4;
+/** Zoom in, zoom out and fit view. */
+const ZOOM_BUTTONS = 3;
+/** The height of a zoom button in React Flow's stylesheet, until one is measured. */
+const ZOOM_BUTTON_HEIGHT = 26;
+
+/** How the zoom controls sit in the canvas's bottom-left corner (zoomLayout). */
+export type ZoomLayout = 'vertical' | 'horizontal' | 'hidden';
+
+/**
+ * How the zoom controls fit a canvas `height` px tall whose panels in the top corners (the call
+ * graph's hop control and comparison, the edge toggles) end `panelBottom` px below its top, 0
+ * without such panels: in a column as React Flow draws them, else in a row, else not at all, so
+ * that they never cover a panel or leave the canvas (ADR 017). A canvas that is not measured yet
+ * keeps the column.
+ */
+export function zoomLayout(height: number, panelBottom: number, button: number): ZoomLayout {
+  if (height <= 0) {
+    return 'vertical';
+  }
+  const top = panelBottom > 0 ? panelBottom + PANEL_GAP : PANEL_MARGIN;
+  const room = height - top - PANEL_MARGIN;
+  if (room >= ZOOM_BUTTONS * button) {
+    return 'vertical';
+  }
+  return room >= button ? 'horizontal' : 'hidden';
+}
+
+/**
+ * The zoom controls, laid out by zoomLayout(): the canvas is measured whenever its size changes
+ * (which also rewraps the panels in the top corners) and whenever the canvas renders.
+ */
+function ZoomControls({ label }: { readonly label: string }) {
+  const domNode = useStore(selectDomNode);
+  const [layout, setLayout] = useState<ZoomLayout>('vertical');
+  const button = useRef(ZOOM_BUTTON_HEIGHT);
+  const measure = useCallback(() => {
+    if (domNode === null) {
+      return;
+    }
+    const canvas = domNode.getBoundingClientRect();
+    let panelBottom = 0;
+    for (const panel of domNode.querySelectorAll<HTMLElement>('.react-flow__panel.top')) {
+      panelBottom = Math.max(panelBottom, panel.getBoundingClientRect().bottom - canvas.top);
+    }
+    const measured = domNode
+      .querySelector<HTMLElement>('.react-flow__controls-button')
+      ?.getBoundingClientRect().height;
+    if (measured !== undefined && measured > 0) {
+      button.current = measured;
+    }
+    setLayout(zoomLayout(canvas.height, panelBottom, button.current));
+  }, [domNode]);
+  useLayoutEffect(() => {
+    measure();
+  });
+  useEffect(() => {
+    if (domNode === null) {
+      return undefined;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(domNode);
+    return () => {
+      observer.disconnect();
+    };
+  }, [domNode, measure]);
+  if (layout === 'hidden') {
+    return null;
+  }
+  // React Flow names the control panel but gives it no role; the group makes the name count.
+  return (
+    <div role="group" aria-label={label}>
+      <Controls showInteractive={false} orientation={layout} />
+    </div>
+  );
+}
 
 /** Reports every viewport the canvas shows (test mode, GraphInteraction.viewportShown). */
 function ViewportReporter({ onChange }: { readonly onChange: (viewport: Viewport) => void }) {
@@ -562,10 +643,7 @@ export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>({
         {ariaLabels['node.a11yDescription.default']}
       </div>
       <Background />
-      {/* React Flow names the control panel but gives it no role; the group makes the name count. */}
-      <div role="group" aria-label={controlsLabel}>
-        <Controls showInteractive={false} />
-      </div>
+      <ZoomControls label={controlsLabel} />
       {children}
     </ReactFlow>
   );
