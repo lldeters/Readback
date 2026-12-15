@@ -1,0 +1,358 @@
+// @ts-check
+// Checks the GitHub environments that guard publishing (ADR 020, refinement 20; docs/releasing.md).
+// The release workflow runs it before any publish job can start:
+//   node scripts/check-environments.mjs [--report-only] [--repository <owner/repo>] <name>...
+// GitHub creates an environment that a job names when it does not exist, without reviewers or tag
+// rule, and that job then runs unapproved. So each environment must, as GitHub's REST API reports
+// it to $GITHUB_TOKEN (the job's token, which needs actions: read for both endpoints):
+//   - exist: GET /repos/{owner}/{repo}/environments/{name} answers 200;
+//   - have a required_reviewers protection rule with at least one reviewer;
+//   - admit deployments only through custom policies (deployment_branch_policy with
+//     custom_branch_policies true), one of them the tag policy v*
+//     (GET /repos/{owner}/{repo}/environments/{name}/deployment-branch-policies, type tag).
+// Every other answer, a missing token or an unreachable API included, is a problem: the check fails
+// closed. A tag run fails on any problem. --report-only, for the dry run, reports the problems as
+// warnings and passes. The repository comes from --repository or $GITHUB_REPOSITORY, the API from
+// $GITHUB_API_URL (default https://api.github.com).
+// Exit codes: 0 every environment passes, or --report-only; 1 a check fails; 2 usage error.
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+export const EXIT_OK = 0;
+export const EXIT_FAILED = 1;
+export const EXIT_USAGE = 2;
+
+/** The deployment tag policy that admits release tags only. */
+export const TAG_POLICY = 'v*';
+/** The REST API version the response shapes were checked against. */
+export const API_VERSION = '2022-11-28';
+const DEFAULT_API = 'https://api.github.com';
+/** The largest page the API serves. */
+const PAGE_SIZE = 100;
+/** Far more policies than an environment holds; it bounds the paging. */
+const MAX_PAGES = 10;
+/** A slower request fails, so that a dry run reports it before the job's timeout ends it. */
+const REQUEST_TIMEOUT_MS = 30_000;
+const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const USAGE =
+  'Usage: node scripts/check-environments.mjs [--report-only] [--repository <owner/repo>] <environment>...';
+
+class UsageError extends Error {}
+
+/**
+ * @typedef {(url: string,
+ *   init: { headers: Record<string, string>, signal?: AbortSignal }) =>
+ *   Promise<{ status: number, json(): Promise<unknown> }>} Fetch
+ * @typedef {{ api: string, repository: string, token: string, fetch: Fetch }} Context
+ */
+
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+function isRecord(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** @param {unknown} value */
+function list(value) {
+  return Array.isArray(value) ? value : [];
+}
+
+/**
+ * The reviewers of an environment's required_reviewers rules, as GET .../environments/{name}
+ * returns it; only entries that name a user or a team count.
+ * @param {Record<string, unknown>} environment
+ * @returns {number}
+ */
+export function reviewerCount(environment) {
+  return list(environment.protection_rules)
+    .filter((rule) => isRecord(rule) && rule.type === 'required_reviewers')
+    .flatMap((rule) => list(isRecord(rule) ? rule.reviewers : undefined))
+    .filter((entry) => isRecord(entry) && isRecord(entry.reviewer)).length;
+}
+
+/**
+ * Problems with an environment, from the answer of GET /repos/{owner}/{repo}/environments/{name}.
+ * @param {string} name
+ * @param {unknown} environment
+ * @returns {string[]}
+ */
+export function environmentProblems(name, environment) {
+  if (!isRecord(environment)) {
+    return [`${name}: the API's answer is not an environment`];
+  }
+  const problems = [];
+  if (reviewerCount(environment) === 0) {
+    problems.push(
+      `${name}: no required reviewer, so its publish job would run without approval; add the owner under "Required reviewers"`,
+    );
+  }
+  const policy = environment.deployment_branch_policy;
+  if (!isRecord(policy) || policy.custom_branch_policies !== true) {
+    problems.push(
+      `${name}: deployments are not limited to selected branches and tags (deployment_branch_policy ${JSON.stringify(policy ?? null)}); select "Selected branches and tags" with the tag rule ${TAG_POLICY}`,
+    );
+  }
+  return problems;
+}
+
+/**
+ * Problems with an environment's deployment policies, the branch_policies of every page of
+ * GET /repos/{owner}/{repo}/environments/{name}/deployment-branch-policies.
+ * @param {string} name
+ * @param {readonly unknown[]} policies
+ * @returns {string[]}
+ */
+export function policyProblems(name, policies) {
+  const found = policies.filter(isRecord);
+  if (found.some((policy) => policy.type === 'tag' && policy.name === TAG_POLICY)) {
+    return [];
+  }
+  const listed = found.map((policy) => `${String(policy.type)} ${JSON.stringify(policy.name)}`);
+  return [
+    `${name}: no deployment tag rule ${TAG_POLICY}${listed.length > 0 ? ` (it has ${listed.join(', ')})` : ''}; add the tag rule ${TAG_POLICY}`,
+  ];
+}
+
+/**
+ * GETs a path of the REST API.
+ * @param {Context} context
+ * @param {string} path
+ * @returns {Promise<{ status: number, body: unknown } | { problem: string }>}
+ */
+async function get(context, path) {
+  // Called unbound: a fetch() of the platform refuses another `this`.
+  const { fetch } = context;
+  let response;
+  try {
+    response = await fetch(`${context.api}${path}`, {
+      headers: {
+        accept: 'application/vnd.github+json',
+        authorization: `Bearer ${context.token}`,
+        'x-github-api-version': API_VERSION,
+        'user-agent': 'hearback-release-check',
+      },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    return {
+      problem: `GET ${path} failed: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    body = undefined;
+  }
+  return { status: response.status, body };
+}
+
+/**
+ * What an answer other than 200 means.
+ * @param {string} name
+ * @param {string} path
+ * @param {number} status
+ * @param {unknown} body
+ */
+function statusProblem(name, path, status, body) {
+  const message = isRecord(body) && typeof body.message === 'string' ? `: ${body.message}` : '';
+  const hint =
+    status === 401 || status === 403
+      ? '; the job reads the environments with its token, which needs actions: read'
+      : '';
+  return `${name}: GET ${path} answered HTTP ${String(status)}${message}${hint}`;
+}
+
+/**
+ * Reads one environment and its deployment policies.
+ * @param {string} name
+ * @param {Context} context
+ * @returns {Promise<{ problems: string[], summary: string }>}
+ */
+export async function checkEnvironment(name, context) {
+  const path = `/repos/${context.repository}/environments/${encodeURIComponent(name)}`;
+  const answer = await get(context, path);
+  if ('problem' in answer) {
+    return { problems: [`${name}: ${answer.problem}`], summary: '' };
+  }
+  if (answer.status === 404) {
+    return {
+      problems: [
+        `${name}: the environment does not exist (HTTP 404); a publish job that names it would create it without reviewers or tag rule and run unapproved`,
+      ],
+      summary: '',
+    };
+  }
+  if (answer.status !== 200) {
+    return { problems: [statusProblem(name, path, answer.status, answer.body)], summary: '' };
+  }
+  const problems = environmentProblems(name, answer.body);
+  if (problems.length > 0) {
+    return { problems, summary: '' };
+  }
+  /** @type {unknown[]} */
+  const policies = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const policyPath = `${path}/deployment-branch-policies?per_page=${String(PAGE_SIZE)}&page=${String(page)}`;
+    const policyAnswer = await get(context, policyPath);
+    if ('problem' in policyAnswer) {
+      return { problems: [`${name}: ${policyAnswer.problem}`], summary: '' };
+    }
+    if (policyAnswer.status !== 200) {
+      return {
+        problems: [statusProblem(name, policyPath, policyAnswer.status, policyAnswer.body)],
+        summary: '',
+      };
+    }
+    const body = policyAnswer.body;
+    if (
+      !isRecord(body) ||
+      !Array.isArray(body.branch_policies) ||
+      typeof body.total_count !== 'number'
+    ) {
+      return { problems: [`${name}: the API's answer is not a list of policies`], summary: '' };
+    }
+    policies.push(...body.branch_policies);
+    if (body.branch_policies.length < PAGE_SIZE || policies.length >= body.total_count) {
+      break;
+    }
+  }
+  const reviewers = reviewerCount(/** @type {Record<string, unknown>} */ (answer.body));
+  return {
+    problems: policyProblems(name, policies),
+    summary: `${name}: exists, ${String(reviewers)} required reviewer${reviewers === 1 ? '' : 's'}, deployments only through selected branches and tags, among them the tag rule ${TAG_POLICY}`,
+  };
+}
+
+/**
+ * @param {readonly string[]} argv
+ * @param {Record<string, string | undefined>} environment
+ * @returns {{ reportOnly: boolean, repository: string, api: string, names: string[] }}
+ */
+export function parseArguments(argv, environment) {
+  let reportOnly = false;
+  let repository = environment.GITHUB_REPOSITORY ?? '';
+  /** @type {string[]} */
+  const names = [];
+  for (let index = 0; index < argv.length; index++) {
+    const argument = argv[index] ?? '';
+    if (argument === '--report-only') {
+      reportOnly = true;
+    } else if (argument === '--repository') {
+      const value = argv[++index];
+      if (value === undefined || value.startsWith('--')) {
+        throw new UsageError('--repository needs a value');
+      }
+      repository = value;
+    } else if (argument.startsWith('-') || argument.trim() === '') {
+      throw new UsageError(`unknown argument ${JSON.stringify(argument)}`);
+    } else {
+      names.push(argument);
+    }
+  }
+  if (names.length === 0) {
+    throw new UsageError('name at least one environment');
+  }
+  if (!REPOSITORY.test(repository)) {
+    throw new UsageError(
+      `the repository ${JSON.stringify(repository)} is not owner/repo; set GITHUB_REPOSITORY or pass --repository`,
+    );
+  }
+  const api = (environment.GITHUB_API_URL || DEFAULT_API).replace(/\/+$/, '');
+  if (!/^https:\/\/[^/\s]+(?:\/\S*)?$/.test(api)) {
+    throw new UsageError(`GITHUB_API_URL ${JSON.stringify(api)} is not an https URL`);
+  }
+  return { reportOnly, repository, api, names };
+}
+
+/**
+ * Runs the check. Returns the exit code and the lines for stdout and stderr.
+ * @param {readonly string[]} argv
+ * @param {Record<string, string | undefined>} environment the process environment
+ * @param {Fetch} [fetchImpl]
+ * @returns {Promise<{ code: number, out: string[], err: string[] }>}
+ */
+export async function run(argv, environment, fetchImpl = globalThis.fetch) {
+  let options;
+  try {
+    options = parseArguments(argv, environment);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      return { code: EXIT_USAGE, out: [], err: [`check-environments: ${error.message}`, USAGE] };
+    }
+    throw error;
+  }
+  const names = options.names.join(', ');
+  const out = [
+    options.reportOnly
+      ? `check-environments: dry run: problems with ${names} are reported as warnings; a tag run stops on them.`
+      : `check-environments: tag run: a problem with ${names} stops the release before anything is published.`,
+  ];
+  /** @type {string[]} */
+  const problems = [];
+  const token = environment.GITHUB_TOKEN ?? '';
+  if (token === '') {
+    problems.push(
+      'no GITHUB_TOKEN: the step passes the job token, which needs actions: read, to read the environments',
+    );
+  } else {
+    const context = {
+      api: options.api,
+      repository: options.repository,
+      token,
+      fetch: fetchImpl,
+    };
+    for (const name of options.names) {
+      const result = await checkEnvironment(name, context);
+      problems.push(...result.problems);
+      if (result.problems.length === 0) {
+        out.push(result.summary);
+      }
+    }
+  }
+  if (problems.length === 0) {
+    out.push(
+      `check-environments: ${names}: each exists, requires a reviewer and has the tag rule ${TAG_POLICY}.`,
+    );
+    return { code: EXIT_OK, out, err: [] };
+  }
+  const annotate = environment.GITHUB_ACTIONS === 'true';
+  const level = options.reportOnly ? 'warning' : 'error';
+  // One line each: a line break in an API message would end the annotation.
+  const err = problems
+    .map((problem) => problem.replace(/[\r\n]+/g, ' '))
+    .map((problem) =>
+      annotate
+        ? `::${level} title=Release environments::${problem}`
+        : `check-environments: ${level}: ${problem}`,
+    );
+  const count = `${String(problems.length)} problem${problems.length === 1 ? '' : 's'}`;
+  if (options.reportOnly) {
+    out.push(`check-environments: dry run: ${count} reported; a tag run would stop here.`);
+    return { code: EXIT_OK, out, err };
+  }
+  out.push(`check-environments: tag run: ${count}; no publish job runs.`);
+  return { code: EXIT_FAILED, out, err };
+}
+
+function isMainModule() {
+  const entry = process.argv[1];
+  if (entry === undefined) {
+    return false;
+  }
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMainModule()) {
+  const { code, out, err } = await run(process.argv.slice(2), process.env);
+  for (const line of out) {
+    console.log(line);
+  }
+  for (const line of err) {
+    console.error(line);
+  }
+  process.exitCode = code;
+}

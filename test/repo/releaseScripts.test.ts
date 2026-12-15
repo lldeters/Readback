@@ -1,6 +1,7 @@
 // The release-check self-tests (WP29) and the tests of the other CI scripts: commit subjects
-// (scripts/check-commits.mjs), release checks (scripts/release-check.mjs) and release notes
-// (scripts/release-notes.mjs), against synthetic repositories and manifests.
+// (scripts/check-commits.mjs), release checks (scripts/release-check.mjs), release notes
+// (scripts/release-notes.mjs) and the release environments (scripts/check-environments.mjs),
+// against synthetic repositories, manifests and REST API answers.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -63,13 +64,40 @@ interface ReleaseNotes {
   run(argv: readonly string[]): { code: number; out: string; err: string[] };
 }
 
+/** An answer of the fake REST API: its status and JSON body, or a failed request. */
+interface ApiAnswer {
+  readonly status?: number;
+  readonly body?: unknown;
+  readonly fails?: string;
+}
+
+type Fetch = (
+  url: string,
+  init: { headers: Record<string, string>; signal?: AbortSignal },
+) => Promise<{ status: number; json(): Promise<unknown> }>;
+
+interface CheckEnvironments {
+  readonly TAG_POLICY: string;
+  readonly API_VERSION: string;
+  reviewerCount(environment: Record<string, unknown>): number;
+  environmentProblems(name: string, environment: unknown): string[];
+  policyProblems(name: string, policies: readonly unknown[]): string[];
+  run(
+    argv: readonly string[],
+    environment: Record<string, string | undefined>,
+    fetch?: Fetch,
+  ): Promise<Result>;
+}
+
 // Not string literals, so TypeScript does not look for declarations of the .mjs files.
 const checkCommitsPath = '../../scripts/check-commits.mjs';
 const releaseCheckPath = '../../scripts/release-check.mjs';
 const releaseNotesPath = '../../scripts/release-notes.mjs';
+const checkEnvironmentsPath = '../../scripts/check-environments.mjs';
 const commits = (await import(/* @vite-ignore */ checkCommitsPath)) as CheckCommits;
 const release = (await import(/* @vite-ignore */ releaseCheckPath)) as ReleaseCheck;
 const notes = (await import(/* @vite-ignore */ releaseNotesPath)) as ReleaseNotes;
+const environments = (await import(/* @vite-ignore */ checkEnvironmentsPath)) as CheckEnvironments;
 
 const REPOSITORY = 'https://github.com/lldeters/Readback';
 const temporary: string[] = [];
@@ -751,5 +779,382 @@ describe('scripts/release-notes.mjs', () => {
     expect(result.out).toContain(`${'b'.repeat(64)}  hearback-0.2.0.vsix`);
     expect(notes.run(['--root', root, '--version', '0.3.0']).code).toBe(1);
     expect(notes.run(['--version']).code).toBe(2);
+  });
+});
+
+describe('scripts/check-environments.mjs (D-M7-b)', () => {
+  const API = 'https://api.github.com';
+  const BASE = '/repos/lldeters/Readback/environments';
+  const ENV = { GITHUB_TOKEN: 'job-token', GITHUB_REPOSITORY: 'lldeters/Readback' };
+
+  /** An environment as GET .../environments/{name} returns it, protected as docs/releasing.md says. */
+  function protectedEnvironment(name: string, changes: Record<string, unknown> = {}) {
+    return {
+      id: 161088068,
+      node_id: 'MDExOkVudmlyb25tZW50MTYxMDg4MDY4',
+      name,
+      url: `${API}${BASE}/${name}`,
+      html_url: `https://github.com/lldeters/Readback/deployments/activity_log?environments_filter=${name}`,
+      created_at: '2026-12-15T10:00:00Z',
+      updated_at: '2026-12-15T10:00:00Z',
+      protection_rules: [
+        {
+          id: 3755,
+          node_id: 'MDQ6R2F0ZTM3NTU=',
+          prevent_self_review: false,
+          type: 'required_reviewers',
+          reviewers: [{ type: 'User', reviewer: { login: 'lldeters', id: 1, type: 'User' } }],
+        },
+        { id: 3756, node_id: 'MDQ6R2F0ZTM3NTY=', type: 'branch_policy' },
+      ],
+      deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+      ...changes,
+    };
+  }
+
+  /** The answer of GET .../deployment-branch-policies. */
+  function policies(entries: { name: string; type?: string }[], total = entries.length) {
+    return {
+      total_count: total,
+      branch_policies: entries.map((entry, index) => ({
+        id: 361471 + index,
+        node_id: `MDE2OkdhdGVCcmFuY2hQb2xpY3kzNjE0${String(index)}`,
+        ...entry,
+      })),
+    };
+  }
+
+  const policiesPath = (name: string, page = 1) =>
+    `${BASE}/${name}/deployment-branch-policies?per_page=100&page=${String(page)}`;
+
+  /** The API's answers for these environments, each protected. */
+  function protectedApi(
+    names: readonly string[] = ['release', 'release-openvsx'],
+  ): Record<string, ApiAnswer> {
+    const answers: Record<string, ApiAnswer> = {};
+    for (const name of names) {
+      answers[`${BASE}/${name}`] = { status: 200, body: protectedEnvironment(name) };
+      answers[policiesPath(name)] = { status: 200, body: policies([{ name: 'v*', type: 'tag' }]) };
+    }
+    return answers;
+  }
+
+  /** A fake REST API that answers 404 for every path it does not know, and its requests. */
+  function fakeApi(answers: Record<string, ApiAnswer>) {
+    const requests: { url: string; headers: Record<string, string> }[] = [];
+    const fetch: Fetch = (url, init) => {
+      requests.push({ url, headers: init.headers });
+      expect(init.signal).toBeInstanceOf(AbortSignal);
+      const answer = answers[url.startsWith(API) ? url.slice(API.length) : url] ?? {
+        status: 404,
+        body: { message: 'Not Found', documentation_url: 'https://docs.github.com/rest' },
+      };
+      if (answer.fails !== undefined) {
+        return Promise.reject(new TypeError(answer.fails));
+      }
+      return Promise.resolve({
+        status: answer.status ?? 200,
+        json: () =>
+          answer.body === undefined
+            ? Promise.reject(new SyntaxError('Unexpected end of JSON input'))
+            : Promise.resolve(answer.body),
+      });
+    };
+    return { fetch, requests };
+  }
+
+  function check(
+    answers: Record<string, ApiAnswer>,
+    argv: readonly string[] = ['release', 'release-openvsx'],
+    env: Record<string, string | undefined> = ENV,
+  ) {
+    const api = fakeApi(answers);
+    return { result: environments.run(argv, env, api.fetch), requests: api.requests };
+  }
+
+  it('passes when both environments exist, require a reviewer and have the tag rule v*', async () => {
+    const { result, requests } = check(protectedApi());
+    expect(await result).toEqual({
+      code: 0,
+      out: [
+        'check-environments: tag run: a problem with release, release-openvsx stops the release before anything is published.',
+        'release: exists, 1 required reviewer, deployments only through selected branches and tags, among them the tag rule v*',
+        'release-openvsx: exists, 1 required reviewer, deployments only through selected branches and tags, among them the tag rule v*',
+        'check-environments: release, release-openvsx: each exists, requires a reviewer and has the tag rule v*.',
+      ],
+      err: [],
+    });
+    expect(requests.map(({ url }) => url)).toEqual([
+      `${API}${BASE}/release`,
+      `${API}${policiesPath('release')}`,
+      `${API}${BASE}/release-openvsx`,
+      `${API}${policiesPath('release-openvsx')}`,
+    ]);
+    for (const { headers } of requests) {
+      expect(headers).toEqual({
+        accept: 'application/vnd.github+json',
+        authorization: 'Bearer job-token',
+        'x-github-api-version': environments.API_VERSION,
+        'user-agent': 'hearback-release-check',
+      });
+    }
+    expect(environments.API_VERSION).toBe('2022-11-28');
+    expect(environments.TAG_POLICY).toBe('v*');
+  });
+
+  it('fails a tag run on a missing environment and reports it on a dry run', async () => {
+    const answers = protectedApi(['release']);
+    const missing =
+      'release-openvsx: the environment does not exist (HTTP 404); a publish job that names it would create it without reviewers or tag rule and run unapproved';
+    const tag = await check(answers).result;
+    expect(tag.code).toBe(1);
+    expect(tag.err).toEqual([`check-environments: error: ${missing}`]);
+    expect(tag.out.at(-1)).toBe('check-environments: tag run: 1 problem; no publish job runs.');
+
+    const dry = await check(answers, ['--report-only', 'release', 'release-openvsx']).result;
+    expect(dry.code).toBe(0);
+    expect(dry.err).toEqual([`check-environments: warning: ${missing}`]);
+    expect(dry.out[0]).toBe(
+      'check-environments: dry run: problems with release, release-openvsx are reported as warnings; a tag run stops on them.',
+    );
+    expect(dry.out.at(-1)).toBe(
+      'check-environments: dry run: 1 problem reported; a tag run would stop here.',
+    );
+  });
+
+  it('writes GitHub Actions annotations: errors on a tag run, warnings on a dry run', async () => {
+    const env = { ...ENV, GITHUB_ACTIONS: 'true' };
+    const answers = protectedApi(['release-openvsx']);
+    expect((await check(answers, ['release'], env).result).err[0]).toMatch(
+      /^::error title=Release environments::release: the environment does not exist/,
+    );
+    expect((await check(answers, ['--report-only', 'release'], env).result).err[0]).toMatch(
+      /^::warning title=Release environments::release: the environment does not exist/,
+    );
+  });
+
+  it('wants a required_reviewers rule with at least one reviewer', () => {
+    const noReviewer =
+      'release: no required reviewer, so its publish job would run without approval; add the owner under "Required reviewers"';
+    const rules = protectedEnvironment('release').protection_rules;
+    expect(environments.environmentProblems('release', protectedEnvironment('release'))).toEqual(
+      [],
+    );
+    for (const protection_rules of [
+      [],
+      rules.filter((rule) => rule.type !== 'required_reviewers'),
+      [{ id: 1, node_id: 'G', type: 'required_reviewers', reviewers: [] }],
+      [{ id: 1, node_id: 'G', type: 'required_reviewers' }],
+      [{ id: 1, node_id: 'G', type: 'required_reviewers', reviewers: [{ type: 'User' }] }],
+      [{ id: 1, node_id: 'G', type: 'wait_timer', wait_timer: 30, reviewers: rules[0]?.reviewers }],
+    ]) {
+      expect(
+        environments.environmentProblems(
+          'release',
+          protectedEnvironment('release', { protection_rules }),
+        ),
+        JSON.stringify(protection_rules),
+      ).toEqual([noReviewer]);
+    }
+    const team = { type: 'Team', reviewer: { id: 1, slug: 'maintainers' } };
+    expect(
+      environments.reviewerCount(
+        protectedEnvironment('release', {
+          protection_rules: [
+            { ...rules[0], reviewers: [...(rules[0]?.reviewers ?? []), team] },
+            rules[1],
+          ],
+        }),
+      ),
+    ).toBe(2);
+  });
+
+  it('wants deployments limited to custom policies', async () => {
+    const unlimited = (policy: unknown) =>
+      `release: deployments are not limited to selected branches and tags (deployment_branch_policy ${JSON.stringify(policy)}); select "Selected branches and tags" with the tag rule v*`;
+    for (const policy of [
+      null,
+      { protected_branches: true, custom_branch_policies: false },
+      { protected_branches: false },
+      { protected_branches: false, custom_branch_policies: 'true' },
+    ]) {
+      expect(
+        environments.environmentProblems(
+          'release',
+          protectedEnvironment('release', { deployment_branch_policy: policy }),
+        ),
+      ).toEqual([unlimited(policy)]);
+    }
+    expect(environments.environmentProblems('release', [])).toEqual([
+      "release: the API's answer is not an environment",
+    ]);
+    // The policies are not read when the environment already fails.
+    const { result, requests } = check(
+      {
+        [`${BASE}/release`]: {
+          status: 200,
+          body: protectedEnvironment('release', { deployment_branch_policy: null }),
+        },
+      },
+      ['release'],
+    );
+    expect((await result).err).toEqual([`check-environments: error: ${unlimited(null)}`]);
+    expect(requests).toHaveLength(1);
+  });
+
+  it('wants the tag policy v*, as a tag policy', () => {
+    expect(environments.policyProblems('release', [{ name: 'v*', type: 'tag' }])).toEqual([]);
+    expect(
+      environments.policyProblems('release', [
+        { name: 'main', type: 'branch' },
+        { name: 'v*', type: 'tag' },
+      ]),
+    ).toEqual([]);
+    expect(
+      environments.policyProblems('release', [
+        { name: 'v*', type: 'branch' },
+        { name: 'v*.*.*', type: 'tag' },
+        { name: 'v*' },
+      ]),
+    ).toEqual([
+      'release: no deployment tag rule v* (it has branch "v*", tag "v*.*.*", undefined "v*"); add the tag rule v*',
+    ]);
+    expect(environments.policyProblems('release', [])).toEqual([
+      'release: no deployment tag rule v*; add the tag rule v*',
+    ]);
+  });
+
+  it('reads every page of the policies', async () => {
+    const answers = protectedApi();
+    const branches = Array.from({ length: 100 }, (_, index) => ({
+      name: `branch-${String(index)}`,
+      type: 'branch',
+    }));
+    answers[policiesPath('release')] = { status: 200, body: policies(branches, 101) };
+    answers[policiesPath('release', 2)] = {
+      status: 200,
+      body: {
+        total_count: 101,
+        branch_policies: [{ id: 1, node_id: 'P', name: 'v*', type: 'tag' }],
+      },
+    };
+    const { result, requests } = check(answers, ['release']);
+    expect((await result).code).toBe(0);
+    expect(requests.map(({ url }) => url)).toEqual([
+      `${API}${BASE}/release`,
+      `${API}${policiesPath('release')}`,
+      `${API}${policiesPath('release', 2)}`,
+    ]);
+  });
+
+  it('fails closed on every other answer', async () => {
+    const cases: [Record<string, ApiAnswer>, string][] = [
+      [
+        {
+          [`${BASE}/release`]: {
+            status: 403,
+            body: { message: 'Resource not accessible by integration' },
+          },
+        },
+        `release: GET ${BASE}/release answered HTTP 403: Resource not accessible by integration; the job reads the environments with its token, which needs actions: read`,
+      ],
+      [{ [`${BASE}/release`]: { status: 502 } }, `release: GET ${BASE}/release answered HTTP 502`],
+      [
+        { [`${BASE}/release`]: { fails: 'fetch failed' } },
+        `release: GET ${BASE}/release failed: fetch failed`,
+      ],
+      [
+        { [`${BASE}/release`]: { status: 200, body: 'not json' } },
+        "release: the API's answer is not an environment",
+      ],
+      [
+        {
+          [`${BASE}/release`]: { status: 200, body: protectedEnvironment('release') },
+          [policiesPath('release')]: { status: 401, body: { message: 'Bad credentials' } },
+        },
+        `release: GET ${policiesPath('release')} answered HTTP 401: Bad credentials; the job reads the environments with its token, which needs actions: read`,
+      ],
+      [
+        {
+          [`${BASE}/release`]: { status: 200, body: protectedEnvironment('release') },
+          [policiesPath('release')]: { status: 200, body: { branch_policies: [] } },
+        },
+        "release: the API's answer is not a list of policies",
+      ],
+      [
+        {
+          [`${BASE}/release`]: { status: 200, body: protectedEnvironment('release') },
+          [policiesPath('release')]: { fails: 'socket hang up' },
+        },
+        `release: GET ${policiesPath('release')} failed: socket hang up`,
+      ],
+      [
+        {
+          [`${BASE}/release`]: {
+            status: 500,
+            body: { message: 'Server error\n::notice::injected' },
+          },
+        },
+        `release: GET ${BASE}/release answered HTTP 500: Server error ::notice::injected`,
+      ],
+    ];
+    for (const [answers, problem] of cases) {
+      const result = await check(answers, ['release']).result;
+      expect(result.code, problem).toBe(1);
+      expect(result.err, problem).toEqual([`check-environments: error: ${problem}`]);
+    }
+  });
+
+  it('fails without a token and asks for nothing', async () => {
+    const { result, requests } = check(protectedApi(), ['release'], {
+      GITHUB_REPOSITORY: 'lldeters/Readback',
+    });
+    expect((await result).err).toEqual([
+      'check-environments: error: no GITHUB_TOKEN: the step passes the job token, which needs actions: read, to read the environments',
+    ]);
+    expect(requests).toEqual([]);
+  });
+
+  it('encodes the environment name and uses GITHUB_API_URL', async () => {
+    const { result, requests } = check({}, ['--repository', 'someone/else', 'odd name/x'], {
+      GITHUB_TOKEN: 't',
+      GITHUB_API_URL: 'https://ghe.example.com/api/v3/',
+    });
+    expect((await result).code).toBe(1);
+    expect(requests.map(({ url }) => url)).toEqual([
+      'https://ghe.example.com/api/v3/repos/someone/else/environments/odd%20name%2Fx',
+    ]);
+  });
+
+  it('refuses wrong usage with exit code 2, also on a dry run', async () => {
+    for (const [argv, env] of [
+      [[], ENV],
+      [['--report-only'], ENV],
+      [['--unknown', 'release'], ENV],
+      [['--repository'], ENV],
+      [['release'], { GITHUB_TOKEN: 't' }],
+      [['release'], { ...ENV, GITHUB_REPOSITORY: 'no-slash' }],
+      [['--report-only', 'release'], { ...ENV, GITHUB_API_URL: 'http://api.github.com' }],
+    ] as const) {
+      const { result, requests } = check(protectedApi(), argv, env);
+      expect((await result).code, JSON.stringify(argv)).toBe(2);
+      expect(requests).toEqual([]);
+    }
+  });
+
+  it('runs from the command line', () => {
+    const script = path.join(repoRoot, 'scripts', 'check-environments.mjs');
+    const env = { PATH: process.env.PATH ?? '', GITHUB_REPOSITORY: 'lldeters/Readback' };
+    // Without a token it reads nothing, so the test stays offline.
+    const tag = spawnSync(process.execPath, [script, 'release'], { encoding: 'utf8', env });
+    expect(tag.status).toBe(1);
+    expect(tag.stdout).toContain('check-environments: tag run:');
+    expect(tag.stderr).toContain('no GITHUB_TOKEN');
+    const dry = spawnSync(process.execPath, [script, '--report-only', 'release'], {
+      encoding: 'utf8',
+      env,
+    });
+    expect(dry.status).toBe(0);
+    expect(dry.stdout).toContain('check-environments: dry run:');
   });
 });
