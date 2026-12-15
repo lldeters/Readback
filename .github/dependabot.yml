@@ -56,6 +56,9 @@ updates:
       - dependency-name: jedi
       - dependency-name: parso
       - dependency-name: sqlglot
+      # Pinned per interpreter (7.17 and newer need Python 3.11): CI combines the coverage data of
+      # Python 3.10 and 3.15, so both pins keep one data schema and change together, by hand.
+      - dependency-name: coverage
 
   - package-ecosystem: github-actions
     directory: /

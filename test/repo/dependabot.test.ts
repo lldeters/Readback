@@ -99,4 +99,19 @@ describe.skipIf(!PRESENT)(`${FILE} (D-M3-6)`, () => {
       .map((rule) => text(rule['dependency-name']).toLowerCase());
     expect(ignored).toEqual(expect.arrayContaining(vendored));
   });
+
+  // requirements-dev.txt pins coverage once per interpreter; an update of one pin alone could
+  // break Python 3.10's install or the combined coverage gate (ADR 020).
+  it('leaves the per-interpreter coverage pins to updates by hand', () => {
+    const pins = [...readText('engine/requirements-dev.txt').matchAll(/^coverage==\S+; (.+)$/gm)];
+    expect(pins.map((match) => match[1])).toEqual([
+      'python_version < "3.11"',
+      'python_version >= "3.11"',
+    ]);
+    const pip = updates().find((update) => update['package-ecosystem'] === 'pip') ?? {};
+    const rules = (Array.isArray(pip.ignore) ? pip.ignore : []).filter(isMapping);
+    expect(rules.filter((rule) => rule['dependency-name'] === 'coverage')).toEqual([
+      { 'dependency-name': 'coverage' },
+    ]);
+  });
 });

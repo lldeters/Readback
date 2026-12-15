@@ -277,10 +277,9 @@ jobs:
           python3.10 -m coverage run --parallel-mode -m pytest -q
           python3.15 -m coverage run --parallel-mode -m pytest -q
       - name: Combine, then require 85 % for python_analysis
-        # requirements-dev.txt pins pytest-cov, not coverage itself, so the two interpreters may
-        # get different coverage versions. Combining their data files relies on an unchanged data
-        # schema (7 in both coverage 7.16 and 7.18); a release that changed it would fail this
-        # step (ADR 020).
+        # requirements-dev.txt pins coverage per interpreter: 7.16.2 for Python 3.10, which coverage
+        # 7.17 and newer do not support, and 7.18.0 for 3.11 and newer. Combining their data files
+        # relies on both writing data schema 7; pins that changed it would fail this step (ADR 020).
         working-directory: engine
         run: |
           python3.15 -m coverage combine
