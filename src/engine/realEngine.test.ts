@@ -1,8 +1,12 @@
 // End-to-end without VS Code: our own interpreter discovery, EngineConnection and the real Python
 // engine in engine/. Skipped when no CPython >= 3.10 is on PATH (set HEARBACK_TEST_PYTHON to pick
 // one explicitly). CI's package job points HEARBACK_ENGINE_DIR at the engine inside the unpacked
-// VSIX and sets HEARBACK_EXPECT_VENDORED=1, so the shipped layout is executed too.
+// VSIX and sets HEARBACK_EXPECT_VENDORED=1, so the shipped layout is executed too, and with it the
+// cold start budget of spec 8 (P1-129).
 import { Ajv2020 } from 'ajv/dist/2020';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import protocolSchema from '../../shared/engine-protocol.schema.json';
@@ -17,6 +21,8 @@ import { Methods, PROTOCOL_VERSION } from './protocol';
 const engineDirectory =
   process.env.HEARBACK_ENGINE_DIR ?? fileURLToPath(new URL('../../engine', import.meta.url));
 const expectVendored = process.env.HEARBACK_EXPECT_VENDORED === '1';
+/** Spec 8 (P1-129): from spawning the engine to its answer to engine/initialize. */
+const COLD_START_LIMIT_MS = 2000;
 
 async function findPython(): Promise<string | undefined> {
   const explicit = process.env.HEARBACK_TEST_PYTHON;
@@ -55,10 +61,11 @@ const validateInitializeResult = (() => {
   return validate;
 })();
 
-function start(executable: string): Promise<EngineConnection> {
+function start(executable: string, pycachePrefix?: string): Promise<EngineConnection> {
   return EngineConnection.start({
     executable,
     engineDirectory,
+    ...(pycachePrefix === undefined ? {} : { pycachePrefix }),
     env: sanitizedEnv(process.env),
     client: { name: 'hearback-unit-test', version: '0.0.1' },
     logLevel: 'info',
@@ -94,6 +101,36 @@ describe.skipIf(python === undefined)('the real engine', () => {
       await connection.stop();
     }
     await expect(connection.exited).resolves.toMatchObject({ code: 0, expected: true });
+  }, 60_000);
+
+  // EngineConnection.start() spawns the engine and resolves with its initialize answer, which is
+  // what the extension waits for before its first request. The first start writes the bytecode
+  // into an empty folder (pycache_prefix), as after installing a VSIX, which ships none; the
+  // second reads it. Neither the handshake nor a request shows which modules the engine loaded,
+  // so the engine's own tests check that startup leaves Jedi, parso and sqlglot unloaded and that
+  // only the first call graph with Jedi imports them (test_e2e.py, test_handlers.py).
+  it('answers the handshake within 2 s, also before any bytecode exists (P1-129)', async () => {
+    const pycache = await mkdtemp(path.join(tmpdir(), 'hearback-pycache-'));
+    try {
+      const times: number[] = [];
+      for (const run of ['without bytecode', 'with bytecode']) {
+        const started = performance.now();
+        const connection = await start(executable, pycache);
+        const elapsed = performance.now() - started;
+        try {
+          expect(connection.initializeResult.sandboxed).toBe(true);
+        } finally {
+          await connection.stop();
+        }
+        times.push(elapsed);
+        console.log(`Engine cold start ${run}: ${elapsed.toFixed(0)} ms`);
+      }
+      for (const elapsed of times) {
+        expect(elapsed).toBeLessThan(COLD_START_LIMIT_MS);
+      }
+    } finally {
+      await rm(pycache, { recursive: true, force: true });
+    }
   }, 60_000);
 
   it('answers unknown methods with an error instead of hanging', async () => {
