@@ -198,8 +198,8 @@ gets none, and a new panel does not get the old one's.
 
 `hearback._test.exportTo(format, path, timeoutMs?)` is registered in ExtensionMode.Test only (D19,
 `src/testing/testCommands.ts`). It takes `svg`, `png`, `mermaid` or `json`, an absolute path and a
-timeout of at most 300,000 ms (30,000 by default), and throws on anything else. With a page that
-is ready it expects the export, sends the page the test action and resolves with
+timeout above 0 and at most 300,000 ms (30,000 by default), and throws on anything else. With a page
+that is ready it expects the export, sends the page the test action and resolves with
 `{outcome, bytes?, reason?}`: `saved` with the bytes written to exactly that path (no extension
 appended, no dialog), else `failed` with the reason (no page ready, nothing within the timeout,
 data the policy refused, a failed write, the panel closed). `test/integration/export.test.ts`

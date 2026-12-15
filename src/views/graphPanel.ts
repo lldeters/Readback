@@ -353,7 +353,7 @@ class GraphPanel implements vscode.Disposable, PagePort {
       timeoutMs <= 0 ||
       timeoutMs > MAX_EXPORT_TEST_TIMEOUT_MS
     ) {
-      throw new Error('hearback._test.exportTo needs a timeout between 0 and 300,000 ms.');
+      throw new Error('hearback._test.exportTo needs a timeout above 0 and at most 300,000 ms.');
     }
     if (!this.current || !this.recorded.ready) {
       return Promise.resolve({ outcome: 'failed', reason: 'no page is ready to export' });

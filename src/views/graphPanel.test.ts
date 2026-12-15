@@ -1032,8 +1032,10 @@ describe('exports', () => {
   it('checks the arguments of a test export', () => {
     expect(() => handle.exportTo('pdf', '/tmp/g.pdf')).toThrow(/needs a format/);
     expect(() => handle.exportTo('svg', 'g.svg')).toThrow(/absolute file path/);
-    expect(() => handle.exportTo('svg', '/tmp/g.svg', -1)).toThrow(/timeout/);
-    expect(() => handle.exportTo('svg', '/tmp/g.svg', 300_001)).toThrow(/timeout/);
+    const timeout = 'hearback._test.exportTo needs a timeout above 0 and at most 300,000 ms.';
+    for (const timeoutMs of [-1, 0, Number.NaN, Number.POSITIVE_INFINITY, 300_001, '1000']) {
+      expect(() => handle.exportTo('svg', '/tmp/g.svg', timeoutMs)).toThrow(timeout);
+    }
   });
 
   it('exports to a path for a test: the page exports, the host writes without a dialog', async () => {
