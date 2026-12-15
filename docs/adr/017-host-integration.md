@@ -726,6 +726,18 @@ To be reported to the owner for confirmation:
   budget, limits, outcomes), `callHierarchyCommands.test.ts`, the controller's and the protocol's
   tests, and on the page `CallGraphView`, `DetailsPanel`, `Legend` and `Banner`. The manual check
   with Pylance and basedpyright stays the owner's.
+- End to end (WP26): the 'changes' label's repository is the scenario repository
+  (`scripts/git-fixture.mjs`). `test/changes/scenario.test.ts` copies its working-tree edits in,
+  runs the Show commands on them and checks their change markers in the exported SVG, which the
+  page paints from its `change--*` classes (P1-157, P1-043, P1-046), clicks the Changes view's
+  items, ghosts included, down to HEAD's text (P1-095), switches a shown view to the merge base
+  (P1-039) and commits an unsaved edit (P1-050). `test/changes/noWrites.test.ts` compares the work
+  tree and `.git/config`, `info`, `hooks` and `index` around every command, view, refresh and
+  export under HEAD and the merge base (P1-010); `test/changes/settings.test.ts` changes the
+  settings at runtime (P1-125); `test/integration/engineRecovery.test.ts` kills the engine by the
+  process id that `hearback._test.engineStatus` reports, shows the view again and resets the
+  restart policy (P1-024). The state matrix opens only from the page's view switcher, for which
+  no test action exists, so the scenario covers the four views the Show commands open.
 
 ## Alternatives considered
 
