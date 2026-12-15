@@ -1,6 +1,6 @@
-# Lint, unit, engine, coverage, integration, Restricted Mode, accessibility, workflow and packaging
-# checks for every push and pull request (docs/architecture.md, section "Testing"). Actions are
-# pinned to full commit SHAs; the comment names the release the SHA belongs to.
+# Lint, unit, engine, coverage, integration, Restricted Mode, accessibility, workflow, commit and
+# packaging checks for every push and pull request (docs/architecture.md, section "Testing").
+# Actions are pinned to full commit SHAs; the comment names the release the SHA belongs to.
 name: CI
 
 on:
@@ -72,6 +72,42 @@ jobs:
         # It checks the run: scripts with the runner's shellcheck.
         run: |
           "$RUNNER_TEMP/actionlint" -color
+
+  commits:
+    name: Commit subjects (Conventional Commits)
+    # The commits a push to a branch or a pull request brings; releases and dry runs have none.
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Check the subjects of the new commits
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            range=("$BASE..$HEAD")
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ] &&
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range=("$BEFORE..$AFTER")
+          else
+            # A new branch, or rewritten history: the commits that no other branch has.
+            range=("$AFTER" --not --exclude="refs/remotes/origin/$BRANCH" --remotes=origin)
+          fi
+          git log --format='%H%x09%P%x09%s' "${range[@]}" | node scripts/check-commits.mjs
 
   unit:
     name: Unit tests (${{ matrix.os }})
