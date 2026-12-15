@@ -96,8 +96,10 @@ with Prettier. Review the diff before committing it.
 
 `npm run test:integration` runs two labels: `integration` opens `test/fixtures/workspace`, and
 `changes` opens a temporary Git repository that `scripts/git-fixture.mjs` builds hermetically
-(fixed identity and dates, no user configuration) and removes afterwards. Without `git` on PATH
-the `changes` label is skipped with a warning; requested by name
+(fixed identity and dates, no user configuration) and removes afterwards. It is WP26's scenario
+repository: a commit on main, a feature commit, and working-tree edits waiting outside the work
+tree, which `test/changes/scenario.test.ts` copies in and takes back (`test/changes/fixture.ts`).
+Without `git` on PATH the `changes` label is skipped with a warning; requested by name
 (`npm run test:integration -- --label changes`) it fails instead.
 
 `src/engine/realEngine.test.ts` (part of `npm run test:unit`) starts the real engine without
