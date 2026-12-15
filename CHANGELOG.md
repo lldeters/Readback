@@ -21,16 +21,18 @@ cannot be analyzed.
 - Four views of Python code in one Hearback panel beside the editor:
   - **Class anatomy**: the classes of a file as cards with their bases, decorators, methods and
     signatures, properties and attributes. Badges mark `async`, side effects (output, logging,
-    files, network, subprocesses, databases, environment, global state, changed arguments),
-    methods that do not use `self`, attributes first assigned outside `__init__`, and complexity.
-    Inheritance is drawn between the cards, with context cards for bases from other files, and so
-    are calls and attribute accesses within the class hierarchy. The **state matrix** shows which
-    method or property reads or writes which attribute, and the groups of members that share no
-    state.
+    files, network, subprocesses, databases, writes through `write()`, environment, global state,
+    changed arguments), methods that do not use `self`, attributes first assigned outside
+    `__init__`, and complexity. Inheritance is drawn between the cards, with context cards for
+    bases from other files, and so are calls and attribute accesses within the class hierarchy.
+    The **state matrix** shows which method or property reads or writes which attribute, and the
+    groups of members that share no state.
   - **Call graph**: the callers and callees of a function across the workspace, a chosen number of
     call levels deep. Calls are resolved from local scopes, `self`, `cls` and `super()`, from
     imports and, optionally, by Jedi; a call that cannot be resolved ends in a placeholder that
-    says why. Certain, inferred and unresolved calls have their own line styles.
+    says why. Certain, inferred and unresolved calls have their own line styles. The graph also
+    shows the exception classes each function raises or catches, including those that propagate
+    from its callees.
   - **Control flow**: the branches, loops, `try`, `with` and `match` blocks, returns and raises of
     one function, with the exceptions that may leave it.
   - **Module graph**: the imports between the modules of a workspace folder, or of the folders and
@@ -46,8 +48,9 @@ cannot be analyzed.
   views, and **Hearback: Refresh Changes** compares again.
 - The commands **Hearback: Show Class Anatomy**, **Hearback: Show Call Graph**, **Hearback: Show
   Control Flow** and **Hearback: Show Module Graph**, in the Command Palette and in a Hearback
-  submenu of the editor's and the Explorer's context menus. The cursor picks the class or function;
-  without one, a Quick Pick lists the file's definitions.
+  submenu of the editor's and the Explorer's context menus. For the call graph and the control
+  flow, the cursor picks the function; without one, a Quick Pick lists the file's functions and
+  methods. The class anatomy shows the file's classes, focused on the one at the cursor.
 - A **Visualize** CodeLens above every class, function and method, nested functions included.
 - Working in the graph: editor sync in both directions (a click or Enter shows the code, and the
   node under the cursor is highlighted), search (Ctrl+F or Cmd+F, and `/`), a keyboard model with
