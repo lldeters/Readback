@@ -63,6 +63,9 @@ method, add one, delete one.
 - [ ] Hearback: Show Class Anatomy, Show Call Graph, Show Control Flow and Show Module Graph from
       the Command Palette, and from the **Hearback** submenu of the editor's and the Explorer's
       context menus; a folder in the Explorer gives the module graph of that folder.
+- [ ] A stub file (`.pyi`) has no **Visualize** CodeLenses and no **Hearback** submenu in the
+      editor or the Explorer; Hearback: Show Class Anatomy from the Command Palette says that stub
+      files are not supported.
 - [ ] A click on a node shows its code; double-click or Shift+Enter moves the focus to the editor;
       moving the cursor highlights the node under it.
 - [ ] Ctrl+F (Cmd+F) and `/` focus the search; Tab reaches the graph, the arrow keys move between
