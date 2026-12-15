@@ -228,8 +228,14 @@ jobs:
         run: xvfb-run -a npm run test:integration
 
   untrusted:
-    name: Restricted Mode (ubuntu-latest, VS Code stable)
-    runs-on: ubuntu-latest
+    name: Restricted Mode (${{ matrix.os }}, VS Code stable)
+    strategy:
+      fail-fast: false
+      matrix:
+        # scripts/test-untrusted.mjs runs on Linux and macOS (its fake interpreter is a shell
+        # script).
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
       VSCODE_TEST_VERSION: stable
@@ -263,7 +269,11 @@ jobs:
           key: vscode-test-${{ runner.os }}-stable-${{ steps.vscode-cache.outputs.suffix }}
       # @vscode/test-electron always disables Workspace Trust, so this launcher starts VS Code
       # itself with an untrusted workspace.
+      - name: Restricted Mode tests
+        if: runner.os != 'Linux'
+        run: npm run test:untrusted
       - name: Restricted Mode tests (virtual display)
+        if: runner.os == 'Linux'
         run: xvfb-run -a npm run test:untrusted
 
   package:
