@@ -162,6 +162,6 @@
     }
   ],
   "diagnostics": [],
-  "meta": { "engineVersion": "0.0.1", "durationMs": 0 },
+  "meta": { "engineVersion": "0.1.0", "durationMs": 0 },
   "focus": "py:retrying_client.RetryingClient._request_with_retry@entry"
 }

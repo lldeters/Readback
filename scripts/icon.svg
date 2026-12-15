@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The Hearback icon (draft for the owner's approval, WP29). A check mark drawn as a small graph,
+     three nodes and two edges, for "readback correct"; radio waves at its top node for the
+     hearback, the controller who listens to the readback (ADR 010). White and amber on a navy
+     tile with a lighter rim, so that it reads on light and dark backgrounds. Original artwork.
+     scripts/render-icon.mjs renders it to media/icon.png. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="#0f2f4f" stroke="#4a86bd" stroke-width="4"/>
+  <g fill="none" stroke="#f6b73c" stroke-width="12" stroke-linecap="round">
+    <path d="M 160 76 A 36 36 0 0 1 196 112"/>
+    <path d="M 160 50 A 62 62 0 0 1 222 112"/>
+  </g>
+  <path d="M 58 140 L 102 184 L 160 112" fill="none" stroke="#ffffff" stroke-width="14"
+    stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#0f2f4f" stroke="#ffffff" stroke-width="10">
+    <circle cx="58" cy="140" r="16"/>
+    <circle cx="102" cy="184" r="16"/>
+    <circle cx="160" cy="112" r="16"/>
+  </g>
+</svg>

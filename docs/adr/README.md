@@ -2,13 +2,14 @@
 
 Each record states one decision: its context, the decision itself, the consequences and the
 alternatives that were considered. A record is not edited once it is accepted; a later record
-supersedes or amends it instead and both are marked accordingly. Editorial updates that leave the
-decision unchanged, such as the new names after the rename in [ADR 010](010-product-name.md), are
-one exception. The other is a refinement found while implementing an accepted record: it goes into
-a marked block of that record ("to be reported to the owner for confirmation", later "confirmed by
-the owner on <date>"), and the record's decision text changes only together with such a block. The
-owner confirmed this rule on 2026-12-04. [`docs/architecture.md`](../architecture.md) describes the
-resulting design.
+supersedes or amends it instead, and both are marked accordingly: the amended record's status line
+says "Accepted, amended by ADR NNN", and the amending record says what it changes. Editorial
+updates that leave the decision unchanged, such as the new names after the rename in
+[ADR 010](010-product-name.md), are one exception. The other is a refinement found while
+implementing an accepted record: it goes into a marked block of that record ("to be reported to the
+owner for confirmation", later "confirmed by the owner on <date>"), and an accepted record's
+Decision section changes only together with such a block. The owner confirmed this rule on
+2026-12-04. [`docs/architecture.md`](../architecture.md) describes the resulting design.
 
 | ADR                                              | Decision                                                    | Status                                                                                                        |
 | ------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -28,10 +29,17 @@ resulting design.
 | [014](014-side-effect-rules.md)                  | Side-effect rules and exceptions                            | Accepted                                                                                                      |
 | [015](015-jedi-and-sandbox-rules.md)             | Jedi as resolution step 3, its configuration and sandbox    | Accepted                                                                                                      |
 | [016](016-change-detection.md)                   | Change detection: modified, Git access, a base in each view | Accepted                                                                                                      |
-| [017](017-host-integration.md)                   | Host integration: panel, commands, Changes view, test hooks | Accepted                                                                                                      |
+| [017](017-host-integration.md)                   | Graph panel, commands, editor sync, CodeLens, Changes view  | Accepted                                                                                                      |
 | [018](018-elk-layout-and-size-policy.md)         | ELK packaging, layout worker and graph size policy          | Accepted                                                                                                      |
 | [019](019-export-formats.md)                     | Export formats: SVG, PNG, Mermaid and JSON                  | Accepted                                                                                                      |
 | [020](020-release-and-publishing.md)             | Release and publishing: one VSIX, Trusted Publishing        | Accepted                                                                                                      |
+
+ADRs 012 to 019 record the decisions of the Phase 1 plan
+([`docs/plans/phase-1-plan.md`](../plans/phase-1-plan.md)), which the owner approved on 2026-11-08,
+and the refinements found while implementing them. The refinement blocks of ADR 017 and ADR 019 are
+still to be reported to the owner for confirmation; the owner confirmed the earlier blocks on
+2026-12-03, 2026-12-04 and 2026-12-06. ADR 020 (release and publishing, plan decision D18) is
+written with the release preparation (WP29).
 
 New records use the next number and this outline:
 
