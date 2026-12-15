@@ -11,9 +11,10 @@
 // bundles it into the suite that imports it.
 //
 // document.hasFocus() also depends on the operating system: no document of a window that is not
-// the active one has the focus. On the macOS runner VS Code 1.151's window was not the active one,
-// and the keyboard test waited in vain for it while the search field was the page's active element
-// (CI of 31b8608); an Xvfb without a focused window shows the same on Linux, with VS Code's focus
+// the active one has the focus. On the macOS runner VS Code 1.151's window was evidently not the
+// active one (inferred, not logged: the search field was the page's active element, hasFocus() was
+// false, and a key press reached the field in earlier runs), so the keyboard test waited in vain
+// (CI of 31b8608). An Xvfb without a focused window shows the same on Linux, with VS Code's focus
 // chain ending in the field, and a key press still reaches the field there. emulateFocus()
 // therefore has the pages behave as in the active window, as for a user who presses the command's
 // keys, and focused() reports whether VS Code's focus chain ends in the page (framed).
