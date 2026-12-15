@@ -96,7 +96,7 @@
   "There is no suitable class or function at this position.": "There is no suitable class or function at this position.",
   "The symbol {symbol} was not found.": "The symbol {symbol} was not found.",
   "Jedi failed, so the call graph is built without it: {detail}": "Jedi failed, so the call graph is built without it: {detail}",
-  "Jedi's time budget of {budgetMs} ms ran out; {skipped} call sites stay unresolved.": "Jedi's time budget of {budgetMs} ms ran out; {skipped} call sites stay unresolved.",
+  "Jedi's time budget of {budgetMs} ms ran out; call sites left unresolved: {skipped}.": "Jedi's time budget of {budgetMs} ms ran out; call sites left unresolved: {skipped}.",
   "Change information is missing for {files} files.": "Change information is missing for {files} files.",
   "Change detection is unavailable: {reason}.": "Change detection is unavailable: {reason}.",
   "Only the first {limit} of the {total} Python files in {root} are analyzed.": "Only the first {limit} of the {total} Python files in {root} are analyzed.",

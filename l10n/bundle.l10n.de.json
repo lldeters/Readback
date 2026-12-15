@@ -90,7 +90,7 @@
   "There is no suitable class or function at this position.": "An dieser Position gibt es keine passende Klasse oder Funktion.",
   "The symbol {symbol} was not found.": "Das Symbol {symbol} wurde nicht gefunden.",
   "Jedi failed, so the call graph is built without it: {detail}": "Jedi ist fehlgeschlagen, daher wird der Aufrufgraph ohne Jedi erstellt: {detail}",
-  "Jedi's time budget of {budgetMs} ms ran out; {skipped} call sites stay unresolved.": "Das Zeitbudget von Jedi ({budgetMs} ms) ist aufgebraucht; {skipped} Aufrufstellen bleiben unaufgelöst.",
+  "Jedi's time budget of {budgetMs} ms ran out; call sites left unresolved: {skipped}.": "Das Zeitbudget von Jedi ({budgetMs} ms) ist aufgebraucht; unaufgelöst gebliebene Aufrufstellen: {skipped}.",
   "Change information is missing for {files} files.": "Für {files} Dateien fehlen die Änderungsinformationen.",
   "Change detection is unavailable: {reason}.": "Die Änderungserkennung ist nicht verfügbar: {reason}.",
   "Only the first {limit} of the {total} Python files in {root} are analyzed.": "Nur die ersten {limit} der {total} Python-Dateien in {root} werden analysiert.",

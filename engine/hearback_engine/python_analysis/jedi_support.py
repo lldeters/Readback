@@ -284,8 +284,8 @@ class JediRequest:
                     "severity": "warning",
                     "code": "jedi-budget-exceeded",
                     "message": (
-                        f"Jedi's time budget of {self.budget_ms} ms ran out; {skipped} call sites "
-                        "stay unresolved."
+                        f"Jedi's time budget of {self.budget_ms} ms ran out; call sites left "
+                        f"unresolved: {skipped}."
                     ),
                     "args": {"budgetMs": self.budget_ms, "skipped": skipped},
                 }

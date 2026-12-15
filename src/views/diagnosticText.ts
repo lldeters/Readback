@@ -228,7 +228,7 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
     }),
   'jedi-budget-exceeded': ({ budgetMs, skipped }) =>
     vscode.l10n.t(
-      "Jedi's time budget of {budgetMs} ms ran out; {skipped} call sites stay unresolved.",
+      "Jedi's time budget of {budgetMs} ms ran out; call sites left unresolved: {skipped}.",
       { budgetMs: numberArg(budgetMs, 'budgetMs'), skipped: numberArg(skipped, 'skipped') },
     ),
   'changes-partial': ({ files }) =>
