@@ -1,12 +1,11 @@
 # Hearback architecture
 
-This document describes how Hearback is built at the end of Phase 0 ("foundation"). Its overview,
-components and tests also list the Phase 1 modules added so far, and its engine protocol, graph
-model and webview sections describe contract v2 and the layout worker; their design is recorded in
-[ADR 012](adr/012-contract-v2-and-analysis-requests.md), [ADR 013](adr/013-python-analysis-model.md)
-and [ADR 018](adr/018-elk-layout-and-size-policy.md). The product specification defines scope and
-phases; the decisions behind this design, with the alternatives that were considered, are recorded
-in [`docs/adr/`](adr/README.md).
+This document describes how Hearback is built in Phase 1, the Python visualizations of release
+0.1.0: the Phase 0 foundation (engine process, interpreter discovery, sandbox, contracts, webview),
+the analyses, the host integration (graph panel, commands, editor sync, CodeLens, Changes view,
+language-server comparison) and the export. The product specification defines scope and phases;
+the decisions behind this design, with the alternatives that were considered, are recorded in
+[`docs/adr/`](adr/README.md), and each section names the records it follows.
 
 Hearback is a VS Code extension with three parts: the extension host (TypeScript), a long-lived
 Python analysis engine that only parses code, and a React webview that draws graphs. They talk
@@ -18,14 +17,19 @@ through two contracts that live in `shared/`: the graph schema and the engine pr
 VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 │
 ├── Extension host: TypeScript, dist/extension.js                         src/
-│   ├── Commands: Show Engine Status, Select Python Interpreter,
-│   │   Restart Engine, Show Log, Open Graph View                         src/engine/, src/views/
+│   ├── Engine commands: Show Engine Status, Select Python
+│   │   Interpreter, Restart Engine, Show Log                             src/engine/
 │   ├── EngineService: lazy start, restart with backoff, status           src/engine/engineService.ts
 │   ├── Interpreter resolution and Restricted Mode policy                 src/engine/interpreter/
 │   ├── EngineConnection ⇄ JSON-RPC 2.0 over stdio ⇄ analysis engine      src/engine/engineConnection.ts
 │   ├── AnalysisClient: scheduler, file set, budgets, workspace index     src/engine/analysis/
 │   ├── ChangeTracker: diff base and changed files from the Git API       src/changes/
-│   ├── Graph panel: HTML, Content Security Policy, messages              src/views/
+│   ├── Graph panel and its controller: Show commands, Open Graph
+│   │   View, history, re-analysis, editor sync, language-server
+│   │   comparison, saving exports                                        src/views/
+│   ├── CodeLens "Visualize" from the host's definition scanner           src/views/codeLens.ts
+│   ├── Hearback sidebar with the Changes view                            src/views/changesTree*.ts
+│   ├── Hidden test commands                                              src/testing/
 │   ├── Output channel "Hearback" (log levels)
 │   └── Later: ledger and strictness (Phase 3), Git and agent hooks
 │       (Phase 4), LLM providers (Phase 5)
@@ -45,7 +49,9 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 │   ├── Views: class anatomy, state matrix, call graph, control flow,
 │   │   module graph; toolbar, search, filters, legend, details pane,
 │   │   banners, keyboard model                                           views/, components/, hooks/
-│   └── Layout worker: ELK in a long-lived blob: URL worker               webview/worker/
+│   ├── Graph model and size policy                                       graph/
+│   ├── Export: SVG, PNG, Mermaid, JSON                                   export/
+│   └── Layout worker: ELK in a long-lived blob: URL worker               webview/worker/, layout/
 │
 └── Contracts                                                             shared/, src/shared/
     ├── graph-schema.json: GraphDocument (JSON Schema 2020-12)
@@ -56,28 +62,35 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 
 ## Components
 
-| Component                 | Location                                                          | Responsibility                                                                                                                                                                                                                        |
-| ------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Entry point               | `src/extension.ts`                                                | Creates the "Hearback" log output channel and registers the commands. Starts nothing else; `deactivate()` stops the engine.                                                                                                           |
-| Engine commands           | `src/engine/commands.ts`, `selectInterpreter.ts`, `messages.ts`   | Status report, interpreter picker, restart, log; error notifications with the actions that fix them.                                                                                                                                  |
-| EngineService             | `src/engine/engineService.ts`, `restartPolicy.ts`                 | Owns the window's engine: lazy start, automatic restart with backoff, crash-loop stop, restart on interpreter changes, status snapshot.                                                                                               |
-| EngineConnection          | `src/engine/engineConnection.ts`, `stderrLog.ts`                  | One engine process: spawn, JSON-RPC connection, handshake, requests with timeouts, stderr parsing, orderly shutdown.                                                                                                                  |
-| Interpreter resolution    | `src/engine/interpreter/`                                         | Sources (setting, Python extension, PATH), PATH search, probe, Restricted Mode path rules. The core is free of `vscode` imports so it is unit-testable.                                                                               |
-| Analysis client           | `src/engine/analysis/`                                            | Schedules the analysis requests (one in flight, foreground first), builds the file set within its budgets, reads the rules file, indexes the workspace.                                                                               |
-| Change detection          | `src/changes/`                                                    | Diff base (HEAD or merge base) and changed Python files of every repository, through a read-only subset of the Git extension's API.                                                                                                   |
-| Graph panel               | `src/views/graphPanel.ts`, `graphPanelState.ts`, `webviewHtml.ts` | Creates the webview panel, renders the HTML with CSP and boot data, validates and records webview messages.                                                                                                                           |
-| Panel controller          | `src/views/graphController.ts`, `graphSession.ts`, `targets.ts`   | Turns a target into analysis requests, sends results, progress and banners to the page, keeps the history, re-analyzes ([ADR 017](adr/017-host-integration.md)).                                                                      |
-| Show commands             | `src/views/commands.ts`, `src/testing/testCommands.ts`            | The Show commands and their menus, Refresh Changes, and the hidden test commands (the acting ones in Test mode only).                                                                                                                 |
-| Definition scanner        | `src/views/pythonDefinitions.ts`                                  | Finds the classes, functions and properties of a Python text on the host without the engine, with the engine's ids, for CodeLenses and Quick Picks.                                                                                   |
-| Webview app               | `webview/src/`                                                    | React app with the React Flow canvas, theme mapping, CSP and error reporting, and the view state with its cache of finished layouts.                                                                                                  |
-| Views and interaction     | `webview/src/views/`, `components/`, `hooks/`, `l10n/`            | The views (class anatomy, state matrix, call graph, control flow, module graph), the toolbar, search, filters, legend, details pane and banners, the keyboard model and screen reader names, the localized diagnostic and fact texts. |
-| Graph model               | `webview/src/graph/`                                              | Indexes and checks the engine's document, applies filters, focus and the size policy, and builds the ELK input and the React Flow graph of each view.                                                                                 |
-| Layout worker             | `webview/worker/layout.worker.ts`, `webview/src/layout/`          | Runs the ELK layout off the UI thread in a long-lived worker started from a blob, one layout at a time.                                                                                                                               |
-| Engine bootstrap          | `engine/run_engine.py`                                            | Stays parseable by old Pythons, checks the version, sets `sys.path`, installs the sandbox, then imports and starts the server.                                                                                                        |
-| Engine package            | `engine/hearback_engine/`                                         | JSON-RPC server, the analysis registry, the parse cache and the bounded file reader. Version constants in `__init__.py`.                                                                                                              |
-| Python analysis           | `engine/hearback_engine/python_analysis/`                         | Positions, parsing, newer syntax, symbols, ids, module resolution; class anatomy, call graph with Jedi (`jedi_support.py`), control flow, module graph (`module_graph.py`), change detection and `diff/compare` (`changes.py`).       |
-| Contracts                 | `shared/`, `src/engine/protocol.ts`, `src/shared/`                | JSON Schemas (source of truth), generated TypeScript types, protocol constants, the webview message contract, and the text helpers host and webview share.                                                                            |
-| Build and release scripts | `esbuild.mjs`, `scripts/`                                         | Bundling, schema type generation, vendoring, license gate and notices, the Restricted Mode test launcher.                                                                                                                             |
+| Component                  | Location                                                                                 | Responsibility                                                                                                                                                                                                                        |
+| -------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Entry point                | `src/extension.ts`                                                                       | Creates the log channel, the engine service, the analysis client and the change tracker, and registers the commands, the panel, the Changes view and the CodeLens provider. Starts nothing else; `deactivate()` stops the engine.     |
+| Engine commands            | `src/engine/commands.ts`, `selectInterpreter.ts`, `messages.ts`                          | Status report, interpreter picker, restart, log; error notifications with the actions that fix them.                                                                                                                                  |
+| EngineService              | `src/engine/engineService.ts`, `restartPolicy.ts`                                        | Owns the window's engine: lazy start, automatic restart with backoff, crash-loop stop, restart on interpreter changes, status snapshot.                                                                                               |
+| EngineConnection           | `src/engine/engineConnection.ts`, `stderrLog.ts`                                         | One engine process: spawn, JSON-RPC connection, handshake, requests with timeouts, stderr parsing, orderly shutdown.                                                                                                                  |
+| Interpreter resolution     | `src/engine/interpreter/`                                                                | Sources (setting, Python extension, PATH), PATH search, probe, Restricted Mode path rules. The core is free of `vscode` imports so it is unit-testable.                                                                               |
+| Analysis client            | `src/engine/analysis/`                                                                   | Schedules the analysis requests (one in flight, foreground first), builds the file set within its budgets, reads the rules file, indexes the workspace.                                                                               |
+| Change detection           | `src/changes/`                                                                           | Diff base (HEAD or merge base) and changed Python files of every repository, through a read-only subset of the Git extension's API.                                                                                                   |
+| Graph panel                | `src/views/graphPanel.ts`, `graphPanelState.ts`, `webviewHtml.ts`                        | Creates the webview panel, renders the HTML with CSP and boot data, validates and records webview messages.                                                                                                                           |
+| Panel controller           | `src/views/graphController.ts`, `graphSession.ts`, `targets.ts`                          | Turns a target into analysis requests, sends results, progress and banners to the page, keeps the history, re-analyzes ([ADR 017](adr/017-host-integration.md)).                                                                      |
+| Show commands              | `src/views/commands.ts`, `src/testing/testCommands.ts`                                   | The Show commands and their menus, Refresh Changes, and the hidden test commands (the acting ones in Test mode only).                                                                                                                 |
+| Definition scanner         | `src/views/pythonDefinitions.ts`                                                         | Finds the classes, functions and properties of a Python text on the host without the engine, with the engine's ids, for CodeLenses and Quick Picks.                                                                                   |
+| Editor sync                | `src/views/navigation.ts`, `editorSync.ts`, `columnChoice.ts`                            | Opens a node's code (ghosts in their base revision), compares a ghost with the working tree, and highlights the node under the editor's cursor; paths compare through `src/shared/pathKey.ts`.                                        |
+| CodeLens                   | `src/views/codeLens.ts`                                                                  | The "Visualize" lens on every class, function and method from the definition scanner; a click shows a view through the panel controller.                                                                                              |
+| Changes view               | `src/views/changesTreeModel.ts`, `changesTree.ts`                                        | The Hearback sidebar's tree of repositories, changed files and, on expansion, their changed symbols from `diff/compare`; welcome states through a context key.                                                                        |
+| Language-server comparison | `src/views/callHierarchyCompare.ts`, `callHierarchyMerge.ts`, `callHierarchyCommands.ts` | Asks VS Code's call hierarchy for the shown call graph's calls and merges the answers into the document (resolution step 4).                                                                                                          |
+| Export (host)              | `src/views/exportPolicy.ts`, `exportFile.ts`                                             | Checks an export's format and size again, makes the file name valid, saves it through the save dialog and `workspace.fs`, or copies Mermaid text.                                                                                     |
+| Localized engine texts     | `src/views/diagnosticText.ts`, `sideEffectRuleText.ts`, `src/shared/localized.ts`        | The host's tables for diagnostic codes and built-in rule ids, for tree messages and notifications (the page has its own in `webview/src/l10n/`).                                                                                      |
+| Webview app                | `webview/src/`                                                                           | React app with the React Flow canvas, theme mapping, CSP and error reporting, and the view state with its cache of finished layouts.                                                                                                  |
+| Views and interaction      | `webview/src/views/`, `components/`, `hooks/`, `l10n/`                                   | The views (class anatomy, state matrix, call graph, control flow, module graph), the toolbar, search, filters, legend, details pane and banners, the keyboard model and screen reader names, the localized diagnostic and fact texts. |
+| Graph model                | `webview/src/graph/`                                                                     | Indexes and checks the engine's document, applies filters, focus and the size policy, and builds the ELK input and the React Flow graph of each view.                                                                                 |
+| Export (page)              | `webview/src/export/`, `components/ExportMenu.tsx`                                       | Builds a display list from the finished layout for SVG and PNG (Canvas 2D), and writes Mermaid and JSON ([ADR 019](adr/019-export-formats.md)).                                                                                       |
+| Layout worker              | `webview/worker/layout.worker.ts`, `webview/src/layout/`                                 | Runs the ELK layout off the UI thread in a long-lived worker started from a blob, one layout at a time.                                                                                                                               |
+| Engine bootstrap           | `engine/run_engine.py`                                                                   | Stays parseable by old Pythons, checks the version, sets `sys.path`, installs the sandbox, then imports and starts the server.                                                                                                        |
+| Engine package             | `engine/hearback_engine/`                                                                | JSON-RPC server, the analysis registry, the parse cache and the bounded file reader. Version constants in `__init__.py`.                                                                                                              |
+| Python analysis            | `engine/hearback_engine/python_analysis/`                                                | Positions, parsing, newer syntax, symbols, ids, module resolution; class anatomy, call graph with Jedi (`jedi_support.py`), control flow, module graph (`module_graph.py`), change detection and `diff/compare` (`changes.py`).       |
+| Contracts                  | `shared/`, `src/engine/protocol.ts`, `src/shared/`                                       | JSON Schemas (source of truth), generated TypeScript types, protocol constants, the webview message contract, and the text helpers host and webview share.                                                                            |
+| Build and check scripts    | `esbuild.mjs`, `scripts/`                                                                | Bundling, schema type generation, vendoring, license gate and notices, the Restricted Mode test launcher, the hermetic Git fixture, the perf graphs and the accessibility check.                                                      |
 
 ## Process model
 
@@ -91,17 +104,21 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
   only expanding a file or Refresh starts the engine ([ADR 017](adr/017-host-integration.md)).
 - **One engine per window.** The extension owns one `EngineService`. Settings are read for the
   first workspace folder; in a multi-root workspace one engine serves all folders.
-- **Lazy start.** The first request that needs the engine (in Phase 0: Hearback: Show Engine
-  Status, which pings it) resolves the interpreter and starts the process. Concurrent callers share
-  that start. The `engine/initialize` handshake must finish within 20 seconds.
+- **Lazy start.** The first request that needs the engine (a Show command, a CodeLens click,
+  expanding a file in the Changes view, Refresh, Retry, or Hearback: Show Engine Status, which pings
+  it) resolves the interpreter and starts the process. Concurrent callers share that start. Only
+  user actions start it interactively, which may ask for a confirmation (ADR 011) and show one
+  notification on failure; background work never does. The `engine/initialize` handshake must
+  finish within 20 seconds.
 - **Request timeouts.** Each request has a deadline of `hearback.engine.timeoutMs` (default
-  30,000 ms). At the deadline the client sends `$/cancelRequest`. If the engine has still not
-  answered two seconds later, the client kills it. A hung engine counts as a crash (see below), so
-  it restarts with backoff. Cancellation inside the engine is cooperative, so the kill is the
-  backstop for a single long call.
+  30,000 ms), which starts when the scheduler sends it (see Analysis requests). At the deadline the
+  client sends `$/cancelRequest`. If the engine has still not answered two seconds later, the client
+  kills it. A hung engine counts as a crash (see below), so it restarts with backoff. Cancellation
+  inside the engine is cooperative (Jedi's calls check it, ADR 015), so the kill is the backstop for
+  a single long call.
 - **Crashes.** An unexpected exit (or a kill after a hang) restarts the engine after 1 s, doubling
-  with every further crash up to 30 s. More than five crashes within three minutes count as a crash loop: automatic restarts
-  stop until the user runs Hearback: Restart Engine.
+  with every further crash up to 30 s. More than five crashes within three minutes count as a crash
+  loop: automatic restarts stop until the user runs Hearback: Restart Engine.
 - **Interpreter changes.** Changes to `hearback.engine.pythonPath`, granting Workspace Trust,
   installing or removing the Python extension and a new active environment in the Python extension
   are debounced for one second. A running engine then stops, and the next use starts it with a new
@@ -224,9 +241,8 @@ the engine keeps Jedi's cache.
 
 The analysis requests are defined in the schema: `python/classAnatomy`, `python/callGraph`,
 `python/controlFlow` and `python/moduleGraph` return a `GraphDocument`, `python/indexFiles` an
-`IndexResult` and `diff/compare` a `ChangeSummary`. Each one arrives with the package that
-implements its engine handler; until then the engine answers it with -32601, and
-`capabilities.methods` lists the methods it implements. Each request carries its inputs: the host
+`IndexResult` and `diff/compare` a `ChangeSummary`; `capabilities.methods` lists every method the
+engine implements, in the order of ADR 012. Each request carries its inputs: the host
 sends the file list and the texts of dirty documents (only the size of one above the engine's 1 MiB
 limit), and the engine reads every other file itself. Between requests the engine keeps caches
 (parsed files, the workspace index, Jedi's answers) and the comparisons of changed files. The kept
@@ -353,6 +369,15 @@ source of truth for analysis results ([ADR 006](adr/006-graph-schema.md)).
   with a required `reason` (enforced by the schema); edges are never silently dropped.
 - **Diagnostics** carry a stable `code` and `args`; the UI localizes by code and falls back to the
   English `message`.
+- **Contract v2** ([ADR 012](adr/012-contract-v2-and-analysis-requests.md),
+  [ADR 013](adr/013-python-analysis-model.md)): a definition's `range` starts at its first decorator
+  and its `selectionRange` covers its name, the navigation target; a `Range.revision` marks a range
+  in a base version (ghosts), which never takes part in cursor sync; `GraphDocument.focus` names the
+  requested symbol; `changeDetail` explains a change (formatting, docstring, reordered imports or
+  members, changed descendants, the old name); `props` are typed per node and edge kind
+  (`NodePropsByKind`, `EdgePropsByKind`); `DiagnosticCode` and `UnresolvedReasonCode` are enums. The
+  results `ChangeSummary` (`diff/compare`) and `IndexResult` (`python/indexFiles`) live in the same
+  schema.
 
 TypeScript types are generated with `npm run schema:generate` (`scripts/gen-schema-types.mjs`,
 json-schema-to-typescript) into `src/shared/generated/`; CI fails when they are out of date. The
@@ -360,6 +385,152 @@ engine uses hand-written standard-library `TypedDict`s that conformance tests ch
 schema. The examples in `shared/examples/` are validated by both test suites; all but the
 handshake's are the engine's results for the fixture `retrying_client.py` and equal its snapshots
 (`npm run snapshots:update` writes both, [ADR 012](adr/012-contract-v2-and-analysis-requests.md)).
+
+## Analysis requests
+
+`src/engine/analysis/` is the one request layer between the views and the engine
+([ADR 012](adr/012-contract-v2-and-analysis-requests.md), D21). It is free of `vscode`; small
+adapters in `editorAdapters.ts` give it the settings, the notifications and the trust state.
+
+- **Scheduler** (`scheduler.ts`). At most one request is in flight, because the engine answers one
+  at a time, and a job calls `EngineConnection.request` only when it is dispatched, so every
+  deadline starts when the request is sent. Foreground work (a visible panel, a command, a CodeLens
+  or tree click) goes first, then a Changes view file the user expanded, then background work
+  (hidden or stale panels, Git-triggered refreshes, index batches). Jobs with the same key coalesce:
+  a newer one drops a queued one before it is sent and cancels an in-flight one, whose late result
+  is ignored. User-facing work cancels background work in flight, which runs again later;
+  background work never restarts or kills the engine on its own.
+- **Client** (`analysisClient.ts`). A request's prepare step gathers what it needs from the file
+  system and Git outside the engine slot, and its params are built at dispatch from the settings
+  current then, so a changed setting applies to the next request without a reload. Params above
+  48 MiB as JSON are not sent: the engine stops at messages above 64 MiB.
+- **File set** (`fileSet.ts`). The `.py` files of a workspace folder, sorted, at most 5,000
+  (`files-capped` beyond), without hidden folders, `site-packages`, `node_modules`, `__pycache__`,
+  and `build`, `dist`, `env` or `venv` unless they are packages. The texts of dirty documents go
+  along as overlays (16 MiB per request); a dirty document above the engine's 1 MiB limit is
+  withheld with its size, so the engine reports `file-too-large` instead of reading the older text
+  on disk. The bases of changed files go along within 16 MiB (ADR 016).
+- **Workspace index** (`workspaceIndexer.ts`). The call graph and the module graph read per-file
+  summaries that `python/indexFiles` fills in batches of at most 250 files or 4 MiB, so that each
+  request fits `hearback.engine.timeoutMs`, foreground requests interleave, the page shows
+  "Indexing the workspace: {done} of {total} files", and Retry resumes from the summaries the
+  engine already has.
+- **Rules file** (`rulesFile.ts`). `hearback.sideEffects.rulesFile` is read with the bounded
+  regular-file reader (stat, open without blocking, check the open file again, read at most 1 MiB
+  plus one byte), again only when the file changed, and never logged or echoed. Problems become a
+  `rules-file-invalid` diagnostic with a localized reason; in Restricted Mode a relative path or a
+  file inside a workspace folder is ignored ([ADR 014](adr/014-side-effect-rules.md)). The Show
+  commands read the files whose definitions they list with the same reader.
+- **Failures** (`failureState.ts`). A request without a result becomes a failure kind
+  (`noInterpreter`, `crashed`, `crashLoop`, `timeout`, `engineError`, `cancelled`) that the page
+  shows as a banner with its action (Retry, Restart Engine, Select Interpreter…). A user action's
+  failure also shows one notification, worded through `notificationText()`.
+
+## Python analyses
+
+The engine answers the analysis requests with `python_analysis/`
+([ADR 013](adr/013-python-analysis-model.md)): it parses with `ast` only (`compile()` with
+`PyCF_ONLY_AST`), never imports or runs what it parses, and names symbols by stable ids such as
+`py:shop.orders.OrderService.place_order`.
+
+- **`python/classAnatomy`** (`class_anatomy.py`, `facts.py`, `side_effects.py`, `exceptions.py`,
+  `metrics.py`, `state_matrix.py`): the classes of a file with their members, bases, decorators and
+  MRO, the facts of each method (side effects from the built-in and the user's rules, raised and
+  caught exceptions, complexity, `self` use), and the data of the state matrix.
+- **`python/callGraph`** (`call_graph.py`, `calls.py`, `workspace_index.py`, `jedi_support.py`):
+  callers and callees of a function, 1 to 10 hops in both directions, resolved in the order of
+  spec 6.1.3: local scopes, `self`, `cls` and `super()`; workspace imports; Jedi for `obj.method()`
+  ([ADR 015](adr/015-jedi-and-sandbox-rules.md)); anything else an `unresolved` placeholder with a
+  reason code. Builtins are no call targets, and external code collapses into one node per
+  top-level package.
+- **`python/controlFlow`** (`control_flow.py`): the control-flow graph of one function, with one
+  terminal per return and raise and an exceptional exit where an exception can leave it.
+- **`python/moduleGraph`** (`module_graph.py`, `modules.py`): the modules and packages of a
+  workspace folder or of scopes in it, their import edges and the import cycles among them.
+- **`python/indexFiles`** (`workspace_index.py`): the per-file summaries of a batch.
+- **`diff/compare`** (`changes.py`): the outline of a file, or with a base its changed symbols and
+  hunks.
+- **Positions and syntax** (`positions.py`, `source.py`, `syntax.py`, `fstrings.py`): UTF-16
+  ranges; deep sources parse on a thread with a large stack on 3.10 and 3.11; syntax newer than the
+  running Python becomes `newer-syntax` with the feature and the version it needs (PEP 701 f-strings
+  on 3.10 and 3.11 through a scanner of their own).
+
+Every view also compares when the request carries a base ([ADR 016](adr/016-change-detection.md)):
+the engine analyzes the working and the base version, marks nodes `added`, `modified` or `unchanged`
+and adds the deleted ones as ghosts whose ranges carry the base revision. A node is modified when
+the position-free syntax tree of its own part differs (D06), so reformatting and comments change
+nothing; `changeDetail` flags docstring-only edits, reordered imports or members and renames.
+Results are capped at ten times `hearback.graph.maxNodes` (at most 10,000 nodes; control flows and
+call graphs at most 3,000) and four times as many edges, with `meta.truncated` and a
+`graph-truncated` diagnostic. Between requests the engine keeps a parse cache (64 sources), the
+workspace summaries, Jedi's answers (5,000) and the comparisons of changed files.
+
+## Change detection
+
+`src/changes/` gives every view and the Changes view a diff base and the changed Python files of
+each Git repository ([ADR 016](adr/016-change-detection.md), D07).
+
+- **Git, read only.** `gitAccess.ts` is the only module that touches the built-in Git extension. It
+  acquires it lazily (the first view request, or the Changes view once it is shown), without
+  `extensionDependencies`, and not at all in Restricted Mode, where VS Code disables it. A typed
+  subset of the API allows `show`, `getObjectDetails`, `getMergeBase`, `getConfig`,
+  `diffBetween(ref1, ref2)`, the state groups and `toGitUri`; anything else does not compile.
+  Hearback never runs `git` and never writes to `.git`: `getBranchBase` would write `.git/config`
+  and `diffWith(ref)` rewrites `.git/index`, so neither is used.
+- **The base** (`baseResolver.ts`). `hearback.diff.base` is `HEAD` or `mergeBase`; the main branch
+  is `hearback.diff.mainBranch`, else the key `branch.<HEAD>.vscode-merge-base` that VS Code's own
+  source control history writes (read only), then `origin/HEAD`, `origin/main`, `origin/master`,
+  `main` and `master`.
+- **Snapshots** (`changeTracker.ts`, `changeSet.ts`). 500 ms after a repository's last change event
+  the tracker recomputes its changed `.py` files: against `HEAD` from the state groups (index,
+  working tree, untracked, merge conflicts), against the merge base from
+  `diffBetween(mergeBase, HEAD)` composed with them, following renames. Listeners hear only
+  snapshots that differ. Base texts come from `Repository.show`, cached up to 32 MiB, and a
+  comparison reads them in a fixed order within its budget.
+- **Unavailable Git** (an untrusted workspace, a disabled Git extension, `git.enabled` off, no Git
+  executable, no repository) leaves the views without change markers and adds a `git-unavailable`
+  diagnostic; the Changes view explains the reason in its welcome content.
+
+## Host integration
+
+The graph panel and what feeds it follow [ADR 017](adr/017-host-integration.md).
+
+- **One panel** (`graphPanel.ts`, view type `hearback.graph`): the Show commands, the CodeLenses and
+  the Changes view retarget it; it opens beside the active editor without taking the focus and has
+  no serializer, so it does not survive a window reload.
+- **Panel controller** (`graphController.ts`, `graphSession.ts`, `targets.ts`; free of `vscode`).
+  It turns a target (view, workspace folder, file, symbol or position, hops, scopes) into requests,
+  runs the workspace index first where a view needs it, adds the base from the change tracker,
+  posts the result with `setGraph` and keeps a history of 50 entries for Back and Forward. It
+  analyzes again 500 ms after an edit of a file the view reads, after a save, a setting change,
+  granting trust or a Git change; a hidden panel only becomes stale. The shown symbol is followed
+  across edits and renames.
+- **Show commands** (`commands.ts`): Hearback: Show Class Anatomy, Show Call Graph, Show Control
+  Flow, Show Module Graph and Refresh Changes, in the Command Palette and in a Hearback submenu of
+  the editor's and the Explorer's context menus. The cursor or a Quick Pick of the file's
+  definitions picks the function; Explorer folders become the module graph's scopes.
+- **Editor sync** (`navigation.ts`, `editorSync.ts`, `columnChoice.ts`). The page sends node ids
+  only; the host looks them up in the document it sent. A click selects the node's name in the
+  editor without taking the focus, a ghost opens its base revision read-only through `toGitUri`,
+  an unresolved node opens at its call site, and the details pane's Compare with Working Tree opens
+  `vscode.diff`. The node under the editor's cursor is highlighted (at most every 120 ms), never
+  moving the viewport.
+- **CodeLens** (`codeLens.ts`). A "Visualize" lens on every class, function and method of Python
+  files on disk, from the host's definition scanner, so showing lenses never starts the engine;
+  `hearback.codeLens.enabled` is read live.
+- **Changes view** (`changesTreeModel.ts`, `changesTree.ts`). The activity bar container
+  `hearback` holds `hearback.changes`: repositories with their base, changed files with + ~ −, and
+  a file's changed symbols from `diff/compare` once the user expands it or presses Refresh. Its
+  welcome content follows the context key `hearback.changes.state`.
+- **Language-server comparison** (`callHierarchy*.ts`). The call graph's button asks VS Code's call
+  hierarchy commands for the shown function's calls, level by level up to the hops (at most 100
+  items per direction, 5 s), maps the items to the document's nodes and merges confirmed, not
+  reported, resolved and added calls into it (resolution step 4); the next re-analysis drops it.
+- **Exports** (`exportPolicy.ts`, `exportFile.ts`): the page posts the file's content, and the host
+  checks it again, offers the save dialog in the graph's workspace folder and writes with
+  `workspace.fs` ([ADR 019](adr/019-export-formats.md)).
+- **Test hooks** (`src/testing/testCommands.ts`): hidden `hearback._test.*` commands, never
+  contributed; those that act are registered only in `ExtensionMode.Test`.
 
 ## Webview
 
@@ -407,7 +578,30 @@ View), opened beside the active editor without taking the focus; the Show comman
   thicker strokes and contrast borders, `vscode-reduce-motion` turns animations off, and the change
   status is never shown by color alone (symbols and line styles as well).
 - **Text only:** identifiers from analyzed code are rendered as text; ESLint rejects
-  `dangerouslySetInnerHTML`, `innerHTML` and similar APIs in webview code.
+  `dangerouslySetInnerHTML`, `innerHTML` and similar APIs in webview code. Bidirectional control
+  characters in them are shown as escapes such as `⟨U+202E⟩` (`src/shared/text.ts`).
+- **Size policy** ([ADR 018](adr/018-elk-layout-and-size-policy.md), D12):
+  `hearback.graph.maxNodes` counts the visible nodes, member rows included. Above it, groups
+  collapse deepest and largest first, and the focused symbol's group stays open; a collapsed group
+  that hides changes shows a dot. The module graph is flat by default, with package boxes only up
+  to 100 boxes, and keeps a budget of 800 drawn lines by collapsing the packages that bring the
+  most. ELK uses its fast variant (thoroughness 1, no greedy switch) above 100 boxes, 150 ports or
+  300 edges, and keeps the code order (`considerModelOrder`) only in its default variant.
+- **Layout lifecycle:** finished layouts are cached and saved with the view state (up to 512 KB), so
+  a panel shown again need not lay out again; the worker starts on a cache miss, or early when the
+  host reports that it is busy; a superseded layout finishes and is discarded, and the worker is
+  restarted with a warm-up only after a superseded layout has run 750 ms or at the 10 s timeout. The
+  page reports each finished layout's `layoutMs` in `layoutDone`. A graph that cannot be laid out
+  shows "This graph is too large to lay out" with the `hearback.graph.maxNodes` remedy.
+- **Interaction** (`components/`, `hooks/`): the toolbar with the view switcher, Back and Forward,
+  focus mode, hops, package boxes, search (Ctrl+F through `hearback.focusGraphSearch`, or `/`),
+  filters, legend, details pane and export menu; banners for diagnostics and failures; a keyboard
+  model with a roving tab stop, arrow keys, Home, End, Enter, Shift+Enter, Space and Escape, and
+  screen reader names for every box.
+- **Export** ([ADR 019](adr/019-export-formats.md)): a display list built from the finished layout
+  gives SVG (own renderer, inert) and PNG (Canvas 2D, scaled down to at most 16,384 px per side and
+  64 Mi px), so the Content Security Policy stays as it is; Mermaid is generated from the same
+  layout model and JSON is the document as received.
 
 ## Localization
 
@@ -456,16 +650,42 @@ English is the base language and German is complete (spec sections 0 and 8).
   `notices:check`. `.vscodeignore` is an allowlist (the manifest and its translations, the German
   runtime bundle, the bundles, `engine/run_engine.py`, the `.py` and `.json` files of
   `engine/hearback_engine/`, `engine/vendor/`, the side-effect rules schema for `jsonValidation`,
-  README, CHANGELOG, LICENSE and the notices). vsce includes a file as soon as any
-  `!` pattern matches, so exclusions after an allow pattern have no effect; the clean steps make sure
-  no source maps or Python bytecode exist when packaging, and CI rejects a VSIX that contains them.
-  A pattern that is too narrow drops files silently, so CI also unpacks the VSIX, checks that every
-  engine, vendored and bundle file of the tree is in it, runs `vendor_engine.py --check` on the
-  packaged vendor folder and starts the packaged engine with the extension's own connection code.
+  the activity bar icon, README, CHANGELOG, LICENSE and the notices). vsce includes a file as soon
+  as any `!` pattern matches, so exclusions after an allow pattern have no effect; the clean steps
+  make sure no source maps or Python bytecode exist when packaging, and CI rejects a VSIX that
+  contains them. A pattern that is too narrow drops files silently, so CI also unpacks the VSIX,
+  checks that every engine, vendored and bundle file of the tree is in it, runs
+  `vendor_engine.py --check` on the packaged vendor folder and starts the packaged engine with the
+  extension's own connection code.
 - **Bytecode cache:** CPython writes `__pycache__` next to the engine files when the engine first
   runs. If the extension folder is read-only (detected by creating a temporary folder in it, because
   `fs.access()` reports every directory as writable on Windows), the engine runs with
   `-X pycache_prefix=<globalStorage>/pycache/<version>` instead.
+
+## Quality goals
+
+The goals of spec section 8, as Phase 1 measures them:
+
+| Goal                                                        | Target                                                  | Checked by                                                                                    |
+| ----------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Engine cold start (spawn to the `engine/initialize` answer) | under 2 s on every system                               | `engine/tests/test_e2e.py`; `src/engine/realEngine.test.ts` also from the unpacked VSIX in CI |
+| Warm analysis of a 1,000-line file                          | median under 300 ms (class anatomy plus `diff/compare`) | the engine performance test of WP27 on Python 3.10 and 3.15                                   |
+| Layout of the pinned corpora in the worker                  | median at or under 1.3 s                                | `npm run test:perf` (a gate on Linux, a report elsewhere)                                     |
+| Layout of benchmark documents in VS Code                    | under 2,000 ms, no long task over 200 ms                | the VS Code layout gate of WP27                                                               |
+| Engine coverage                                             | at least 85 % on each Python version                    | pytest with coverage (`fail_under` in `engine/pyproject.toml`) in CI                          |
+| Quiet start                                                 | no engine, interpreter or Git at activation             | the root hook in `test/integration/activation.test.ts`                                        |
+
+<!-- TODO(WP27, milestone 7): name the engine performance test, its npm script, the VS Code layout
+gate and the combined coverage check of python_analysis/ once they exist, and the CI jobs that run
+them. -->
+
+**Warm** means a running engine that has answered at least one request of the same kind, so its
+process, its modules and the analysis code are loaded, while the analyzed text itself is new to it:
+each measured request changes the file (a unique comment), so the parse cache misses and the file is
+parsed and analyzed again. Jedi is not involved (it is only loaded by a call graph that needs it,
+and its first use costs about a second). **Cold** means the engine process has just been started.
+Layout times are the time ELK spends in the worker (`layoutMs`); the first view of a page also
+includes starting the worker, which the VS Code gate reports separately.
 
 ## Testing
 
@@ -474,7 +694,8 @@ English is the base language and German is complete (spec sections 0 and 8).
 | Extension host  | Vitest (node); `vscode` aliased to `test/stubs/vscode.ts`                | `src/**/*.test.ts`                                                                                 | `npm run test:unit`        |
 | Webview         | Vitest (jsdom) and Testing Library; polyfills in `webview/test/setup.ts` | `webview/**/*.test.{ts,tsx}`                                                                       | `npm run test:unit`        |
 | Layout gate     | Vitest (node); real ELK through the worker's request loop                | `webview/test/perf/`: pinned corpora, median in-worker layout time, label placement time (Linux)   | `npm run test:perf`        |
-| Repository      | Vitest (node)                                                            | `test/repo/`: manifest rules, l10n parity, version sync, schemas and generated types, license gate | `npm run test:unit`        |
+| Accessibility   | `scripts/a11y-check.mjs`, playwright-core and Chromium                   | the production webview bundle in High Contrast, forced colors and with real Tab presses            | `npm run check:a11y`       |
+| Repository      | Vitest (node)                                                            | `test/repo/`: manifest rules, l10n parity, versions, schemas and types, limits, license gate, docs | `npm run test:unit`        |
 | Engine          | pytest with coverage (at least 85 %), ruff, mypy (strict)                | `engine/tests/`                                                                                    | `npm run test:engine`      |
 | Integration     | `@vscode/test-cli`, `@vscode/test-electron`, Mocha (TDD)                 | `test/integration/` in `test/fixtures/workspace`, `test/changes/` in a temporary Git repository    | `npm run test:integration` |
 | Restricted Mode | `scripts/test-untrusted.mjs`                                             | `test/untrusted/`                                                                                  | `npm run test:untrusted`   |
@@ -487,16 +708,29 @@ English is the base language and German is complete (spec sections 0 and 8).
   criteria require. Hidden `hearback._test.*` commands expose engine and panel state to the tests.
   The graph view test lays out a document in the real blob worker and expects no CSP violations;
   the views test (`test/integration/views.test.ts`) does the same for the engine's snapshots of
-  every view, compared ones included, and for every view of the panel on the fixture.
+  every view, compared ones included, and for every view of the panel on the fixture. Further
+  suites cover the CodeLenses, navigation and cursor sync, the view state across hiding, the
+  language-server comparison and the exports. A root-level hook in `activation.test.ts` proves the
+  quiet start before any suite runs.
   The `changes` label opens a temporary Git repository that `scripts/git-fixture.mjs` builds
   hermetically (fixed identity and dates, no user or system configuration); VS Code's Git extension
-  reads it with the same environment. Without `git` on PATH the label is skipped with a warning.
+  reads it with the same environment. Its suites cover the Changes view, both bases, unsaved
+  changes and navigation to base versions. Without `git` on PATH the label is skipped with a
+  warning.
+  <!-- TODO(milestone 6, WP26): the end-to-end suites (scenario repository, noWrites, settings,
+  engine recovery) and the 'multiroot' label. -->
 - **Layout gate:** `npm run test:perf` lays out pinned corpora with the shipped ELK options through
   the worker's request loop. On Linux the median in-worker time must stay at or under 1.3 s, and
   1,401 edge labels must be placed within 100 ms when they fan out from one point and within
   500 ms when they leave down one trunk, as a match's do; other systems report
-  ([ADR 018](adr/018-elk-layout-and-size-policy.md)). It is not part of `test:unit`,
-  and CI does not run it yet: run it locally after changing the layout options or the worker.
+  ([ADR 018](adr/018-elk-layout-and-size-policy.md)). It is not part of `test:unit`: run it
+  locally after changing the layout options, the builders or the worker.
+- **Accessibility check:** `npm run check:a11y` serves the built webview with its Content Security
+  Policy and a stub host and shows four views in Chromium in five modes: VS Code's Dark and Light
+  High Contrast themes, and forced colors over both of them and over a normal dark theme. It checks
+  contrast of frames, edges and text, dash patterns, cues besides color, focus outlines with real
+  Tab and arrow presses, and no CSP violation. It does not replace a manual look at VS Code's own
+  High Contrast themes.
 - **Restricted Mode launcher:** `@vscode/test-electron` always passes `--disable-workspace-trust`,
   so every workspace it opens is trusted. `scripts/test-untrusted.mjs` downloads VS Code through
   test-electron but starts it itself with Workspace Trust enabled and a fresh profile. It opens a
@@ -516,20 +750,26 @@ English is the base language and German is complete (spec sections 0 and 8).
   | untrusted   | Ubuntu, VS Code stable                           | the Restricted Mode launcher under `xvfb-run`                                                                                                                                                                                                        |
   | package     | Ubuntu                                           | `vsce package` (with the license gate); fails on tests, fixtures, source maps or more than 2,000 files in the VSIX and on missing engine, vendored or bundle files; checks the packaged vendor folder and runs the packaged engine; uploads the VSIX |
 
-- **Manual checks:** German strings with the German language pack, and the editors that
-  test-electron cannot drive (Cursor, Windsurf, Kiro, VSCodium) before each release.
+  <!-- TODO(WP27, milestone 7): add the jobs of the CI lane (coverage, accessibility check,
+  commit subjects, actionlint, perf) and the package job's new checks. -->
+
+- **Manual checks:** German strings with the German language pack, VS Code's own High Contrast
+  themes, and the editors that test-electron cannot drive (Cursor, Windsurf, Kiro, VSCodium) before
+  each release.
 
 ## Known limits of the development sandbox
 
-The cloud sandbox used for development cannot run everything CI runs:
+The cloud sandbox used for development runs most of what CI runs, with these differences:
 
-- Integration and Restricted Mode tests need to download VS Code: `update.code.visualstudio.com`
-  redirects to `vscode.download.prss.microsoft.com`. They run in the sandbox under `xvfb-run -a`
-  when its network allows both hosts, otherwise in CI or on a local machine. VS Code's IPC socket
-  lives in `.vscode-test/user-data/`; in a checkout path longer than about 70 characters it exceeds
-  the 107-character limit of Unix sockets, and a short `XDG_RUNTIME_DIR` moves it.
+- Integration and Restricted Mode tests download VS Code: `update.code.visualstudio.com` redirects
+  to `vscode.download.prss.microsoft.com`. They run in the sandbox under `xvfb-run -a` while its
+  network allows both hosts, otherwise in CI or on a local machine. VS Code's IPC socket lives in
+  `.vscode-test/user-data/`; in a checkout path longer than about 70 characters it exceeds the
+  107-character limit of Unix sockets, and a short `XDG_RUNTIME_DIR` moves it.
 - Installing extensions in tests (the German language pack, `ms-python.python`) needs the
   Marketplace CDN hosts `*.gallery.vsassets.io` and `*.gallerycdn.vsassets.io`, which the sandbox
   blocks.
-- There is no browser in the sandbox, so the webview's unit tests run under jsdom. The blob worker
-  and the CSP are verified by the integration test.
+- A Chromium (Chrome for Testing 158, at `/opt/pw-browsers/chromium`) is available through
+  playwright-core for `npm run check:a11y` and other browser checks of the built webview; the
+  webview's unit tests still run under jsdom. Windows and macOS are covered by CI only, and the
+  performance gates measured on the sandbox's four cores are a guide, not the CI result.
