@@ -192,11 +192,12 @@ pull request against Conventional Commits.
    empty subsection headings and comments): `changelog.test.ts` counts its entries toward the
    commands and settings the sections must name, and they would ship without a section.
 7. **The VSIX manifest check** also compares the engine and the extension kind with `package.json`
-   and, once `package.json` names an icon, requires the icon in the manifest and the VSIX. **The
-   icon is a release gate**, not a gate of every CI run: `release-check.mjs` stops a tag run and a
-   dry run unless `package.json` names a PNG in the repository of at least 128 by 128 pixels (read
-   from its IHDR chunk; the plan's `media/icon.png`). The package job expects every file of
-   `media/` and names no icon file itself, so a branch without the icon still packages.
+   and requires the icon it names, `media/icon.png` (approved by the owner on 2026-12-15), in the
+   manifest and the VSIX. **The icon is a release gate**, not a gate of every CI run:
+   `release-check.mjs` stops a tag run and a dry run unless `package.json` names a PNG in the
+   repository of at least 128 by 128 pixels (read from its IHDR chunk). The package job expects
+   every file of `media/` and names no icon file itself, so a branch without the icon still
+   packages.
 8. **The size budget** is 12,000,000 bytes for the VSIX file; above it the job warns (the plan says
    "reported"), and it also reports the unpacked size. 0.0.1 packs to 3.3 MB (11.4 MB unpacked).
 9. **GitHub release.** It needs both publish jobs, so a release that is rejected or fails to

@@ -2174,7 +2174,9 @@ Alternatives:
 - Before the release: create the GitHub environment 'release' with you as required reviewer, 'prevent self-review' off, admin bypass disallowed and the deployment tag rule v*. Optionally add a ruleset for v* tags.
 - Before the release: enable private vulnerability reporting (Settings → Security).
 - Before the release: review and merge the Phase 1 branch into main, then push v0.1.0 yourself.
-- Before the release: check the German strings with the language pack, and provide or approve the icon and the screenshots.
+- Before the release: check the German strings with the language pack, and provide or approve the
+  icon and the screenshots. Answered for the icon and the screenshots (owner, 2026-12-15): the
+  owner approved media/icon.png and the six README pictures in docs/images.
 - Before the release: fill in the manual checklist (VS Code, Cursor, VSCodium, Windows, remote) on the VSIX from the release run, then approve the deployment.
 
 ## Acceptance mapping
