@@ -1,5 +1,6 @@
-# Lint, unit, engine, coverage, integration, Restricted Mode, accessibility, workflow, commit and
-# packaging checks for every push and pull request (docs/architecture.md, section "Testing").
+# Lint, unit, layout performance, engine, coverage, integration, Restricted Mode, accessibility,
+# workflow, commit and packaging checks for every push and pull request (docs/architecture.md,
+# section "Testing").
 # .github/workflows/release.yml calls this workflow to test and package a release once
 # (docs/adr/020-release-and-publishing.md). Actions are pinned to full commit SHAs; the comment
 # names the release the SHA belongs to.
@@ -168,6 +169,29 @@ jobs:
           path: coverage/
           if-no-files-found: error
           retention-days: ${{ env.RETENTION_DAYS }}
+
+  perf:
+    name: Layout performance (${{ matrix.os }})
+    # The Node layout gate of ADR 018 (P1-131): the median in-worker layout time of the pinned
+    # corpora stays at or under 1.3 s, and the label placement within its budgets, each the best
+    # of up to three rounds. The tests gate on Linux and only report on Windows. The engine's and
+    # VS Code's performance gates follow after milestone 6 (ADR 020).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:perf
 
   engine:
     name: Engine (${{ matrix.os }}, Python ${{ matrix.python }})

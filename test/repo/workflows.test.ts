@@ -688,6 +688,7 @@ describe('the CI gates (WP27)', () => {
       'workflows',
       'commits',
       'unit',
+      'perf',
       'engine',
       'coverage',
       'integration',
@@ -733,6 +734,18 @@ describe('the CI gates (WP27)', () => {
     // --exclude names refs as --remotes lists them; a refs/remotes/ prefix would match nothing.
     expect(run).toContain(
       'range=("$AFTER" --not --exclude=origin/HEAD --exclude="origin/$BRANCH" --remotes=origin)',
+    );
+  });
+
+  it('runs the layout gate on Linux and reports it on Windows (P1-131)', () => {
+    const job = ci.jobs.perf ?? {};
+    const strategy = job.strategy;
+    const matrix = isMapping(strategy) ? strategy.matrix : undefined;
+    expect(isMapping(matrix) ? matrix.os : undefined).toEqual(['ubuntu-latest', 'windows-latest']);
+    expect(scripts(job)).toContain('npm run test:perf');
+    // The tests gate on process.platform themselves; a gate that only reports is never wanted.
+    expect(readText('webview/test/perf/layout.perf.test.ts')).toContain(
+      "const GATED = PLATFORM === 'linux';",
     );
   });
 
