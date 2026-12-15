@@ -17,7 +17,7 @@ import {
   type PortCall,
   type PortItem,
 } from './callHierarchyCompare';
-import type { HierarchyItem, Span } from './callHierarchyMerge';
+import type { HierarchyCall, HierarchyItem, Span } from './callHierarchyMerge';
 import { isInside } from './targets';
 
 const ROOT = '<fixtures>/python/ws_calls';
@@ -131,24 +131,24 @@ describe('explore', () => {
       ['out:place_order', 'out:validate', 'out:total', 'in:place_order', 'in:main'].sort(),
     );
     expect(explored?.complete).toBe(true);
-    const calls = explored?.exploration.calls.map((call) => `${call.from.name}->${call.to.name}`);
-    expect(calls?.sort()).toEqual(
-      [
-        'place_order->validate',
-        'place_order->total',
-        'total->subtotal',
-        'main->place_order',
-        'run->main',
-      ].sort(),
+    // Each direction keeps its own calls, so that it is judged by its own answers.
+    const names = (calls: readonly HierarchyCall[] | undefined) =>
+      calls?.map((call) => `${call.from.name}->${call.to.name}`).sort();
+    expect(names(explored?.exploration.outgoing.calls)).toEqual(
+      ['place_order->validate', 'place_order->total', 'total->subtotal'].sort(),
     );
-    // The sites stay with their call; incoming calls point from the caller.
-    expect(explored?.exploration.calls[0]?.sites).toEqual([span(10, 12, 10, 20)]);
-    expect(explored?.exploration.outgoing.map((item) => item.name)).toEqual([
+    // Incoming calls point from the caller.
+    expect(names(explored?.exploration.incoming.calls)).toEqual(
+      ['main->place_order', 'run->main'].sort(),
+    );
+    // The sites stay with their call.
+    expect(explored?.exploration.outgoing.calls[0]?.sites).toEqual([span(10, 12, 10, 20)]);
+    expect(explored?.exploration.outgoing.asked.map((item) => item.name)).toEqual([
       'place_order',
       'validate',
       'total',
     ]);
-    expect(explored?.exploration.incoming.map((item) => item.name)).toEqual([
+    expect(explored?.exploration.incoming.asked.map((item) => item.name)).toEqual([
       'place_order',
       'main',
     ]);
@@ -194,10 +194,10 @@ describe('explore', () => {
     manual.advance(COMPARE_BUDGET_MS);
     const explored = await exploring;
     expect(explored?.complete).toBe(false);
-    expect(explored?.exploration.calls.map((call) => call.to.name)).toEqual(['total']);
+    expect(explored?.exploration.outgoing.calls.map((call) => call.to.name)).toEqual(['total']);
     // Only the items whose calls arrived count as asked.
-    expect(explored?.exploration.outgoing.map((item) => item.name)).toEqual(['place_order']);
-    expect(explored?.exploration.incoming).toEqual([]);
+    expect(explored?.exploration.outgoing.asked.map((item) => item.name)).toEqual(['place_order']);
+    expect(explored?.exploration.incoming).toEqual({ asked: [], calls: [] });
   });
 
   it('treats a prepare that misses the budget as an incomplete comparison without calls', async () => {
@@ -210,7 +210,7 @@ describe('explore', () => {
     const exploring = explore(port, ORDERS, { line: 9, character: 4 }, options(2, manual.clock));
     manual.advance(COMPARE_BUDGET_MS);
     expect(await exploring).toEqual({
-      exploration: { calls: [], outgoing: [], incoming: [] },
+      exploration: { outgoing: { asked: [], calls: [] }, incoming: { asked: [], calls: [] } },
       complete: false,
     });
   });
@@ -223,7 +223,8 @@ describe('explore', () => {
     };
     const explored = await explore(port, ORDERS, { line: 9, character: 4 }, options(1));
     expect(explored?.complete).toBe(false);
-    expect(explored?.exploration.calls.map((call) => call.from.name)).toEqual(['main']);
+    expect(explored?.exploration.outgoing).toEqual({ asked: [], calls: [] });
+    expect(explored?.exploration.incoming.calls.map((call) => call.from.name)).toEqual(['main']);
   });
 
   it('asks at most MAX_EXPANSIONS items per direction, CONCURRENCY at once', async () => {
@@ -252,7 +253,7 @@ describe('explore', () => {
         clock: { now: () => 0, setTimeout: () => undefined, clearTimeout: () => undefined },
       },
     );
-    expect(explored?.exploration.outgoing).toHaveLength(MAX_EXPANSIONS);
+    expect(explored?.exploration.outgoing.asked).toHaveLength(MAX_EXPANSIONS);
     expect(explored?.complete).toBe(false);
     expect(most).toBe(CONCURRENCY);
   });

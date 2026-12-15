@@ -264,9 +264,11 @@ runs, and its result is part of the page.
   language server answered, and that it did not report, is `notReported`; edges into unresolved
   nodes stay unmarked unless resolved. VS Code answers `[]` also when a provider throws (it logs the
   error and never rejects the calls commands), so an empty answer where the engine has a `certain`
-  call is no answer: it judges nothing and makes the comparison incomplete. The merged document
-  keeps the engine's cap for call graphs, min(10 × maxNodes, 3,000) nodes (`callGraphNodeCap()`,
-  pinned against `graph.py` in `test/repo/limits.test.ts`); calls beyond it are left out.
+  call is no answer: it judges nothing and makes the comparison incomplete. Each direction counts
+  by its own answers: a caller named only in an incoming answer, such as a recursive function in
+  its own incoming calls, has not answered its outgoing calls. The merged document keeps the
+  engine's cap for call graphs, min(10 × maxNodes, 3,000) nodes (`callGraphNodeCap()`, pinned
+  against `graph.py` in `test/repo/limits.test.ts`); calls beyond it are left out.
 - **What the page gets.** A new `setGraph` with the merged document for the same target, comparison
   and settings (a new serial), then `languageServer {comparison}`: the outcome (`compared`,
   `unavailable`, `baseOnly` for a function that only the base version has, `failed` when a command
@@ -655,7 +657,10 @@ To be reported to the owner for confirmation:
   has a `certain` call now counts as no answer: that item flags nothing, and the banner says the
   comparison is incomplete (its text names this cause). Known limit: a working language server that
   really finds no call where the engine has a certain one is not flagged either, and a provider
-  that fails for an item without certain engine calls still looks like an answer of none.
+  that fails for an item without certain engine calls still looks like an answer of none. Each
+  direction is judged by its own answers (review nit of milestone 5): before, a recursive
+  function's self-call in its incoming answer counted as an answer of its outgoing calls, so a
+  failed outgoing request still flagged its other calls.
 - **A comparison that a re-analysis overtakes says so.** It ended without a banner, although the
   user clicked; the outcome `graphChanged` (a new value of the closed `languageServer` message, no
   CSP change) now asks the user to compare again.
