@@ -78,10 +78,11 @@ These settings live on GitHub and at the registries; no workflow or agent change
 1. **Name check (P1-169):** search the Visual Studio Marketplace and Open VSX for "Hearback" and
    for the ID `lldeters.hearback`. Only this extension may use them; if another one appeared, stop
    and decide with ADR 010 in mind.
-2. **Version:** set the same version in `package.json`, `ENGINE_VERSION` in
-   `engine/hearback_engine/__init__.py` and `engine/pyproject.toml` (`test/repo/versions.test.ts`
-   checks them), then run `npm run snapshots:update`, because the generated examples carry the
-   engine version, and review the diff.
+2. **Version:** run `npm run version:set -- x.y.z` (`scripts/set-version.mjs`), which sets the
+   version in `package.json`, `package-lock.json`, `ENGINE_VERSION` in
+   `engine/hearback_engine/__init__.py`, `engine/pyproject.toml` and the shared examples
+   (`test/repo/versions.test.ts` checks that they agree). Then run `npm run snapshots:update`, which
+   writes the generated examples from the engine again, and review the diff.
 3. **CHANGELOG:** turn the changes into a section `## [x.y.z] - YYYY-MM-DD` above the older ones,
    with the subsections Added, Changed, Deprecated, Removed, Fixed and Security as needed (in that
    order), and add the link references at the end:
