@@ -719,8 +719,8 @@ To be reported to the owner for confirmation:
   the view, its welcome content and menus (P1-093). Unit tests: `changesTreeModel.test.ts`
   (grouping, ghosts, welcome states, symbols on expansion and Refresh only) and
   `changesTree.test.ts` (P1-096 with the real analysis client, hostile names as plain text for
-  P1-100, the context keys). Restricted Mode shows the `untrusted` welcome content (P1-051); the
-  untrusted suite's case for it belongs to WP26.
+  P1-100, the context keys). Restricted Mode shows the `untrusted` welcome content (P1-051), which
+  `test/untrusted/views.test.ts` checks in VS Code (WP26).
 - Language-server comparison (WP24, P1-071): `test/integration/callHierarchy.test.ts` registers a
   call hierarchy provider of its own, compares the call graph of `RetryingClient.get` and checks the
   confirmed, not reported and added edges and the page's banner, and without a provider the
@@ -749,6 +749,14 @@ To be reported to the owner for confirmation:
   module graph and the call graph of a file stay within its folder and compare it with its own
   repository, and that the views of the folder without Git work and show the `git-unavailable`
   banner (reason `noRepository`). Nothing calls `updateWorkspaceFolders`.
+- Restricted Mode (WP26): `scripts/test-untrusted.mjs` copies `nested.py` into its untrusted
+  workspace, and `test/untrusted/views.test.ts` checks that the Visualize lenses show, that a
+  lens click and the Show commands open all four views through the sandboxed engine with the
+  `git-unavailable` banner (reason `untrusted`) and nothing compared (P1-126), that the Changes
+  view's state is `untrusted` without items or message (P1-051), that the user's own rules file is
+  ignored with a `rules-file-invalid` banner when it is relative or inside the workspace (D-M4-7,
+  [ADR 014](014-side-effect-rules.md)), that the language-server comparison runs, and that the
+  workspace's interpreter never runs.
 
 ## Alternatives considered
 

@@ -65,7 +65,8 @@ describe('test/fixtures/workspace/non_ascii.py', () => {
 
 describe('test/fixtures/workspace/nested.py', () => {
   // test/integration/nestedLens.test.ts clicks the lenses of a function nested in a function and
-  // of one nested in a method: keep the definitions, their nesting and LF line ends.
+  // of one nested in a method, and the Restricted Mode suite (scripts/test-untrusted.mjs copies
+  // the file) counts the lenses and shows its views: keep the definitions, their nesting and LF.
   it('nests weight in a function and in a method, with LF line ends', () => {
     const text = readFileSync(path.join(repoRoot, 'test/fixtures/workspace/nested.py'), 'utf8');
     expect(text.includes('\r')).toBe(false);
@@ -82,6 +83,8 @@ describe('test/fixtures/workspace/nested.py', () => {
       '14         def weight(value: int) -> int:',
       '19     def best(self, values: list[int]) -> int:',
     ]);
+    // best calls ranked through self: the call graph the untrusted suite compares.
+    expect(text).toContain('        return self.ranked(values)[-1]\n');
   });
 });
 
