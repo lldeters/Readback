@@ -934,19 +934,23 @@ second round corrected the first bullet and added to the tab order and the arrow
   the owner on 2026-12-06: the dot `•` with "N hidden changes", as implemented, rather than a `~`
   with another frame or a plain `~`.
 
-**The search's focus request (the CI fixes of milestone 6).** `hearback.focusGraphSearch` reveals
-the panel with the focus and posts `focusSearch` at once; the two travel separately, so the page
-can focus its field before the reveal focuses the webview. That focus (VS Code's `WebviewElement`,
-1.105 to 1.151) first focuses the webview's host frame (`this.element.contentWindow.focus()`),
-which in Chromium clears the focused element of the page's frame inside it, and 50 ms later the
-`focus` message has the host frame focus the page's window without an element
-(`activeFrame.contentWindow.focus()` in `pre/index.html`). The field lost the focus to the page's
-body in about one of ten tries on Linux and failed the keyboard test on macOS. The page therefore
-holds each request of the field for 2 s (`webview/src/focusHold.ts`, for the command, '/' and
-Ctrl+F alike): when its window regains the focus, or the focus falls back to its body while the
-window keeps it, and nothing else has the focus, it focuses the field again, at most three times.
-It lets go as soon as anything else in the page takes the focus or the user clicks in the page, so
-it never overrides the user.
+**Refinements of the CI fixes of milestone 6**, to be reported to the owner for confirmation:
+
+- **The search's focus request.** `hearback.focusGraphSearch` reveals the panel with the focus and
+  posts `focusSearch` at once; the two travel separately, so the page can focus its field before
+  the reveal focuses the webview. That focus (VS Code's `WebviewElement`, 1.105 to 1.151) first
+  focuses the webview's host frame (`this.element.contentWindow.focus()`), which in Chromium clears
+  the focused element of the page's frame inside it, and 50 ms later the `focus` message has the
+  host frame focus the page's window without an element (`activeFrame.contentWindow.focus()` in
+  `pre/index.html`). The field lost the focus to the page's body in about one of ten tries on Linux
+  and failed the keyboard test on macOS. The page therefore holds each request of the field for 2 s
+  (`webview/src/focusHold.ts`, for the command, '/' and Ctrl+F alike): when its window regains the
+  focus, or the focus falls back to its body while the window keeps it, and nothing else has the
+  focus, it focuses the field again, at most three times. It lets go as soon as anything else in
+  the page takes the focus or the user clicks in the page, so it never overrides the user, and it
+  never focuses or selects the field again while the field still has the focus, so a query typed
+  meanwhile stays as it is. The keyboard integration test presses keys only once the field has kept
+  the focus for 400 ms, past the moment in which the reveal can take it.
 
 ## Consequences
 
