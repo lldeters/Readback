@@ -101,8 +101,9 @@ interpreter, and `HEARBACK_EXPECT_VENDORED=1` requires jedi, parso and sqlglot i
 
 `npm run check:a11y` needs `npm run build` first and a Chromium: `HEARBACK_CHROMIUM` names a
 Chromium or Chrome executable, else `/opt/pw-browsers/chromium` when it exists, else the one
-playwright-core finds itself (`npx playwright-core install chromium` downloads one). `-- --shots <dir>` keeps the screenshots of
-every mode and view. It does not replace a manual look at VS Code's own High Contrast themes.
+playwright-core finds itself (`npx playwright-core install chromium` downloads one).
+`-- --shots <dir>` keeps the screenshots of every mode and view. It does not replace a manual look
+at VS Code's own High Contrast themes.
 
 The README's pictures in `docs/images/` come from `npm run screenshots` (after `npm run build`): it
 asks the real engine for each view of a small edited example and photographs the built webview in
@@ -141,8 +142,9 @@ CI runs them on Python 3.10 and 3.15. The engine never starts processes, opens s
 stdout, which carries the protocol.
 
 `npm run test:engine` and `npm run snapshots:update` run pytest in the interpreter that
-`HEARBACK_PYTHON` names, else in `python3` or `python` from `PATH`, which usually lacks pytest and
-the other development tools. Point them at the virtual environment:
+`HEARBACK_PYTHON` names, else in the first Python 3.10 or newer of `py -3`, `python` and `python3`
+on Windows, or of `python3` and `python` elsewhere, from `PATH` (`scripts/python.mjs`). That one
+usually lacks pytest and the other development tools, so point them at the virtual environment:
 
 ```sh
 HEARBACK_PYTHON=engine/.venv/bin/python npm run test:engine
