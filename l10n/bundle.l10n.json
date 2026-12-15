@@ -102,6 +102,7 @@
   "Only the first {limit} of the {total} Python files in {root} are analyzed.": "Only the first {limit} of the {total} Python files in {root} are analyzed.",
   "The folder {root} holds too many files to search them all; of the {total} Python files found, at most {limit} are analyzed.": "The folder {root} holds too many files to search them all; of the {total} Python files found, at most {limit} are analyzed.",
   "The folder {root} holds too many files to search them all; only the {total} Python files found are analyzed.": "The folder {root} holds too many files to search them all; only the {total} Python files found are analyzed.",
+  "\"{symbol}\" was not found; showing \"{shown}\", which is now at its place.": "\"{symbol}\" was not found; showing \"{shown}\", which is now at its place.",
   "The target is looked up at run time with {function}.": "The target is looked up at run time with {function}.",
   "The target is the result of a subscript.": "The target is the result of a subscript.",
   "The target is the local value {name}, which is only known at run time.": "The target is the local value {name}, which is only known at run time.",

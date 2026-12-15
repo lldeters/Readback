@@ -14,6 +14,7 @@ import type {
   UnresolvedArgsByCode,
   UnresolvedReasonCode,
 } from '../shared/generated/graph';
+import { symbolName } from '../shared/text';
 
 vi.mock('vscode', async () => {
   const stub = await vi.importActual<typeof import('../../test/stubs/vscode')>('vscode');
@@ -60,6 +61,7 @@ const DIAGNOSTIC_ARGS: { readonly [C in DiagnosticCode]: DiagnosticArgsByCode[C]
   'git-unavailable': { reason: 'untrusted' },
   'base-unavailable': { reason: 'mainBranchNotFound', mainBranch: 'trunk' },
   'files-capped': { root: '/ws', limit: 5000, total: 7200 },
+  'symbol-replaced': { symbol: 'py:shop.Client.get', shown: 'py:shop.Client.put' },
 };
 
 const UNRESOLVED_ARGS: { readonly [C in UnresolvedReasonCode]: UnresolvedArgsByCode[C] } = {
@@ -129,7 +131,8 @@ describe('diagnosticText', () => {
         // Enum args are localized, not shown as they are.
         const codes = ['except-star', 'hard', 'notRegular', 'untrusted', 'mainBranchNotFound'];
         if (typeof value === 'string' && !codes.includes(value)) {
-          expect(text, code).toContain(value);
+          // symbol-replaced names its symbols by their dotted names.
+          expect(text, code).toContain(code === 'symbol-replaced' ? symbolName(value) : value);
         }
       }
     }
@@ -224,6 +227,17 @@ describe('diagnosticText', () => {
         `«The folder /ws holds too many files to search them all; only the ${String(total)} Python files found are analyzed.»`,
       );
     }
+  });
+
+  it('names both symbols of symbol-replaced by their dotted names', () => {
+    const args = { symbol: 'py:shop.Client.get~shop.py', shown: 'py:shop.Client.put~shop.py' };
+    expect(diagnosticText({ code: 'symbol-replaced', args, message: '' })).toBe(
+      '«"shop.Client.get" was not found; showing "shop.Client.put", which is now at its place.»',
+    );
+    // Both are required.
+    expect(
+      diagnosticText({ code: 'symbol-replaced', args: { symbol: 'py:a.f' }, message: 'English' }),
+    ).toBe('English');
   });
 
   it('has texts for the optional args', () => {

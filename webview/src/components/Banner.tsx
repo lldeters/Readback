@@ -1,11 +1,11 @@
 // The banners above the canvas (WP23, spec 5.5): the host's failure banner (engine unavailable or
 // crashed with Retry, a timeout, P1-023, P1-024), the indexing progress, the diagnostics about the
 // whole document (a syntax error with a button to its position, P1-025; newer syntax with Select
-// Interpreter…; Git unavailable with its reason; a cut-off graph; files left out), the result of
-// the language-server comparison (WP24) and the large-graph warning (P1-110). The last graph stays
-// visible below them. Banners are status messages; only the failure of an analysis the user waits
-// for is an alert. A diagnostic about another file than the shown one names that file, relative to
-// the workspace folder.
+// Interpreter…; Git unavailable with its reason; a cut-off graph; files left out; the function
+// shown in place of one that is gone, D-M5-1), the result of the language-server comparison (WP24)
+// and the large-graph warning (P1-110). The last graph stays visible below them. Banners are
+// status messages; only the failure of an analysis the user waits for is an alert. A diagnostic
+// about another file than the shown one names that file, relative to the workspace folder.
 import * as l10n from '@vscode/l10n';
 import { useState } from 'react';
 import type { Diagnostic, DiagnosticCode, Severity } from '../../../src/shared/generated/graph';
@@ -40,6 +40,7 @@ const DOCUMENT_CODES: Readonly<Record<DiagnosticCode, boolean>> = {
   'git-unavailable': true,
   'base-unavailable': true,
   'files-capped': true,
+  'symbol-replaced': true,
 };
 
 /** At most this many diagnostic banners show at once; a button shows the others. */

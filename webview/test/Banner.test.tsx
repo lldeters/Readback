@@ -1,8 +1,9 @@
 // The banners above the canvas (WP23): the host's failure banner with Retry, Restart Engine and
 // Select Interpreter… (P1-023 a timeout, P1-024 a crash), the last graph staying below them; a
 // syntax error over the earlier nodes with a button to its position (P1-025); newer syntax; Git
-// unavailable with its reason; a cut-off graph; the indexing progress; the large-graph warning;
-// the result of the language-server comparison (WP24) until the next document.
+// unavailable with its reason; a cut-off graph; the notice for a function shown in place of one
+// that is gone (D-M5-1); the indexing progress; the large-graph warning; the result of the
+// language-server comparison (WP24) until the next document.
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -318,6 +319,26 @@ describe('the banners', () => {
       diagnostics: [duplicate('py:m.g'), duplicate('py:m.gone')],
     });
     expect(banners(page.container)).toEqual(['g is defined more than once in the same scope.']);
+  });
+
+  it('says which function the view shows in place of one that is gone (D-M5-1), in English and German', async () => {
+    const notice: Diagnostic = {
+      severity: 'warning',
+      code: 'symbol-replaced',
+      message: 'English fallback',
+      args: { symbol: 'py:m.helper', shown: 'py:m.b' },
+    };
+    const page = renderApp();
+    await shown(page, { ...IN_FILE, diagnostics: [notice] });
+    const text = '"m.helper" was not found; showing "m.b", which is now at its place.';
+    expect(banners(page.container)).toEqual([text]);
+    expect(banner(page.container, text).classList.contains('banner--warning')).toBe(true);
+    l10n.config({ contents: german });
+    const germanPage = renderApp();
+    await shown(germanPage, { ...IN_FILE, diagnostics: [notice] });
+    expect(banners(germanPage.container)).toContain(
+      '„m.helper“ wurde nicht gefunden; angezeigt wird „m.b“, das jetzt an seiner Stelle steht.',
+    );
   });
 
   it("names a syntax error in another module's file", async () => {

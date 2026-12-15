@@ -10,6 +10,7 @@ import {
   hostDocument,
   isUnparsed,
   sourceChangesPartialDiagnostic,
+  symbolReplacedDiagnostic,
   withDiagnostics,
 } from './hostDiagnostics';
 
@@ -38,6 +39,10 @@ describe('host diagnostics', () => {
         5000,
       ),
       sourceChangesPartialDiagnostic(),
+      symbolReplacedDiagnostic(
+        'py:retrying_client.RetryingClient._request_with_retry',
+        'py:retrying_client.RetryingClient._send',
+      ),
     ];
     const document = hostDocument('classAnatomy', diagnostics, '0.0.1');
     expect(validateDocument(document), JSON.stringify(validateDocument.errors)).toBe(true);
@@ -50,7 +55,12 @@ describe('host diagnostics', () => {
       'Only the first 5000 of the 6000 Python files in /w are analyzed.',
       'Only the first 5000 of the 10 Python files in /w are analyzed.',
       'Change information is incomplete: the base of 1 changed files was not available.',
+      '"retrying_client.RetryingClient._request_with_retry" was not found; showing "retrying_client.RetryingClient._send", which is now at its place.',
     ]);
+    expect(diagnostics[8]?.args).toEqual({
+      symbol: 'py:retrying_client.RetryingClient._request_with_retry',
+      shown: 'py:retrying_client.RetryingClient._send',
+    });
     expect(diagnostics[6]?.args).toEqual({
       root: '/w',
       limit: 5000,

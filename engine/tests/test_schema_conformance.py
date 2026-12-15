@@ -354,6 +354,12 @@ def test_args_are_rejected_unless_they_match_the_def_of_their_code(
     assert diagnostic("files-capped", args={**capped, "total": 4000, "searchLimited": True})
     assert not diagnostic("files-capped", args={"root": "/w", "limit": 5000})
     assert not diagnostic("files-capped", args={**capped, "limit": 0})
+    # symbol-replaced names the lost symbol and the one shown in its place, both required.
+    replaced = {"symbol": "py:m.helper", "shown": "py:m.b"}
+    assert diagnostic("symbol-replaced", args=replaced)
+    assert not diagnostic("symbol-replaced")
+    assert not diagnostic("symbol-replaced", args={"symbol": "py:m.helper"})
+    assert not diagnostic("symbol-replaced", args={**replaced, "shown": ""})
     assert unresolved({"props": {"reasonCode": "subscript-call"}})
     assert not unresolved({"props": {"reasonCode": "subscript-call", "args": {"name": "x"}}})
     receiver = {"receiver": "c", "method": "get"}

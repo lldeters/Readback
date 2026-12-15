@@ -1,7 +1,7 @@
 // Text helpers that the host and the webview share: making text from analyzed code safe to
-// display, the file a diagnostic names relative to its workspace folder, and counts in the display
-// language's digits. Neither vscode nor the DOM: the host passes vscode.env.language, the page its
-// <html lang>.
+// display, a symbol id's name, the file a diagnostic names relative to its workspace folder, and
+// counts in the display language's digits. Neither vscode nor the DOM: the host passes
+// vscode.env.language, the page its <html lang>.
 
 /**
  * The bidirectional control characters: the Arabic letter mark, the left-to-right and
@@ -38,6 +38,16 @@ export function escapeBidi(text: string): string {
  */
 export function notificationText(text: string): string {
   return escapeBidi(text).replaceAll('](', ']\u200B(');
+}
+
+/**
+ * A symbol id's dotted name for a message: without its scheme ('py:') and without the suffix that
+ * keeps a file or a kind apart (ADR 013: '~<path>', '~<kind>'). py:shop.Special.run~shop.py reads
+ * shop.Special.run. Identifiers contain no '~'.
+ */
+export function symbolName(id: string): string {
+  const plain = id.split('~', 1)[0] ?? id;
+  return plain.startsWith('py:') ? plain.slice('py:'.length) : plain;
 }
 
 /** Windows paths: a drive letter or a UNC prefix. */

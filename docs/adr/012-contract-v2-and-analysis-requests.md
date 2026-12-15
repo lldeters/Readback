@@ -447,12 +447,23 @@ WP11), confirmed by the owner on 2026-12-06. The contract itself does not change
   of the hand-written version, because the class anatomy without a base has none. `test_changes.py`
   covers the compared views (P1-045).
 
-**The old id on a control flow's entry**, decided by the owner on 2026-12-15 (D-M5-1;
-[ADR 016](016-change-detection.md), "The entry of a renamed function"): `ChangeDetail.renamedFrom`
-also appears on a control flow's entry node, whatever the entry's own status (modified, or
-unchanged for a method that only its class's rename moved), and names the base id of the renamed
-function, as the function's node in the call graph and the class anatomy does. The schema changes
-in its text only, and `schemaVersion` stays 2.
+**The shown function deleted or renamed**, decided by the owner on 2026-12-15 (D-M5-1; the
+panel's rule is in [ADR 017](017-host-integration.md), History). Two changes of the unreleased
+contract, made in place; `schemaVersion` stays 2:
+
+- `ChangeDetail.renamedFrom` also appears on a control flow's entry node, whatever the entry's own
+  status (modified, or unchanged for a method that only its class's rename moved), and names the
+  base id of the renamed function, as the function's node in the call graph and the class anatomy
+  does ([ADR 016](016-change-detection.md), "The entry of a renamed function"). The schema changes
+  in its text only.
+- A fourth host code, `symbol-replaced` (`SymbolReplacedArgs`: `symbol`, the id of the symbol the
+  view showed, and `shown`, the id of the one it shows instead; both required): the notice the
+  panel shows when it takes a function at the lost one's position that the engine does not
+  confirm as the same one renamed. The engine never emits it; its `DiagnosticCode` literal and
+  `TypedDict` mirror the schema like those of the other host codes. Host and page word it from the
+  args (`"{symbol}" was not found; showing "{shown}", which is now at its place.`, with German),
+  naming each symbol by its dotted name without `py:` and without a `~` suffix (`symbolName()` in
+  `src/shared/text.ts`); the page shows it as a warning banner.
 
 ## Consequences
 
