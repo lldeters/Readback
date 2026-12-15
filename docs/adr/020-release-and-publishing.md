@@ -1,8 +1,8 @@
 # ADR 020: Release and publishing
 
 - Status: Accepted (plan decision D18, approved by the owner on 2026-11-08; Trusted Publishing
-  chosen by the owner on 2026-11-04); the refinements below are to be reported to the owner for
-  confirmation
+  chosen by the owner on 2026-11-04); the refinements below were confirmed by the owner on
+  2026-12-15
 - Date: 2026-12-15
 
 ## Context
@@ -128,7 +128,7 @@ Identity and PreRelease property, compares `elk.bundled.js` byte for byte with n
 the size against a budget of 12 MB. A CI job checks the subjects of the commits of every push and
 pull request against Conventional Commits.
 
-### Refinements of the approved plan (to be reported to the owner for confirmation)
+### Refinements of the approved plan (confirmed by the owner on 2026-12-15)
 
 1. **A second SHA-256 channel.** `ci.yml` reports the VSIX's SHA-256 as a workflow output; both
    publish jobs and the GitHub release job compare the downloaded file with it in addition to
