@@ -171,14 +171,14 @@ the layout timeout), and neither can the lines between collapsed packages (40 pa
 50 densely connected modules still draw 1,680 lines, 4 s in Node); a package the user expands can
 bring the lines above the budget again.
 
-Confirmed by the owner on 2026-12-15: the way the budget is carried out (the innermost open
-packages first, ties in document order, `GraphSize.lines` and the size banner), and the budget
-itself, which stays at about 800 lines (D-M4-3 unchanged) rather than going down to about 650.
-Graphs just under the budget (about 200 boxes) take 1.6 to 2.0 s to lay out against the 1.3 s of
-P1-131, 700 lines 0.7 to 1.2 s and 600 lines 0.6 to 0.7 s, while the rule's results for the dense
-corpora take 0.12 to 0.79 s. So the cases near the budget are only reported (`moduleLines800`), the
-layout gate checks the rule's results, and flat graphs without packages, which cannot fold, stay a
-known limit.
+Confirmed by the owner on 2026-12-15: the way the budget is carried out (among the innermost open
+packages the one that brings the most drawn lines, ties in document order, `GraphSize.lines` and the
+size banner), and the budget itself, which stays at about 800 lines (D-M4-3 unchanged) rather than
+going down to about 650. Graphs just under the budget (a flat graph of about 200 modules) take 1.6
+to 2.0 s to lay out against the 1.3 s of P1-131, 700 lines 0.7 to 1.2 s and 600 lines 0.6 to 0.7 s,
+while the rule's results for the dense corpora take 0.12 to 0.79 s. So graphs near the budget are
+only reported (`moduleLines800`), the layout gate checks the rule's results, and flat graphs without
+packages, which the budget cannot fold, stay a known limit.
 
 **Graph model (`webview/src/graph/`, WP20).** Pure functions from the document and the UI state
 to the laid-out React Flow graph. `documentIndex.ts` checks and indexes the engine's output and is
