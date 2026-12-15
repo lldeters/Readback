@@ -241,7 +241,10 @@ pull request against Conventional Commits.
     `publish-openvsx` in the environment `release-openvsx`, each with `id-token: write`, the
     pre-release check, both SHA-256 checks, no cache and the concurrency group; the GitHub release
     needs both. The Marketplace's policy keeps the environment `release`, so it refuses a token
-    minted in the Open VSX job, and `OVSX_PAT` is read only from `release-openvsx`.
+    minted in the Open VSX job, and `OVSX_PAT` is read only from `release-openvsx`. A release
+    keeps two approvals (owner decision of 2026-12-15, D-M7-a): `publish-openvsx` keeps
+    `needs: publish-marketplace`, so its deployment waits only once the Marketplace job has
+    published, and Open VSX never receives a version that the Marketplace refused.
 
 ### Deferred to the performance step after milestone 6
 
@@ -320,7 +323,7 @@ P1-130, P1-131 (its VS Code part) and P1-159 stay open, and P1-002 needs the per
   that its policy accepts (refinement 18).
 - **The Open VSX job without `needs: publish-marketplace`:** both deployments would wait at once
   and could be approved in one review, but Open VSX could then publish a version that the
-  Marketplace refuses; the owner's decision publishes to the Marketplace first.
+  Marketplace refuses; the owner kept two approvals and the Marketplace first (refinement 18).
 - **ovsx as a devDependency:** EPL-2.0 tooling for one job (ADR 009); `npx` at an exact version is
   enough.
 - **Build attestations:** not in 0.1.0 (plan, open question on release mechanics).
