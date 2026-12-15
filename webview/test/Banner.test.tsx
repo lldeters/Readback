@@ -12,7 +12,7 @@ import type { Diagnostic, GraphDocument } from '../../src/shared/generated/graph
 import { isWebviewToHostMessage } from '../../src/shared/webviewProtocol';
 import { languageServerBanner, sizeBanner } from '../src/components/Banner';
 import { renderApp } from './app';
-import { DOCUMENT, graphMessage, postFromHost } from './fakes';
+import { DOCUMENT, bootData, graphMessage, postFromHost } from './fakes';
 import { moduleGraphSnapshot } from './graph/fixtures';
 
 afterEach(() => {
@@ -339,6 +339,68 @@ describe('the banners', () => {
     expect(banners(germanPage.container)).toContain(
       '„m.helper“ wurde nicht gefunden; angezeigt wird „m.b“, das jetzt an seiner Stelle steht.',
     );
+  });
+
+  it('never folds the notice behind more messages (D-M5-1)', async () => {
+    // A folder with three files above the size limit and Jedi failing: four other banners, which
+    // the page folds after the third. The notice comes last, as an older host appended it.
+    const tooLarge = (file: string): Diagnostic => ({
+      severity: 'warning',
+      code: 'file-too-large',
+      message: 'big',
+      file,
+      args: { size: 2_000_000, limit: 1_048_576 },
+    });
+    const diagnostics: Diagnostic[] = [
+      tooLarge('/work/big_a.py'),
+      tooLarge('/work/big_b.py'),
+      tooLarge('/work/big_c.py'),
+      {
+        severity: 'warning',
+        code: 'jedi-unavailable',
+        message: 'Jedi failed.',
+        args: { detail: 'ImportError' },
+      },
+      {
+        severity: 'warning',
+        code: 'symbol-replaced',
+        message: 'English fallback',
+        args: { symbol: 'py:m.helper', shown: 'py:m.b' },
+      },
+    ];
+    const notice = '"m.helper" was not found; showing "m.b", which is now at its place.';
+    const big = (file: string) =>
+      `${file}: The file has 2,000,000 bytes, more than the limit of 1,048,576 bytes, and was skipped.`;
+    const page = renderApp({ boot: bootData({ testMode: true }) });
+    await shown(page, { ...IN_FILE, diagnostics });
+    expect(banners(page.container)).toEqual([
+      notice,
+      big('big_a.py'),
+      big('big_b.py'),
+      big('big_c.py'),
+    ]);
+    // The test hook reports what the page shows, and how many messages the button hides.
+    await waitFor(() => {
+      expect(page.host.ofType('banners').at(-1)?.banners).toEqual([
+        'diagnostic:symbol-replaced',
+        'diagnostic:file-too-large',
+        'diagnostic:file-too-large',
+        'diagnostic:file-too-large',
+        'more:1',
+      ]);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Show 1 more message' }));
+    expect(banners(page.container)).toHaveLength(5);
+    expect(banners(page.container)[0]).toBe(notice);
+    await waitFor(() => {
+      expect(page.host.ofType('banners').at(-1)?.banners).toEqual([
+        'diagnostic:symbol-replaced',
+        'diagnostic:file-too-large',
+        'diagnostic:file-too-large',
+        'diagnostic:file-too-large',
+        'diagnostic:jedi-unavailable',
+      ]);
+    });
   });
 
   it("names a syntax error in another module's file", async () => {

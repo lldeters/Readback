@@ -232,6 +232,26 @@ function notices(document: GraphDocument): unknown[] {
     .map((diagnostic) => diagnostic.args);
 }
 
+/**
+ * Waits until the page shows the symbol-replaced notice (D-M5-1), or no longer shows it. The page
+ * reports the banners it shows, not the ones it folds behind 'Show N more messages'.
+ */
+async function noticeOnPage(shown: boolean): Promise<void> {
+  let last: readonly string[] | undefined;
+  try {
+    await waitFor(
+      async () => {
+        last = (await graphPanelState()).banners;
+        return (last?.includes('diagnostic:symbol-replaced') ?? false) === shown ? true : undefined;
+      },
+      30_000,
+      shown ? 'the notice on the page' : 'the page without the notice',
+    );
+  } catch (error) {
+    throw new Error(`${String(error)}; last banners: ${JSON.stringify(last)}`, { cause: error });
+  }
+}
+
 /** Whether a document still warns that _request_with_retry was not found. */
 function lostWarning(document: GraphDocument): boolean {
   return document.diagnostics.some(
@@ -339,6 +359,7 @@ suite('Show commands', function () {
     );
     const notice = compared ? [] : [{ symbol: REQUEST_WITH_RETRY, shown: renamed }];
     assert.deepStrictEqual(notices(graph.document), notice);
+    await noticeOnPage(!compared);
     // A further edit: the view stays on the renamed function, the notice stays without a base.
     after = graph.serial ?? 0;
     const more = new vscode.WorkspaceEdit();
@@ -388,6 +409,7 @@ suite('Show commands', function () {
     );
     assert.deepStrictEqual(notices(graph.document), [{ symbol: REQUEST_WITH_RETRY, shown: SEND }]);
     assert.ok(!lostWarning(graph.document), JSON.stringify(graph.document.diagnostics));
+    await noticeOnPage(true);
     // The entry kept asking for its function, which the revert brings back, without the notice.
     after = await serialNow();
     await vscode.window.showTextDocument(fixtureUri(), { preview: false });
@@ -401,6 +423,7 @@ suite('Show commands', function () {
       'the control flow after the revert',
     );
     assert.deepStrictEqual(notices(reverted.graph.document), []);
+    await noticeOnPage(false);
   });
 
   test('deleting the shown function shows the one now at its place with a notice (call graph)', async () => {
@@ -425,6 +448,7 @@ suite('Show commands', function () {
     );
     assert.deepStrictEqual(notices(graph.document), [{ symbol: REQUEST_WITH_RETRY, shown: SEND }]);
     assert.ok(!lostWarning(graph.document), JSON.stringify(graph.document.diagnostics));
+    await noticeOnPage(true);
     after = await serialNow();
     await vscode.window.showTextDocument(fixtureUri(), { preview: false });
     await vscode.commands.executeCommand('workbench.action.files.revert');
@@ -435,6 +459,7 @@ suite('Show commands', function () {
       'the call graph after the revert',
     );
     assert.deepStrictEqual(notices(reverted.graph.document), []);
+    await noticeOnPage(false);
   });
 
   test('Show Module Graph shows the folder, focused on the module of the editor', async () => {

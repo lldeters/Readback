@@ -1414,10 +1414,12 @@ function inPlaceOf(
   ) {
     return { document: { ...document, diagnostics }, byPosition: false };
   }
+  // The notice comes first, ahead of the engine's diagnostics and of the host's that follow them
+  // (withDiagnostics()): the page never folds it away (Banner.tsx, pinned).
   return {
     document: {
       ...document,
-      diagnostics: [...diagnostics, symbolReplacedDiagnostic(lost, symbol)],
+      diagnostics: [symbolReplacedDiagnostic(lost, symbol), ...diagnostics],
     },
     byPosition: true,
   };

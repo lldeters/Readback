@@ -68,12 +68,16 @@ export function reportViewState(
   });
 }
 
-/** What a banner reports: its key, a diagnostic's by its code ('diagnostic:<code>'). */
+/**
+ * What the shown banners report: each one's key, a diagnostic's by its code ('diagnostic:<code>'),
+ * then 'more:<N>' when the 'Show N more messages' button hides N diagnostics.
+ */
 export function bannerKeys(
   banners: readonly { readonly key: string }[],
   source: { readonly diagnostics: readonly unknown[] } | undefined,
+  more = 0,
 ): string[] {
-  return banners.slice(0, MAX_REPORTED_BANNERS).map(({ key }) => {
+  const keys = banners.map(({ key }) => {
     const index = /^diagnostic:(\d+)$/.exec(key)?.[1];
     if (index === undefined) {
       return key;
@@ -82,6 +86,10 @@ export function bannerKeys(
       ?.code;
     return typeof code === 'string' ? `diagnostic:${code.slice(0, 80)}` : key;
   });
+  if (more > 0) {
+    keys.push(`more:${String(more)}`);
+  }
+  return keys.slice(0, MAX_REPORTED_BANNERS);
 }
 
 /** The banners report of test mode. */

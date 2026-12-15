@@ -709,7 +709,9 @@ on 2026-12-06:
 - Banners (spec 5.5): the host's failure banner (`setBanner`, announced as an alert unless the
   analysis was cancelled) with Retry or Restart Engine and Select Interpreter…; the indexing
   progress (`setBusy.progress`); the size warning, which counts members in the card views; and the
-  document's diagnostics that concern the whole view, at most three and then "Show N more messages":
+  document's diagnostics that concern the whole view, at most three and then "Show N more messages"
+  (the D-M5-1 notice `symbol-replaced` is not counted and always shows, since the integration
+  review of milestone 6, [ADR 017](017-host-integration.md)):
   a syntax error with "Go to the Error" (`openDiagnostic`), newer syntax with Select Interpreter…,
   a syntax error in the base, Git or the base unavailable, partial changes, a cut graph (with the
   edge budget), capped, too large or unreadable files, a missing symbol, Jedi unavailable or over

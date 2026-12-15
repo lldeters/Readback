@@ -875,8 +875,9 @@ const MAX_BANNER_KEY_LENGTH = 100;
 /**
  * Test mode only: the banners the page shows, after it loaded and after each change, so that a
  * test can see a banner that the host cannot (P1-025: an edit that breaks the file shows its
- * syntax error over the last graph). One entry per banner, in order: 'failure:<kind>', 'progress',
- * 'size', and 'diagnostic:<code>' for a diagnostic of the document.
+ * syntax error over the last graph). One entry per shown banner, in order: 'failure:<kind>',
+ * 'progress', 'languageServer:<outcome>', 'size', and 'diagnostic:<code>' for a diagnostic of the
+ * document; then 'more:<N>' when 'Show N more messages' hides N diagnostics, which are not listed.
  */
 export interface BannersShownMessage {
   readonly type: 'banners';

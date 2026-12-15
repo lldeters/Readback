@@ -7,7 +7,6 @@
 // status messages; only the failure of an analysis the user waits for is an alert. A diagnostic
 // about another file than the shown one names that file, relative to the workspace folder.
 import * as l10n from '@vscode/l10n';
-import { useState } from 'react';
 import type { Diagnostic, DiagnosticCode, Severity } from '../../../src/shared/generated/graph';
 import type { FailureBanner, LanguageServerComparison } from '../../../src/shared/webviewProtocol';
 import type { GraphSize } from '../graph/derive';
@@ -60,6 +59,11 @@ export interface BannerModel {
   readonly actions: readonly BannerAction[];
   /** The failure of an analysis: announced at once (role alert). */
   readonly urgent?: boolean;
+  /**
+   * Never folded behind 'Show N more messages': the notice of a function shown in place of one
+   * that is gone (D-M5-1), since the panel never switches to another function without it.
+   */
+  readonly pinned?: boolean;
 }
 
 /** What the banners can ask the host. */
@@ -253,6 +257,7 @@ export function diagnosticBanners(
     const text = diagnosticText(diagnostic);
     banners.push({
       key: `diagnostic:${String(position)}`,
+      ...(diagnostic.code === 'symbol-replaced' ? { pinned: true } : {}),
       tone: Object.hasOwn(TONES, diagnostic.severity) ? TONES[diagnostic.severity] : 'info',
       text:
         file === undefined || file === place.shownFile
@@ -332,40 +337,47 @@ function BannerView({ banner }: { readonly banner: BannerModel }) {
   );
 }
 
-export interface BannerListProps {
-  /** The host's failure, the progress and the size warning, shown first. */
-  readonly banners: readonly BannerModel[];
-  /** The document's diagnostic banners: the first MAX_DIAGNOSTIC_BANNERS, then a button. */
-  readonly diagnostics: readonly BannerModel[];
-  /**
-   * The document the diagnostics come from: 'Show N more messages' applies to it only, and the
-   * next document starts with the first MAX_DIAGNOSTIC_BANNERS again.
-   */
-  readonly source: object | undefined;
+/** What the banner list shows, in order, and how many diagnostics its button would add. */
+export interface ShownBanners {
+  readonly shown: readonly BannerModel[];
+  readonly more: number;
 }
 
-export function BannerList({ banners, diagnostics, source }: BannerListProps) {
-  // The document whose diagnostics the user asked to see in full.
-  const [allOf, setAllOf] = useState<object | undefined>();
-  const all = allOf !== undefined && allOf === source;
-  const shown = all ? diagnostics : diagnostics.slice(0, MAX_DIAGNOSTIC_BANNERS);
-  const more = diagnostics.length - shown.length;
-  if (banners.length === 0 && diagnostics.length === 0) {
+/**
+ * What the banner list shows: the host's failure, the progress, the comparison and the size
+ * warning; then the pinned diagnostics (D-M5-1's notice), which never fold; then the first
+ * MAX_DIAGNOSTIC_BANNERS of the other diagnostics, or all of them once the user asked (`all`).
+ */
+export function shownBanners(
+  banners: readonly BannerModel[],
+  diagnostics: readonly BannerModel[],
+  all: boolean,
+): ShownBanners {
+  const pinned = diagnostics.filter((banner) => banner.pinned === true);
+  const others = diagnostics.filter((banner) => banner.pinned !== true);
+  const listed = all ? others : others.slice(0, MAX_DIAGNOSTIC_BANNERS);
+  return { shown: [...banners, ...pinned, ...listed], more: others.length - listed.length };
+}
+
+export interface BannerListProps extends ShownBanners {
+  /**
+   * 'Show N more messages': the page then shows every diagnostic of the shown document, and the
+   * next document starts with the first MAX_DIAGNOSTIC_BANNERS again.
+   */
+  readonly onShowMore: () => void;
+}
+
+export function BannerList({ shown, more, onShowMore }: BannerListProps) {
+  if (shown.length === 0 && more === 0) {
     return null;
   }
   return (
     <div className="banners">
-      {[...banners, ...shown].map((banner) => (
+      {shown.map((banner) => (
         <BannerView key={banner.key} banner={banner} />
       ))}
       {more > 0 ? (
-        <button
-          type="button"
-          className="banner__more"
-          onClick={() => {
-            setAllOf(source);
-          }}
-        >
+        <button type="button" className="banner__more" onClick={onShowMore}>
           {more === 1
             ? l10n.t('Show 1 more message')
             : l10n.t('Show {count} more messages', { count: String(more) })}

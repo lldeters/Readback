@@ -21,6 +21,7 @@ import type {
 import {
   BannerList,
   diagnosticBanners,
+  shownBanners,
   failureBanner,
   languageServerBanner,
   progressBanner,
@@ -103,6 +104,8 @@ export function App({ host, boot, layout }: AppProps) {
   const [announcement, setAnnouncement] = useState<Announcement | undefined>();
   const [viewportRequest, setViewportRequest] = useState<ViewportRequest | undefined>();
   const [exporter] = useState(() => new Exporter({ host }));
+  // The document whose diagnostics the user asked to see in full ('Show N more messages').
+  const [allOf, setAllOf] = useState<object | undefined>();
   const detailsId = useId();
 
   const graph = shown.status === 'pending' || shown.status === 'done' ? shown : undefined;
@@ -434,9 +437,16 @@ export function App({ host, boot, layout }: AppProps) {
           shownFile: anchorNode?.range?.file,
         });
 
-  // Test mode: the page reports the banners it shows after each change (P1-025).
+  const visible = shownBanners(
+    banners,
+    diagnostics,
+    allOf !== undefined && allOf === diagnosticsOf,
+  );
+
+  // Test mode: the page reports the banners it shows after each change (P1-025), and how many
+  // the 'Show N more messages' button hides.
   const bannerReport = boot.testMode
-    ? JSON.stringify(bannerKeys([...banners, ...diagnostics], diagnosticsOf))
+    ? JSON.stringify(bannerKeys(visible.shown, diagnosticsOf, visible.more))
     : undefined;
   useEffect(() => {
     if (bannerReport !== undefined) {
@@ -565,7 +575,13 @@ export function App({ host, boot, layout }: AppProps) {
     <GraphInteractionContext.Provider value={interaction}>
       <main className="graph-view">
         {toolbar}
-        <BannerList banners={banners} diagnostics={diagnostics} source={diagnosticsOf} />
+        <BannerList
+          shown={visible.shown}
+          more={visible.more}
+          onShowMore={() => {
+            setAllOf(diagnosticsOf);
+          }}
+        />
         <div className="graph-view__body">
           <div className="graph-view__canvas">
             {content}

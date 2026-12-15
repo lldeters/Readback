@@ -750,6 +750,15 @@ suite('Changes: the scenario (P1-157)', function () {
       assert.deepStrictEqual(notices(replaced.graph.document), [
         { symbol: REQUEST_WITH_RETRY, shown: SEND },
       ]);
+      // The page shows the notice: it reports the banners it shows, not the folded ones.
+      await waitFor(
+        async () =>
+          (await graphPanelState()).banners?.includes('diagnostic:symbol-replaced') === true
+            ? true
+            : undefined,
+        30_000,
+        'the notice on the page',
+      );
       await revert('the control flow after the deletion is reverted', replaced.graph.serial ?? 0);
     } finally {
       if (editor.document.isDirty) {

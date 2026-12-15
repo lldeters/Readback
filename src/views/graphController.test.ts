@@ -1115,15 +1115,24 @@ describe('GraphController: the shown function deleted or renamed (D-M5-1)', () =
     expect(shown?.diagnostics).toEqual([]);
 
     // The call graph falls back to the position by itself: the notice replaces the old name's
-    // symbol-not-found.
+    // symbol-not-found, ahead of the engine's other diagnostics, so that the page never folds it.
     const calls = await viewOf('callGraph', at(helper, { change: 'unchanged' }));
+    const jedi: Diagnostic = {
+      severity: 'warning',
+      code: 'jedi-unavailable',
+      message: 'Jedi failed.',
+      args: { detail: 'ImportError' },
+    };
     shown = await edit(
       calls,
       helper,
-      answerOf('callGraph', { focus: at(fresh, { change: 'added' }), diagnostics: [gone(helper)] }),
+      answerOf('callGraph', {
+        focus: at(fresh, { change: 'added' }),
+        diagnostics: [jedi, gone(helper)],
+      }),
     );
     expect(shown?.focus).toBe(fresh);
-    expect(shown?.diagnostics).toEqual([symbolReplacedDiagnostic(helper, fresh)]);
+    expect(shown?.diagnostics).toEqual([symbolReplacedDiagnostic(helper, fresh), jedi]);
   });
 
   it('(ii) shows the next new function in place of a deleted new one with the notice', async () => {

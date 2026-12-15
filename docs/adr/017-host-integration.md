@@ -452,7 +452,8 @@ tests.
 The page honors test hooks only with `testMode` in its boot data: the `test` message runs a test
 action, and the page reports `viewState` (its filters and the viewport its canvas shows, null
 before it showed one) and `banners` (the keys of the banners it shows, a diagnostic's as
-`diagnostic:<code>`) after each change.
+`diagnostic:<code>`, then `more:<N>` for the diagnostics that "Show N more messages" hides, which it
+does not list) after each change.
 
 ### Refinements of the approved plan
 
@@ -713,6 +714,13 @@ How the host carries it out, to be reported to the owner for confirmation:
   without `py:` and without a `~` suffix, so that two methods of one name in different classes
   read apart (`m.A.__init__`, `m.B.__init__`), and the page shows it as a warning, like the
   `symbol-not-found` it replaces.
+- **The notice never folds** (the integration review of milestone 6). The page shows at most three
+  of a document's diagnostic banners and folds the others behind "Show N more messages"
+  ([ADR 018](018-elk-layout-and-size-policy.md)), and a folder with three files above the size
+  limit already gives three. The host puts `symbol-replaced` before the engine's diagnostics, and
+  the page shows it with the host's banners, outside the three it counts, so that the view never
+  switches without a visible word. The test-mode report of the banners lists only those the page
+  shows, so that a folded notice cannot pass for a shown one.
 
 Known limits: following the position goes by line and character, so an edit above the shown
 function while the view follows the position can bring another function under it, which shows
@@ -735,10 +743,11 @@ id alone, so a function typed at its place later does not replace it until the u
   function silently where the workspace has a base and with the `symbol-replaced` notice where it
   has none (VS Code stable opens the checkout's repository; 1.105 does not), shows the function
   that moves up to a deleted one's place with the notice in the control flow and the call graph,
-  and brings the deleted function back on revert (D-M5-1). `test/changes/scenario.test.ts` does
-  both in the scenario repository, which has a base in both VS Code versions: the confirmed
-  rename is followed silently with `renamedFrom` on the entry, the deleted function's place shows
-  `_send` with the notice. `test/changes/unsaved.test.ts` shows that an unsaved edit makes a node
+  and brings the deleted function back on revert (D-M5-1); each time it waits until the page
+  reports the notice among the banners it shows, or no longer shows it.
+  `test/changes/scenario.test.ts` does both in the scenario repository, which has a base in both
+  VS Code versions: the confirmed rename is followed silently with `renamedFrom` on the entry, the
+  deleted function's place shows `_send` with the notice on the page. `test/changes/unsaved.test.ts` shows that an unsaved edit makes a node
   modified and its revert unchanged again (the host part of P1-050; committing the edit is WP26's
   scenario).
 - Unit tests: `graphController.test.ts` (runs, cancellation, bases, host diagnostics, re-analysis,
