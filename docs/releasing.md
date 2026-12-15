@@ -13,9 +13,9 @@ tag, never approve a deployment and never publish (CLAUDE.md, rule 8).
 1. The owner pushes a tag `v<version>` on a commit of `main`.
 2. **check** runs `scripts/release-check.mjs --tag v<version>`: the tag matches `package.json`'s
    version, `package.json`, `ENGINE_VERSION` in `engine/hearback_engine/__init__.py` and
-   `engine/pyproject.toml` agree, and `CHANGELOG.md` has the version's dated section. It writes the
-   release notes, the version's CHANGELOG section, to its job summary, and checks that the tagged
-   commit is on `main`.
+   `engine/pyproject.toml` agree, `CHANGELOG.md` has the version's dated section, and `package.json`
+   names the extension icon, a PNG of at least 128 by 128 pixels. It writes the release notes, the
+   version's CHANGELOG section, to its job summary, and checks that the tagged commit is on `main`.
 3. **ci** calls [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): every test on Linux,
    Windows and macOS, and the package job, which builds the VSIX once (`<name>-<version>.vsix`,
    as a pre-release for versions 0.x), writes `SHA256SUMS`, checks the VSIX and uploads both as the
@@ -149,9 +149,9 @@ These settings live on GitHub and at the registries; no workflow or agent change
 The package job of `ci.yml`, in every push and pull request and in the release run:
 
 - no tests, fixtures, source maps or Python bytecode, and at most 2,000 files;
-- every expected file: engine and vendored files, bundles, `media/` (with the activity bar icon and
-  the extension icon), `dist/webview/elkjs/`, the rules schema, manifest translations, l10n bundles,
-  license, notices, readme and changelog;
+- every expected file: engine and vendored files, bundles, every file of `media/` (the activity bar
+  icon and, once it exists, the extension icon), `dist/webview/elkjs/`, the rules schema, manifest
+  translations, l10n bundles, license, notices, readme and changelog;
 - the manifest's Identity (publisher, name, version), engine, extension kind and icon match
   `package.json`, and the PreRelease property is set exactly for pre-releases;
 - `elk.bundled.js` and its license are the npm files byte for byte;

@@ -33,6 +33,9 @@ interface CheckCommits {
 
 interface ReleaseCheck {
   readonly CHANGE_TYPES: readonly string[];
+  readonly ICON_MIN_PIXELS: number;
+  pngSize(bytes: Buffer): { width: number; height: number } | undefined;
+  iconProblems(icon: string | undefined, read: (relative: string) => Buffer | undefined): string[];
   readManifestFields(json: unknown): Manifest;
   versionProblems(version: string, engineInit: string, pyproject: string): string[];
   tagProblems(tag: string, version: string): string[];
@@ -146,15 +149,36 @@ function vsixManifest(options: { preRelease?: boolean; version?: string; icon?: 
 </PackageManifest>`;
 }
 
+/** The start of a PNG file: its signature and IHDR chunk (RGBA, 8 bits), without image data. */
+function pngHeader(width: number, height: number): Buffer {
+  const header = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(header, 0);
+  header.writeUInt32BE(13, 8);
+  header.write('IHDR', 12, 'latin1');
+  header.writeUInt32BE(width, 16);
+  header.writeUInt32BE(height, 20);
+  header.writeUInt8(8, 24);
+  header.writeUInt8(6, 25);
+  return header;
+}
+
 /** A synthetic repository root with the files release-check reads. */
 function fakeRepository(
-  options: { version?: string; engineVersion?: string; changelog?: string } = {},
+  options: {
+    version?: string;
+    engineVersion?: string;
+    changelog?: string;
+    icon?: string | null;
+    iconBytes?: Buffer;
+  } = {},
 ): string {
   const root = mkdtempSync(path.join(os.tmpdir(), 'hearback-release-'));
   temporary.push(root);
   const version = options.version ?? '0.2.0';
   mkdirSync(path.join(root, 'engine', 'hearback_engine'), { recursive: true });
   mkdirSync(path.join(root, 'docs', 'adr'), { recursive: true });
+  mkdirSync(path.join(root, 'media'), { recursive: true });
+  const icon = options.icon === undefined ? 'media/icon.png' : options.icon;
   writeFileSync(
     path.join(root, 'package.json'),
     JSON.stringify({
@@ -164,8 +188,10 @@ function fakeRepository(
       repository: { type: 'git', url: `${REPOSITORY}.git` },
       engines: { vscode: '^1.105.0' },
       extensionKind: ['workspace'],
+      ...(icon === null ? {} : { icon }),
     }),
   );
+  writeFileSync(path.join(root, 'media', 'icon.png'), options.iconBytes ?? pngHeader(256, 256));
   writeFileSync(
     path.join(root, 'engine', 'hearback_engine', '__init__.py'),
     `ENGINE_VERSION = "${options.engineVersion ?? version}"\n`,
@@ -322,6 +348,71 @@ describe('scripts/release-check.mjs: versions and tag', () => {
       ),
     ).toEqual([]);
     expect(manifest.repository).toBe(REPOSITORY);
+  });
+});
+
+describe('scripts/release-check.mjs: the extension icon (WP29)', () => {
+  const files = new Map<string, Buffer>([
+    ['media/icon.png', pngHeader(128, 128)],
+    ['media/small.png', pngHeader(127, 256)],
+    ['media/fake.png', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')],
+    ['media/icon.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')],
+  ]);
+  const read = (file: string) => files.get(file);
+
+  it('reads the size of a PNG from its IHDR chunk', () => {
+    expect(release.pngSize(pngHeader(256, 128))).toEqual({ width: 256, height: 128 });
+    expect(release.pngSize(pngHeader(256, 128).subarray(0, 23))).toBeUndefined();
+    expect(release.pngSize(Buffer.from('GIF89a and more than twenty-four bytes'))).toBeUndefined();
+  });
+
+  it('accepts a PNG of at least 128 by 128 pixels', () => {
+    expect(release.ICON_MIN_PIXELS).toBe(128);
+    expect(release.iconProblems('media/icon.png', read)).toEqual([]);
+    expect(release.iconProblems('./media/icon.png', read)).toEqual([]);
+  });
+
+  it('wants an icon, in the repository, as a PNG, large enough', () => {
+    expect(release.iconProblems(undefined, read)).toEqual([
+      'package.json: no icon; the marketplaces want a PNG of at least 128 by 128 pixels',
+    ]);
+    expect(release.iconProblems('media/missing.png', read)).toEqual([
+      'package.json: the icon media/missing.png does not exist',
+    ]);
+    expect(release.iconProblems('media/small.png', read)).toEqual([
+      'media/small.png: 127 by 256 pixels; the marketplaces want at least 128 by 128 pixels',
+    ]);
+    expect(release.iconProblems('media/fake.png', read)).toEqual([
+      'media/fake.png: not a PNG file',
+    ]);
+    expect(release.iconProblems('media/icon.svg', read)).toEqual([
+      'package.json: the icon media/icon.svg is not a PNG',
+    ]);
+    for (const outside of [
+      '../icon.png',
+      'media/../../icon.png',
+      '/etc/icon.png',
+      'C:\\icon.png',
+    ]) {
+      expect(release.iconProblems(outside, () => pngHeader(256, 256))).toEqual([
+        `package.json: the icon ${outside} is not a file of the repository`,
+      ]);
+    }
+  });
+
+  it('stops a release without the icon', () => {
+    expect(release.run(['--root', fakeRepository({ icon: null })]).err).toEqual([
+      'release-check: package.json: no icon; the marketplaces want a PNG of at least 128 by 128 pixels',
+    ]);
+    expect(
+      release.run(['--root', fakeRepository({ iconBytes: pngHeader(64, 64) }), '--tag', 'v0.2.0']),
+    ).toEqual({
+      code: 1,
+      out: [],
+      err: [
+        'release-check: media/icon.png: 64 by 64 pixels; the marketplaces want at least 128 by 128 pixels',
+      ],
+    });
   });
 });
 
@@ -542,8 +633,12 @@ describe('scripts/release-check.mjs: the command line', () => {
   it('checks an unpacked VSIX', () => {
     const root = fakeRepository({ version: '0.1.0' });
     const unpacked = path.join(root, 'vsix');
-    mkdirSync(unpacked);
-    writeFileSync(path.join(unpacked, 'extension.vsixmanifest'), vsixManifest());
+    mkdirSync(path.join(unpacked, 'extension', 'media'), { recursive: true });
+    writeFileSync(path.join(unpacked, 'extension', 'media', 'icon.png'), pngHeader(256, 256));
+    writeFileSync(
+      path.join(unpacked, 'extension.vsixmanifest'),
+      vsixManifest({ icon: 'extension/media/icon.png' }),
+    );
     const manifestPath = path.join(unpacked, 'extension.vsixmanifest');
     expect(release.run(['--root', root, '--vsix-manifest', manifestPath, '--pre-release'])).toEqual(
       { code: 0, out: ['extension.vsixmanifest: lldeters.hearback 0.1.0, pre-release'], err: [] },

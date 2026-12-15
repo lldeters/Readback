@@ -5,7 +5,8 @@
 //     package.json, ENGINE_VERSION in engine/hearback_engine/__init__.py and engine/pyproject.toml
 //     carry the same version; with --tag, the tag is v<version>; CHANGELOG.md has a dated section
 //     for the version (newest first, Keep a Changelog subsections with entries), a link reference
-//     for it, and only links that resolve. On success it prints name, version, tag, vsix and
+//     for it, and only links that resolve; package.json names an icon, a PNG of at least 128 by
+//     128 pixels in the repository. On success it prints name, version, tag, vsix and
 //     pre-release as key=value lines for $GITHUB_OUTPUT (versions 0.x are pre-releases).
 //   node scripts/release-check.mjs --vsix-manifest <dir>/extension.vsixmanifest [--pre-release]
 //     The manifest of a packaged and unpacked VSIX: its Identity (publisher, name, version), engine
@@ -34,6 +35,9 @@ export const CHANGE_TYPES = Object.freeze([
 ]);
 
 const PRE_RELEASE_PROPERTY = 'Microsoft.VisualStudio.Code.PreRelease';
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** The smallest icon the marketplaces accept, in pixels per side. */
+export const ICON_MIN_PIXELS = 128;
 const USAGE = `Usage:
   node scripts/release-check.mjs [--tag v<version>] [--root <dir>]
   node scripts/release-check.mjs --vsix-manifest <extension.vsixmanifest> [--pre-release] [--root <dir>]`;
@@ -117,6 +121,63 @@ export function tagProblems(tag, version) {
   return name === `v${version}`
     ? []
     : [`the tag ${name} does not match package.json's version ${version} (expected v${version})`];
+}
+
+/**
+ * The width and height of a PNG, from its IHDR chunk, which always comes first; undefined for
+ * anything else.
+ * @param {Buffer} bytes
+ * @returns {{ width: number, height: number } | undefined}
+ */
+export function pngSize(bytes) {
+  if (
+    bytes.length < 24 ||
+    !bytes.subarray(0, 8).equals(PNG_SIGNATURE) ||
+    bytes.toString('latin1', 12, 16) !== 'IHDR'
+  ) {
+    return undefined;
+  }
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+/**
+ * Problems with the extension icon for a release (plan WP29): package.json names a PNG inside the
+ * repository of at least 128 by 128 pixels. vsce packages without one, so the release checks it.
+ * @param {string | undefined} icon package.json's icon
+ * @param {(relativePath: string) => Buffer | undefined} read a file of the repository
+ * @returns {string[]}
+ */
+export function iconProblems(icon, read) {
+  const minimum = `${String(ICON_MIN_PIXELS)} by ${String(ICON_MIN_PIXELS)} pixels`;
+  if (icon === undefined || icon.trim() === '') {
+    return [`package.json: no icon; the marketplaces want a PNG of at least ${minimum}`];
+  }
+  const file = path.posix.normalize(icon.replaceAll('\\', '/'));
+  if (
+    file === '..' ||
+    file.startsWith('../') ||
+    path.posix.isAbsolute(file) ||
+    /^[a-z]:/i.test(file)
+  ) {
+    return [`package.json: the icon ${icon} is not a file of the repository`];
+  }
+  if (!/\.png$/i.test(file)) {
+    return [`package.json: the icon ${icon} is not a PNG`];
+  }
+  const bytes = read(file);
+  if (bytes === undefined) {
+    return [`package.json: the icon ${icon} does not exist`];
+  }
+  const size = pngSize(bytes);
+  if (size === undefined) {
+    return [`${icon}: not a PNG file`];
+  }
+  if (size.width < ICON_MIN_PIXELS || size.height < ICON_MIN_PIXELS) {
+    return [
+      `${icon}: ${String(size.width)} by ${String(size.height)} pixels; the marketplaces want at least ${minimum}`,
+    ];
+  }
+  return [];
 }
 
 /**
@@ -475,6 +536,13 @@ export function run(argv, environment = {}) {
         ...changelogProblems(readInput(path.join(options.root, 'CHANGELOG.md')), manifest.version, {
           repository: manifest.repository,
           exists: (relative) => existsSync(path.join(options.root, relative)),
+        }),
+        ...iconProblems(manifest.icon, (relative) => {
+          try {
+            return readFileSync(path.join(options.root, relative));
+          } catch {
+            return undefined;
+          }
         }),
       ];
       const major = Number(manifest.version.split('.')[0]);

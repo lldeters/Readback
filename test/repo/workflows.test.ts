@@ -779,9 +779,11 @@ describe('the CI gates (WP27)', () => {
       'dist/webview/elkjs/elk.bundled.js',
       'dist/webview/elkjs/LICENSE.md',
       'media/hearback-activitybar.svg',
-      'media/icon.png',
     ]) {
       expect(run).toContain(file);
     }
+    // The extension icon comes through media/; a release requires it (release-check.mjs), but no
+    // run of a branch without it fails for it.
+    expect(run).not.toContain('media/icon.png');
   });
 });

@@ -512,10 +512,11 @@ jobs:
           node scripts/release-check.mjs "${args[@]}"
       - name: Check that the VSIX is complete
         # The expected files come from the tree, not from a hand-kept list: every engine and
-        # vendored file, every bundle and every file in media/, plus the manifest and its
-        # translations, the runtime l10n bundles, the schema of rules files that the manifest's
-        # jsonValidation references, elkjs and its license, the icons, the license files, readme
-        # and changelog. vsce stores LICENSE as LICENSE.txt and the readme and changelog under
+        # vendored file, every bundle and every file in media/ (the extension icon among them;
+        # release-check.mjs requires it for a release), plus the manifest and its translations,
+        # the runtime l10n bundles, the schema of rules files that the manifest's jsonValidation
+        # references, elkjs and its license, the activity bar icon, the license files, readme and
+        # changelog. vsce stores LICENSE as LICENSE.txt and the readme and changelog under
         # lowercase names.
         run: |
           {
@@ -525,7 +526,7 @@ jobs:
             printf '%s\n' package.json package.nls*.json l10n/bundle.l10n.*.json \
               shared/side-effect-rules.schema.json \
               dist/webview/elkjs/elk.bundled.js dist/webview/elkjs/LICENSE.md \
-              media/hearback-activitybar.svg media/icon.png \
+              media/hearback-activitybar.svg \
               THIRD_PARTY_NOTICES.md LICENSE.txt readme.md changelog.md
           } | sort -u > vsix-expected.txt
           while IFS= read -r file; do
