@@ -833,7 +833,7 @@ block above):
   (`scripts/git-fixture.mjs`). `test/changes/scenario.test.ts` copies its working-tree edits in,
   runs the Show commands on them, chooses the state matrix in the page's view switcher, the one
   way to open it, through the window's DevTools endpoint (`test/integration/devtools.ts`; the
-  'changes' label's VS Code listens on a free loopback port too), and checks the change markers
+  'changes' label's VS Code listens on a loopback port too), and checks the change markers
   of every view in the exported SVG, which the page paints from its `change--*` classes (P1-157,
   P1-043, P1-046). It clicks the Changes view's items, ghosts included, down to HEAD's text
   (P1-095), switches a shown view to the merge base (P1-039) and commits an unsaved edit
@@ -863,8 +863,12 @@ block above):
   snapshot that a root hook takes before the first suite, and finds no `.hearback` folder (P1-010
   in Restricted Mode, since the integration review of milestone 6).
 - Keyboard (WP26, P1-115): `.vscode-test.mjs` starts the 'integration' label's VS Code with
-  `--remote-debugging-port` on a free loopback port, and `test/integration/devtools.ts` speaks the
-  DevTools protocol with the window over Node's `fetch` and `WebSocket`: `Input.dispatchKeyEvent`
+  `--remote-debugging-port=0`: its Chromium chooses a loopback port when it starts and writes it,
+  with its browser's id, to `DevToolsActivePort` in the user data folder, where
+  `test/integration/devtools.ts` reads it and checks that the endpoint is that browser's (since the
+  integration review of milestone 6; a port chosen ahead could be taken by another process before
+  the window bound it). It speaks the DevTools protocol with the window over Node's `fetch` and
+  `WebSocket`: `Input.dispatchKeyEvent`
   delivers real key presses to the element that has the focus, and `Runtime.evaluate` reads which
   element of the page in the webview's frame has it. `test/integration/keyboard.test.ts` checks
   that Escape closes the search's list and then leaves the search for a box of the canvas, that

@@ -1,6 +1,7 @@
 // @ts-check
 import { defineConfig } from '@vscode/test-cli';
-import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   createChangesRepository,
   createMultiRootWorkspace,
@@ -44,11 +45,10 @@ const runs = (label) =>
  * @param {(sandbox: import('./scripts/git-fixture.mjs').Sandbox) => { workspace: string, env: Record<string, string> }} create
  *   Creates the label's repositories in the sandbox: the folder or .code-workspace file to open,
  *   and the environment variables that describe them to the tests.
- * @param {number} devtools A free local port for the window's DevTools endpoint (devtoolsArgs()),
- *   or 0 for none.
+ * @param {boolean} devtools Whether the window has a DevTools endpoint (devtoolsArgs()).
  * @returns {import('@vscode/test-cli').TestConfiguration[]}
  */
-function withGit(label, create, devtools = 0) {
+function withGit(label, create, devtools = false) {
   if (!gitAvailable()) {
     const message = `The '${label}' test label needs git on PATH.`;
     if (labels.includes(label)) {
@@ -80,9 +80,8 @@ function withGit(label, create, devtools = 0) {
  * 'changes': the scenario repository (WP13, WP26), described in HEARBACK_GIT_FIXTURE. Its window
  * has a DevTools endpoint too, through which the scenario chooses the state matrix in the page's
  * view switcher, the one way to open that view (P1-046, P1-010).
- * @param {number} devtools
  */
-function changes(devtools) {
+function changes() {
   return withGit(
     'changes',
     (sandbox) => {
@@ -92,7 +91,7 @@ function changes(devtools) {
         env: { HEARBACK_GIT_FIXTURE: JSON.stringify(repository) },
       };
     },
-    devtools,
+    true,
   );
 }
 
@@ -111,48 +110,34 @@ function multiRoot() {
 }
 
 /**
- * A free port on the loopback interface for a label's DevTools endpoint, through which
- * test/integration/keyboard.test.ts presses keys in the window (P1-115) and the 'changes' label
- * chooses a view in the page's view switcher (test/integration/devtools.ts).
- * @returns {Promise<number>}
+ * The user data folder of the labels' VS Code: the one @vscode/test-electron chooses by default
+ * (.vscode-test/user-data), named explicitly, so that the tests know where its Chromium writes
+ * DevToolsActivePort. The labels run one after another.
  */
-async function freePort() {
-  const server = net.createServer();
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      resolve(undefined);
-    });
-  });
-  const address = server.address();
-  await new Promise((resolve) => {
-    server.close(() => {
-      resolve(undefined);
-    });
-  });
-  if (address === null || typeof address === 'string') {
-    throw new Error('No free local port for the DevTools endpoint.');
-  }
-  return address.port;
-}
+const userData = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '.vscode-test',
+  'user-data',
+);
 
 /**
- * The launch argument and environment of a DevTools endpoint on `port`, which listens on the
- * loopback interface only; nothing for port 0.
- * @param {number} port
+ * The launch arguments and environment of a label's DevTools endpoint, through which
+ * test/integration/keyboard.test.ts presses keys in the window (P1-115) and the 'changes' label
+ * chooses a view in the page's view switcher (test/integration/devtools.ts). The endpoint listens
+ * on the loopback interface only, on a port that Chromium chooses itself when it starts
+ * (--remote-debugging-port=0) and writes with its browser's id to DevToolsActivePort in the user
+ * data folder; the tests read it there, so no other process can take the port in between.
+ * @param {boolean} enabled
  * @returns {{ launchArgs: string[], env: Record<string, string> }}
  */
-function devtoolsArgs(port) {
-  return port === 0
-    ? { launchArgs: [], env: {} }
-    : {
-        launchArgs: [`--remote-debugging-port=${String(port)}`],
-        env: { HEARBACK_DEVTOOLS_PORT: String(port) },
-      };
+function devtoolsArgs(enabled) {
+  return enabled
+    ? {
+        launchArgs: ['--remote-debugging-port=0', `--user-data-dir=${userData}`],
+        env: { HEARBACK_DEVTOOLS_ACTIVE_PORT: path.join(userData, 'DevToolsActivePort') },
+      }
+    : { launchArgs: [], env: {} };
 }
-
-const devtoolsPort = runs('integration') ? await freePort() : 0;
-const changesDevtoolsPort = runs('changes') ? await freePort() : 0;
 
 export default defineConfig({
   tests: [
@@ -164,11 +149,11 @@ export default defineConfig({
       // A fresh profile without other extensions: exercises the PATH fallback (no Python extension).
       // Built-in extensions such as vscode.git stay enabled. The DevTools endpoint listens on the
       // loopback interface only, for the keyboard test's key presses.
-      launchArgs: ['--disable-extensions', ...devtoolsArgs(devtoolsPort).launchArgs],
-      env: devtoolsArgs(devtoolsPort).env,
+      launchArgs: ['--disable-extensions', ...devtoolsArgs(true).launchArgs],
+      env: devtoolsArgs(true).env,
       mocha: { ui: 'tdd', timeout: 30000 },
     },
-    ...(runs('changes') ? changes(changesDevtoolsPort) : []),
+    ...(runs('changes') ? changes() : []),
     ...(runs('multiroot') ? multiRoot() : []),
   ],
 });

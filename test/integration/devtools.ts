@@ -1,14 +1,16 @@
 // Real key presses in the graph panel for the keyboard test (WP26, P1-115). .vscode-test.mjs
-// starts the 'integration' and 'changes' labels' VS Code with --remote-debugging-port on a free
-// local port and passes it in HEARBACK_DEVTOOLS_PORT. This client speaks the Chrome DevTools
-// Protocol with the window over Node's own fetch and WebSocket: Input.dispatchKeyEvent goes to the
-// workbench page and reaches the element that has the keyboard focus, as a key press of the user
-// does (the page cannot tell it from one, unlike a script's synthetic event, which moves no
-// focus), and Runtime.evaluate reads which element of the page has the focus. The 'changes' label
-// chooses a view in the page's view switcher with it (chooseView()), the one way to open the state
-// matrix. Hearback's product code has no part in it. Not a test file: esbuild bundles it into the
-// suite that imports it.
+// starts the 'integration' and 'changes' labels' VS Code with --remote-debugging-port=0: Chromium
+// chooses a loopback port when it starts and writes it, with its browser's id, to the file
+// DevToolsActivePort that HEARBACK_DEVTOOLS_ACTIVE_PORT names. This client speaks the Chrome
+// DevTools Protocol with the window over Node's own fetch and WebSocket: Input.dispatchKeyEvent
+// goes to the workbench page and reaches the element that has the keyboard focus, as a key press
+// of the user does (the page cannot tell it from one, unlike a script's synthetic event, which
+// moves no focus), and Runtime.evaluate reads which element of the page has the focus. The
+// 'changes' label chooses a view in the page's view switcher with it (chooseView()), the one way
+// to open the state matrix. Hearback's product code has no part in it. Not a test file: esbuild
+// bundles it into the suite that imports it.
 import * as assert from 'node:assert';
+import { readFileSync } from 'node:fs';
 
 /** A target of the DevTools endpoint: the workbench page or a webview's frame. */
 interface TargetInfo {
@@ -132,14 +134,21 @@ function chooseInSwitcher(view: string): string {
 })()`;
 }
 
-/** The DevTools port of this VS Code window, from .vscode-test.mjs. */
+/**
+ * What this window's Chromium wrote to DevToolsActivePort when it started: the port of its
+ * DevTools endpoint and the path of its browser target (/devtools/browser/<id>).
+ */
+function activePort(): { readonly port: number; readonly browser: string } {
+  const file = process.env.HEARBACK_DEVTOOLS_ACTIVE_PORT;
+  assert.ok(file, 'HEARBACK_DEVTOOLS_ACTIVE_PORT is not set; run this label through vscode-test');
+  const [port = '', browser = ''] = readFileSync(file, 'utf8').split(/\r?\n/);
+  assert.ok(/^\d+$/.test(port) && browser.startsWith('/devtools/browser/'), `${file}: ${port}`);
+  return { port: Number(port), browser };
+}
+
+/** The DevTools port of this VS Code window. */
 export function devtoolsPort(): number {
-  const port = Number(process.env.HEARBACK_DEVTOOLS_PORT);
-  assert.ok(
-    Number.isInteger(port) && port > 0,
-    'HEARBACK_DEVTOOLS_PORT is not set; run this label through vscode-test',
-  );
-  return port;
+  return activePort().port;
 }
 
 /** A connection to the window's DevTools endpoint, with the workbench page attached. */
@@ -165,6 +174,15 @@ export class DevTools {
     const response = await fetch(`http://127.0.0.1:${String(port)}/json/version`);
     const version = (await response.json()) as { webSocketDebuggerUrl?: string };
     assert.ok(version.webSocketDebuggerUrl, JSON.stringify(version));
+    // The endpoint must be this window's: the browser its Chromium wrote to DevToolsActivePort.
+    const active = activePort();
+    if (active.port === port) {
+      assert.strictEqual(
+        new URL(version.webSocketDebuggerUrl).pathname,
+        active.browser,
+        `The DevTools endpoint on port ${String(port)} belongs to another browser.`,
+      );
+    }
     const socket = new WebSocket(version.webSocketDebuggerUrl);
     await new Promise<void>((resolve, reject) => {
       socket.addEventListener('open', () => {

@@ -99,9 +99,10 @@ with Prettier. Review the diff before committing it.
 identity and dates, no user configuration) and removes afterwards, and `multiroot` opens a temporary
 `.code-workspace` file that it builds the same way, with two repositories and a folder without Git
 (`test/multiroot/`). The `integration` and `changes` labels' VS Code listens for the DevTools
-protocol on a free loopback port (`HEARBACK_DEVTOOLS_PORT`), through which
-`test/integration/keyboard.test.ts` presses real keys in the graph panel and `test/changes` chooses
-the state matrix in the page's view switcher (`devtools.ts`). The `changes` repository is WP26's
+protocol on a loopback port that it chooses and writes to `DevToolsActivePort` in its user data
+folder (`HEARBACK_DEVTOOLS_ACTIVE_PORT`), through which `test/integration/keyboard.test.ts` presses
+real keys in the graph panel and `test/changes` chooses the state matrix in the page's view
+switcher (`devtools.ts`). The `changes` repository is WP26's
 scenario repository: a commit on main, a feature commit, and working-tree edits waiting outside the
 work tree, which `test/changes/scenario.test.ts` copies in and takes back
 (`test/changes/fixture.ts`).
