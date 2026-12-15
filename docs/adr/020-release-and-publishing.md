@@ -187,10 +187,11 @@ checks the subjects of the commits of every push and pull request against Conven
     `noNetwork.test.ts` also covers the webview, where the page's fetch of its own worker scripts is
     the one documented use (ADR 008, ADR 018), and requires the runtime dependencies to be the ones
     the ADRs name; `bidi.test.ts` rejects raw bidirectional controls in the repository's text files
-    (four unit test files still hold seven as input and are listed with their counts until they use
-    escapes). `workflows.test.ts` also rejects expressions inside `run:` scripts (they reach scripts
-    only through `env`), `continue-on-error`, other actions or a cache in the jobs that can publish
-    or write, any `npx` but `npx --no` and `npx --yes ovsx@1.3.0`, any install in the release but
+    without exception (merged with milestone 6's guard, which also requires its set to be the one
+    `src/shared/text.ts` escapes; the unit tests write their inputs as escapes). `workflows.test.ts`
+    also rejects expressions inside `run:` scripts (they reach scripts only through `env`),
+    `continue-on-error`, other actions or a cache in the jobs that can publish or write, any `npx`
+    but `npx --no` and `npx --yes ovsx@1.3.0`, any install in the release but
     `npm ci --ignore-scripts`, and any change to the tag-on-`main` step; it runs the release
     steps that decide what is published under `bash -e`. `dependabot.test.ts` checks the
     Dependabot configuration of D-M3-6 (npm, pip in `engine/`, the actions; prefixes `build` and
