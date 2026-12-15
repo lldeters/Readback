@@ -104,8 +104,9 @@ export function CallGraphView({
               ))}
             </select>
           </div>
-          {/* In a canvas narrower than about 260 px the stylesheet shows only the icon: the label
-              stays the button's name, and the title names it for the pointer. */}
+          {/* Where the canvas makes its panels compact (compactPanels()), the stylesheet shows
+              only the icon: the label stays the button's name, and the title names it for the
+              pointer. */}
           <button
             type="button"
             className="graph-panel__button graph-panel__button--compactable"
@@ -123,7 +124,7 @@ export function CallGraphView({
   );
 }
 
-/** Two opposite arrows: the comparison with the language server, in a narrow canvas. */
+/** Two opposite arrows: the comparison with the language server, in a compact panel. */
 function CompareIcon() {
   return (
     <Icon className="graph-panel__icon">

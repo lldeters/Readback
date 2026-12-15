@@ -121,8 +121,6 @@ body {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  /* The call graph's panel shows a compact comparison button in a narrow canvas (below). */
-  container: graph-canvas / inline-size;
 }
 
 .empty-state {
@@ -1199,34 +1197,36 @@ span.graph-box__count {
   cursor: pointer;
 }
 
-/* The comparison button's icon shows only in a narrow canvas, in place of its label. */
+/*
+ * The comparison button's icon shows only in a canvas whose panels are compact, in place of its
+ * label: where the label would wrap, or where the button on a row of its own would leave no room
+ * for the zoom controls (compactPanels() in GraphCanvas.tsx).
+ */
 .graph-panel__icon {
   display: none;
 }
 
-@container graph-canvas (max-width: 259px) {
-  .graph-panel__button--compactable {
-    display: inline-flex;
-    align-items: center;
-    padding: 4px 6px;
-  }
+.graph-canvas--compact .graph-panel__button--compactable {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 6px;
+}
 
-  .graph-panel__button--compactable .graph-panel__icon {
-    display: block;
-  }
+.graph-canvas--compact .graph-panel__button--compactable .graph-panel__icon {
+  display: block;
+}
 
-  /* Hidden like .visually-hidden: the label stays the button's accessible name. */
-  .graph-panel__button--compactable .graph-panel__label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
-  }
+/* Hidden like .visually-hidden: the label stays the button's accessible name. */
+.graph-canvas--compact .graph-panel__button--compactable .graph-panel__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 .edge-toggle:hover,

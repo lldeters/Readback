@@ -243,8 +243,9 @@ describe('CallGraphView', () => {
     );
   });
 
-  // In a canvas below about 260 px the stylesheet shows the button as an icon (ADR 017): the label
-  // stays its accessible name, and the title names it for the pointer.
+  // Where the canvas makes its panels compact (GraphCanvas.test.tsx), the stylesheet shows the
+  // button as an icon (ADR 017): the label stays its accessible name, and the title names it for
+  // the pointer.
   it('names the comparison button by its label also where it shows only its icon', async () => {
     renderCallGraph(await laidOut(callGraphSnapshot('placeOrder')));
     const button = screen.getByRole('button', { name: 'Compare with language server' });

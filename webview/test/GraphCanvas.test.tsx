@@ -1,10 +1,17 @@
 // The canvas on its own (WP23): React Flow's errors about the shown graph reach the page's report,
 // while those of the last layout's edges in the moment React Flow takes a new graph do not
 // (FilterMenu.test.tsx shows that moment); and a canvas outside the page keeps its own selection.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Panel, type Edge, type Node } from '@xyflow/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GraphCanvas, RENDER_VISIBLE_ONLY_ABOVE, zoomLayout } from '../src/components/GraphCanvas';
+import {
+  COMPACT_PANELS_CLASS,
+  compactPanels,
+  GraphCanvas,
+  RENDER_VISIBLE_ONLY_ABOVE,
+  zoomLayout,
+} from '../src/components/GraphCanvas';
+import { resizeObservedElements } from './setup';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -170,25 +177,91 @@ describe('zoomLayout', () => {
   });
 });
 
-describe('the zoom controls on a short canvas', CANVAS_TIMEOUT, () => {
-  /** Lays the canvas out `height` px tall, its panels in the top corners `panel` px tall. */
-  function measured(height: number, panel: number): void {
+// Where a compactable button's label would wrap, or where the button on a row of its own leaves no
+// room for even a row of zoom controls, the canvas shows it as its icon (ADR 017).
+describe('compactPanels', () => {
+  const FIT = { height: 400, panelBottom: 69, labelWraps: false, ownRow: true, button: 26 };
+
+  it('keeps the labels where a row of zoom controls fits below the wrapped panel', () => {
+    expect(compactPanels(FIT)).toBe(false);
+    expect(compactPanels({ ...FIT, height: 69 + 4 + 26 + 15 })).toBe(false);
+  });
+
+  it('shows the icons where the wrapped panel leaves no room for a row of zoom controls', () => {
+    expect(compactPanels({ ...FIT, height: 69 + 4 + 26 + 14 })).toBe(true);
+    // The wrapped panel leaves the canvas.
+    expect(compactPanels({ ...FIT, height: 56 })).toBe(true);
+  });
+
+  it('keeps the labels of a panel in one row, however short the canvas', () => {
+    expect(compactPanels({ ...FIT, height: 56, panelBottom: 41, ownRow: false })).toBe(false);
+  });
+
+  it('shows the icons wherever a label would wrap inside its button', () => {
+    expect(compactPanels({ ...FIT, labelWraps: true, ownRow: false })).toBe(true);
+  });
+
+  it('keeps the labels in a canvas that is not measured yet', () => {
+    expect(compactPanels({ ...FIT, height: 0, labelWraps: true })).toBe(false);
+  });
+});
+
+describe('the canvas controls on a short canvas', CANVAS_TIMEOUT, () => {
+  /** What the mocked layout reports (layOut). */
+  interface Geometry {
+    /** The canvas's size. */
+    width: number;
+    height: number;
+    /** The plain panel's height, when the test renders one. */
+    panel: number;
+    /** Lines of the compactable button's label with its full label. */
+    labelLines: number;
+  }
+
+  let geometry: Geometry;
+
+  /**
+   * Mocks the layout: the canvas `geometry.width` × `geometry.height` px; the call graph's panel
+   * (renderCallGraphPanel) on two rows with its full labels (hop control 15 to 39 px, the button
+   * 45 to 69 px) and on one row of 26 px where the canvas makes it compact; the zoom buttons 26 px.
+   */
+  function layOut(initial: Geometry): void {
+    geometry = initial;
+    const compact = (): boolean =>
+      document.querySelector('.react-flow')?.classList.contains(COMPACT_PANELS_CLASS) === true;
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: HTMLElement,
     ) {
       if (this.classList.contains('react-flow')) {
-        return new DOMRect(0, 0, 240, height);
+        return new DOMRect(0, 0, geometry.width, geometry.height);
       }
       if (this.classList.contains('react-flow__panel') && this.classList.contains('top')) {
-        return new DOMRect(15, 15, 150, panel);
+        if (this.classList.contains('graph-panel__row')) {
+          return new DOMRect(15, 15, 200, compact() ? 26 : 54);
+        }
+        return new DOMRect(15, 15, 150, geometry.panel);
+      }
+      if (this.classList.contains('hop-control')) {
+        return new DOMRect(15, 15, 110, 24);
+      }
+      if (this.classList.contains('graph-panel__button--compactable')) {
+        return compact() ? new DOMRect(137, 15, 30, 26) : new DOMRect(15, 45, 180, 24);
       }
       if (this.classList.contains('react-flow__controls-button')) {
         return new DOMRect(0, 0, 26, 26);
       }
       return new DOMRect(0, 0, 0, 0);
     });
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const lines =
+        this.classList.contains('graph-panel__label') && !compact() ? geometry.labelLines : 1;
+      return Array.from({ length: lines }, () => new DOMRect()) as unknown as DOMRectList;
+    });
   }
 
+  /** The canvas with one panel in the top-left corner that has no compactable button. */
   function renderCanvas(): void {
     render(
       <GraphCanvas colorMode="dark" onFlowError={() => undefined} nodes={NODES} edges={[]}>
@@ -199,12 +272,40 @@ describe('the zoom controls on a short canvas', CANVAS_TIMEOUT, () => {
     );
   }
 
+  /** The canvas with a panel like the call graph's (CallGraphView.tsx). */
+  function renderCallGraphPanel(): void {
+    render(
+      <GraphCanvas colorMode="dark" onFlowError={() => undefined} nodes={NODES} edges={[]}>
+        <Panel position="top-left" className="graph-panel graph-panel__row">
+          <div className="hop-control">
+            <select aria-label="Call levels" />
+          </div>
+          <button type="button" className="graph-panel__button graph-panel__button--compactable">
+            <span className="graph-panel__label">Compare with language server</span>
+          </button>
+        </Panel>
+      </GraphCanvas>,
+    );
+  }
+
   function controls(): HTMLElement | null {
     return document.querySelector<HTMLElement>('.react-flow__controls');
   }
 
+  function compactShown(): boolean {
+    return document.querySelector('.react-flow')?.classList.contains(COMPACT_PANELS_CLASS) === true;
+  }
+
+  /** Changes the mocked size and lets the canvas's resize observer report it. */
+  function resize(width: number, height: number): void {
+    geometry = { ...geometry, width, height };
+    act(() => {
+      resizeObservedElements();
+    });
+  }
+
   it('keeps the column where it fits', async () => {
-    measured(400, 24);
+    layOut({ width: 240, height: 400, panel: 24, labelLines: 1 });
     renderCanvas();
     await waitFor(() => {
       expect(controls()?.classList.contains('vertical')).toBe(true);
@@ -212,7 +313,7 @@ describe('the zoom controls on a short canvas', CANVAS_TIMEOUT, () => {
   });
 
   it('lays them out in a row below the panels where the column does not fit', async () => {
-    measured(120, 24);
+    layOut({ width: 240, height: 120, panel: 24, labelLines: 1 });
     renderCanvas();
     await waitFor(() => {
       expect(controls()?.classList.contains('horizontal')).toBe(true);
@@ -224,7 +325,7 @@ describe('the zoom controls on a short canvas', CANVAS_TIMEOUT, () => {
   });
 
   it('leaves them out where not even the row fits', async () => {
-    measured(74, 24);
+    layOut({ width: 240, height: 74, panel: 24, labelLines: 1 });
     renderCanvas();
     await waitFor(() => {
       expect(controls()).toBeNull();
@@ -232,5 +333,87 @@ describe('the zoom controls on a short canvas', CANVAS_TIMEOUT, () => {
     expect(screen.queryByRole('button', { name: 'Zoom in' })).toBeNull();
     // The panels stay.
     expect(screen.getByRole('button', { name: 'Call levels' })).toBeTruthy();
+    expect(compactShown()).toBe(false);
+  });
+
+  // Banners arriving, the details pane opening or the panel being resized make a canvas short.
+  it('lays the controls out again when the canvas is resized', async () => {
+    layOut({ width: 240, height: 400, panel: 24, labelLines: 1 });
+    renderCanvas();
+    await waitFor(() => {
+      expect(controls()?.classList.contains('vertical')).toBe(true);
+    });
+    resize(240, 120);
+    await waitFor(() => {
+      expect(controls()?.classList.contains('horizontal')).toBe(true);
+    });
+    resize(240, 74);
+    await waitFor(() => {
+      expect(controls()).toBeNull();
+    });
+    resize(240, 400);
+    await waitFor(() => {
+      expect(controls()?.classList.contains('vertical')).toBe(true);
+    });
+  });
+
+  it('keeps the full labels on two rows where the zoom controls still fit below them', async () => {
+    layOut({ width: 300, height: 400, panel: 0, labelLines: 1 });
+    renderCallGraphPanel();
+    await waitFor(() => {
+      expect(controls()?.classList.contains('vertical')).toBe(true);
+    });
+    expect(compactShown()).toBe(false);
+  });
+
+  it('shows the icon where the wrapped panel leaves no room for the zoom controls', async () => {
+    // Two rows end 69 px below the top: 69 + 4 + 26 + 15 = 114 px would fit a row of controls.
+    layOut({ width: 300, height: 100, panel: 0, labelLines: 1 });
+    renderCallGraphPanel();
+    await waitFor(() => {
+      expect(compactShown()).toBe(true);
+    });
+    // In one row of 26 px the panel ends 41 px below the top, which leaves room for a row.
+    await waitFor(() => {
+      expect(controls()?.classList.contains('horizontal')).toBe(true);
+    });
+    const button = screen.getByRole('button', { name: 'Compare with language server' });
+    expect(button.tabIndex).toBe(0);
+  });
+
+  it('shows the icon wherever the label would wrap inside the button', async () => {
+    layOut({ width: 230, height: 400, panel: 0, labelLines: 2 });
+    renderCallGraphPanel();
+    await waitFor(() => {
+      expect(compactShown()).toBe(true);
+    });
+    expect(controls()?.classList.contains('vertical')).toBe(true);
+  });
+
+  // The compact panel cannot measure its full labels: it stays compact while the canvas does not
+  // grow beyond the size at which it became compact, and measures them again once it does.
+  it('measures the full labels again once the canvas grows', async () => {
+    layOut({ width: 300, height: 400, panel: 0, labelLines: 1 });
+    renderCallGraphPanel();
+    await waitFor(() => {
+      expect(controls()?.classList.contains('vertical')).toBe(true);
+    });
+    resize(300, 100);
+    await waitFor(() => {
+      expect(compactShown()).toBe(true);
+    });
+    // Smaller still: compact, although the compact panel alone would not ask for it.
+    resize(280, 90);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(compactShown()).toBe(true);
+    // Wider, but the full labels still leave no room: compact again after measuring them.
+    resize(320, 100);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(compactShown()).toBe(true);
+    resize(320, 400);
+    await waitFor(() => {
+      expect(compactShown()).toBe(false);
+    });
+    expect(controls()?.classList.contains('vertical')).toBe(true);
   });
 });
