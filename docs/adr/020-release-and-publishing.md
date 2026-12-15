@@ -85,7 +85,8 @@ Every option the release workflow uses was checked against the tool itself (CLAU
     `required_reviewers` rules; the last has `reviewers`, each a `type` (`User` or `Team`) and a
     `reviewer`. Its `deployment_branch_policy` is `{protected_branches, custom_branch_policies}`,
     or null when every branch may deploy. No field reports the administrator bypass. The
-    description lists only the answer 200; a missing environment answers 404.
+    description lists only the answer 200; the check names a 404 as a missing environment and
+    fails on every status but 200.
   - `GET /repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies`
     answers `{total_count, branch_policies}`, at most 100 per page (`per_page`, `page`); each
     policy has `id`, `node_id`, `name` and `type` (`branch` or `tag`), and the description does
