@@ -118,6 +118,10 @@ const builds = [
 if (tests) {
   // Loaded here, so that the test build's changes stay within this block.
   const { existsSync } = await import('node:fs');
+  const { rm } = await import('node:fs/promises');
+  // A fresh folder each time: the labels load every *.test.js they find there, so the bundle of a
+  // renamed or deleted test would otherwise keep running.
+  await rm('out/test', { recursive: true, force: true });
   // One folder per test label of .vscode-test.mjs, plus the Restricted Mode suite. esbuild rejects
   // a pattern whose folder does not exist, so folders that a later work package adds are skipped.
   const testEntries = [
