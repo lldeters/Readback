@@ -51,7 +51,8 @@ cannot be analyzed.
   submenu of the editor's and the Explorer's context menus. For the call graph and the control
   flow, the cursor picks the function; without one, a Quick Pick lists the file's functions and
   methods. The class anatomy shows the file's classes, focused on the one at the cursor.
-- A **Visualize** CodeLens above every class, function and method, nested functions included.
+- A **Visualize** CodeLens above every class, function and method, nested functions included;
+  stub files (`.pyi`) get none.
 - Working in the graph: editor sync in both directions (a click or Enter shows the code, and the
   node under the cursor is highlighted), search (Ctrl+F or Cmd+F, and `/`), a keyboard model with
   screen reader labels, focus mode, filters (private and dunder members, edge kinds, confidence,
