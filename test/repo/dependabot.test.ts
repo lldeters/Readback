@@ -100,6 +100,20 @@ describe.skipIf(!PRESENT)(`${FILE} (D-M3-6)`, () => {
     expect(ignored).toEqual(expect.arrayContaining(vendored));
   });
 
+  // A grouped update of the actions must not carry actions/download-artifact past the pin that the
+  // plan approved: workflows.test.ts would fail and block the whole group (CLAUDE.md, ADR 020).
+  it('leaves actions/download-artifact at the approved pin to updates by hand', () => {
+    expect(readText('.github/workflows/release.yml')).toContain(
+      'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2',
+    );
+    const actions =
+      updates().find((update) => update['package-ecosystem'] === 'github-actions') ?? {};
+    const rules = (Array.isArray(actions.ignore) ? actions.ignore : []).filter(isMapping);
+    expect(rules.filter((rule) => rule['dependency-name'] === 'actions/download-artifact')).toEqual(
+      [{ 'dependency-name': 'actions/download-artifact' }],
+    );
+  });
+
   // requirements-dev.txt pins coverage once per interpreter; an update of one pin alone could
   // break Python 3.10's install or the combined coverage gate (ADR 020).
   it('leaves the per-interpreter coverage pins to updates by hand', () => {

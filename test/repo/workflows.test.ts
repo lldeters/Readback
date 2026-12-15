@@ -222,7 +222,8 @@ describe('actions are pinned (P1-165)', () => {
   });
 
   // The plan approved this exact pin. A newer version needs the owner's approval (CLAUDE.md), and
-  // its pull request, Dependabot's included, changes this line too; until then CI fails here.
+  // its pull request changes this line too; until then CI fails here. Dependabot leaves the action
+  // alone (.github/dependabot.yml, checked by dependabot.test.ts).
   it('pins actions/download-artifact at v8.0.2 as the plan approved it', () => {
     expect(workflow('release.yml').text).toContain(
       'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2',

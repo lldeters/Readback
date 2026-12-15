@@ -72,3 +72,8 @@ updates:
     groups:
       actions-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # The plan approved actions/download-artifact at v8.0.2; a newer version needs the owner's
+      # approval (CLAUDE.md), and test/repo/workflows.test.ts fails on any other pin, which would
+      # block the whole group's pull request. It is updated by hand.
+      - dependency-name: actions/download-artifact

@@ -207,11 +207,12 @@ pull request against Conventional Commits.
     `npm ci --ignore-scripts`, and any change to the tag-on-`main` step; it runs the release steps
     that decide what is published under `bash -e`. `dependabot.test.ts` checks the Dependabot
     configuration of D-M3-6 (npm, pip in `engine/`, the actions; prefixes `build` and `ci` with
-    their scope, whose subjects the commit check accepts; the vendored engine packages ignored). The
-    combined coverage gate relies on one coverage data schema: `requirements-dev.txt` pins
-    `coverage` per interpreter (owner decision of 2026-12-15), 7.16.2 for Python 3.10 (7.17 and
-    newer need 3.11) and 7.18.0 for 3.11 and newer, both with data schema 7; the two pins change
-    together, by hand, and Dependabot leaves `coverage` alone.
+    their scope, whose subjects the commit check accepts; the vendored engine packages ignored, and
+    `actions/download-artifact`, whose pin the plan approved, as well). The combined coverage gate
+    relies on one coverage data schema: `requirements-dev.txt` pins `coverage` per interpreter
+    (owner decision of 2026-12-15), 7.16.2 for Python 3.10 (7.17 and newer need 3.11) and 7.18.0 for
+    3.11 and newer, both with data schema 7; the two pins change together, by hand, and Dependabot
+    leaves `coverage` alone.
 14. **The release notes before the approval.** The `check` job writes the GitHub release's body
     (`scripts/release-notes.mjs`) to its job summary, so the owner reads it before approving the
     deployment; a dry run shows it too.
