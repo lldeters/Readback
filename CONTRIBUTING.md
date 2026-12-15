@@ -6,8 +6,9 @@ Thank you for helping. This page explains how to build, test and debug Hearback.
 [`CLAUDE.md`](CLAUDE.md), which also guides AI coding agents.
 
 Hearback is developed in phases, each with a plan the owner approves first
-([`docs/plans/`](docs/plans/)). Please open an issue before a larger change, so that it can be fitted
-into a phase. Security problems are reported privately, as described in [`SECURITY.md`](SECURITY.md).
+([`docs/plans/`](docs/plans/)). Please open an issue before a larger change, so that it can be
+fitted into a phase. Security problems are reported privately, as described in
+[`SECURITY.md`](SECURITY.md).
 
 ## Setup
 
