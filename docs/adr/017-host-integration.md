@@ -127,11 +127,12 @@ the editor) runs the analysis of a target and tells the page what it shows.
   succeeds; `settings` when `hearback.graph.maxNodes` or `defaultHops` change. A page that loads
   (`ready`) gets the shown document, a newer unparsed one, the banner and the busy state again.
   VS Code drops a posted message only when the page it went to is gone (hidden without
-  `retainContextWhenHidden`, moved to another group, or replaced while it loaded), and the page
-  that follows reports `ready`, so the panel resends nothing and logs an undelivered message as a
-  warning (milestone 6 follow-ups: checked in VS Code 1.105.1's webview code after one keyboard
-  run under load ended with a ready page that never got its class anatomy, which this path does
-  not explain).
+  `retainContextWhenHidden`, moved to another group, or replaced while it loaded) or the panel
+  was closed, and the page that follows reports `ready`, so the panel resends nothing. The first
+  message a page loses is logged as a warning, the others it loses and those of a closed panel at
+  debug level (milestone 6 follow-ups, to be reported: checked in VS Code 1.105.1's webview code
+  after one keyboard run under load ended with a ready page that never got its class anatomy,
+  which this path does not explain).
 - **A file that does not parse (P1-025).** A newer document of the shown history entry without
   nodes and with `syntax-error` or `newer-syntax` goes to the page with the shown target, so the
   page keeps the last graph and shows the error over it; `openDiagnostic` indexes into that
@@ -774,18 +775,38 @@ above):
   about 310 px, a panel beside the editor and a sidebar, so a pointer could not open the select.
   Both now sit in the top-left corner and wrap below each other in a narrow panel.
   `npm run check:a11y` checks at a panel width of 320 px that no control on the canvas covers
-  another or leaves the page ([ADR 018](018-elk-layout-and-size-policy.md), D-M4-9). A layout
-  fix of the milestone 6 follow-ups, with no change at normal widths but the button's new title,
-  keeps short canvases clear as well: below a canvas width of 260 px the button shows an icon (its
-  label stays its name, the title names it for the pointer), and the zoom controls lie in a row,
-  or give way, where their column would reach the panels in the top corners or leave the canvas
-  (`zoomLayout()` in `GraphCanvas.tsx`); `check:a11y` adds a 240 × 420 px panel in which the call
-  graph shows three banners, "Show 1 more message" and the details pane.
+  another or leaves the page ([ADR 018](018-elk-layout-and-size-policy.md), D-M4-9).
 - **CI cannot skip the Git labels.** Without git on PATH the 'changes' and 'multiroot' labels are
   skipped with a warning, so that the other labels still run locally; on CI (`CI=true`, which
   GitHub Actions sets) they fail instead, since CI runs `npm run test:integration` without naming
   labels and would otherwise stay green without the end-to-end tests of P1-010, P1-039, P1-046,
   P1-048, P1-050, P1-095 and P1-157.
+
+### Refinements of the milestone 6 follow-ups
+
+To be reported to the owner for confirmation:
+
+- **Short canvases keep their controls apart.** In a small panel the banners, "Show 1 more message"
+  and the details pane leave the canvas short. Below about 345 px the call graph's "Compare with
+  language server" wraps below Call levels; at about 220 px wide it covered the zoom controls, and
+  at 260 × 400 px it ended 13 px below the canvas, cut off by the details pane. In every view the
+  zoom controls' column could reach the panels in the top corners. The canvas now measures its
+  panels with their full labels (`compactPanels()` in `GraphCanvas.tsx`): where the button's label
+  would wrap inside it, or where the button on a row of its own leaves no room below the panels for
+  even a row of zoom controls, it shows an icon of two opposite arrows (its label stays its
+  accessible name, a title names it for the pointer). In a tall canvas the panel keeps its two rows.
+  The zoom controls keep React Flow's column where it fits, lie in a row where only that fits, and
+  are left out where not even a row fits (`zoomLayout()`), so that they never cover a panel or leave
+  the canvas. Left out, Zoom in, Zoom out and Fit view also leave the Tab order, and the keyboard
+  model has no other way to zoom or fit: with three banners and the details pane, the call graph of
+  a panel 240 to 300 px wide and about 400 px high shows no zoom controls until the panel grows (its
+  canvas is 56 px tall at 260 × 400 px). `npm run check:a11y` checks panels of 320 × 700,
+  240 × 420, 260 × 400 and 300 × 400 px: no control covers another or leaves the page or the
+  canvas, and the zoom controls are there wherever a row of them fits below the panels and a column
+  wherever one fits.
+- **A lost page is a warning, once.** What VS Code does not deliver is not resent (see "What the
+  page gets"); the first message a page loses is logged as a warning, so that a lost page shows in
+  CI logs, the others it loses and those of a panel the user closed at debug level.
 
 ## Consequences
 

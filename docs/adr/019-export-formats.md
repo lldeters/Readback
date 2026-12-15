@@ -1,7 +1,8 @@
 # ADR 019: Export formats: SVG, PNG, Mermaid and JSON
 
 - Status: Accepted (plan decisions D13 and D14, approved by the owner on 2026-11-08); the
-  refinements below were confirmed by the owner on 2026-12-15
+  refinements below were confirmed by the owner on 2026-12-15, but for one of the milestone 6
+  follow-ups, which is still to be reported
 - Date: 2026-12-12
 
 ## Context
@@ -197,8 +198,9 @@ only to the page of the panel that asked: a panel the user closed while its save
 gets none, and a new panel does not get the old one's. An `exportFile` or `copyText` that the
 protocol's guard refuses (a page that skipped its own checks) writes nothing and is answered at once
 with a failed `exportDone` when it names a known format (a copy is always `mermaid`), which also
-ends a waiting `hearback._test.exportTo` of that format instead of letting it time out; without a
-format no answer could reach the export that waits, so it only gets the guard's warning in the log.
+ends a waiting `hearback._test.exportTo` for a file of that format (a refused copy does not) instead
+of letting it time out; without a format no answer could reach the export that waits, so it only
+gets the guard's warning in the log (milestone 6 follow-ups, to be reported).
 
 `hearback._test.exportTo(format, path, timeoutMs?)` is registered in ExtensionMode.Test only (D19,
 `src/testing/testCommands.ts`). It takes `svg`, `png`, `mermaid` or `json`, an absolute path and a
@@ -280,6 +282,14 @@ shown document) and that the page reported no CSP violation and no error.
     on the page. SVG and PNG drew the flags already.
 21. The status beside the Export button goes when the next document is shown (integration review
     of milestone 6): it stood beside every later graph until the next export.
+
+### Refinements of the milestone 6 follow-ups (to be reported to the owner for confirmation)
+
+1. A refused export is answered: the host's guard dropped an `exportFile` or `copyText` it refused
+   without a reply, so the page's status and a waiting `hearback._test.exportTo` waited until their
+   timeout. Now the host answers it at once with a failed `exportDone` when the message names a
+   known format, and the page shows its usual failure status; a waiting test export of a file of
+   that format fails with "an invalid message" (see "The host" above).
 
 ## Consequences
 
