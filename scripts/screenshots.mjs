@@ -7,8 +7,8 @@
 // scripts/a11y-check.mjs does.
 //
 // The example is the integration workspace's retrying_client.py (test/fixtures/workspace) as the
-// base, with the edit below as the working version, and the engine's module-graph fixture
-// (engine/tests/fixtures/python/ws_modgraph) with the changes below.
+// base, with the edit below as the working version, and the small shop below, which the script
+// writes to a temporary folder for the module graph.
 //
 // With --vscode it also draws changes-view.png: VS Code itself (the version of VSCODE_TEST_VERSION,
 // default stable, from .vscode-test/ as the integration tests download it) with this checkout as a
@@ -18,17 +18,29 @@
 // `xvfb-run -a`); this picture depends on timing and is less exact than the others.
 //
 // Usage, after `npm run build`:
-//   npm run screenshots [-- --out <dir>] [-- --vscode]
-// The pictures go to docs/images/ unless --out names another folder; their size is fixed (1280 by
-// 800 pixels, 1600 by 1000 for VS Code). Python is HEARBACK_PYTHON when set, else python3 or
-// python (CPython 3.10 or newer; `py -3` on Windows); Chromium is HEARBACK_CHROMIUM, else
-// /opt/pw-browsers/chromium when it exists, else the one playwright-core finds. The same Chromium,
-// fonts and Python give the same pictures; others may move a pixel. Exit code 0 when every picture
-// was written, 1 when one failed, 2 when the script cannot run.
+//   npm run screenshots -- [--out <dir>] [--vscode]
+// The pictures go to docs/images/ unless --out names another folder. Their size is fixed: a page
+// of 960 by 600 pixels drawn at twice the resolution (1920 by 1200 pixels), and VS Code's window
+// of 1200 by 750 likewise, so that they stay sharp when the README column scales them down.
+// Python is HEARBACK_PYTHON when set, else python3 or python (CPython 3.10 or newer; `py -3` on
+// Windows); Chromium is HEARBACK_CHROMIUM, else /opt/pw-browsers/chromium when it exists, else the
+// one playwright-core finds. Every result must report exactly the diagnostics its shot expects:
+// on a busy machine Jedi's time budget can run out, which adds a warning and changes a placeholder,
+// so the script asks once more and then fails instead of writing such a picture. On an idle
+// machine, the same Chromium, fonts and Python give the same pictures; others may move a pixel.
+// Exit code 0 when every picture was written, 1 when one failed, 2 when the script cannot run.
 
 /* global document, window */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
@@ -44,15 +56,23 @@ const { createMessageConnection, StreamMessageReader, StreamMessageWriter } = js
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_CHROMIUM = '/opt/pw-browsers/chromium';
 const NONCE = 'c2NyZWVuc2hvdHNub25jZTEyMzQ';
-const VIEWPORT = { width: 1280, height: 800 };
+const VIEWPORT = { width: 960, height: 600 };
+/** VS Code's window, in the same logical pixels. */
+const VSCODE_WINDOW = { width: 1200, height: 750 };
+/** Device pixels per logical pixel of every picture. */
+const SCALE = 2;
 /** A made-up commit SHA for the base; the pictures do not show it. */
 const REVISION = '5e1f0c7a2b9d4e8f6a3c1b0d9e8f7a6b5c4d3e2f';
-const PROTOCOL_VERSION = 2;
+/** The engine's protocol version, from the engine itself (versions.test.ts keeps both sides equal). */
+const PROTOCOL_VERSION = Number(
+  /^PROTOCOL_VERSION = (\d+)$/m.exec(
+    readFileSync(path.join(root, 'engine', 'hearback_engine', '__init__.py'), 'utf8'),
+  )?.[1],
+);
 
 const SAMPLE_ROOT = path.join(root, 'test', 'fixtures', 'workspace');
 const SAMPLE = path.join(SAMPLE_ROOT, 'retrying_client.py');
 const CLIENT = 'py:retrying_client.RetryingClient';
-const MODULES_ROOT = path.join(root, 'engine', 'tests', 'fixtures', 'python', 'ws_modgraph');
 
 /**
  * The working version of retrying_client.py, as an AI agent might have edited it: a new post()
@@ -110,36 +130,199 @@ class RetryingClient(BaseClient):
 `;
 
 /**
- * The module graph's base: shop/audit.py did not exist, app.py did not post the order, and a
- * shop/discounts.py was deleted since.
+ * The module graph's example, a small shop as an AI agent might have changed it: the discounts
+ * gave way to an audit log, and the entry point exports the order in a format chosen by name. The
+ * orders and the stock import each other at import time, an import cycle that both versions have.
+ * @type {Record<string, string>}
  */
-const MODULE_BASES = [
-  { file: 'shop/audit.py', text: null },
-  {
-    file: 'app.py',
-    text: `"""The entry point."""
+const SHOP = {
+  'app.py': `"""The command line entry point: places an order and exports it."""
 
 import json
-import os.path
+import sys
 
 from shop import place_order
+from shop.exporters import load_exporter
 
 
-def main(path):
-    with open(os.path.join(path, "order.json")) as stream:
+def main(path: str, export_format: str = "csv") -> None:
+    with open(path, encoding="utf-8") as stream:
         order = json.load(stream)
-    return place_order(order)
+    total = place_order(order)
+    sys.stdout.write(load_exporter(export_format).export(order, total))
 `,
-  },
-  {
-    file: 'shop/discounts.py',
-    text: `"""Discounts, applied by the prices."""
+  'shop/__init__.py': `"""A small shop: orders, prices, stock and exports."""
+
+from .orders import place_order
+
+__all__ = ["place_order"]
+`,
+  'shop/models.py': `"""The data model."""
+
+
+class Item:
+    def __init__(self, sku: str, price: float, quantity: int = 1) -> None:
+        self.sku = sku
+        self.price = price
+        self.quantity = quantity
+
+
+class Order:
+    def __init__(self, customer: str, items: list[Item]) -> None:
+        self.customer = customer
+        self.items = items
+`,
+  'shop/orders.py': `"""Placing orders."""
+
+from . import audit, inventory, pricing
+from .models import Order
+
+OPEN: list[Order] = []
+
+
+def place_order(order: Order) -> float:
+    inventory.reserve(order)
+    total = pricing.total(order)
+    audit.record(order, total)
+    OPEN.append(order)
+    return total
+
+
+def open_orders() -> list[Order]:
+    return list(OPEN)
+`,
+  'shop/inventory.py': `"""Stock levels."""
+
+from .models import Order
+from .orders import open_orders
+
+STOCK: dict[str, int] = {}
+
+
+def available(sku: str) -> int:
+    reserved = sum(
+        item.quantity for order in open_orders() for item in order.items if item.sku == sku
+    )
+    return STOCK.get(sku, 0) - reserved
+
+
+def reserve(order: Order) -> None:
+    for item in order.items:
+        if available(item.sku) < item.quantity:
+            raise ValueError(f"{item.sku} is out of stock")
+`,
+  'shop/pricing.py': `"""Prices with tax."""
+
+from .models import Order
+
+TAX_RATE = 0.19
+
+
+def total(order: Order) -> float:
+    net = sum(item.price * item.quantity for item in order.items)
+    return round(net * (1 + TAX_RATE), 2)
+`,
+  'shop/audit.py': `"""The audit log of placed orders."""
+
+import logging
+
+from .models import Order
+
+log = logging.getLogger(__name__)
+
+
+def record(order: Order, total: float) -> None:
+    log.info("order of %s: %.2f", order.customer, total)
+`,
+  'shop/exporters.py': `"""Exporters, loaded by the name of their format."""
+
+import importlib
+
+DEFAULT = importlib.import_module("shop.export_csv")
+
+
+def load_exporter(name: str):
+    return importlib.import_module(f"shop.export_{name}")
+`,
+  'shop/export_csv.py': `"""Exports an order as CSV."""
 
 from .models import Order
 
 
+def export(order: Order, total: float) -> str:
+    rows = [f"{item.sku},{item.quantity},{item.price}" for item in order.items]
+    return "\\n".join([*rows, f"total,,{total}", ""])
+`,
+};
+
+/**
+ * The shop's base versions of the files that changed: shop/audit.py did not exist, shop/discounts.py
+ * was deleted since, and app.py, orders.py and pricing.py were edited.
+ */
+const SHOP_BASES = [
+  {
+    file: 'app.py',
+    text: `"""The command line entry point: places an order."""
+
+import json
+
+from shop import place_order
+
+
+def main(path: str) -> None:
+    with open(path, encoding="utf-8") as stream:
+        order = json.load(stream)
+    print(place_order(order))
+`,
+  },
+  {
+    file: 'shop/orders.py',
+    text: `"""Placing orders."""
+
+from . import inventory, pricing
+from .models import Order
+
+OPEN: list[Order] = []
+
+
+def place_order(order: Order) -> float:
+    inventory.reserve(order)
+    total = pricing.total(order)
+    OPEN.append(order)
+    return total
+
+
+def open_orders() -> list[Order]:
+    return list(OPEN)
+`,
+  },
+  {
+    file: 'shop/pricing.py',
+    text: `"""Prices with tax and discounts."""
+
+from .discounts import discount
+from .models import Order
+
+TAX_RATE = 0.19
+
+
+def total(order: Order) -> float:
+    net = sum(item.price * item.quantity for item in order.items) - discount(order)
+    return round(net * (1 + TAX_RATE), 2)
+`,
+  },
+  { file: 'shop/audit.py', text: null },
+  {
+    file: 'shop/discounts.py',
+    text: `"""Discounts for regular customers."""
+
+from .models import Order
+
+REGULARS = {"ada", "grace"}
+
+
 def discount(order: Order) -> float:
-    return 0.0
+    return 5.0 if order.customer in REGULARS else 0.0
 `,
   },
 ];
@@ -253,10 +436,13 @@ const THEMES = {
 };
 
 /**
- * A picture: its file name, theme, engine request, the node it selects (which the details pane
- * then describes) and whether it closes the details pane to give the graph the whole width.
- * @typedef {{ name: string, theme: keyof typeof THEMES, request: () => [string, object],
- *   select?: string, hideDetails?: boolean }} Shot
+ * A picture: its file name, theme, engine request, the codes of the diagnostics its result must
+ * report (sorted), the node it selects (which the details pane then describes) and whether it
+ * closes the details pane to give the graph the whole width. The request gets the folder of the
+ * shop example.
+ * @typedef {{ name: string, theme: keyof typeof THEMES,
+ *   request: (shop: string) => [string, object], diagnostics: string[], select?: string,
+ *   hideDetails?: boolean }} Shot
  */
 
 const sampleWorkspace = () => ({
@@ -287,18 +473,21 @@ const SHOTS = [
     name: 'class-anatomy',
     theme: 'dark',
     request: classAnatomy,
+    diagnostics: [],
     select: `${CLIENT}._request_with_retry`,
   },
   {
     name: 'class-anatomy-light',
     theme: 'light',
     request: classAnatomy,
+    diagnostics: [],
     select: `${CLIENT}._request_with_retry`,
   },
   {
     name: 'call-graph',
     theme: 'dark',
     hideDetails: true,
+    diagnostics: [],
     request: () => [
       'python/callGraph',
       {
@@ -315,6 +504,8 @@ const SHOTS = [
   {
     name: 'control-flow',
     theme: 'dark',
+    hideDetails: true,
+    diagnostics: [],
     request: () => [
       'python/controlFlow',
       {
@@ -329,19 +520,21 @@ const SHOTS = [
   {
     name: 'module-graph',
     theme: 'dark',
-    request: () => [
+    hideDetails: true,
+    diagnostics: ['import-cycle'],
+    request: (shop) => [
       'python/moduleGraph',
       {
         workspace: {
-          root: MODULES_ROOT,
-          files: pythonFiles(MODULES_ROOT),
+          root: shop,
+          files: pythonFiles(shop),
           baseRevision: REVISION,
-          bases: MODULE_BASES.map(({ file, text }) => ({
-            file: path.join(MODULES_ROOT, file),
+          bases: SHOP_BASES.map(({ file, text }) => ({
+            file: path.join(shop, file),
             base: { revision: REVISION, text },
           })),
         },
-        focusFile: path.join(MODULES_ROOT, 'app.py'),
+        focusFile: path.join(shop, 'app.py'),
         options: OPTIONS,
       },
     ],
@@ -395,6 +588,9 @@ function findPython() {
  * @param {{ command: string, args: string[] }} python
  */
 async function startEngine(python) {
+  if (!Number.isInteger(PROTOCOL_VERSION)) {
+    throw new Error('engine/hearback_engine/__init__.py names no PROTOCOL_VERSION');
+  }
   const engineDirectory = path.join(root, 'engine');
   const storageDirectory = await mkdtemp(path.join(os.tmpdir(), 'hearback-screenshots-'));
   const child = spawn(
@@ -453,6 +649,46 @@ async function startEngine(python) {
       }
     },
   };
+}
+
+/**
+ * Writes the shop example into a new temporary folder.
+ * @returns {Promise<string>} the folder, with symbolic links resolved
+ */
+async function writeShop() {
+  const folder = realpathSync(await mkdtemp(path.join(os.tmpdir(), 'hearback-shop-')));
+  for (const [file, text] of Object.entries(SHOP)) {
+    mkdirSync(path.dirname(path.join(folder, file)), { recursive: true });
+    writeFileSync(path.join(folder, file), text);
+  }
+  return folder;
+}
+
+/**
+ * The engine's result for a shot, once its diagnostics are the expected ones. Anything else, such
+ * as jedi-budget-exceeded on a busy machine, gets one more request (Jedi's cache is warm then);
+ * a second miss fails the shot rather than draw a picture the README does not describe.
+ * @param {{ request: (method: string, params: object) => Promise<any> }} engine
+ * @param {Shot} shot
+ * @param {string} shop
+ */
+async function expectedResult(engine, shot, shop) {
+  const expected = JSON.stringify(shot.diagnostics);
+  for (let attempt = 1; ; attempt++) {
+    const [method, params] = shot.request(shop);
+    const graph = await engine.request(method, params);
+    const codes = /** @type {{ code: string }[]} */ (graph.diagnostics ?? [])
+      .map((diagnostic) => diagnostic.code)
+      .sort();
+    if (JSON.stringify(codes) === expected) {
+      return graph;
+    }
+    const found = `diagnostics [${codes.join(', ')}] instead of [${shot.diagnostics.join(', ')}]`;
+    if (attempt === 2) {
+      throw new Error(`the engine reported ${found} twice; retry on an idle machine`);
+    }
+    console.warn(`${shot.name}: the engine reported ${found}; asking once more`);
+  }
 }
 
 /** @param {string} text */
@@ -567,7 +803,7 @@ function startServer() {
  * @param {string} out
  */
 async function takeShot(browser, port, shot, graph, out) {
-  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: SCALE });
   try {
     const tab = await context.newPage();
     /** @type {string[]} */
@@ -640,6 +876,10 @@ function parseArguments() {
   let out = path.join(root, 'docs', 'images');
   let vscode = false;
   for (let index = 0; index < args.length; index++) {
+    if (args[index] === '--') {
+      // npm passes on a second "--" of `npm run screenshots -- --out x -- --vscode`.
+      continue;
+    }
     if (args[index] === '--out' && args[index + 1] !== undefined) {
       out = path.resolve(args[index + 1] ?? '');
       index++;
@@ -648,7 +888,7 @@ function parseArguments() {
     } else {
       console.error(
         `Unknown argument ${String(args[index])}. ` +
-          'Usage: npm run screenshots [-- --out <dir>] [-- --vscode]',
+          'Usage: npm run screenshots -- [--out <dir>] [--vscode]',
       );
       process.exit(2);
     }
@@ -730,6 +970,7 @@ async function vscodeShot(out) {
         '--skip-release-notes',
         '--disable-workspace-trust',
         '--disable-gpu',
+        `--force-device-scale-factor=${String(SCALE)}`,
         repository,
         path.join(repository, 'retrying_client.py'),
       ],
@@ -737,9 +978,9 @@ async function vscodeShot(out) {
     try {
       const window = await app.firstWindow();
       await window.waitForSelector('.monaco-workbench', { timeout: 60_000 });
-      await app.evaluate(({ BrowserWindow }) => {
-        BrowserWindow.getAllWindows()[0]?.setContentSize(1600, 1000);
-      });
+      await app.evaluate(({ BrowserWindow }, size) => {
+        BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, size.height);
+      }, VSCODE_WINDOW);
       await window.waitForTimeout(6000);
       /** Runs a command through the Command Palette. @param {string} title */
       const run = async (title) => {
@@ -814,6 +1055,7 @@ async function main() {
   }
   let failed = 0;
   let server;
+  const shop = await writeShop();
   try {
     await mkdir(out, { recursive: true });
     server = await startServer();
@@ -822,8 +1064,7 @@ async function main() {
     console.log(`Chromium ${browser.version()}; pictures in ${out}`);
     for (const shot of SHOTS) {
       try {
-        const [method, params] = shot.request();
-        const graph = await engine.request(method, params);
+        const graph = await expectedResult(engine, shot, shop);
         const file = await takeShot(browser, port, shot, graph, out);
         console.log(`wrote ${path.relative(process.cwd(), file)}`);
       } catch (error) {
@@ -835,6 +1076,7 @@ async function main() {
     await browser.close();
     server?.close();
     await engine.stop();
+    await rm(shop, { recursive: true, force: true });
   }
   if (vscode) {
     try {

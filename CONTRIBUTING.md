@@ -101,11 +101,14 @@ every mode and view. It does not replace a manual look at VS Code's own High Con
 
 The README's pictures in `docs/images/` come from `npm run screenshots` (after `npm run build`):
 it asks the real engine for each view of a small edited example and photographs the built webview
-in Chromium, so the same Chromium, fonts and Python give the same files. `-- --vscode` also
-redraws `changes-view.png` in a downloaded VS Code with a temporary Git repository; on headless
-Linux run it as `xvfb-run -a npm run screenshots -- --vscode`. Rerun it when a view changes how it
-looks, review the pictures, and commit them; `test/repo/readme.test.ts` requires the README to
-show every picture. The extension icon `media/icon.png` is drawn the same way from its source
+in Chromium at twice the resolution, so that the pictures stay sharp in the README's column.
+`-- --vscode` also redraws `changes-view.png` in a downloaded VS Code with a temporary Git
+repository; on headless Linux run it as `xvfb-run -a npm run screenshots -- --vscode`. The
+pictures are reproducible on an idle machine: the same Chromium, fonts and Python give the same
+files. Every result must report exactly the diagnostics the script expects for it; when Jedi's
+time budget runs out on a busy machine, the script asks once more and then refuses to write the
+picture. Rerun it when a view changes how it looks, review the pictures at the width of the README
+column, and commit them; `test/repo/readme.test.ts` requires the README to show every picture. The extension icon `media/icon.png` is drawn the same way from its source
 `scripts/icon.svg` by `node scripts/render-icon.mjs`.
 
 ## Engine tooling
