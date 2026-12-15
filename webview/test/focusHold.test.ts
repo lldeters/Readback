@@ -120,6 +120,26 @@ describe('holdFocus', () => {
     expect(document.activeElement).toBe(node);
   });
 
+  it("leaves the user's typing alone when the window regains the focus while the field keeps it", async () => {
+    const focus = vi.fn(() => {
+      field.focus();
+      field.select();
+    });
+    hold(focus);
+    // The user types; the caret stays after the text.
+    field.value = 'send';
+    field.setSelectionRange(4, 4);
+    // The user switches away and back within the hold: the page's frame keeps its focused element.
+    windowFocused = false;
+    view().dispatchEvent(new FocusEvent('blur'));
+    windowRegainsFocus();
+    await settle();
+    // Focusing and selecting again would let the next key replace the query.
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(field);
+    expect([field.selectionStart, field.selectionEnd]).toEqual([4, 4]);
+  });
+
   it('never moves the focus while the window lacks it', async () => {
     hold();
     hostFrameTakesFocus();
