@@ -51,6 +51,10 @@ const examples = readdirSync(path.join(repoRoot, 'shared', 'examples'))
   .map((name) => `shared/examples/${name}`);
 
 describe('version consistency', () => {
+  it('is the Phase 1 pre-release 0.1.0 (P1-166)', () => {
+    expect(manifest.version).toBe('0.1.0');
+  });
+
   it('package-lock.json carries the extension version in its root entries', () => {
     const lock = asRecord(readJson('package-lock.json'));
     const root = asRecord(asRecord(lock.packages)['']);
