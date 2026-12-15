@@ -137,28 +137,37 @@ the editor) runs the analysis of a target and tells the page what it shows.
   panel only becomes stale and analyzes again in the foreground once its page is back.
 - **History.** At most 50 entries (`graphSession.ts`); Show commands, tree items and view switches
   open an entry after the current one, Back and Forward move through them and do nothing at either
-  end. An entry remembers the symbol its last analysis focused (`document.focus`, a control flow's
-  function) and where its name was in the working text; later requests name that symbol (before
-  the one the entry was opened for) with that position as the fallback, so the view stays on its
-  symbol while edits move it and follows it when it is renamed. The call graph and the class
-  anatomy fall back to the position by themselves; the control flow does not, so when its answer
-  has no such function or only the ghost of a base that still has the old name, the same run asks
-  once more at the name's position, quietly (never as a user action). What the position finds
-  takes the lost symbol's place only where it was renamed or is new. Without change statuses (no
-  base, or one that does not parse) the position decides. In a compared document an added node
-  does, one whose `renamedFrom` is the old id, and the one under the id the base has for the lost
-  focus (renamed back, an undo): the entry also remembers that id (`focusBase`: the focus's
-  `renamedFrom`, else the base id of the one the view followed it from, else its own id where the
-  base has it). A control flow's entry has no `renamedFrom`; after a ghost (the engine builds one
-  only for a function it did not find renamed) only an added entry takes the place, after a
-  `symbol-not-found` also the one under the base id, a modified one and one that keeps the old
-  name (a class or function around it was renamed). Another function the base has does not:
-  deleting the shown function with the blank lines after it moves the next one up to the name's
-  position. Then the first answer stands (the control flow's ghost, or its `symbol-not-found`),
-  and a call graph or class anatomy that fell back to that function keeps the old name's
-  `symbol-not-found`; the entry keeps its symbol, so every later analysis says so again until the
-  user shows something else. Where the found one takes the place, the host drops the old name's
-  `symbol-not-found`, and the entry follows the new name.
+  end. An entry remembers the symbol its last analysis focused as its own (`document.focus`, a
+  control flow's function), where its name was in the working text, and the id the base has for it
+  (`focusBase`: the `renamedFrom` the engine reports, else its own id where the base has it); later
+  requests name that symbol (before the one the entry was opened for) with that position as the
+  fallback, so the view stays on its symbol while edits move it. When the shown function is deleted
+  or renamed, one rule applies in every view (`inPlaceOf()` in `graphController.ts`), decided by the
+  owner on 2026-12-15 (D-M5-1, see "The shown function deleted or renamed" below):
+  - The call graph and the class anatomy fall back to the position by themselves when the symbol
+    is gone, with the old name's `symbol-not-found`. The control flow does not, so when its answer
+    has no such function or only the ghost of a base that still has it, the same run asks once
+    more at the name's position, quietly (never as a user action; the first answer stands if that
+    fails).
+  - When the engine confirms that the function found there is the lost one, the panel follows it
+    silently: its `renamedFrom` is the lost id, or its base id is the one the entry remembers
+    (renamed again, as a rename typed in several steps is, or renamed back, an undo). The old
+    name's `symbol-not-found` goes, and the entry takes the function over. The control flow's entry
+    carries `renamedFrom` too ([ADR 016](016-change-detection.md)).
+  - Any other function there (new, modified, unchanged, of the same own name, or any function in a
+    document without change statuses, where nothing can confirm a rename) is shown with the host's
+    `symbol-replaced` in place of the old name's `symbol-not-found`, a warning banner such as
+    `"m.helper" was not found; showing "m.fetch", which is now at its place.`: the panel never
+    switches silently. The entry keeps asking for its own symbol, so the notice stays while the
+    view follows the position, and it goes when the function comes back by its id (the deletion
+    undone) or a confirmed rename of it appears at the position. An explicit choice ends the
+    following: a Show command, a CodeLens, a tree item, the view switcher, Back and Forward leave
+    the entry, which adopts the function it showed, so that coming back shows that function
+    without the notice. Retry and Select Interpreter analyze the same entry and keep following.
+  - Nothing at the position: the engine's answer stays, the control flow's ghost (whose entry then
+    asks by the id alone, since a ghost has no working position), the class anatomy's ghost (it
+    finds a deleted method of the base by its id and does not look at the position) and the call
+    graph's ghost or `symbol-not-found`.
 - **The page's requests.** `requestView {view, nodeId?, hops?}` looks the node up in the host's
   copy of the shown document (an id it does not have names nothing, P1-101) and opens that view of
   it: a class, function, method, property or attribute by id with its name as the fallback
@@ -639,23 +648,6 @@ To be reported to the owner for confirmation:
   page that loads while a user action's run has not answered yet would cancel that run and leave
   the user without its interactive engine start and its one notification (P1-018); the run that
   replaces it carries the user action instead. Once a run answered, re-analysis is quiet again.
-- **A renamed function stays in view, a deleted one does not hand over to its neighbour.** The
-  plan says only that the view follows its symbol. An entry that named the old id after a rename
-  showed an empty control flow (or the old name's ghost) until the next Show command, and the call
-  graph a `symbol-not-found` banner. The entry now also keeps the working position of its focus's
-  name, and the control flow asks a second time there (History, above). The usual way to delete a
-  function, with the blank lines after it, puts the next function's name where the old one was;
-  the position alone would switch the view to that function without a word. So in a compared
-  document only a renamed or new function takes the place (History, above; an entry remembers its
-  focus's base id, `focusBase`, so that an undo of a rename comes back): a deleted function keeps
-  showing as its control flow's ghost, and a call graph or class anatomy that fell back to the
-  next function keeps the warning that the old one was not found, for as long as the entry is
-  shown. Known limits: a document without a base (no repository, an untracked file, a base that
-  does not parse) cannot tell a rename from a deletion and follows the position, so deleting the
-  shown function there switches to the next one silently; a control flow of a function new in the
-  working tree, then deleted, gives way to a next function whose header changed; and a control
-  flow opened on a function the working tree renamed does not follow the user's rename back to its
-  base name (its entry names no `renamedFrom`; the call graph and the class anatomy do follow).
 - **A failing language server judges nothing.** VS Code answers `[]` when a call hierarchy provider
   throws in its outgoing or incoming calls, so a crashing or unready language server looked like
   one that reports no calls, and every engine call of the asked items was flagged "not in language
@@ -677,6 +669,55 @@ To be reported to the owner for confirmation:
   goes through `notificationText()` (`src/shared/text.ts`), which escapes bidi controls and breaks
   each `](` with a zero-width space. Modal dialogs and the status bar render no links.
 
+### The shown function deleted or renamed (D-M5-1)
+
+Decided by the owner on 2026-12-15 (D-M5-1). The plan says only that the view follows its symbol.
+An entry that named the old id after a rename showed an empty control flow (or the old name's
+ghost) until the next Show command, and the call graph a `symbol-not-found` banner. The fix rounds
+of milestone 5 made the entry keep its name's position and let a function found there take the
+place silently when it was added, modified, of the same own name or in a file without a base; a
+review found that this also switched the view without a word when the shown function was deleted
+and the function that moved up was new (an AI-written neighbour), new itself or the same-named
+method of the next class. The owner decided: when the function a view shows disappears, the panel
+follows silently only what the engine itself reports as renamed (its `renamedFrom` is the lost id,
+or it has the entry's remembered base id: a confirmed rename or an undo of one), and shows every
+other function it takes at the lost one's position with a visible, localized notice in the panel,
+never a popup; with nothing at the position the ghost or `symbol-not-found` stays (History, above).
+So the control flow's entry names `renamedFrom` like the call graph's and the class anatomy's
+nodes ([ADR 016](016-change-detection.md), "The entry of a renamed function"), the host has the
+code `symbol-replaced` ([ADR 012](012-contract-v2-and-analysis-requests.md)), and the rules that
+only decided a silent takeover (added, modified, the same own name, no change statuses, the base
+id inherited from a followed function) are gone, as is the special case that kept the entry's
+symbol only while its warning showed: an entry keeps its symbol whenever the position alone decided.
+
+How the host carries it out, to be reported to the owner for confirmation:
+
+- **The remembered base id confirms a rename typed in steps.** Renaming `helper` key by key gives
+  `h`, `he`, …, each paired with the base's `helper`; the lost id is then the previous step's, so
+  "the node under the entry's remembered base id" is read as a function whose base id (its
+  `renamedFrom`, or its own id where the base has it) is the one the entry remembers.
+- **Leaving an entry adopts what it showed.** The notice belongs to the following by position, so
+  an explicit choice (a Show command, a CodeLens, a tree item, the view switcher, Back, Forward)
+  ends it for the entry the user leaves: coming back shows the function it showed, without the
+  notice, rather than asking again for the lost one. Back at the first entry and Forward at the
+  last move nothing and end nothing; Retry and Select Interpreter keep the entry as it is.
+- **The class anatomy keeps a deleted method's ghost.** It finds a method the base has by its id,
+  as a ghost in its class's card, and does not look at the position, as before; only when the
+  symbol is not found at all (a new method deleted, a rename) does the rule above apply.
+- **The notice names dotted names.** `symbol-replaced` carries both ids; host and page show them
+  without `py:` and without a `~` suffix, so that two methods of one name in different classes
+  read apart (`m.A.__init__`, `m.B.__init__`), and the page shows it as a warning, like the
+  `symbol-not-found` it replaces.
+
+Known limits: following the position goes by line and character, so an edit above the shown
+function while the view follows the position can bring another function under it, which shows
+with the notice; a rename the engine does not pair shows the notice although it is the same
+function: the name and the body changed together, the function is new in the working tree (an
+untracked file or one the branch added is compared with an empty base, so all of its functions
+are new), or the file has no base (no repository, Git unavailable or in Restricted Mode, a base
+that does not parse); and a control flow that shows a deleted function's ghost asks for it by its
+id alone, so a function typed at its place later does not replace it until the user shows it.
+
 ## Consequences
 
 - The Show commands, the view switcher, Back and Forward and Retry run the engine; the panel
@@ -686,12 +727,15 @@ To be reported to the owner for confirmation:
   through the real engine on the workspace's copy of the fixture, with a Uri, the workspace folder
   and a folder inside it (`test/fixtures/workspace/pkg/`) that scopes the module graph (P1-092),
   sees the syntax error of an unsaved edit over the last graph (P1-025), follows a renamed
-  function, and keeps a deleted one's ghost (control flow) or its `symbol-not-found` (call graph)
-  where the workspace has a base (VS Code stable opens the checkout's repository; 1.105 does not,
-  and the tests then check that the position decides). `test/changes/unsaved.test.ts` shows that an unsaved edit makes a node modified and its
-  revert unchanged again (the host part of P1-050; committing the edit is WP26's scenario).
+  function silently where the workspace has a base and with the `symbol-replaced` notice where it
+  has none (VS Code stable opens the checkout's repository; 1.105 does not), shows the function
+  that moves up to a deleted one's place with the notice in the control flow and the call graph,
+  and brings the deleted function back on revert (D-M5-1). `test/changes/unsaved.test.ts` shows
+  that an unsaved edit makes a node modified and its revert unchanged again (the host part of
+  P1-050; committing the edit is WP26's scenario).
 - Unit tests: `graphController.test.ts` (runs, cancellation, bases, host diagnostics, re-analysis,
-  history, the page's requests), `graphSession.test.ts`, `targets.test.ts`, `commands.test.ts`,
+  history, the shown function deleted or renamed with the engine's answers for each case of
+  D-M5-1, the page's requests), `graphSession.test.ts`, `targets.test.ts`, `commands.test.ts`,
   `hostDiagnostics.test.ts`, `graphPanel.test.ts` and `graphPanelState.test.ts`;
   `src/testing/testCommands.test.ts` pins which test commands exist in which mode (P1-015), since
   the integration tests always run in Test mode.
