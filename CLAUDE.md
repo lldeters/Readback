@@ -54,30 +54,32 @@ These come from section 0 of the product specification and apply to every change
 Node 24 (`.nvmrc`) and npm. Install with `npm ci`; never add, remove or upgrade dependencies
 without approval.
 
-| Command                    | Purpose                                                                                                                                          |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `npm run build`            | Type check, then development bundles in `dist/` (linked source maps) and metafiles in `out/meta/`.                                               |
-| `npm run build:prod`       | Deletes `dist/`, then minified bundles without source maps, as packaged.                                                                         |
-| `npm run watch`            | Incremental rebuilds; the F5 pre-launch task.                                                                                                    |
-| `npm run typecheck`        | `tsc -p` for `src`, `webview`, `webview/worker`, `test` and `test/repo`.                                                                         |
-| `npm run lint`             | ESLint, then `prettier --check .`.                                                                                                               |
-| `npm run format`           | `prettier --write .`.                                                                                                                            |
-| `npm test`                 | Unit tests, then integration tests.                                                                                                              |
-| `npm run test:unit`        | Vitest projects `extension`, `webview` and `repo`; one project: `npx vitest run --project repo`.                                                 |
-| `npm run test:coverage`    | Unit tests with V8 coverage in `coverage/`.                                                                                                      |
-| `npm run test:perf`        | Vitest project `perf`: the Node layout gate of ADR 018, a gate on Linux (other systems report); not part of `test:unit`.                         |
-| `npm run test:integration` | Bundles the tests into `out/test` and runs them in VS Code (`VSCODE_TEST_VERSION`, default `stable`; CI uses `1.105.1` too).                     |
-| `npm run test:untrusted`   | Restricted Mode tests through `scripts/test-untrusted.mjs` (Linux and macOS; `xvfb-run -a` on headless Linux).                                   |
-| `npm run test:engine`      | `pytest` for the engine through `scripts/python.mjs` (`HEARBACK_PYTHON` selects the interpreter).                                                |
-| `npm run check:a11y`       | High Contrast, forced-colors and real-Tab check in Chromium after `npm run build` (`HEARBACK_CHROMIUM`; screenshots: `-- --shots <dir>`).        |
-| `npm run vendor`           | Downloads and unpacks the pinned engine dependencies into `engine/vendor/`.                                                                      |
-| `npm run vendor:check`     | Verifies `engine/vendor/` against the pins.                                                                                                      |
-| `npm run schema:generate`  | Regenerates `src/shared/generated/*.ts` from `shared/*.json`.                                                                                    |
-| `npm run schema:check`     | Fails if the generated types are out of date.                                                                                                    |
-| `npm run l10n:export`      | Extracts runtime strings into `l10n/bundle.l10n.json`.                                                                                           |
-| `npm run notices`          | License gate, then writes `THIRD_PARTY_NOTICES.md` (run `npm run build:prod` first).                                                             |
-| `npm run notices:check`    | License gate, and fails if `THIRD_PARTY_NOTICES.md` is out of date.                                                                              |
-| `npm run package`          | `vsce package --pre-release --no-dependencies`; `vscode:prepublish` removes engine bytecode, then `vendor:check`, `build:prod`, `notices:check`. |
+| Command                     | Purpose                                                                                                                                                                                     |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run build`             | Type check, then development bundles in `dist/` (linked source maps) and metafiles in `out/meta/`.                                                                                          |
+| `npm run build:prod`        | Deletes `dist/`, then minified bundles without source maps, as packaged.                                                                                                                    |
+| `npm run watch`             | Incremental rebuilds; the F5 pre-launch task.                                                                                                                                               |
+| `npm run typecheck`         | `tsc -p` for `src`, `webview`, `webview/worker`, `test` and `test/repo`.                                                                                                                    |
+| `npm run lint`              | ESLint, then `prettier --check .`.                                                                                                                                                          |
+| `npm run format`            | `prettier --write .`.                                                                                                                                                                       |
+| `npm test`                  | Unit tests, then integration tests.                                                                                                                                                         |
+| `npm run test:unit`         | Vitest projects `extension`, `webview` and `repo`; one project: `npx vitest run --project repo`.                                                                                            |
+| `npm run test:coverage`     | Unit tests with V8 coverage in `coverage/`.                                                                                                                                                 |
+| `npm run test:perf`         | Vitest project `perf`: the Node layout gates of ADR 018 (median in-worker ELK time of the pinned corpora, label placement), gates on Linux (other systems report); not part of `test:unit`. |
+| `npm run test:integration`  | Bundles the tests into `out/test` and runs them in VS Code (`VSCODE_TEST_VERSION`, default `stable`; CI uses `1.105.1` too).                                                                |
+| `npm run test:untrusted`    | Restricted Mode tests through `scripts/test-untrusted.mjs` (Linux and macOS; `xvfb-run -a` on headless Linux).                                                                              |
+| `npm run test:engine`       | `pytest` for the engine through `scripts/python.mjs` (`HEARBACK_PYTHON` selects the interpreter).                                                                                           |
+| `npm run snapshots:update`  | Rewrites the engine's JSON snapshots and the shared examples that are fixture results (`pytest --snapshot-update`), then formats `shared/examples/` with Prettier.                          |
+| `npm run check:a11y`        | High Contrast, forced-colors and real-Tab check in Chromium after `npm run build` (`HEARBACK_CHROMIUM`; screenshots: `-- --shots <dir>`).                                                   |
+| `npm run vendor`            | Downloads and unpacks the pinned engine dependencies into `engine/vendor/`.                                                                                                                 |
+| `npm run vendor:check`      | Verifies `engine/vendor/` against the pins.                                                                                                                                                 |
+| `npm run schema:generate`   | Regenerates `src/shared/generated/*.ts` from `shared/*.json`.                                                                                                                               |
+| `npm run schema:check`      | Fails if the generated types are out of date.                                                                                                                                               |
+| `npm run l10n:export`       | Extracts runtime strings into `l10n/bundle.l10n.json`.                                                                                                                                      |
+| `npm run notices`           | License gate, then writes `THIRD_PARTY_NOTICES.md` (run `npm run build:prod` first).                                                                                                        |
+| `npm run notices:check`     | License gate, and fails if `THIRD_PARTY_NOTICES.md` is out of date.                                                                                                                         |
+| `npm run package`           | `vsce package --pre-release --no-dependencies`, which runs `vscode:prepublish` first.                                                                                                       |
+| `npm run vscode:prepublish` | Run by vsce before packaging: removes engine bytecode, then `vendor:check`, `build:prod`, `notices:check`.                                                                                  |
 
 Engine tooling, from `engine/` with the development requirements installed in a virtual
 environment (`python -m pip install -r requirements-dev.txt`, for example in `engine/.venv`):
