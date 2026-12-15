@@ -245,6 +245,11 @@ pull request against Conventional Commits.
     keeps two approvals (owner decision of 2026-12-15, D-M7-a): `publish-openvsx` keeps
     `needs: publish-marketplace`, so its deployment waits only once the Marketplace job has
     published, and Open VSX never receives a version that the Marketplace refused.
+19. **The marketplace texts of 0.1.0** (owner decisions of 2026-12-15). The description, in
+    English and German, and the keywords name Python only; SQL, dbt and data lineage come with
+    Phase 2, and their words with them. The categories stay Visualization, Data Science and Other:
+    the owner keeps Data Science for 0.1.0 (D-M7-c). `test/repo/manifest.test.ts` pins the
+    description, the keywords and the categories.
 
 ### Deferred to the performance step after milestone 6
 
