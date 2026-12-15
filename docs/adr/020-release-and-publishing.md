@@ -77,6 +77,25 @@ Every option the release workflow uses was checked against the tool itself (CLAU
   leaves a draft.
 - **actionlint 1.7.12** (the checksum-verified release) with ShellCheck 0.10.0 reports nothing for
   either workflow.
+- **GitHub's REST API** for the environment check (refinement 20): the OpenAPI description in
+  `github/rest-api-description` (`descriptions/api.github.com`, version 1.1.4) and the permission
+  tables of `github/docs` (`src/github-apps/data/fpt-2022-11-28`), read on 2026-12-15.
+  - `GET /repos/{owner}/{repo}/environments/{environment_name}`, the name URL-encoded, answers an
+    `environment`. Its `protection_rules` hold `wait_timer`, `branch_policy` and
+    `required_reviewers` rules; the last has `reviewers`, each a `type` (`User` or `Team`) and a
+    `reviewer`. Its `deployment_branch_policy` is `{protected_branches, custom_branch_policies}`,
+    or null when every branch may deploy. No field reports the administrator bypass. The
+    description lists only the answer 200; a missing environment answers 404.
+  - `GET /repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies`
+    answers `{total_count, branch_policies}`, at most 100 per page (`per_page`, `page`); each
+    policy has `id`, `node_id`, `name` and `type` (`branch` or `tag`), and the description does
+    not mark `type` as required.
+  - Both endpoints need the repository permission Actions (read) for a GitHub App's installation
+    token, which the job's `GITHUB_TOKEN` is; the description says "Anyone with read access to
+    the repository can use this endpoint".
+  - Reading this repository's environments with `gh api` was not possible here: the session's
+    proxy refuses environment paths (HTTP 403 from the proxy), so the shapes are the
+    description's and were not compared with a live answer.
 
 ## Decision
 
@@ -92,15 +111,17 @@ for 35 days in release runs. Both publishes and the GitHub release use that file
 1. `check`: `scripts/release-check.mjs --tag <tag>` checks that the tag is `v<version>`, that
    `package.json`, `ENGINE_VERSION` and `engine/pyproject.toml` agree, and the `CHANGELOG.md`
    section of the version; then that the tagged commit is on `main`. Tags only on `main`.
-2. `ci`: the reusable CI, as above.
-3. `publish-marketplace`, in the GitHub environment `release` with `id-token: write`:
+2. `environments`, beside it, with `actions: read`: `scripts/check-environments.mjs` stops a tag
+   run unless both environments exist and are protected (refinement 20).
+3. `ci`: the reusable CI, as above.
+4. `publish-marketplace`, in the GitHub environment `release` with `id-token: write`:
    `sha256sum --check`, then
    `vsce publish --packagePath <vsix> --oidc --skip-duplicate --pre-release`.
-4. `publish-openvsx`, after it, in the GitHub environment `release-openvsx` with `id-token: write`:
+5. `publish-openvsx`, after it, in the GitHub environment `release-openvsx` with `id-token: write`:
    `sha256sum --check`, then `npx --yes ovsx@1.3.0 publish <vsix> --skip-duplicate`. `OVSX_PAT`
    exists as a secret of `release-openvsx` only for the first Open VSX version; afterwards the
    trusted publisher replaces it.
-5. `github-release`, after both, with `contents: write`:
+6. `github-release`, after both, with `contents: write`:
    `gh release create --prerelease --verify-tag` with the VSIX and `SHA256SUMS`.
 
 The publish steps stay in `release.yml` itself, so the OIDC token's `workflow_ref` names it.
@@ -136,7 +157,8 @@ pull request against Conventional Commits.
 2. **Permissions.** `release.yml`'s default is `permissions: {}` and every job names its own:
    `contents: read` for `check`, `ci` and both publish jobs (they check out the lockfile and
    `.nvmrc`), `id-token: write` on `publish-marketplace` and `publish-openvsx` only,
-   `contents: write` on `github-release` only. `ci.yml` keeps `contents: read`.
+   `contents: write` on `github-release` only, and `actions: read` with `contents: read` on
+   `environments` only (refinement 20). `ci.yml` keeps `contents: read`.
 3. **Tools in the publish jobs.** In `publish-marketplace`, vsce comes from the lockfile
    (`npm ci --ignore-scripts`; publishing needs no install script) and runs as `npx --no -- vsce`,
    which never downloads a package (without `--no`, npx in CI would fetch a missing one, such as the
@@ -250,6 +272,21 @@ pull request against Conventional Commits.
     Phase 2, and their words with them. The categories stay Visualization, Data Science and Other:
     the owner keeps Data Science for 0.1.0 (D-M7-c). `test/repo/manifest.test.ts` pins the
     description, the keywords and the categories.
+20. **A fail-closed check of the environments** (owner decision of 2026-12-15, D-M7-b). The job
+    `environments` runs beside `check` in every run of `release.yml`, and both publish jobs need
+    it. `scripts/check-environments.mjs` reads `release` and `release-openvsx` through the REST
+    API with the job's token and wants each to exist (a 404 fails), to have a
+    `required_reviewers` rule with at least one reviewer, and to admit deployments only through
+    custom policies (`custom_branch_policies` true), one of them the policy `v*` of the type
+    `tag`. Every other answer fails as well: another HTTP status, a network error or timeout, an
+    answer of another shape, a missing token. A tag run fails on a problem, so no publish job
+    starts; the dry run reports the problems as warnings and passes, and the step's first line
+    says which run it checks; any event but `workflow_dispatch` counts as a tag run. Both
+    endpoints need `actions: read`, which this job alone has, next to `contents: read` for its
+    checkout; it uses only `actions/checkout` and `actions/setup-node`, reads no secret and runs
+    no third-party action. `workflows.test.ts` checks the job, its needs, the scoped permission
+    and both modes of the step, and `releaseScripts.test.ts` drives the script through a fake
+    API.
 
 ### Deferred to the performance step after milestone 6
 
@@ -289,11 +326,13 @@ P1-130, P1-131 (its VS Code part) and P1-159 stay open, and P1-002 needs the per
   published. GitHub's "Review deployments" approves the environments that wait at that moment, and
   the Open VSX job waits only after the Marketplace job.
 - GitHub creates an environment that a job names when it does not exist, without reviewers, tag
-  rule or secrets, and nothing in the workflow fails on that: a deleted or misspelt environment
-  would let its publish job run unapproved. [docs/releasing.md](../releasing.md) has the owner
-  check both environments before every tag and cancel a run whose publish job does not wait. A
-  check job step that reads the environments' protection rules and stops without them would fail
-  closed, but needs another permission and is left to the owner.
+  rule or secrets, so a deleted or misspelt environment would let its publish job run unapproved.
+  The `environments` job stops such a tag run before any publish job starts, and it fails closed:
+  an API error stops the run too, which "Re-run failed jobs" repairs (refinement 20). It reads the
+  environments when the run starts, so a change made while the CI runs escapes it, and the REST
+  API reports no administrator bypass; [docs/releasing.md](../releasing.md) therefore still has
+  the owner check both environments before every tag and cancel a run whose publish job does not
+  wait. The job token can read the repository's Actions data in that one job.
 - Re-running a failed publish with "Re-run failed jobs" is safe: `--skip-duplicate` skips a
   version that is already there. "Re-run all jobs" is never used on a release run: it runs
   `ci.yml` again and packages a new VSIX, so a registry that already has the version would keep
