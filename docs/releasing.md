@@ -51,9 +51,10 @@ These settings live on GitHub and at the registries; no workflow or agent change
    required reviewer, "Prevent self-review" off, no administrator bypass and the tag rule `v*`. The
    Open VSX job runs in it, so that the tool it downloads never holds a token that the
    Marketplace's policy accepts.
-3. **Rulesets** (Settings → Rules → Rulesets; recommended, to be confirmed by the owner, ADR 020
-   refinement 16): the check that a tag is on `main` runs from the tagged commit's own workflow, so
-   it cannot stop a release tag on another branch's commit; only these rules and your approval do.
+3. **Rulesets** (Settings → Rules → Rulesets; required before the first tag, ADR 020 refinement
+   16): the check that a tag is on `main` runs from the tagged commit's own workflow, so it cannot
+   stop a release tag on another branch's commit; only these rules and your approval do. Create
+   both, with the enforcement status "Active":
    - a tag ruleset for `refs/tags/v*` that restricts creations, updates and deletions, with only
      the owner (the repository admin role) in the bypass list;
    - a branch ruleset for `main` that blocks force pushes and deletion and requires a pull request.
@@ -85,15 +86,17 @@ These settings live on GitHub and at the registries; no workflow or agent change
 
 ## Before each release
 
-1. **Name check (P1-169):** search the Visual Studio Marketplace and Open VSX for "Hearback" and
+1. **Setup:** the environments `release` and `release-openvsx` and both rulesets of the one-time
+   setup are in place and active; no release tag is pushed without them.
+2. **Name check (P1-169):** search the Visual Studio Marketplace and Open VSX for "Hearback" and
    for the ID `lldeters.hearback`. Only this extension may use them; if another one appeared, stop
    and decide with ADR 010 in mind.
-2. **Version:** run `npm run version:set -- x.y.z` (`scripts/set-version.mjs`), which sets the
+3. **Version:** run `npm run version:set -- x.y.z` (`scripts/set-version.mjs`), which sets the
    version in `package.json`, `package-lock.json`, `ENGINE_VERSION` in
    `engine/hearback_engine/__init__.py`, `engine/pyproject.toml` and the shared examples
    (`test/repo/versions.test.ts` checks that they agree). Then run `npm run snapshots:update`, which
    writes the generated examples from the engine again, and review the diff.
-3. **CHANGELOG:** turn the changes into a section `## [x.y.z] - YYYY-MM-DD` above the older ones,
+4. **CHANGELOG:** turn the changes into a section `## [x.y.z] - YYYY-MM-DD` above the older ones,
    with the subsections Added, Changed, Deprecated, Removed, Fixed and Security as needed (in that
    order), and add the link references at the end:
 
@@ -105,12 +108,12 @@ These settings live on GitHub and at the registries; no workflow or agent change
    From the second release on, `[x.y.z]` may compare with the previous tag instead
    (`…/compare/v<previous>...vx.y.z`). Use the planned release date.
 
-4. **ADRs:** every block marked "to be reported to the owner for confirmation" is confirmed and
+5. **ADRs:** every block marked "to be reported to the owner for confirmation" is confirmed and
    says "confirmed by the owner on <date>".
-5. **Checks:** `npm run release:check` passes, and so do the local checks of CLAUDE.md and the CI
+6. **Checks:** `npm run release:check` passes, and so do the local checks of CLAUDE.md and the CI
    run of the release commit.
-6. **Merge** the release commit into `main` and wait for CI on `main`.
-7. **Dry run:** Actions → Release → Run workflow on `main`. It must be green through packaging. Its
+7. **Merge** the release commit into `main` and wait for CI on `main`.
+8. **Dry run:** Actions → Release → Run workflow on `main`. It must be green through packaging. Its
    VSIX can be installed for a first look; part 1 of the manual test checklist (Release, step 3)
    uses the tag run's VSIX.
 

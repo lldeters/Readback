@@ -223,12 +223,13 @@ pull request against Conventional Commits.
     empty outputs, and a 0.x version would have been packaged and published as no pre-release), and
     both publish jobs and the GitHub release job start by requiring a pre-release output of exactly
     `true` or `false`.
-16. **Release tags and `main` (proposed).** The plan makes the tag ruleset optional. The check that
-    the tag is on `main` runs from the tagged commit's own `release.yml`, so it does not stop
-    someone with write access who tags a branch commit with a changed workflow; only the owner's
-    approval does. [docs/releasing.md](../releasing.md) therefore recommends a ruleset for
-    `refs/tags/v*` (creation, update and deletion restricted, only the owner may bypass) and one
-    for `main` (no force push, no deletion, pull requests required), and asks the owner to check,
+16. **Release tags and `main`.** The plan makes the tag ruleset optional; the owner made both
+    rulesets mandatory on 2026-12-15. The check that the tag is on `main` runs from the tagged
+    commit's own `release.yml`, so it does not stop someone with write access who tags a branch
+    commit with a changed workflow; only the rulesets and the owner's approval do.
+    [docs/releasing.md](../releasing.md) therefore requires, before the first tag, a ruleset for
+    `refs/tags/v*` (creation, update and deletion restricted, only the owner may bypass) and one for
+    `main` (no force push, no deletion, pull requests required), and asks the owner to check,
     before approving, that the tag is one they pushed and that the check job's tag-on-`main` step
     passed for the expected commit.
 17. **ADR 010 amended.** The VSIX that CI builds is named `<name>-<version>.vsix` (plan, WP27), no
