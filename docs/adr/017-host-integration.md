@@ -59,9 +59,11 @@ Hearback: Show Class Anatomy, Show Call Graph, Show Control Flow and Show Module
 (`hearback.show*`, P1-091) and Hearback: Refresh Changes. Hearback: Open Graph View stays.
 
 - **Menus (P1-092).** A submenu `hearback.context` ("Hearback") in `editor/context`
-  (`editorLangId == python && resourceScheme == file`) and in `explorer/context`
-  (`resourceLangId == python || explorerResourceIsFolder`). It offers every view for a Python file
-  and only the module graph for a folder. The Command Palette shows the Show commands when
+  (`editorLangId == python && resourceScheme == file && resourceExtname != .pyi`) and in
+  `explorer/context`
+  (`resourceLangId == python && resourceExtname != .pyi || explorerResourceIsFolder`, where `&&`
+  binds before `||`), so stub files get none (D20). It offers every view for a Python file and only
+  the module graph for a folder. The Command Palette shows the Show commands when
   `editorLangId == python || activeWebviewPanelId == 'hearback.graph'`, Show Module Graph also when
   `workspaceFolderCount > 0`.
 - **Arguments.** The Command Palette passes nothing: the active editor and its cursor count; with
@@ -426,6 +428,24 @@ against the enums and the German bundle.
 Untitled documents, notebooks and `.pyi` files: only `file` documents are analyzed. A Show command
 on another document says so in an information message.
 
+Stub files are filtered out (owner decision of 2026-12-15). VS Code opens a `.pyi` file as Python,
+so `language: 'python'` alone would offer it everything a `.py` file gets, while the engine's
+workspace analyses read `.py` files only. `isStubFile()` (`targets.ts`, the extension `.pyi` in
+any case) decides at every entry point:
+
+- the CodeLens provider gives a stub file no lenses, and `hearback.visualize` with a stub file's
+  argument shows the Show commands' message (below) instead of a view;
+- the Show commands show the information message "Hearback does not support stub files (.pyi) in
+  this version." instead of a view, whether the Command Palette (the active editor), a submenu (a
+  Uri), a keybinding or a `SymbolReference` asks, for every view, the module graph included (it
+  would have no module to focus); stub files in a wider Explorer selection are left out of the
+  module graph's scopes;
+- the editor's and the Explorer's Hearback submenu leave stub files out (`resourceExtname != .pyi`,
+  see "Menus" above). The Command Palette keeps the Show commands for a stub file's editor, so the
+  message explains why nothing opens: the palette's resource keys follow the focused part, and a
+  `.pyi` selected in the Explorer would otherwise hide them from the Python file in the editor;
+- the Changes tree lists `.py` files only (`isAnalyzedFile()`), so it offers no stub file.
+
 ### Test hooks (D19)
 
 Hidden `hearback._test.*` commands are never contributed (`test/repo/manifest.test.ts` checks it,
@@ -557,9 +577,9 @@ To be reported to the owner for confirmation:
   is gone keeps the lens's position, and the engine shows what is there.
 - **Hover texts.** The plan gives the lens title only; each lens also has a hover text per kind
   (class, method, property, function) that names no identifier of the analyzed code.
-- **`.pyi` files get lenses.** The plan's selector (`language: 'python'`) covers stub files, as the
-  Show commands and the editor's submenu do; D20 lists `.pyi` as unsupported, so what a click
-  shows there is a known limit.
+- **`.pyi` files get no lenses.** The plan's selector (`language: 'python'`) covers stub files, as
+  the Show commands and the editor's submenu did; the owner decided on 2026-12-15 to filter them
+  out (D20 above), so the provider checks the extension.
 
 ### Refinements of the approved plan (WP19)
 
@@ -791,9 +811,9 @@ block above):
   reports the notice among the banners it shows, or no longer shows it.
   `test/changes/scenario.test.ts` does both in the scenario repository, which has a base in both
   VS Code versions: the confirmed rename is followed silently with `renamedFrom` on the entry, the
-  deleted function's place shows `_send` with the notice on the page. `test/changes/unsaved.test.ts` shows that an unsaved edit makes a node
-  modified and its revert unchanged again (the host part of P1-050; committing the edit is WP26's
-  scenario).
+  deleted function's place shows `_send` with the notice on the page.
+  `test/changes/unsaved.test.ts` shows that an unsaved edit makes a node modified and its revert
+  unchanged again (the host part of P1-050; committing the edit is WP26's scenario).
 - Unit tests: `graphController.test.ts` (runs, cancellation, bases, host diagnostics, re-analysis,
   history, the shown function deleted or renamed with the engine's answers for each case of
   D-M5-1, the page's requests), `graphSession.test.ts`, `targets.test.ts`, `commands.test.ts`,

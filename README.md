@@ -283,8 +283,10 @@ Version 0.1.0 has these known limits.
 
 **Files and editors**
 
-- Only Python files saved on disk are analyzed: untitled documents and notebooks are not. `.pyi`
-  stub files are not supported either; the call graph and the module graph read `.py` files only.
+- Only Python files saved on disk are analyzed: untitled documents and notebooks are not. Stub
+  files (`.pyi`) are not supported either: they get no CodeLenses and no **Hearback** submenu, and
+  a Show command on one says so instead of showing a view. The call graph and the module graph
+  read `.py` files only.
 - Files larger than 1 MiB are not analyzed and get no CodeLenses.
 - The module graph needs a workspace folder. A file outside every folder is analyzed on its own,
   so its call graph sees only that file.
