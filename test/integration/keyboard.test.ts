@@ -22,6 +22,14 @@ import {
 /** How many presses of Tab may pass the toolbar before a node has the focus. */
 const MAX_TABS = 20;
 
+/**
+ * How long the search field must keep the focus after hearback.focusGraphSearch before keys are
+ * pressed. The command's reveal can focus the webview's frames after the page focused the field
+ * (the last step 50 ms later), which takes the focus from the field for a moment until the field's
+ * focus hold gives it back (webview/src/focusHold.ts); keys pressed in that moment would be lost.
+ */
+const SEARCH_STEADY_MS = 400;
+
 /** What the active tab group shows: 'panel' for the graph panel, else a text tab's Uri. */
 function activeTab(): string | undefined {
   const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
@@ -56,17 +64,30 @@ suite('Keyboard (P1-115)', function () {
     return devtools;
   }
 
-  /** The page's focused element once accept() holds for it. */
+  /**
+   * The page's focused element once accept() holds for it, and has held for the same element over
+   * at least `steadyMs` of polls.
+   */
   async function focusedWhen(
     accept: (element: FocusedElement | null | undefined) => boolean,
     description: string,
+    steadyMs = 0,
   ): Promise<FocusedElement | null | undefined> {
     let last: FocusedElement | null | undefined;
+    let since: { readonly at: number; readonly identity: string } | undefined;
     try {
       return await waitFor(
         async () => {
           last = await tools().focused();
-          return accept(last) ? { element: last } : undefined;
+          if (!accept(last)) {
+            since = undefined;
+            return undefined;
+          }
+          const now = { at: Date.now(), identity: identity(last) };
+          if (since?.identity !== now.identity) {
+            since = now;
+          }
+          return now.at - since.at >= steadyMs ? { element: last } : undefined;
         },
         30_000,
         description,
@@ -138,7 +159,7 @@ suite('Keyboard (P1-115)', function () {
       30_000,
       'the focus in the graph panel',
     );
-    await focusedWhen(isSearch, 'the focus in the search field');
+    await focusedWhen(isSearch, 'the focus in the search field', SEARCH_STEADY_MS);
 
     // Escape closes the list of matches, a second one clears the search and leaves it.
     await tools().type('send');
@@ -161,7 +182,11 @@ suite('Keyboard (P1-115)', function () {
 
     // Tab from the search field passes the toolbar and reaches a graph node.
     await command('hearback.focusGraphSearch');
-    const search = await focusedWhen(isSearch, 'the focus in the search field again');
+    const search = await focusedWhen(
+      isSearch,
+      'the focus in the search field again',
+      SEARCH_STEADY_MS,
+    );
     assert.strictEqual(search?.value, '', 'the second Escape cleared the search');
     const first = await pressUntil(KEYS.Tab, isNode, 'Tab reaching a graph node');
     assert.ok(first.nodeId !== null && ids.has(first.nodeId), JSON.stringify(first));
