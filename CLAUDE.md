@@ -98,11 +98,13 @@ with Prettier. Review the diff before committing it.
 `changes` opens a temporary Git repository that `scripts/git-fixture.mjs` builds hermetically (fixed
 identity and dates, no user configuration) and removes afterwards, and `multiroot` opens a temporary
 `.code-workspace` file that it builds the same way, with two repositories and a folder without Git
-(`test/multiroot/`). The `integration` label's VS Code listens for the DevTools protocol on a free
-loopback port (`HEARBACK_DEVTOOLS_PORT`), through which `test/integration/keyboard.test.ts` presses
-real keys in the graph panel (`devtools.ts`). The `changes` repository is WP26's scenario
-repository: a commit on main, a feature commit, and working-tree edits waiting outside the work
-tree, which `test/changes/scenario.test.ts` copies in and takes back (`test/changes/fixture.ts`).
+(`test/multiroot/`). The `integration` and `changes` labels' VS Code listens for the DevTools
+protocol on a free loopback port (`HEARBACK_DEVTOOLS_PORT`), through which
+`test/integration/keyboard.test.ts` presses real keys in the graph panel and `test/changes` chooses
+the state matrix in the page's view switcher (`devtools.ts`). The `changes` repository is WP26's
+scenario repository: a commit on main, a feature commit, and working-tree edits waiting outside the
+work tree, which `test/changes/scenario.test.ts` copies in and takes back
+(`test/changes/fixture.ts`).
 Without `git` on PATH the `changes` and `multiroot` labels are skipped with a warning; requested by
 name (`npm run test:integration -- --label multiroot`) they fail instead.
 

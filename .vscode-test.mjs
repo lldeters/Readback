@@ -44,9 +44,11 @@ const runs = (label) =>
  * @param {(sandbox: import('./scripts/git-fixture.mjs').Sandbox) => { workspace: string, env: Record<string, string> }} create
  *   Creates the label's repositories in the sandbox: the folder or .code-workspace file to open,
  *   and the environment variables that describe them to the tests.
+ * @param {number} devtools A free local port for the window's DevTools endpoint (devtoolsArgs()),
+ *   or 0 for none.
  * @returns {import('@vscode/test-cli').TestConfiguration[]}
  */
-function withGit(label, create) {
+function withGit(label, create, devtools = 0) {
   if (!gitAvailable()) {
     const message = `The '${label}' test label needs git on PATH.`;
     if (labels.includes(label)) {
@@ -60,28 +62,38 @@ function withGit(label, create) {
     sandbox.dispose();
   });
   const { workspace, env } = create(sandbox);
+  const endpoint = devtoolsArgs(devtools);
   return [
     {
       label,
       files: `out/test/${label}/**/*.test.js`,
       version,
       workspaceFolder: workspace,
-      launchArgs: ['--disable-extensions'],
-      env: { ...sandbox.env, ...env },
+      launchArgs: ['--disable-extensions', ...endpoint.launchArgs],
+      env: { ...sandbox.env, ...env, ...endpoint.env },
       mocha: { ui: 'tdd', timeout: 30000 },
     },
   ];
 }
 
-/** 'changes': the scenario repository (WP13, WP26), described in HEARBACK_GIT_FIXTURE. */
-function changes() {
-  return withGit('changes', (sandbox) => {
-    const repository = createChangesRepository(sandbox);
-    return {
-      workspace: repository.root,
-      env: { HEARBACK_GIT_FIXTURE: JSON.stringify(repository) },
-    };
-  });
+/**
+ * 'changes': the scenario repository (WP13, WP26), described in HEARBACK_GIT_FIXTURE. Its window
+ * has a DevTools endpoint too, through which the scenario chooses the state matrix in the page's
+ * view switcher, the one way to open that view (P1-046, P1-010).
+ * @param {number} devtools
+ */
+function changes(devtools) {
+  return withGit(
+    'changes',
+    (sandbox) => {
+      const repository = createChangesRepository(sandbox);
+      return {
+        workspace: repository.root,
+        env: { HEARBACK_GIT_FIXTURE: JSON.stringify(repository) },
+      };
+    },
+    devtools,
+  );
 }
 
 /**
@@ -99,8 +111,9 @@ function multiRoot() {
 }
 
 /**
- * A free port on the loopback interface for the 'integration' label's DevTools endpoint, through
- * which test/integration/keyboard.test.ts presses keys in the window (P1-115).
+ * A free port on the loopback interface for a label's DevTools endpoint, through which
+ * test/integration/keyboard.test.ts presses keys in the window (P1-115) and the 'changes' label
+ * chooses a view in the page's view switcher (test/integration/devtools.ts).
  * @returns {Promise<number>}
  */
 async function freePort() {
@@ -123,7 +136,23 @@ async function freePort() {
   return address.port;
 }
 
+/**
+ * The launch argument and environment of a DevTools endpoint on `port`, which listens on the
+ * loopback interface only; nothing for port 0.
+ * @param {number} port
+ * @returns {{ launchArgs: string[], env: Record<string, string> }}
+ */
+function devtoolsArgs(port) {
+  return port === 0
+    ? { launchArgs: [], env: {} }
+    : {
+        launchArgs: [`--remote-debugging-port=${String(port)}`],
+        env: { HEARBACK_DEVTOOLS_PORT: String(port) },
+      };
+}
+
 const devtoolsPort = runs('integration') ? await freePort() : 0;
+const changesDevtoolsPort = runs('changes') ? await freePort() : 0;
 
 export default defineConfig({
   tests: [
@@ -135,11 +164,11 @@ export default defineConfig({
       // A fresh profile without other extensions: exercises the PATH fallback (no Python extension).
       // Built-in extensions such as vscode.git stay enabled. The DevTools endpoint listens on the
       // loopback interface only, for the keyboard test's key presses.
-      launchArgs: ['--disable-extensions', `--remote-debugging-port=${String(devtoolsPort)}`],
-      env: { HEARBACK_DEVTOOLS_PORT: String(devtoolsPort) },
+      launchArgs: ['--disable-extensions', ...devtoolsArgs(devtoolsPort).launchArgs],
+      env: devtoolsArgs(devtoolsPort).env,
       mocha: { ui: 'tdd', timeout: 30000 },
     },
-    ...(runs('changes') ? changes() : []),
+    ...(runs('changes') ? changes(changesDevtoolsPort) : []),
     ...(runs('multiroot') ? multiRoot() : []),
   ],
 });

@@ -1,11 +1,13 @@
 // Real key presses in the graph panel for the keyboard test (WP26, P1-115). .vscode-test.mjs
-// starts the 'integration' label's VS Code with --remote-debugging-port on a free local port and
-// passes it in HEARBACK_DEVTOOLS_PORT. This client speaks the Chrome DevTools Protocol with the
-// window over Node's own fetch and WebSocket: Input.dispatchKeyEvent goes to the workbench page
-// and reaches the element that has the keyboard focus, as a key press of the user does (the page
-// cannot tell it from one, unlike a script's synthetic event, which moves no focus), and
-// Runtime.evaluate reads which element of the page has the focus. Hearback's product code has no
-// part in it. Not a test file: esbuild bundles it into the suite that imports it.
+// starts the 'integration' and 'changes' labels' VS Code with --remote-debugging-port on a free
+// local port and passes it in HEARBACK_DEVTOOLS_PORT. This client speaks the Chrome DevTools
+// Protocol with the window over Node's own fetch and WebSocket: Input.dispatchKeyEvent goes to the
+// workbench page and reaches the element that has the keyboard focus, as a key press of the user
+// does (the page cannot tell it from one, unlike a script's synthetic event, which moves no
+// focus), and Runtime.evaluate reads which element of the page has the focus. The 'changes' label
+// chooses a view in the page's view switcher with it (chooseView()), the one way to open the state
+// matrix. Hearback's product code has no part in it. Not a test file: esbuild bundles it into the
+// suite that imports it.
 import * as assert from 'node:assert';
 
 /** A target of the DevTools endpoint: the workbench page or a webview's frame. */
@@ -102,6 +104,34 @@ function readButton(text: string): string {
 })()`;
 }
 
+/**
+ * Chooses a view in the page's view switcher, the select whose options are the panel's views, as
+ * a choice of the user does: its value changes and the page's change handler runs, which asks the
+ * host for the view (requestView). The select is found by its option, not by its localized label.
+ * Returns true once the choice is made (React then puts the select back to the shown view until
+ * the host's answer arrives), null when the page has no enabled switcher, and undefined when this
+ * frame holds no Hearback page.
+ */
+function chooseInSwitcher(view: string): string {
+  return `(() => {
+  const frame = document.querySelector('iframe#active-frame');
+  const inner = frame && frame.contentDocument;
+  if (!inner || !inner.querySelector('.search__field')) {
+    return undefined;
+  }
+  const view = ${JSON.stringify(view)};
+  const select = Array.from(inner.querySelectorAll('select')).find((candidate) =>
+    Array.from(candidate.options).some((option) => option.value === view),
+  );
+  if (!select || select.disabled) {
+    return null;
+  }
+  select.value = view;
+  select.dispatchEvent(new inner.defaultView.Event('change', { bubbles: true }));
+  return true;
+})()`;
+}
+
 /** The DevTools port of this VS Code window, from .vscode-test.mjs. */
 export function devtoolsPort(): number {
   const port = Number(process.env.HEARBACK_DEVTOOLS_PORT);
@@ -192,6 +222,25 @@ export class DevTools {
     text: string,
   ): Promise<{ pressed: string | null; disabled: boolean } | null | undefined> {
     return this.inPage(readButton(text));
+  }
+
+  /**
+   * Chooses `view` in the page's view switcher once (chooseInSwitcher()), waiting up to 30 s for a
+   * page with an enabled switcher.
+   */
+  async chooseView(view: string): Promise<void> {
+    const deadline = Date.now() + 30_000;
+    let last: boolean | null | undefined;
+    while (Date.now() < deadline) {
+      last = await this.inPage<boolean | null>(chooseInSwitcher(view));
+      if (last === true) {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    assert.fail(
+      `No graph panel with an enabled view switcher to choose ${view} in (${String(last)}).`,
+    );
   }
 
   private async inPage<T>(expression: string): Promise<T | undefined> {

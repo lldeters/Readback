@@ -2,7 +2,8 @@
 // repository has Git active and no remote, so VS Code's own history provider, which records a
 // merge base in .git/config only when it finds an upstream or a default remote branch, writes
 // nothing either: any change is Hearback's. With the scenario's edits in the work tree, under HEAD
-// and under the merge base, the suite runs every command, every view, a Changes refresh and every
+// and under the merge base, the suite runs every command, every view (the state matrix chosen in
+// the page's view switcher through the window's DevTools endpoint), a Changes refresh and every
 // export (to os.tmpdir() through hearback._test.exportTo), and after each one compares the work
 // tree plus .git/config, .git/info/**, .git/hooks/** and .git/index (content, size and
 // modification time) with their state before the first. .git/index is included since none of
@@ -19,6 +20,7 @@ import type { GraphDocument } from '../../src/shared/generated/graph';
 import type { ExportFormat } from '../../src/shared/webviewProtocol';
 import type { ChangesTestItem, ChangesTreeTestState } from '../../src/views/changesTree';
 import type { ExportResult } from '../../src/views/exportFile';
+import { DevTools, devtoolsPort } from '../integration/devtools';
 import {
   command,
   cursorAt,
@@ -115,6 +117,7 @@ suite('Changes: Hearback writes nothing into the repository (P1-010)', function 
   let applied: AppliedScenario | undefined;
   let exports = '';
   let before = new Map<string, string>();
+  let devtools: DevTools | undefined;
   const steps: string[] = [];
 
   /** Asserts that nothing the proof covers changed since suiteSetup, and records the step. */
@@ -212,6 +215,16 @@ suite('Changes: Hearback writes nothing into the repository (P1-010)', function 
       (document) => document.view === 'classAnatomy',
       revision,
     );
+    // The state matrix, which only the page's view switcher opens.
+    await shows(
+      `${base}: the state matrix, chosen in the view switcher`,
+      () => {
+        assert.ok(devtools, 'connected in suiteSetup');
+        return devtools.chooseView('stateMatrix');
+      },
+      (document) => document.view === 'stateMatrix',
+      revision,
+    );
     await shows(
       `${base}: Show Call Graph`,
       () => command('hearback.showCallGraph'),
@@ -300,6 +313,7 @@ suite('Changes: Hearback writes nothing into the repository (P1-010)', function 
 
   suiteSetup(async () => {
     await extension().activate();
+    devtools = await DevTools.connect(devtoolsPort());
     exports = mkdtempSync(path.join(os.tmpdir(), 'hearback-no-writes-'));
     assert.ok(!exports.startsWith(root), 'the exports go outside the repository');
     await trackerSnapshot(
@@ -338,6 +352,7 @@ suite('Changes: Hearback writes nothing into the repository (P1-010)', function 
   });
 
   suiteTeardown(async () => {
+    devtools?.close();
     for (const document of vscode.workspace.textDocuments) {
       if (document.isDirty && document.uri.scheme === 'file') {
         await vscode.window.showTextDocument(document, { preview: false });
@@ -382,7 +397,7 @@ suite('Changes: Hearback writes nothing into the repository (P1-010)', function 
     // stops early without an assertion failing).
     for (const base of ['HEAD', 'mergeBase']) {
       const count = steps.filter((step) => step.startsWith(`${base}: `)).length;
-      assert.strictEqual(count, 18, steps.join('\n'));
+      assert.strictEqual(count, 19, steps.join('\n'));
     }
   });
 });

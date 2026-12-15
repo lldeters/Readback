@@ -3,9 +3,11 @@
 // commit; this suite copies the scenario's working-tree edits in: retrying_client.py with _send
 // changed, _log_retry deleted, get reformatted and refund added, crlf_only.py with nothing but
 // CRLF line endings, and the untracked untracked_scratch.py. Against HEAD, the Show commands run
-// the engine on them and every view the commands open shows its change markers; an exported SVG,
-// which the page paints from its own elements and their change--added, change--modified and
-// change--deleted classes, carries the marks in three colours. The Changes view lists the edits
+// the engine on them and every view the commands open shows its change markers, as does the state
+// matrix, which the page's view switcher opens (chosen through the window's DevTools endpoint,
+// test/integration/devtools.ts); an exported SVG, which the page paints from its own elements and
+// their change--added, change--modified and change--deleted classes, carries the marks in three
+// colours. The Changes view lists the edits
 // and opens them, ghosts included. An unsaved edit marks a node modified, and committing it makes
 // it unchanged (the fixture's git commits, then resets). Against the merge base the feature
 // commit's branch_only.py is modified too. suiteTeardown restores the clean work tree and HEAD,
@@ -19,6 +21,7 @@ import type { GraphDocument, Node } from '../../src/shared/generated/graph';
 import type { ExportFormat } from '../../src/shared/webviewProtocol';
 import type { ChangesTestItem, ChangesTreeTestState } from '../../src/views/changesTree';
 import type { ExportResult } from '../../src/views/exportFile';
+import { DevTools, devtoolsPort } from '../integration/devtools';
 import {
   command,
   cursorAt,
@@ -79,6 +82,7 @@ suite('Changes: the scenario (P1-157)', function () {
   const edited = scenarioText(repository, 'retrying_client.py');
   let applied: AppliedScenario | undefined;
   let exports = '';
+  let devtools: DevTools | undefined;
 
   /** The 0-based line of a line of the edited retrying_client.py. */
   function lineOf(text: string): number {
@@ -180,6 +184,7 @@ suite('Changes: the scenario (P1-157)', function () {
 
   suiteSetup(async () => {
     await extension().activate();
+    devtools = await DevTools.connect(devtoolsPort());
     exports = mkdtempSync(path.join(os.tmpdir(), 'hearback-scenario-'));
     // The other suites leave the work tree clean against HEAD.
     await trackerSnapshot(
@@ -198,6 +203,7 @@ suite('Changes: the scenario (P1-157)', function () {
   });
 
   suiteTeardown(async () => {
+    devtools?.close();
     await closeEditors();
     // A failed commit test may have left HEAD elsewhere.
     if (fixtureGit(repository, 'rev-parse', 'HEAD') !== head) {
@@ -339,6 +345,47 @@ suite('Changes: the scenario (P1-157)', function () {
       assert.strictEqual(changeOf(modules.graph.document, unchanged), 'unchanged', unchanged);
     }
     assertMarks(await exportedMarks('module-graph'), ['added', 'modified']);
+    const state = await graphPanelState();
+    assert.deepStrictEqual(state.cspViolations, []);
+    assert.deepStrictEqual(state.errors, []);
+  });
+
+  test("the state matrix, chosen in the page's view switcher, marks the changed methods (P1-046)", async () => {
+    // The class anatomy of _send, then its state matrix as the user chooses it in the page.
+    await cursorAt(lineOf('    def _send(self, method: str, url: str) -> bytes:'), 8);
+    let after = await serialNow();
+    await command('hearback.showClassAnatomy');
+    const anatomy = await shownAfter(
+      after,
+      (document) =>
+        document.view === 'classAnatomy' &&
+        document.focus === SEND &&
+        document.meta.baseRevision === head,
+      'the class anatomy of _send',
+    );
+    after = anatomy.graph.serial ?? 0;
+    assert.ok(devtools, 'connected in suiteSetup');
+    await devtools.chooseView('stateMatrix');
+    const matrix = await shownAfter(
+      after,
+      (document) => document.view === 'stateMatrix' && document.meta.baseRevision === head,
+      "the state matrix of _send's class",
+    );
+    assert.strictEqual(matrix.state.target?.nodeId, SEND);
+    // The class's matrix has the edited _send and the added refund among its rows; the deleted
+    // _log_retry used no attribute, so it has no row.
+    const { document } = matrix.graph;
+    const props = document.nodes.find((node) => node.id === CLIENT)?.props as
+      { matrix?: { rows?: readonly string[] } } | undefined;
+    const rows = props?.matrix?.rows ?? [];
+    assert.ok(rows.includes(SEND) && rows.includes(REFUND), JSON.stringify(rows));
+    assert.ok(!rows.includes(LOG_RETRY), JSON.stringify(rows));
+    assert.deepStrictEqual(
+      [changeOf(document, SEND), changeOf(document, REFUND), changeOf(document, LOG_RETRY)],
+      ['modified', 'added', 'deleted'],
+    );
+    // The exported table marks the rows of _send and refund.
+    assertMarks(await exportedMarks('state-matrix'), ['added', 'modified']);
     const state = await graphPanelState();
     assert.deepStrictEqual(state.cspViolations, []);
     assert.deepStrictEqual(state.errors, []);
