@@ -14,11 +14,15 @@
 // default stable, from .vscode-test/ as the integration tests download it) with this checkout as a
 // development extension, opened on a temporary Git repository that scripts/git-fixture.mjs builds
 // hermetically: the Changes view with the edited file expanded, the editor with its CodeLenses and
-// the Hearback panel. VS Code needs a display (on headless Linux, run the script under
-// `xvfb-run -a`); this picture depends on timing and is less exact than the others.
+// the Hearback panel. VS Code needs a screen of at least 2400 by 1500 pixels, its window at twice
+// the resolution, since it sizes its sidebar by the screen; the script refuses a smaller one. On
+// headless Linux, run it under `xvfb-run -a -s "-screen 0 2560x1600x24"`: xvfb-run's default
+// screen of 1280 by 1024 is too small. This picture depends on timing and is less exact than the
+// others.
 //
 // Usage, after `npm run build`:
 //   npm run screenshots -- [--out <dir>] [--vscode]
+//   xvfb-run -a -s "-screen 0 2560x1600x24" npm run screenshots -- --vscode   (headless Linux)
 // The pictures go to docs/images/ unless --out names another folder. Their size is fixed: a page
 // of 960 by 600 pixels drawn at twice the resolution (1920 by 1200 pixels), and VS Code's window
 // of 1200 by 750 likewise, so that they stay sharp when the README column scales them down.
@@ -977,6 +981,20 @@ async function vscodeShot(out) {
     });
     try {
       const window = await app.firstWindow();
+      // VS Code fits its first window into the screen and sizes the sidebar by that window, a
+      // quarter of its width up to 300 pixels. On a smaller screen the sidebar stays narrow after
+      // the resize below and cuts off the Changes tree, so such a screen cannot draw the picture.
+      const workArea = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workAreaSize);
+      if (workArea.width < VSCODE_WINDOW.width || workArea.height < VSCODE_WINDOW.height) {
+        const { width, height } = VSCODE_WINDOW;
+        throw new Error(
+          `the screen offers ${String(workArea.width)} by ${String(workArea.height)} pixels at ` +
+            `scale ${String(SCALE)}, less than VS Code's window of ${String(width)} by ` +
+            `${String(height)}, and VS Code would size its sidebar for it: use a screen of at ` +
+            `least ${String(width * SCALE)} by ${String(height * SCALE)} pixels (on headless ` +
+            'Linux: xvfb-run -a -s "-screen 0 2560x1600x24" npm run screenshots -- --vscode)',
+        );
+      }
       await window.waitForSelector('.monaco-workbench', { timeout: 60_000 });
       await app.evaluate(({ BrowserWindow }, size) => {
         BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, size.height);
