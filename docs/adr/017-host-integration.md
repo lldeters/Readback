@@ -126,6 +126,12 @@ the editor) runs the analysis of a target and tells the page what it shows.
   `setBusy` while a run works; `setBanner` with `failureBanner()` when it fails and `null` when it
   succeeds; `settings` when `hearback.graph.maxNodes` or `defaultHops` change. A page that loads
   (`ready`) gets the shown document, a newer unparsed one, the banner and the busy state again.
+  VS Code drops a posted message only when the page it went to is gone (hidden without
+  `retainContextWhenHidden`, moved to another group, or replaced while it loaded), and the page
+  that follows reports `ready`, so the panel resends nothing and logs an undelivered message as a
+  warning (milestone 6 follow-ups: checked in VS Code 1.105.1's webview code after one keyboard
+  run under load ended with a ready page that never got its class anatomy, which this path does
+  not explain).
 - **A file that does not parse (P1-025).** A newer document of the shown history entry without
   nodes and with `syntax-error` or `newer-syntax` goes to the page with the shown target, so the
   page keeps the last graph and shows the error over it; `openDiagnostic` indexes into that

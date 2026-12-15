@@ -567,6 +567,29 @@ describe('registerGraphPanel', () => {
     });
   });
 
+  // VS Code drops a message only when the panel's page is gone (hidden, moved or reloading); the
+  // page that replaces it reports ready and gets the panel's state again (ADR 017).
+  it('warns about a message VS Code did not deliver, and sends the graph again on the next ready', async () => {
+    register(TEST);
+    handle.showDocument(DOCUMENT);
+    const { webview } = onlyPanel();
+    webview.received.fire({ type: 'ready' });
+    // The page is gone: VS Code drops what the host posts to it.
+    webview.postMessage.mockResolvedValue(false);
+    handle.showDocument(DOCUMENT);
+    await vi.waitFor(() => {
+      expect(log.warn).toHaveBeenCalledWith(
+        "Graph view: 'setGraph' was not delivered (the page is gone); its next page gets the panel's state when it reports ready.",
+      );
+    });
+    // Its successor reports ready and gets the graph that was lost.
+    webview.postMessage.mockClear().mockResolvedValue(true);
+    webview.received.fire({ type: 'ready' });
+    expect(webview.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'setGraph', serial: 2 }),
+    );
+  });
+
   it('resets the state when the user closes the panel and can open a new one', () => {
     run(OPEN_GRAPH_VIEW_COMMAND);
     const first = onlyPanel();

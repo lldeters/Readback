@@ -272,7 +272,13 @@ class GraphPanel implements vscode.Disposable, PagePort {
     return this.current?.panel.visible === true;
   }
 
-  /** Posts to a page that is ready; a page that loads later asks with 'ready'. */
+  /**
+   * Posts to a page that is ready; a page that loads later asks with 'ready'. VS Code drops a
+   * message (false) only when the page it was posted to is gone: hidden without
+   * retainContextWhenHidden, moved to another group, or replaced while it loaded. The page that
+   * follows reports 'ready' and gets the panel's state again from the controller (ADR 017), so
+   * nothing is resent here; the warning makes a lost message visible in the log.
+   */
   post(message: HostToWebviewMessage): void {
     if (!this.current || !this.recorded.ready) {
       return;
@@ -281,7 +287,9 @@ class GraphPanel implements vscode.Disposable, PagePort {
     void this.current.panel.webview.postMessage(message).then(
       (delivered) => {
         if (!delivered) {
-          this.log.debug(`Graph view: '${type}' was not delivered (page not loaded).`);
+          this.log.warn(
+            `Graph view: '${type}' was not delivered (the page is gone); its next page gets the panel's state when it reports ready.`,
+          );
         }
       },
       (error: unknown) => {
