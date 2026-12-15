@@ -189,7 +189,7 @@ The package job of `ci.yml`, in every push and pull request and in the release r
 
 - no tests, fixtures, source maps or Python bytecode, and at most 2,000 files;
 - every expected file: engine and vendored files, bundles, every file of `media/` (the activity bar
-  icon and, once it exists, the extension icon), `dist/webview/elkjs/`, the rules schema, manifest
+  icon and the extension icon `media/icon.png`), `dist/webview/elkjs/`, the rules schema, manifest
   translations, l10n bundles, license, notices, readme and changelog;
 - the manifest's Identity (publisher, name, version), engine, extension kind and icon match
   `package.json`, and the PreRelease property is set exactly for pre-releases;
