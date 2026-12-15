@@ -19,6 +19,13 @@ afterEach(() => {
   l10n.config({ contents: {} });
 });
 
+/**
+ * The page lays out each document before it reports layoutDone: within waitFor's default second
+ * alone, several times that on a loaded machine (parallel test files, CI), so the waits for a
+ * layout get up to 4 s, as GraphCanvas.test.tsx and the page tests give theirs.
+ */
+const LAYOUT_WAIT = { timeout: 4_000 } as const;
+
 /** The texts of the banners, in order. */
 function banners(container: HTMLElement): string[] {
   return [...container.querySelectorAll('.banner__text')].map((text) => text.textContent);
@@ -77,7 +84,7 @@ async function shown(page: ReturnType<typeof renderApp>, document: GraphDocument
   });
   await waitFor(() => {
     expect(page.host.ofType('layoutDone').length).toBeGreaterThan(before);
-  });
+  }, LAYOUT_WAIT);
 }
 
 function drawnNodes(container: HTMLElement): string[] {
@@ -452,7 +459,7 @@ describe('the banners', () => {
     });
     await waitFor(() => {
       expect(page.host.ofType('layoutDone').length).toBeGreaterThan(before);
-    });
+    }, LAYOUT_WAIT);
     expect(banners(page.container)).toEqual([
       'The graph shows 60 nodes, more than hearback.graph.maxNodes (50), because it has too few groups to collapse.',
     ]);
