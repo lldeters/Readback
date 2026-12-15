@@ -757,6 +757,16 @@ To be reported to the owner for confirmation:
   ignored with a `rules-file-invalid` banner when it is relative or inside the workspace (D-M4-7,
   [ADR 014](014-side-effect-rules.md)), that the language-server comparison runs, and that the
   workspace's interpreter never runs.
+- Keyboard (WP26, P1-115): `.vscode-test.mjs` starts the 'integration' label's VS Code with
+  `--remote-debugging-port` on a free loopback port, and `test/integration/devtools.ts` speaks the
+  DevTools protocol with the window over Node's `fetch` and `WebSocket`: `Input.dispatchKeyEvent`
+  delivers real key presses to the element that has the focus, and `Runtime.evaluate` reads which
+  element of the page in the webview's frame has it. `test/integration/keyboard.test.ts` checks
+  that Escape closes the search's list and then leaves the search for a box of the canvas, that
+  Tab from the search reaches a graph node and an arrow key another, that Enter opens the node in
+  the editor (its name selected) while the keyboard stays in the panel, and that Escape leaves
+  the focus mode. No product code or test action takes part, so the page cannot tell the presses
+  from a user's.
 
 ## Alternatives considered
 

@@ -1,5 +1,6 @@
 // @ts-check
 import { defineConfig } from '@vscode/test-cli';
+import net from 'node:net';
 import {
   createChangesRepository,
   createMultiRootWorkspace,
@@ -97,6 +98,33 @@ function multiRoot() {
   });
 }
 
+/**
+ * A free port on the loopback interface for the 'integration' label's DevTools endpoint, through
+ * which test/integration/keyboard.test.ts presses keys in the window (P1-115).
+ * @returns {Promise<number>}
+ */
+async function freePort() {
+  const server = net.createServer();
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      resolve(undefined);
+    });
+  });
+  const address = server.address();
+  await new Promise((resolve) => {
+    server.close(() => {
+      resolve(undefined);
+    });
+  });
+  if (address === null || typeof address === 'string') {
+    throw new Error('No free local port for the DevTools endpoint.');
+  }
+  return address.port;
+}
+
+const devtoolsPort = runs('integration') ? await freePort() : 0;
+
 export default defineConfig({
   tests: [
     {
@@ -105,8 +133,10 @@ export default defineConfig({
       version,
       workspaceFolder: './test/fixtures/workspace',
       // A fresh profile without other extensions: exercises the PATH fallback (no Python extension).
-      // Built-in extensions such as vscode.git stay enabled.
-      launchArgs: ['--disable-extensions'],
+      // Built-in extensions such as vscode.git stay enabled. The DevTools endpoint listens on the
+      // loopback interface only, for the keyboard test's key presses.
+      launchArgs: ['--disable-extensions', `--remote-debugging-port=${String(devtoolsPort)}`],
+      env: { HEARBACK_DEVTOOLS_PORT: String(devtoolsPort) },
       mocha: { ui: 'tdd', timeout: 30000 },
     },
     ...(runs('changes') ? changes() : []),
