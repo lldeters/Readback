@@ -650,11 +650,11 @@ English is the base language and German is complete (spec sections 0 and 8).
   `notices:check`. `.vscodeignore` is an allowlist (the manifest and its translations, the German
   runtime bundle, the bundles, `engine/run_engine.py`, the `.py` and `.json` files of
   `engine/hearback_engine/`, `engine/vendor/`, the side-effect rules schema for `jsonValidation`,
-  the activity bar icon, README, CHANGELOG, LICENSE and the notices). vsce includes a file as soon
-  as any `!` pattern matches, so exclusions after an allow pattern have no effect; the clean steps
-  make sure no source maps or Python bytecode exist when packaging, and CI rejects a VSIX that
-  contains them. A pattern that is too narrow drops files silently, so CI also unpacks the VSIX,
-  checks that every engine, vendored and bundle file of the tree is in it, runs
+  the activity bar icon, the extension icon, README, CHANGELOG, LICENSE and the notices). vsce
+  includes a file as soon as any `!` pattern matches, so exclusions after an allow pattern have no
+  effect; the clean steps make sure no source maps or Python bytecode exist when packaging, and CI
+  rejects a VSIX that contains them. A pattern that is too narrow drops files silently, so CI also
+  unpacks the VSIX, checks that every engine, vendored and bundle file of the tree is in it, runs
   `vendor_engine.py --check` on the packaged vendor folder and starts the packaged engine with the
   extension's own connection code.
 - **Bytecode cache:** CPython writes `__pycache__` next to the engine files when the engine first

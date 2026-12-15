@@ -95,8 +95,8 @@ VS Code and skips itself without a Python 3.10 or newer: `HEARBACK_TEST_PYTHON` 
 interpreter, and `HEARBACK_EXPECT_VENDORED=1` requires jedi, parso and sqlglot in the handshake.
 
 `npm run check:a11y` needs `npm run build` first and a Chromium: `HEARBACK_CHROMIUM` names a
-Chromium or Chrome executable, else playwright-core looks for its own
-(`npx playwright-core install chromium` downloads one). `-- --shots <dir>` keeps the screenshots of
+Chromium or Chrome executable, else `/opt/pw-browsers/chromium` when it exists, else the one
+playwright-core finds itself (`npx playwright-core install chromium` downloads one). `-- --shots <dir>` keeps the screenshots of
 every mode and view. It does not replace a manual look at VS Code's own High Contrast themes.
 
 The README's pictures in `docs/images/` come from `npm run screenshots` (after `npm run build`):
