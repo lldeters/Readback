@@ -258,9 +258,10 @@ P1-002 needs the perf job green:
   2,000-file workspace from `gen_module.py`; the script `test:engine:perf` and its CI job.
 - **VS Code** (P1-131): `test/integration/layoutPerf.test.ts` on ubuntu, benchmark documents
   loaded through `hearback._test.showDocument`, layoutMs under 2,000 ms and no long task over
-  200 ms, the first-view time reported; its corpus waits for the owner's answers on the largest
-  match statement (1,400 cases lay out in 2.0 to 2.3 s, with a 0.6 s task) and on dense module
-  graphs (6 to 9 s).
+  200 ms, the first-view time reported. Its corpus follows the owner's decisions of 2026-12-06 in
+  [ADR 018](018-elk-layout-and-size-policy.md): the control flow's cap stays at 3,000 boxes, and
+  extreme functions show the `tooLarge` state with the `hearback.graph.maxNodes` remedy (D-M4-2);
+  the module graph draws at most 800 lines (its line budget, D-M4-3).
 - **Cold start** (P1-129): an assertion under 2 s in `src/engine/realEngine.test.ts`, which the
   package job runs from the unpacked VSIX, besides the end-to-end tests on every OS.
 - `workflows.test.ts` then names the new jobs.
