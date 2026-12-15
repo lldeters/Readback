@@ -51,14 +51,26 @@ suite('Engine recovery (P1-024)', function () {
     assert.ok(pid !== undefined && pid > 0, JSON.stringify(before));
 
     process.kill(pid, 'SIGKILL');
-    // The service sees the exit: the engine is no longer running (it waits about a second
-    // before its automatic restart, so the poll sees the gap).
-    await waitFor(
-      async () =>
-        (await command<string>('hearback._test.engineState')) !== 'running' ? true : undefined,
-      30_000,
-      'the engine to stop running after the kill',
-    );
+    // The service sees the exit, records the crash and, about a second later, starts a new
+    // process: wait for that state, not for the gap between the two, which a slow poll can miss.
+    let last: Status | undefined;
+    try {
+      await waitFor(
+        async () => {
+          last = await command<Status>('hearback._test.engineStatus');
+          return last.state === 'running' &&
+            last.recentCrashes === 1 &&
+            last.pid !== undefined &&
+            last.pid !== pid
+            ? true
+            : undefined;
+        },
+        30_000,
+        'a new engine process after the kill, with the crash recorded',
+      );
+    } catch (error) {
+      throw new Error(`${String(error)}; last: ${JSON.stringify(last)}`, { cause: error });
+    }
 
     // The view again: it gets its graph from a new process.
     await showGet('the class anatomy of get after the kill');

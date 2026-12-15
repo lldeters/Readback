@@ -35,8 +35,16 @@ function isNode(element: FocusedElement | null | undefined): element is FocusedE
   return element?.classes.includes('react-flow__node') === true && element.nodeId !== null;
 }
 
+/** The search field, with the page's document focused, so that typed keys reach it. */
 function isSearch(element: FocusedElement | null | undefined): element is FocusedElement {
-  return element?.classes.includes('search__field') === true;
+  return element?.classes.includes('search__field') === true && element.hasFocus;
+}
+
+/** What tells two focused elements apart. */
+function identity(element: FocusedElement | null | undefined): string {
+  return JSON.stringify(
+    element && [element.tag, element.classes, element.nodeId, element.label, element.text],
+  );
 }
 
 suite('Keyboard (P1-115)', function () {
@@ -76,11 +84,13 @@ suite('Keyboard (P1-115)', function () {
     shift = false,
   ): Promise<FocusedElement> {
     const seen: string[] = [];
+    let element = await tools().focused();
     for (let presses = 0; presses < MAX_TABS; presses++) {
+      const before = identity(element);
       await tools().press(key, shift);
-      // The page moves the focus within a frame or two.
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      const element = await tools().focused();
+      // The page moves the focus within a frame or two, to a box through requestAnimationFrame
+      // retries: wait until it left the element it was on, rather than a fixed time.
+      element = await movedFrom(before);
       seen.push(JSON.stringify(element && [element.tag, element.classes, element.text]));
       if (element && accept(element)) {
         return element;
@@ -89,6 +99,17 @@ suite('Keyboard (P1-115)', function () {
     throw new Error(
       `${description}: not after ${String(MAX_TABS)} presses; seen ${seen.join(', ')}`,
     );
+  }
+
+  /** The focused element once it is another than `before` (identity()), or after 5 s. */
+  async function movedFrom(before: string): Promise<FocusedElement | null | undefined> {
+    const until = Date.now() + 5_000;
+    let element = await tools().focused();
+    while (identity(element) === before && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      element = await tools().focused();
+    }
+    return element;
   }
 
   suiteSetup(async () => {
@@ -145,12 +166,13 @@ suite('Keyboard (P1-115)', function () {
     const first = await pressUntil(KEYS.Tab, isNode, 'Tab reaching a graph node');
     assert.ok(first.nodeId !== null && ids.has(first.nodeId), JSON.stringify(first));
 
-    // An arrow key moves the focus to another node: the first direction in which one lies.
+    // An arrow key moves the focus to another node: the first direction in which one lies. Each
+    // press gets time to land before the next direction is tried.
     let moved: FocusedElement | null | undefined;
     for (const arrow of [KEYS.ArrowDown, KEYS.ArrowRight, KEYS.ArrowUp, KEYS.ArrowLeft]) {
       await tools().press(arrow);
-      moved = await focusedWhen(isNode, 'the focus on a node after an arrow key');
-      if (moved?.nodeId !== first.nodeId) {
+      moved = await movedFrom(identity(first));
+      if (isNode(moved) && moved.nodeId !== first.nodeId) {
         break;
       }
     }
