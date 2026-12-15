@@ -2,7 +2,9 @@
 // SHA with its version in a comment, minimal permissions per job, no literal tokens, the release
 // environment and id-token only on the publish job, contents: write only on the GitHub release,
 // and the gates the plan puts into CI (WP27, WP29). actionlint 1.7.12 lints the same files in CI.
-import { readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readText, repoRoot } from './helpers';
@@ -74,6 +76,48 @@ function scripts(job: Record<string, YamlValue>): string {
   return steps(job)
     .map((step) => (typeof step.run === 'string' ? step.run : ''))
     .join('\n');
+}
+
+/** The step of `job` with this name. */
+function stepNamed(
+  job: Record<string, YamlValue> | undefined,
+  name: string,
+): Record<string, YamlValue> {
+  const found = steps(job ?? {}).find((step) => step.name === name);
+  if (found === undefined) {
+    throw new Error(`no step ${JSON.stringify(name)}`);
+  }
+  return found;
+}
+
+/**
+ * Runs a step's script with `bash -e`, the shell GitHub uses when a workflow names none: without
+ * pipefail, so that a step must fail on its own. Returns the exit code and what it wrote to
+ * $GITHUB_OUTPUT.
+ */
+function runStep(script: string, env: Record<string, string>): { status: number; output: string } {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'hearback-step-'));
+  try {
+    const output = path.join(directory, 'output');
+    const result = spawnSync('bash', ['-e', '-c', script], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      env: {
+        PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ''}`,
+        GITHUB_OUTPUT: output,
+        ...env,
+      },
+    });
+    let written = '';
+    try {
+      written = readFileSync(output, 'utf8');
+    } catch {
+      // The step wrote no output.
+    }
+    return { status: result.status ?? -1, output: written };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 }
 
 /** A job's permissions as scope → level; the workflow's when the job names none. */
@@ -393,6 +437,50 @@ describe('the release workflow (WP29, D18)', () => {
     expect(check).toContain('--tag "$REF_NAME"');
     expect(check).toContain('git merge-base --is-ancestor "$GITHUB_SHA" origin/main');
   });
+
+  it('runs every step with bash -eo pipefail (shell: bash)', () => {
+    for (const { file, root } of WORKFLOWS) {
+      expect(root.defaults, file).toEqual({ run: { shell: 'bash' } });
+    }
+  });
+
+  // GitHub runs `bash -e` when a workflow names no shell; the steps that decide what is
+  // published must fail on their own even then (ADR 020).
+  it.skipIf(process.platform === 'win32')(
+    'fails the check step on its own when the check fails, with no outputs',
+    () => {
+      const check = stepNamed(
+        release.jobs.check,
+        'Check the versions, the CHANGELOG and, for a tag, the tag',
+      );
+      const result = runStep(scalarText(check.run), { EVENT: 'push', REF_NAME: 'v999.0.0' });
+      expect(result.status).not.toBe(0);
+      expect(result.output).toBe('');
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'publishes and releases only with a pre-release output of true or false',
+    () => {
+      for (const id of ['publish', 'github-release']) {
+        const job = release.jobs[id];
+        const guard = stepNamed(job, "Require the check job's pre-release output");
+        expect(steps(job ?? {}).indexOf(guard), id).toBe(0);
+        for (const value of ['', 'True', 'yes', 'true\nfalse']) {
+          expect(
+            runStep(scalarText(guard.run), { PRE_RELEASE: value }).status,
+            `${id} ${value}`,
+          ).toBe(1);
+        }
+        for (const value of ['true', 'false']) {
+          expect(
+            runStep(scalarText(guard.run), { PRE_RELEASE: value }).status,
+            `${id} ${value}`,
+          ).toBe(0);
+        }
+      }
+    },
+  );
 
   it('shows the release notes for review before the deployment is approved', () => {
     const check = release.jobs.check ?? {};

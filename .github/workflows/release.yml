@@ -54,7 +54,11 @@ jobs:
           if [ "$EVENT" = push ]; then
             args+=(--tag "$REF_NAME")
           fi
-          node scripts/release-check.mjs "${args[@]}" | tee -a "$GITHUB_OUTPUT"
+          # The step fails on its own, whatever shell options it runs with: piped into tee
+          # without pipefail, a failed check would pass with empty outputs, and the release would
+          # be packaged and published as no pre-release.
+          out=$(node scripts/release-check.mjs "${args[@]}") || exit
+          printf '%s\n' "$out" | tee -a "$GITHUB_OUTPUT"
       - name: Show the release notes in the job summary
         # The body the GitHub release gets, for review before the deployment is approved; a dry run
         # shows it too. Its relative links point at the tag.
@@ -105,6 +109,17 @@ jobs:
       SHA256: ${{ needs.ci.outputs.sha256 }}
       PRE_RELEASE: ${{ needs.check.outputs.pre-release }}
     steps:
+      - name: Require the check job's pre-release output
+        # true or false, as release-check.mjs prints it; anything else means that the check did
+        # not report, and nothing is published or released then.
+        run: |
+          case "$PRE_RELEASE" in
+            true | false) echo "pre-release: $PRE_RELEASE" ;;
+            *)
+              echo "::error::The check job's pre-release output is '$PRE_RELEASE', not true or false."
+              exit 1
+              ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -157,6 +172,17 @@ jobs:
       PRE_RELEASE: ${{ needs.check.outputs.pre-release }}
       TAG: ${{ github.ref_name }}
     steps:
+      - name: Require the check job's pre-release output
+        # true or false, as release-check.mjs prints it; anything else means that the check did
+        # not report, and nothing is published or released then.
+        run: |
+          case "$PRE_RELEASE" in
+            true | false) echo "pre-release: $PRE_RELEASE" ;;
+            *)
+              echo "::error::The check job's pre-release output is '$PRE_RELEASE', not true or false."
+              exit 1
+              ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
