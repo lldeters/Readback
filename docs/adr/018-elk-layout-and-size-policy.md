@@ -205,9 +205,10 @@ reject unknown types, unknown keys and oversized values.
   `setBusy{busy, progress?}` (also prewarms the worker); `setBanner{banner}` (the host's failure
   banner: kind, retry, selectInterpreter);
   `highlight{nodeId}` (null clears it), `focusNode{nodeId}`, `settings{settings}`, `focusSearch`,
-  `exportDone{format, outcome}` and `test{action}`, honored only with `testMode`; its actions are
-  `clickNode{nodeId, focusEditor}`, which does what a click does, and since WP23 `setFilters` and
-  `setViewport` (see the WP23 block below).
+  `exportDone{format, outcome}`, `languageServer{comparison}` (the result of the language-server
+  comparison, WP24) and `test{action}`, honored only with `testMode`; its actions are
+  `clickNode{nodeId, focusEditor}`, which does what a click does, since WP23 `setFilters` and
+  `setViewport` (see the WP23 block below), and since WP25 `export{format}`.
 - Page to host: `ready`, `workerReady{roundTripMs}`, `workerError{message}`, `cspViolation`,
   `error`, `openNode{nodeId, focusEditor}`, `requestView{view, nodeId?, hops?}` (one of the five
   Python views, 1 to 10 hops), `navigate{direction}` (back or forward), `retry`,
@@ -215,10 +216,12 @@ reject unknown types, unknown keys and oversized values.
   `exportFile{format, suggestedName, data}` (text up to 32 Mi UTF-16 code units, PNG bytes as a
   `Uint8Array` up to 64 MiB; the name is a file name without a directory part, so no `/`, `\`,
   control characters, `.` or `..`, and the host still makes it valid on its platform), `copyText`
-  (up to 1 Mi code units), `compareWithLanguageServer`,
+  (up to 1 Mi code units), `compareWithLanguageServer`, `openDiff{nodeId}` (the details pane's
+  comparison of a ghost with the working tree, WP17),
   `layoutDone{layoutMs, cached, firstViewMs?, longTasks?}` and, in test mode only, `viewState`
-  (WP23), which reports the saved view state. The page sends node ids only. Texts stay
-  capped at 2,000 characters.
+  (WP23), which reports the saved view state, and `banners` (the banners the page shows, for
+  P1-025; WP16). The page sends node ids only. Texts stay capped at 2,000 characters.
+  [ADR 017](017-host-integration.md) describes the messages of WP17, WP24 and the test hooks.
 - `layoutDone` reports every layout, also one from the cache (`cached`, `layoutMs` 0), once the
   frame that shows it has been drawn. Animation frame callbacks run before that frame's style,
   layout and paint, in the same task, so the report waits for the next animation frame and then for

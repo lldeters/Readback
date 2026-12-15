@@ -440,7 +440,7 @@ tests.
 | `hearback._test.engineState`               | always    | The engine's state; starts nothing.                                                                                                                |
 | `hearback._test.changeTrackerState`        | always    | The change tracker's state; `{start}` and `{baseOf, dirty}` act in Test mode only.                                                                 |
 | `hearback._test.showDocument`              | Test only | Shows a `GraphDocument` without the engine and returns its serial, which `layoutDone` repeats (`GraphPanelState.shownLayout`).                     |
-| `hearback._test.webviewAction`             | Test only | Sends a test action to the page: `clickNode`, `setFilters`, `setViewport`.                                                                         |
+| `hearback._test.webviewAction`             | Test only | Sends a test action to the page: `clickNode`, `setFilters`, `setViewport`, `export` (WP25, [ADR 019](019-export-formats.md)).                      |
 | `hearback._test.resetRestartPolicy`        | Test only | Clears the engine's crash history after kill tests.                                                                                                |
 | `hearback._test.restartEngine`             | Test only | Restarts the engine without a notification.                                                                                                        |
 | `hearback._test.engineStatus`              | Test only | Pings the engine, starting it, and returns its status.                                                                                             |
@@ -690,11 +690,12 @@ or it has the entry's remembered base id: a confirmed rename or an undo of one),
 other function it takes at the lost one's position with a visible, localized notice in the panel,
 never a popup; with nothing at the position the ghost or `symbol-not-found` stays (History, above).
 So the control flow's entry names `renamedFrom` like the call graph's and the class anatomy's
-nodes ([ADR 016](016-change-detection.md), "The entry of a renamed function"), the host has the
-code `symbol-replaced` ([ADR 012](012-contract-v2-and-analysis-requests.md)), and the rules that
-only decided a silent takeover (added, modified, the same own name, no change statuses, the base
-id inherited from a followed function) are gone, as is the special case that kept the entry's
-symbol only while its warning showed: an entry keeps its symbol whenever the position alone decided.
+nodes ([ADR 016](016-change-detection.md), "The entry of a renamed function"), the host has a
+code for the notice, `symbol-replaced` (its contract details are to be reported to the owner,
+[ADR 012](012-contract-v2-and-analysis-requests.md)), and the rules that only decided a silent
+takeover (added, modified, the same own name, no change statuses, the base id inherited from a
+followed function) are gone, as is the special case that kept the entry's symbol only while its
+warning showed: an entry keeps its symbol whenever the position alone decided.
 
 How the host carries it out, to be reported to the owner for confirmation:
 
@@ -738,6 +739,24 @@ an empty base, so all of its functions are new), or the file has no base (no rep
 unavailable or in Restricted Mode, a base that does not parse); and a control flow that shows a
 deleted function's ghost asks for it by its id alone, so a function typed at its place later does
 not replace it until the user shows it.
+
+### Refinements of the approved plan (WP26)
+
+To be reported to the owner for confirmation:
+
+- **The Restricted Mode cases have a file of their own.** The plan lists
+  `test/untrusted/restricted.test.ts`; it keeps the Phase 0 checks, and WP26's end-to-end cases
+  (the views, the lenses, the Changes view, the rules file, the language-server comparison) are in
+  `test/untrusted/views.test.ts`. `test/untrusted/index.ts` loads every `*.test.js` of its folder.
+- **P1-115 end to end in WP26.** P1-115 is not among WP26's requirements, but Tab and the arrow
+  keys can only be proven with real key presses: `test/integration/keyboard.test.ts` presses them
+  through a test-only DevTools endpoint of the window (`--remote-debugging-port` on loopback in
+  `.vscode-test.mjs`, `test/integration/devtools.ts`; Consequences, Keyboard). The same endpoint
+  lets `test/changes/scenario.test.ts` choose the state matrix in the page's view switcher, the one
+  way to open it. The product has no test action for either.
+- **The engine is killed by its process id.** The plan says that engineRecovery kills the engine
+  through `hearback._test`; the test reads the process id from `hearback._test.engineStatus` and
+  kills it with `process.kill`, so that the crash is a real one, not a simulated one.
 
 ### Refinements of the integration review of milestone 6
 

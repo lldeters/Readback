@@ -448,8 +448,12 @@ WP11), confirmed by the owner on 2026-12-06. The contract itself does not change
   covers the compared views (P1-045).
 
 **The shown function deleted or renamed**, decided by the owner on 2026-12-15 (D-M5-1; the
-panel's rule is in [ADR 017](017-host-integration.md), History). Two changes of the unreleased
-contract, made in place; `schemaVersion` stays 2:
+panel's rule is in [ADR 017](017-host-integration.md), History): the control flow's entry node
+gives `ChangeDetail.renamedFrom` like the call graph's and the class anatomy's nodes, and the panel
+shows a visible, localized notice when it shows another function at the lost one's position.
+
+How the contract carries it out, to be reported to the owner for confirmation: two changes of the
+unreleased contract, made in place; `schemaVersion` stays 2.
 
 - `ChangeDetail.renamedFrom` also appears on a control flow's entry node, whatever the entry's own
   status (modified, or unchanged for a method that only its class's rename moved), and names the
