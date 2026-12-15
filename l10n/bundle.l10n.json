@@ -119,6 +119,7 @@
   "The class depends on a value computed at run time.": "The class depends on a value computed at run time.",
   "The base version uses {feature}, which needs Python {requiredVersion}; the engine runs Python {runningVersion}, so its changes cannot be shown.": "The base version uses {feature}, which needs Python {requiredVersion}; the engine runs Python {runningVersion}, so its changes cannot be shown.",
   "{file}: {message}": "{file}: {message}",
+  "Hearback does not support stub files (.pyi) in this version.": "Hearback does not support stub files (.pyi) in this version.",
   "Hearback shows only Python files that are saved on disk.": "Hearback shows only Python files that are saved on disk.",
   "Open a Python file to show its class anatomy, call graph or control flow.": "Open a Python file to show its class anatomy, call graph or control flow.",
   "{0} has no function or method to show.": "{0} has no function or method to show.",

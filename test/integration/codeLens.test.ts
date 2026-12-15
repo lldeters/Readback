@@ -2,12 +2,24 @@
 // graph panel, with the panel's view and focused node id in hearback._test.graphPanelState
 // (P1-090): a method's and a property's class anatomy focused on their rows, a class's on the
 // class, a module-level function's control flow. hearback.codeLens.enabled removes and restores
-// the lenses at runtime (P1-089, P1-121, P1-125). The root hook in activation.test.ts shows that
-// the lenses appear while the engine stays idle (P1-017).
+// the lenses at runtime (P1-089, P1-121, P1-125). A stub file (.pyi) gets no lens and no view
+// (D20). The root hook in activation.test.ts shows that the lenses appear while the engine stays
+// idle (P1-017).
 import * as assert from 'node:assert';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import * as vscode from 'vscode';
 import type { GraphDocument } from '../../src/shared/generated/graph';
-import { command, fixtureUri, serialNow, shownAfter, waitFor } from './helpers';
+import {
+  command,
+  fixtureUri,
+  graphPanelState,
+  serialNow,
+  shownAfter,
+  waitFor,
+  type PanelState,
+} from './helpers';
 
 const VISUALIZE_COMMAND = 'hearback.visualize';
 const CLIENT = 'py:retrying_client.RetryingClient';
@@ -103,6 +115,41 @@ suite('CodeLens', function () {
     );
     assert.strictEqual(state.view, 'controlFlow');
     assert.strictEqual(state.target?.nodeId, 'py:sample.greet@entry');
+  });
+
+  test('a stub file (.pyi) gets no lenses, and a Show command shows nothing for it (D20)', async () => {
+    const folder = mkdtempSync(path.join(os.tmpdir(), 'hearback-stub-'));
+    try {
+      const text = 'class Client:\n    def get(self, url: str) -> str: ...\n';
+      const stub = vscode.Uri.file(path.join(folder, 'client.pyi'));
+      const module = vscode.Uri.file(path.join(folder, 'client.py'));
+      writeFileSync(stub.fsPath, text);
+      writeFileSync(module.fsPath, text);
+      // VS Code opens a stub file as Python, so only Hearback's own check keeps it out.
+      assert.strictEqual((await vscode.workspace.openTextDocument(stub)).languageId, 'python');
+      assert.strictEqual((await visualizeLenses(module)).size, 2);
+      assert.strictEqual((await visualizeLenses(stub)).size, 0);
+      // The command says so in an information message: no run starts, nothing is shown.
+      const idle = (state: PanelState) => ({
+        busy: state.busy,
+        view: state.view,
+        target: state.target,
+        banner: state.banner,
+        history: state.history,
+      });
+      const before = await waitFor(
+        async () => {
+          const state = await graphPanelState();
+          return state.busy ? undefined : state;
+        },
+        60_000,
+        'an idle panel',
+      );
+      await command('hearback.showClassAnatomy', stub);
+      assert.deepStrictEqual(idle(await graphPanelState()), idle(before));
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   test('hearback.codeLens.enabled removes the lenses and brings them back (P1-121)', async () => {

@@ -206,6 +206,40 @@ describe('the Show commands', () => {
     expect(shown()).toEqual([]);
   });
 
+  it('shows no stub file (.pyi) from any entry point, and says so (D20)', async () => {
+    const message = 'Hearback does not support stub files (.pyi) in this version.';
+    // The Command Palette with a stub file in the editor, the module graph included.
+    editorAt('/work/client.pyi', 2, 8);
+    for (const command of Object.values(SHOW_COMMANDS)) {
+      await run(command);
+    }
+    // The editor's and the Explorer's submenu, whatever the case of the extension.
+    const stub = Uri.file('/work/client.pyi');
+    await run(SHOW_COMMANDS.classAnatomy, stub);
+    await run(SHOW_COMMANDS.callGraph, Uri.file('/work/CLIENT.PYI'), [
+      Uri.file('/work/CLIENT.PYI'),
+    ]);
+    await run(SHOW_COMMANDS.moduleGraph, stub, [stub, Uri.file('/work/app.py')]);
+    // A symbol reference, as the Changes tree passes it (which lists no stub file).
+    await run(SHOW_COMMANDS.controlFlow, { file: '/work/client.pyi', nodeId: 'py:client.get' });
+    expect(fake.information.mock.calls).toEqual(Array.from({ length: 8 }, () => [message]));
+    expect(fake.quickPick).not.toHaveBeenCalled();
+    expect(fake.folderPick).not.toHaveBeenCalled();
+    expect(shown()).toEqual([]);
+  });
+
+  it('leaves the stub files out of an Explorer selection for the module graph', async () => {
+    const pkg = Uri.file('/work/pkg');
+    const app = Uri.file('/work/app.py');
+    await run(SHOW_COMMANDS.moduleGraph, pkg, [pkg, Uri.file('/work/client.pyi'), app]);
+    await run(SHOW_COMMANDS.moduleGraph, app, [app, Uri.file('/work/client.pyi')]);
+    expect(shown()).toEqual([
+      { view: 'moduleGraph', root: '/work', scopes: ['/work/pkg', '/work/app.py'] },
+      { view: 'moduleGraph', root: '/work', file: '/work/app.py' },
+    ]);
+    expect(fake.information).not.toHaveBeenCalled();
+  });
+
   it('shows a symbol of the Changes tree, ghosts included', async () => {
     const item = { file: '/work/client.py', nodeId: 'py:client.Client.old', kind: 'method' };
     await run(SHOW_COMMANDS.controlFlow, item);

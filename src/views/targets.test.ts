@@ -7,6 +7,7 @@ import {
   definitionChoices,
   functionAt,
   isInside,
+  isStubFile,
   isSymbolReference,
   retarget,
   rootOf,
@@ -141,6 +142,24 @@ describe('symbol references', () => {
       { file: 1, nodeId: 'py:m.f' },
     ]) {
       expect(isSymbolReference(value), JSON.stringify(value)).toBe(false);
+    }
+  });
+});
+
+describe('stub files', () => {
+  it('tells stub files (.pyi) from the Python files that Hearback shows (D20)', () => {
+    for (const file of ['/work/pkg/client.pyi', 'C:\\work\\client.PYI', '/work/Client.Pyi']) {
+      expect(isStubFile(file), file).toBe(true);
+    }
+    for (const file of [
+      FILE,
+      '/work/pkg/client.pyw',
+      '/work/pyi/client.py',
+      '/work/client.pyi.py',
+      '/work/client.pyix',
+      '/work/client',
+    ]) {
+      expect(isStubFile(file), file).toBe(false);
     }
   });
 });

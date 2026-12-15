@@ -385,17 +385,18 @@ describe('package.json', () => {
       { id: 'hearback.context', label: '%submenu.context.label%' },
     ]);
     const menus = asRecord(contributes.menus);
+    // Not on stub files (D20): VS Code gives them the language python. && binds before ||.
     expect(menus['editor/context']).toEqual([
       {
         submenu: 'hearback.context',
-        when: 'editorLangId == python && resourceScheme == file',
+        when: 'editorLangId == python && resourceScheme == file && resourceExtname != .pyi',
         group: '1_hearback',
       },
     ]);
     expect(menus['explorer/context']).toEqual([
       {
         submenu: 'hearback.context',
-        when: 'resourceLangId == python || explorerResourceIsFolder',
+        when: 'resourceLangId == python && resourceExtname != .pyi || explorerResourceIsFolder',
         group: '1_hearback',
       },
     ]);
@@ -413,6 +414,9 @@ describe('package.json', () => {
   });
 
   it('offers the Show commands in the Command Palette only where they apply', () => {
+    // A stub file's editor keeps them, and they say why they show nothing (D20): the palette's
+    // resource keys follow the focused part, so a .pyi selected in the Explorer would hide them
+    // from the Python file in the editor.
     const palette = "editorLangId == python || activeWebviewPanelId == 'hearback.graph'";
     expect(asRecord(contributes.menus).commandPalette).toEqual([
       { command: 'hearback.showClassAnatomy', when: palette },

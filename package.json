@@ -223,14 +223,14 @@
       "editor/context": [
         {
           "submenu": "hearback.context",
-          "when": "editorLangId == python && resourceScheme == file",
+          "when": "editorLangId == python && resourceScheme == file && resourceExtname != .pyi",
           "group": "1_hearback"
         }
       ],
       "explorer/context": [
         {
           "submenu": "hearback.context",
-          "when": "resourceLangId == python || explorerResourceIsFolder",
+          "when": "resourceLangId == python && resourceExtname != .pyi || explorerResourceIsFolder",
           "group": "1_hearback"
         }
       ],
