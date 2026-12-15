@@ -26,12 +26,9 @@
   ],
   "keywords": [
     "python",
-    "sql",
-    "dbt",
     "visualization",
     "call graph",
     "class diagram",
-    "data lineage",
     "code comprehension",
     "ai"
   ],

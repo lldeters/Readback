@@ -37,6 +37,26 @@ describe('package.json', () => {
     expect(manifest.activationEvents).toEqual(['onLanguage:python']);
   });
 
+  it('presents 0.1.0 on the marketplaces as Python only (owner decision of 2026-12-15)', () => {
+    // SQL and dbt come with Phase 2, and their words with them.
+    expect(manifest.description).toBe('%description%');
+    expect(asRecord(readJson('package.nls.json')).description).toBe(
+      'Deterministic visualizations of Python code that show what AI-written code does and what changed.',
+    );
+    expect(asRecord(readJson('package.nls.de.json')).description).toBe(
+      'Deterministische Visualisierungen für Python-Code, die zeigen, was KI-geschriebener Code tut und was sich geändert hat.',
+    );
+    expect(manifest.keywords).toEqual([
+      'python',
+      'visualization',
+      'call graph',
+      'class diagram',
+      'code comprehension',
+      'ai',
+    ]);
+    expect(manifest.categories).toEqual(['Visualization', 'Data Science', 'Other']);
+  });
+
   it('runs where the code lives', () => {
     expect(manifest.extensionKind).toEqual(['workspace']);
   });

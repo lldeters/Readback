@@ -1,6 +1,6 @@
 {
   "displayName": "Hearback – KI-geschriebenen Code verstehen",
-  "description": "Deterministische Visualisierungen für Python und SQL, die zeigen, was KI-geschriebener Code tut und was sich geändert hat.",
+  "description": "Deterministische Visualisierungen für Python-Code, die zeigen, was KI-geschriebener Code tut und was sich geändert hat.",
   "command.showEngineStatus.title": "Engine-Status anzeigen",
   "command.selectInterpreter.title": "Python-Interpreter auswählen",
   "command.restartEngine.title": "Engine neu starten",

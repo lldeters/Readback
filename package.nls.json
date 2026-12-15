@@ -1,6 +1,6 @@
 {
   "displayName": "Hearback – Understand AI-Written Code",
-  "description": "Deterministic visualizations of Python and SQL that show what AI-written code does and what changed.",
+  "description": "Deterministic visualizations of Python code that show what AI-written code does and what changed.",
   "command.showEngineStatus.title": "Show Engine Status",
   "command.selectInterpreter.title": "Select Python Interpreter",
   "command.restartEngine.title": "Restart Engine",
