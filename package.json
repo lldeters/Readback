@@ -36,6 +36,7 @@
     "ai"
   ],
   "pricing": "Free",
+  "icon": "media/icon.png",
   "main": "./dist/extension.js",
   "l10n": "./l10n",
   "extensionKind": [

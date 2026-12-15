@@ -105,7 +105,8 @@ in Chromium, so the same Chromium, fonts and Python give the same files. `-- --v
 redraws `changes-view.png` in a downloaded VS Code with a temporary Git repository; on headless
 Linux run it as `xvfb-run -a npm run screenshots -- --vscode`. Rerun it when a view changes how it
 looks, review the pictures, and commit them; `test/repo/readme.test.ts` requires the README to
-show every picture.
+show every picture. The extension icon `media/icon.png` is drawn the same way from its source
+`scripts/icon.svg` by `node scripts/render-icon.mjs`.
 
 ## Engine tooling
 
