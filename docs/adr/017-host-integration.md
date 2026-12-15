@@ -59,13 +59,13 @@ Hearback: Show Class Anatomy, Show Call Graph, Show Control Flow and Show Module
 (`hearback.show*`, P1-091) and Hearback: Refresh Changes. Hearback: Open Graph View stays.
 
 - **Menus (P1-092).** A submenu `hearback.context` ("Hearback") in `editor/context`
-  (`editorLangId == python && resourceScheme == file && resourceExtname != .pyi`) and in
+  (`editorLangId == python && resourceScheme == file && !(resourceExtname =~ /^\.pyi$/i)`) and in
   `explorer/context`
-  (`resourceLangId == python && resourceExtname != .pyi || explorerResourceIsFolder`, where `&&`
-  binds before `||`), so stub files get none (D20). It offers every view for a Python file and only
-  the module graph for a folder. The Command Palette shows the Show commands when
-  `editorLangId == python || activeWebviewPanelId == 'hearback.graph'`, Show Module Graph also when
-  `workspaceFolderCount > 0`.
+  (`resourceLangId == python && !(resourceExtname =~ /^\.pyi$/i) || explorerResourceIsFolder`,
+  where `&&` binds before `||`), so stub files get none, in any case (D20). It offers every view
+  for a Python file and only the module graph for a folder. The Command Palette shows the Show
+  commands when `editorLangId == python || activeWebviewPanelId == 'hearback.graph'`, Show Module
+  Graph also when `workspaceFolderCount > 0`.
 - **Arguments.** The Command Palette passes nothing: the active editor and its cursor count; with
   the graph panel focused, the command switches the panel's view as its switcher does; without
   either, Show Module Graph takes the only workspace folder or asks which one
@@ -440,10 +440,13 @@ any case) decides at every entry point:
   Uri), a keybinding or a `SymbolReference` asks, for every view, the module graph included (it
   would have no module to focus); stub files in a wider Explorer selection are left out of the
   module graph's scopes;
-- the editor's and the Explorer's Hearback submenu leave stub files out (`resourceExtname != .pyi`,
-  see "Menus" above). The Command Palette keeps the Show commands for a stub file's editor, so the
-  message explains why nothing opens: the palette's resource keys follow the focused part, and a
-  `.pyi` selected in the Explorer would otherwise hide them from the Python file in the editor;
+- the editor's and the Explorer's Hearback submenu leave stub files out
+  (`!(resourceExtname =~ /^\.pyi$/i)`, see "Menus" above). VS Code gives `CLIENT.PYI` the language
+  `python` too, while `resourceExtname` keeps the case, so the check ignores case as `isStubFile()`
+  does; `test/integration/manifest.test.ts` shows that VS Code 1.105 parses the negated group. The
+  Command Palette keeps the Show commands for a stub file's editor, so the message explains why
+  nothing opens: the palette's resource keys follow the focused part, and a `.pyi` selected in the
+  Explorer would otherwise hide them from the Python file in the editor;
 - the Changes tree lists `.py` files only (`isAnalyzedFile()`), so it offers no stub file.
 
 ### Test hooks (D19)

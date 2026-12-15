@@ -24,11 +24,17 @@ import {
 } from '../../src/shared/webviewProtocol';
 import type { BaseProblem } from '../../src/changes/baseResolver';
 import { CHANGES_STATES } from '../../src/views/changesTreeModel';
-import { DEFINITION_KINDS } from '../../src/views/targets';
+import { DEFINITION_KINDS, isStubFile } from '../../src/views/targets';
 import { asRecord, readJson, readText } from './helpers';
 
 const manifest = asRecord(readJson('package.json'));
 const contributes = asRecord(manifest.contributes);
+
+/**
+ * The menus' check that a file is no stub file (D20): resourceExtname keeps the extension's case,
+ * so the regular expression ignores it, as isStubFile() does.
+ */
+const NOT_STUB = '!(resourceExtname =~ /^\\.pyi$/i)';
 
 describe('package.json', () => {
   it('activates on Python documents only, never eagerly (P1-016, spec 8, D09)', () => {
@@ -405,18 +411,20 @@ describe('package.json', () => {
       { id: 'hearback.context', label: '%submenu.context.label%' },
     ]);
     const menus = asRecord(contributes.menus);
-    // Not on stub files (D20): VS Code gives them the language python. && binds before ||.
+    // Not on stub files (D20): VS Code gives them the language python, whatever the extension's
+    // case, while resourceExtname keeps it. && binds before ||; test/integration/manifest.test.ts
+    // shows that VS Code parses the negated group.
     expect(menus['editor/context']).toEqual([
       {
         submenu: 'hearback.context',
-        when: 'editorLangId == python && resourceScheme == file && resourceExtname != .pyi',
+        when: `editorLangId == python && resourceScheme == file && ${NOT_STUB}`,
         group: '1_hearback',
       },
     ]);
     expect(menus['explorer/context']).toEqual([
       {
         submenu: 'hearback.context',
-        when: 'resourceLangId == python && resourceExtname != .pyi || explorerResourceIsFolder',
+        when: `resourceLangId == python && ${NOT_STUB} || explorerResourceIsFolder`,
         group: '1_hearback',
       },
     ]);
@@ -431,6 +439,15 @@ describe('package.json', () => {
       { command: 'hearback.showControlFlow', when: 'resourceLangId == python', group: '1_views@3' },
       { command: 'hearback.showModuleGraph', group: '1_views@4' },
     ]);
+  });
+
+  it('leaves stub files out of the menus in any case, as isStubFile() does (D20)', () => {
+    const match = /=~ \/(.+)\/([a-z]*)\)$/.exec(NOT_STUB);
+    const pattern = new RegExp(match?.[1] ?? '$^', match?.[2]);
+    for (const extension of ['.pyi', '.PYI', '.Pyi', '.py', '.PY', '.pyw', '.pyix', '']) {
+      expect(pattern.test(extension), extension).toBe(isStubFile(`/work/client${extension}`));
+    }
+    expect(pattern.test('.PYI')).toBe(true);
   });
 
   it('offers the Show commands in the Command Palette only where they apply', () => {

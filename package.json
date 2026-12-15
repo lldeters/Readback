@@ -220,14 +220,14 @@
       "editor/context": [
         {
           "submenu": "hearback.context",
-          "when": "editorLangId == python && resourceScheme == file && resourceExtname != .pyi",
+          "when": "editorLangId == python && resourceScheme == file && !(resourceExtname =~ /^\\.pyi$/i)",
           "group": "1_hearback"
         }
       ],
       "explorer/context": [
         {
           "submenu": "hearback.context",
-          "when": "resourceLangId == python && resourceExtname != .pyi || explorerResourceIsFolder",
+          "when": "resourceLangId == python && !(resourceExtname =~ /^\\.pyi$/i) || explorerResourceIsFolder",
           "group": "1_hearback"
         }
       ],
