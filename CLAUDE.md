@@ -107,7 +107,7 @@ scenario repository: a commit on main, a feature commit, and working-tree edits 
 work tree, which `test/changes/scenario.test.ts` copies in and takes back
 (`test/changes/fixture.ts`).
 Without `git` on PATH the `changes` and `multiroot` labels are skipped with a warning; requested by
-name (`npm run test:integration -- --label multiroot`) they fail instead.
+name (`npm run test:integration -- --label multiroot`), or on CI (`CI=true`), they fail instead.
 
 `src/engine/realEngine.test.ts` (part of `npm run test:unit`) starts the real engine without
 VS Code and skips itself without a Python 3.10 or newer: `HEARBACK_TEST_PYTHON` selects the

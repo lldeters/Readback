@@ -39,8 +39,9 @@ const runs = (label) =>
  * A label that opens temporary Git repositories, which scripts/git-fixture.mjs creates
  * hermetically before VS Code starts; VS Code's Git extension gets the same hermetic environment.
  * They are removed when the test run ends, and created only when the label runs. Without git on
- * PATH the label is skipped with a message, so the other labels still run; asked for by name, it
- * fails.
+ * PATH the label is skipped with a message, so the other labels still run; asked for by name, or
+ * on CI (CI=true, which GitHub Actions sets), it fails, so that CI cannot lose the end-to-end tests
+ * without a word.
  * @param {string} label The label, which is also the folder of its tests in out/test.
  * @param {(sandbox: import('./scripts/git-fixture.mjs').Sandbox) => { workspace: string, env: Record<string, string> }} create
  *   Creates the label's repositories in the sandbox: the folder or .code-workspace file to open,
@@ -51,7 +52,7 @@ const runs = (label) =>
 function withGit(label, create, devtools = false) {
   if (!gitAvailable()) {
     const message = `The '${label}' test label needs git on PATH.`;
-    if (labels.includes(label)) {
+    if (labels.includes(label) || process.env.CI === 'true') {
       throw new Error(message);
     }
     console.warn(`${message} It is skipped.`);

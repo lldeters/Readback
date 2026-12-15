@@ -769,6 +769,11 @@ block above):
   Both now sit in the top-left corner and wrap below each other in a narrow panel.
   `npm run check:a11y` checks at a panel width of 320 px that no control on the canvas covers
   another or leaves the page ([ADR 018](018-elk-layout-and-size-policy.md), D-M4-9).
+- **CI cannot skip the Git labels.** Without git on PATH the 'changes' and 'multiroot' labels are
+  skipped with a warning, so that the other labels still run locally; on CI (`CI=true`, which
+  GitHub Actions sets) they fail instead, since CI runs `npm run test:integration` without naming
+  labels and would otherwise stay green without the end-to-end tests of P1-010, P1-039, P1-046,
+  P1-048, P1-050, P1-095 and P1-157.
 
 ## Consequences
 
