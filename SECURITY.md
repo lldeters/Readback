@@ -2,8 +2,7 @@
 
 ## Supported versions
 
-Hearback is in pre-release (0.x) and has not been published yet. Once it is, security fixes are
-made for the latest 0.x pre-release only.
+Hearback is a pre-release (0.x). Security fixes are made for the latest 0.x pre-release only.
 
 | Version                | Supported |
 | ---------------------- | --------- |
