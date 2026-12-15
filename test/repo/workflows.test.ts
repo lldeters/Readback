@@ -1,9 +1,11 @@
 // The GitHub workflows' security rules (P1-009, P1-165, ADR 020): every action pinned by commit
-// SHA with its version in a comment, minimal permissions per job, no literal tokens, the release
-// environment and id-token only on the publish job, contents: write only on the GitHub release,
-// expressions reaching scripts only through env, no cache and only first-party actions where a job
-// can publish or write, tools from the lockfile, release steps that fail on their own, and the
-// gates the plan puts into CI (WP27, WP29). actionlint 1.7.12 lints the same files in CI.
+// SHA with its version in a comment, minimal permissions per job, no literal tokens, id-token only
+// on the two publish jobs, each in its own environment (release for the Marketplace,
+// release-openvsx for Open VSX, whose job alone reads OVSX_PAT), contents: write only on the
+// GitHub release, expressions reaching scripts only through env, no cache and only first-party
+// actions where a job can publish or write, tools from the lockfile, release steps that fail on
+// their own, and the gates the plan puts into CI (WP27, WP29). actionlint 1.7.12 lints the same
+// files in CI.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -142,7 +144,17 @@ function permissionsOf(workflow: Workflow, job: Record<string, YamlValue>): Reco
 
 /** The write permissions the plan allows (ADR 020): file → job → scopes. */
 const WRITE_PERMISSIONS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
-  'release.yml': { publish: ['id-token'], 'github-release': ['contents'] },
+  'release.yml': {
+    'publish-marketplace': ['id-token'],
+    'publish-openvsx': ['id-token'],
+    'github-release': ['contents'],
+  },
+};
+
+/** The publish jobs and their GitHub environments (owner decision of 2026-12-15, ADR 020). */
+const PUBLISH_JOBS: Readonly<Record<string, string>> = {
+  'publish-marketplace': 'release',
+  'publish-openvsx': 'release-openvsx',
 };
 
 describe('workflow files', () => {
@@ -328,8 +340,32 @@ describe('secrets and tokens (P1-009)', () => {
     }
     expect(uses.sort()).toEqual([
       'release.yml jobs.github-release github.token',
-      'release.yml jobs.publish secrets.OVSX_PAT',
+      'release.yml jobs.publish-openvsx secrets.OVSX_PAT',
     ]);
+  });
+
+  // The Marketplace's policy names the environment release, so a token minted in the Open VSX job
+  // is refused there; OVSX_PAT is read only from release-openvsx, in its one step.
+  it('read OVSX_PAT only in the Open VSX step, in the environment release-openvsx', () => {
+    const release = workflow('release.yml');
+    for (const [id, job] of Object.entries(release.jobs)) {
+      const text = JSON.stringify(job);
+      if (text.includes('OVSX_PAT')) {
+        expect(job.environment, id).toBe('release-openvsx');
+      }
+      if (job.environment === 'release') {
+        expect(text, id).not.toMatch(/secrets\.|OVSX/);
+      }
+    }
+    const reading = Object.entries(release.jobs).flatMap(([id, job]) =>
+      steps(job)
+        .filter((step) => JSON.stringify(step).includes('OVSX_PAT'))
+        .map((step) => `${id}: ${scalarText(step.name)}`),
+    );
+    expect(reading).toEqual(['publish-openvsx: Publish to Open VSX']);
+    // Not in the job's env, where every step would see it.
+    const env = release.jobs['publish-openvsx']?.env;
+    expect(isMapping(env) ? Object.keys(env) : []).not.toContain('OVSX_PAT');
   });
 
   it('never use VSCE_PAT: the Marketplace takes the OIDC token (D18)', () => {
@@ -416,7 +452,8 @@ describe('script injection, caches and tools (ADR 020)', () => {
   it('keep the jobs that can publish or write to first-party actions and no cache', () => {
     const privileged = privilegedJobs();
     expect(privileged.map(({ key }) => key)).toEqual([
-      'release.yml publish',
+      'release.yml publish-marketplace',
+      'release.yml publish-openvsx',
       'release.yml github-release',
     ]);
     for (const { key, job } of privileged) {
@@ -436,7 +473,7 @@ describe('script injection, caches and tools (ADR 020)', () => {
     const setups = Object.values(release.jobs).flatMap((job) =>
       steps(job).filter((step) => scalarText(step.uses).startsWith('actions/setup-node@')),
     );
-    expect(setups).toHaveLength(3);
+    expect(setups).toHaveLength(4);
     for (const step of setups) {
       expect(step.with).toEqual({
         'node-version-file': '.nvmrc',
@@ -455,7 +492,7 @@ describe('script injection, caches and tools (ADR 020)', () => {
     ]);
     const release = workflow('release.yml');
     expect(npxCalls(release)).toEqual(['npx --no -- vsce', 'npx --yes ovsx@1.3.0 publish']);
-    const ovsx = stepNamed(release.jobs.publish, 'Publish to Open VSX');
+    const ovsx = stepNamed(release.jobs['publish-openvsx'], 'Publish to Open VSX');
     expect(ovsx.env).toEqual({
       OVSX_PAT: '${{ secrets.OVSX_PAT }}',
       NPM_CONFIG_IGNORE_SCRIPTS: 'true',
@@ -467,6 +504,23 @@ describe('script injection, caches and tools (ADR 020)', () => {
     expect(inScripts(release, /\b(?:npm|pnpm|yarn|pip|curl|wget)\s[^\n]*/g)).toEqual([
       'npm ci --ignore-scripts',
     ]);
+    // In the Marketplace's job only: the Open VSX job installs nothing from the lockfile.
+    expect(scripts(release.jobs['publish-marketplace'] ?? {})).toContain('npm ci --ignore-scripts');
+  });
+
+  it("run each registry's tool only in that registry's job", () => {
+    const release = workflow('release.yml');
+    const tools = Object.entries(release.jobs).map(([id, job]) => {
+      const run = scripts(job);
+      return [id, ['vsce', 'ovsx'].filter((tool) => new RegExp(`\\b${tool}\\b`).test(run))];
+    });
+    expect(Object.fromEntries(tools)).toEqual({
+      check: [],
+      ci: [],
+      'publish-marketplace': ['vsce'],
+      'publish-openvsx': ['ovsx'],
+      'github-release': [],
+    });
   });
 });
 
@@ -482,7 +536,7 @@ describe('triggers, environments and jobs', () => {
     }
   });
 
-  it('use the environment release on the publish job only', () => {
+  it('use the environment release for the Marketplace and release-openvsx for Open VSX only', () => {
     const environments: string[] = [];
     for (const { file, jobs } of WORKFLOWS) {
       for (const [id, job] of Object.entries(jobs)) {
@@ -491,7 +545,9 @@ describe('triggers, environments and jobs', () => {
         }
       }
     }
-    expect(environments).toEqual(['release.yml publish "release"']);
+    expect(environments).toEqual(
+      Object.entries(PUBLISH_JOBS).map(([id, name]) => `release.yml ${id} ${JSON.stringify(name)}`),
+    );
   });
 
   it('give every job a timeout, a runner or a reusable workflow, and a name', () => {
@@ -518,7 +574,15 @@ describe('triggers, environments and jobs', () => {
     expect(groups).toEqual([
       'ci.yml: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}',
       'release.yml: hearback-publish',
+      'release.yml: hearback-publish',
     ]);
+    const release = workflow('release.yml');
+    for (const id of Object.keys(PUBLISH_JOBS)) {
+      expect(release.jobs[id]?.concurrency, id).toEqual({
+        group: 'hearback-publish',
+        'cancel-in-progress': 'false',
+      });
+    }
   });
 });
 
@@ -529,20 +593,33 @@ describe('the release workflow (WP29, D18)', () => {
     expect(release.root.on).toEqual({ push: { tags: ['v*'] }, workflow_dispatch: null });
   });
 
-  it('checks, packages once through ci.yml, publishes, then creates the GitHub release', () => {
-    expect(Object.keys(release.jobs)).toEqual(['check', 'ci', 'publish', 'github-release']);
+  it('checks, packages once through ci.yml, publishes to each registry, then creates the GitHub release', () => {
+    expect(Object.keys(release.jobs)).toEqual([
+      'check',
+      'ci',
+      'publish-marketplace',
+      'publish-openvsx',
+      'github-release',
+    ]);
     expect(release.jobs.ci?.uses).toBe('./.github/workflows/ci.yml');
     expect(release.jobs.ci?.needs).toBe('check');
     expect(release.jobs.ci?.with).toEqual({
       'release-ref': '${{ github.ref_name }}',
       'pre-release': "${{ needs.check.outputs.pre-release == 'true' }}",
     });
-    expect(release.jobs.publish?.needs).toEqual(['check', 'ci']);
-    expect(release.jobs['github-release']?.needs).toEqual(['check', 'ci', 'publish']);
+    expect(release.jobs['publish-marketplace']?.needs).toEqual(['check', 'ci']);
+    // Open VSX only after the Marketplace, and the GitHub release only after both.
+    expect(release.jobs['publish-openvsx']?.needs).toEqual(['check', 'ci', 'publish-marketplace']);
+    expect(release.jobs['github-release']?.needs).toEqual([
+      'check',
+      'ci',
+      'publish-marketplace',
+      'publish-openvsx',
+    ]);
   });
 
   it('publishes only from a v* tag, never from the dry run', () => {
-    for (const id of ['publish', 'github-release']) {
+    for (const id of [...Object.keys(PUBLISH_JOBS), 'github-release']) {
       expect(release.jobs[id]?.if, id).toBe(
         "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')",
       );
@@ -596,7 +673,7 @@ describe('the release workflow (WP29, D18)', () => {
   it.skipIf(process.platform === 'win32')(
     'publishes and releases only with a pre-release output of true or false',
     () => {
-      for (const id of ['publish', 'github-release']) {
+      for (const id of [...Object.keys(PUBLISH_JOBS), 'github-release']) {
         const job = release.jobs[id];
         const guard = stepNamed(job, "Require the check job's pre-release output");
         expect(steps(job ?? {}).indexOf(guard), id).toBe(0);
@@ -632,19 +709,22 @@ describe('the release workflow (WP29, D18)', () => {
     ]);
   });
 
-  it('verifies the SHA-256 before both publishes, which use Trusted Publishing', () => {
-    const publish = scripts(release.jobs.publish ?? {});
-    const verify = publish.indexOf('sha256sum --check --strict SHA256SUMS');
-    const vsce = publish.indexOf(
-      'args=(publish --packagePath "release/$VSIX" --oidc --skip-duplicate)',
-    );
-    const ovsx = publish.indexOf('npx --yes ovsx@1.3.0 publish "release/$VSIX" --skip-duplicate');
-    expect(verify).toBeGreaterThanOrEqual(0);
-    expect(vsce).toBeGreaterThan(verify);
-    expect(ovsx).toBeGreaterThan(vsce);
-    expect(publish).toContain('args+=(--pre-release)');
-    expect(publish).toContain('[ "$actual" != "$SHA256" ]');
-    expect(publish).toContain('npm ci --ignore-scripts');
+  it('verifies the SHA-256 twice in each publish job before it publishes with Trusted Publishing', () => {
+    const commands: Record<string, string> = {
+      'publish-marketplace': 'args=(publish --packagePath "release/$VSIX" --oidc --skip-duplicate)',
+      'publish-openvsx': 'npx --yes ovsx@1.3.0 publish "release/$VSIX" --skip-duplicate',
+    };
+    for (const [id, command] of Object.entries(commands)) {
+      const publish = scripts(release.jobs[id] ?? {});
+      const sums = publish.indexOf('sha256sum --check --strict SHA256SUMS');
+      const recorded = publish.indexOf('[ "$actual" != "$SHA256" ]');
+      expect(sums, id).toBeGreaterThanOrEqual(0);
+      expect(recorded, id).toBeGreaterThan(sums);
+      expect(publish.indexOf(command), id).toBeGreaterThan(recorded);
+      const env = release.jobs[id]?.env;
+      expect(isMapping(env) ? env.SHA256 : undefined, id).toBe('${{ needs.ci.outputs.sha256 }}');
+    }
+    expect(scripts(release.jobs['publish-marketplace'] ?? {})).toContain('args+=(--pre-release)');
   });
 
   it('creates a GitHub release from the tag with the VSIX and SHA256SUMS', () => {

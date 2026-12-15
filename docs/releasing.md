@@ -20,15 +20,19 @@ tag, never approve a deployment and never publish (CLAUDE.md, rule 8).
    Windows and macOS, and the package job, which builds the VSIX once (`<name>-<version>.vsix`,
    as a pre-release for versions 0.x), writes `SHA256SUMS`, checks the VSIX and uploads both as the
    artifact `<name>-vsix`, kept for 35 days.
-4. **publish** waits for the owner's approval in the GitHub environment `release`. Then it checks
-   the VSIX against `SHA256SUMS` and the package job's SHA-256 and publishes that file:
-   - to the Visual Studio Marketplace with
-     `vsce publish --packagePath <vsix> --oidc --skip-duplicate --pre-release` (Trusted Publishing,
-     no token);
-   - to Open VSX with `npx --yes ovsx@1.3.0 publish <vsix> --skip-duplicate`, with Trusted
-     Publishing, or for the first version with the environment secret `OVSX_PAT`.
-5. **github-release** creates the GitHub release `v<version>` (`--prerelease` for 0.x) with the
-   VSIX, `SHA256SUMS` and the CHANGELOG section as notes (`scripts/release-notes.mjs`).
+4. **publish-marketplace** waits for the owner's approval in the GitHub environment `release`.
+   Then it checks the VSIX against `SHA256SUMS` and the package job's SHA-256 and publishes that
+   file to the Visual Studio Marketplace with
+   `vsce publish --packagePath <vsix> --oidc --skip-duplicate --pre-release` (Trusted Publishing,
+   no token).
+5. **publish-openvsx** follows and waits for the owner's approval in the second environment
+   `release-openvsx`. It checks the same file again and publishes it to Open VSX with
+   `npx --yes ovsx@1.3.0 publish <vsix> --skip-duplicate`, with Trusted Publishing, or for the
+   first version with the secret `OVSX_PAT` of `release-openvsx`. ovsx, and what npx downloads for
+   it, runs only in this job, whose OIDC token the Marketplace's policy refuses (ADR 020).
+6. **github-release** creates the GitHub release `v<version>` (`--prerelease` for 0.x) with the
+   VSIX, `SHA256SUMS` and the CHANGELOG section as notes (`scripts/release-notes.mjs`), once both
+   publishes succeeded.
 
 A run started by hand (Actions → Release → Run workflow) is a **dry run**: it does steps 2 and 3
 (without the tag and `main` checks) and never publishes.
@@ -37,41 +41,47 @@ A run started by hand (Actions → Release → Run workflow) is a **dry run**: i
 
 These settings live on GitHub and at the registries; no workflow or agent changes them.
 
-1. **GitHub environment `release`** (Settings → Environments → New environment):
+1. **GitHub environment `release`** (Settings → Environments → New environment), for the
+   Marketplace:
    - required reviewer: the owner; "Prevent self-review" off, so that the owner can approve their
      own tag;
    - "Allow administrators to bypass configured protection rules" off;
    - deployment branches and tags: selected, with the tag rule `v*`.
-2. **Rulesets** (Settings → Rules → Rulesets; recommended, to be confirmed by the owner, ADR 020
+2. **GitHub environment `release-openvsx`**, for Open VSX, with the same settings: the owner as
+   required reviewer, "Prevent self-review" off, no administrator bypass and the tag rule `v*`. The
+   Open VSX job runs in it, so that the tool it downloads never holds a token that the
+   Marketplace's policy accepts.
+3. **Rulesets** (Settings → Rules → Rulesets; recommended, to be confirmed by the owner, ADR 020
    refinement 16): the check that a tag is on `main` runs from the tagged commit's own workflow, so
    it cannot stop a release tag on another branch's commit; only these rules and your approval do.
    - a tag ruleset for `refs/tags/v*` that restricts creations, updates and deletions, with only
      the owner (the repository admin role) in the bypass list;
    - a branch ruleset for `main` that blocks force pushes and deletion and requires a pull request.
-3. **Visual Studio Marketplace, Trusted Publishing:** at
+4. **Visual Studio Marketplace, Trusted Publishing:** at
    <https://marketplace.visualstudio.com/manage>, publisher `lldeters`, add a trusted publishing
    policy with repository owner `lldeters`, repository `Readback`, workflow `release.yml` and
-   environment `release`. The names must match exactly; renaming the repository or the workflow
-   file needs a new policy. The environment `release` is required: it is what ties publishing to
-   your approval. If the form offers no environment field, stop: the approval would not protect
-   the Marketplace, so report it before tagging. Write the fields the policy names into ADR 020's
-   Context, which has not been able to verify them.
-4. **Open VSX:** the namespace `lldeters` exists and is verified. For the first release of
+   environment `release` (not `release-openvsx`). The names must match exactly; renaming the
+   repository or the workflow file needs a new policy. The environment `release` is required: it is
+   what ties publishing to your approval. If the form offers no environment field, stop: the
+   approval would not protect the Marketplace, so report it before tagging. Write the fields the
+   policy names into ADR 020's Context, which has not been able to verify them.
+5. **Open VSX:** the namespace `lldeters` exists and is verified. For the first release of
    `lldeters.hearback` either:
    - create an access token at <https://open-vsx.org/user-settings/tokens> and store it as the
-     secret `OVSX_PAT` of the environment `release`, or
+     secret `OVSX_PAT` of the environment `release-openvsx`, or
    - upload the first version by hand (see "Fallbacks").
 
-   Make sure that no repository or organization secret named `OVSX_PAT` exists: a leftover one would
-   stand in for the environment's, and ovsx always prefers a token to Trusted Publishing.
+   Make sure that no repository or organization secret named `OVSX_PAT` exists, and none in the
+   environment `release`: a leftover one would stand in for the environment's, and ovsx always
+   prefers a token to Trusted Publishing.
 
    After the first version exists, register the trusted publisher at
    <https://open-vsx.org/user-settings/trusted-publishers> (repository `lldeters/Readback`, workflow
-   `release.yml`, environment `release`) and delete the secret `OVSX_PAT`. The environment is
-   optional at Open VSX but required here, for the same reason as at the Marketplace. An unset
+   `release.yml`, environment `release-openvsx`) and delete the secret `OVSX_PAT`. The environment
+   is optional at Open VSX but required here, for the same reason as at the Marketplace. An unset
    secret is empty, and ovsx then uses Trusted Publishing.
 
-5. **Private vulnerability reporting:** Settings → Security → enable (SECURITY.md points there).
+6. **Private vulnerability reporting:** Settings → Security → enable (SECURITY.md points there).
 
 ## Before each release
 
@@ -114,7 +124,7 @@ These settings live on GitHub and at the registries; no workflow or agent change
    git push origin vx.y.z
    ```
 
-2. Wait until **check** and **ci** are green; **publish** then waits for approval.
+2. Wait until **check** and **ci** are green; **publish-marketplace** then waits for approval.
 3. Download the artifact `<name>-vsix` of the run and check it:
 
    ```sh
@@ -127,26 +137,33 @@ These settings live on GitHub and at the registries; no workflow or agent change
 
 4. Before approving, check that the tag is the one you pushed (`git ls-remote origin vx.y.z` names
    your commit) and that the **check** job's step "Check that the tag is on main" passed for that
-   commit. Read the release notes in the **check** job's summary, then approve the deployment (the
-   run's "Review deployments"). The publish job publishes the same file to both registries, then
-   the GitHub release is created.
+   commit. Read the release notes in the **check** job's summary, then approve the deployment
+   `release` (the run's "Review deployments"): the Marketplace job publishes the file. Then the
+   Open VSX job waits for `release-openvsx`; approve it the same way. "Review deployments" approves
+   every environment that waits at that moment, and `release-openvsx` waits only once the
+   Marketplace job has published, so a release takes two reviews. After both publishes the GitHub
+   release is created.
 5. Fill in part 2 of [the manual test checklist](manual-test-checklist.md) (the smoke test of the
    published extension): the Marketplace and Open VSX show the version as a pre-release, "Install
    Pre-Release Version" installs it, and the installed extension opens a view. Check that the
    GitHub release has the VSIX and `SHA256SUMS`.
-6. After the first Open VSX release: register the trusted publisher, delete `OVSX_PAT` and make sure
-   that no repository or organization secret of that name is left (setup, step 4). From the next
-   release on, the Open VSX step shows no notice that it publishes with `OVSX_PAT`.
+6. After the first Open VSX release: register the trusted publisher, delete `OVSX_PAT` from the
+   environment `release-openvsx` and make sure that no repository or organization secret of that
+   name is left (setup, step 5). From the next release on, the Open VSX step shows no notice that it
+   publishes with `OVSX_PAT`.
 
 ## Fallbacks
 
-- **A publish failed:** fix the cause and use "Re-run failed jobs". Never use "Re-run all jobs" on a
-  release run: it runs the CI again and packages a new VSIX, so the registries would get different
-  bytes. `--skip-duplicate` skips a registry that already has the version, and the GitHub release
-  is created only after both publishes. `vsce --oidc` never falls back to a token: if the Marketplace refuses the exchange,
-  compare its trusted publishing policy with the run (repository owner, repository, `release.yml`,
-  environment `release`). ovsx names the trusted publishers page of `lldeters.hearback` when Open
-  VSX refuses.
+- **A publish failed:** fix the cause and use "Re-run failed jobs", which runs the failed job and
+  the jobs after it again and asks for their approvals again; a publish job that succeeded keeps
+  its result, so when only Open VSX failed, the Marketplace is not asked again. Never use "Re-run
+  all jobs" on a release run: it runs the CI again and packages a new VSIX, so the registries would
+  get different bytes. `--skip-duplicate` skips a registry that already has the version, and the
+  GitHub release is created only after both publishes. `vsce --oidc` never falls back to a token:
+  if the Marketplace refuses the exchange, compare its trusted publishing policy with the run
+  (repository owner, repository, `release.yml`, environment `release`). ovsx names the trusted
+  publishers page of `lldeters.hearback` when Open VSX refuses; its trusted publisher names the
+  environment `release-openvsx`.
 - **The GitHub release job failed:** with files to attach, `gh release create` first creates a
   draft, so a failed upload leaves one. Delete that draft on the repository's Releases page, then
   re-run the job.
