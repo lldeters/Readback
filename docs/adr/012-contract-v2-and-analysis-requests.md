@@ -447,6 +447,13 @@ WP11), confirmed by the owner on 2026-12-06. The contract itself does not change
   of the hand-written version, because the class anatomy without a base has none. `test_changes.py`
   covers the compared views (P1-045).
 
+**The old id on a control flow's entry**, decided by the owner on 2026-12-15 (D-M5-1;
+[ADR 016](016-change-detection.md), "The entry of a renamed function"): `ChangeDetail.renamedFrom`
+also appears on a control flow's entry node, whatever the entry's own status (modified, or
+unchanged for a method that only its class's rename moved), and names the base id of the renamed
+function, as the function's node in the call graph and the class anatomy does. The schema changes
+in its text only, and `schemaVersion` stays 2.
+
 ## Consequences
 
 - Engine, host and webview share one closed contract. An undocumented props key fails schema

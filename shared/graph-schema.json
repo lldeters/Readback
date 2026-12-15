@@ -415,7 +415,7 @@
           "minimum": 1
         },
         "renamedFrom": {
-          "description": "Id of the base version's node that this added node was renamed from; that node gets no ghost.",
+          "description": "Id of the base version's node that this added node was renamed from; that node gets no ghost. A control flow's entry node, whatever its own status, carries the base id of its renamed function.",
           "type": "string",
           "minLength": 1
         }

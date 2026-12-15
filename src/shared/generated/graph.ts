@@ -992,7 +992,7 @@ export interface ChangeDetail {
    */
   changedDescendants?: number;
   /**
-   * Id of the base version's node that this added node was renamed from; that node gets no ghost.
+   * Id of the base version's node that this added node was renamed from; that node gets no ghost. A control flow's entry node, whatever its own status, carries the base id of its renamed function.
    */
   renamedFrom?: string;
 }
