@@ -38,6 +38,7 @@ import {
   fixture,
   fixtureGit,
   refreshGit,
+  samePath,
   scenarioChanges,
   scenarioText,
   settings,
@@ -408,6 +409,42 @@ suite('Changes: the scenario (P1-157)', function () {
     );
     assert.strictEqual(changeOf(shown.graph.document, LOG_RETRY), 'deleted');
     assert.strictEqual(shown.state.target?.nodeId, LOG_RETRY);
+    // From there, a click on the ghost opens HEAD's text read-only at the deleted method's name
+    // (WP17), as for the ghost module of test/changes/navigation.test.ts.
+    const ghost = shown.graph.document.nodes.find((node) => node.id === LOG_RETRY);
+    const target = ghost?.selectionRange ?? ghost?.range;
+    assert.ok(target !== undefined && ghost?.range?.revision === head, JSON.stringify(ghost));
+    assert.ok(
+      await command<boolean>('hearback._test.webviewAction', {
+        kind: 'clickNode',
+        nodeId: LOG_RETRY,
+        focusEditor: false,
+      }),
+    );
+    const base = await waitFor(
+      () =>
+        Promise.resolve(
+          vscode.window.visibleTextEditors.find(
+            (candidate) =>
+              candidate.document.uri.scheme === 'git' &&
+              samePath(candidate.document.uri.fsPath, client.fsPath),
+          ),
+        ),
+      60_000,
+      "HEAD's version of retrying_client.py in an editor",
+    );
+    assert.strictEqual(
+      base.document.getText(),
+      applied?.originals.get('retrying_client.py')?.toString('utf8'),
+    );
+    assert.strictEqual(
+      base.document.lineAt(target.start.line).text.trim().startsWith('def _log_retry'),
+      true,
+    );
+    assert.deepStrictEqual(
+      [base.selection.start.line, base.selection.start.character],
+      [target.start.line, target.start.character],
+    );
 
     // The added method: its class anatomy.
     after = await serialNow();
