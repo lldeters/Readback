@@ -7,6 +7,7 @@
 // A test (hearback._test.exportTo) can direct the next export of a format to a file without a
 // dialog.
 import * as vscode from 'vscode';
+import { notificationText } from '../shared/text';
 import type { ExportDoneMessage, ExportFormat } from '../shared/webviewProtocol';
 import { errorMessage, type Logger } from '../util/log';
 import {
@@ -167,8 +168,10 @@ export class ExportFiles {
     } catch (error) {
       const reason = errorMessage(error);
       this.log.warn(`Export: could not write ${uri.toString()}: ${reason}`);
+      // The reason names the target, which the save dialog puts in the workspace folder by
+      // default: escaped like every notification with a name from the workspace (ADR 017).
       this.ports.showError(
-        vscode.l10n.t('Hearback could not save the export: {reason}', { reason }),
+        notificationText(vscode.l10n.t('Hearback could not save the export: {reason}', { reason })),
       );
       return 'failed';
     }

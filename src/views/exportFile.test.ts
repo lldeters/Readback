@@ -95,6 +95,21 @@ describe('ExportFiles.save', () => {
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('EACCES'));
   });
 
+  it('escapes the target path in the notification of a failed write (ADR 017)', async () => {
+    // The save dialog starts in the workspace folder, whose names the user does not control: a
+    // folder named like a Markdown command link must not become a link in Hearback's notification.
+    const ports = fakePorts(undefined, () =>
+      Promise.reject(
+        new Error("EACCES: permission denied, open '/work/[Fix it](command:y)/g\u202Esvg.svg'"),
+      ),
+    );
+    const done = await new ExportFiles(ports, fakeLog()).save('svg', 'g.svg', '<svg/>', FOLDER);
+    expect(done.outcome).toBe('failed');
+    expect(ports.errors).toEqual([
+      "Hearback could not save the export: EACCES: permission denied, open '/work/[Fix it]\u200B(command:y)/g⟨U+202E⟩svg.svg'",
+    ]);
+  });
+
   it('refuses data the policy rejects without a dialog', async () => {
     const ports = fakePorts();
     const log = fakeLog();

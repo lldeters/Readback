@@ -178,8 +178,10 @@ it is the file's own folder, and without either (a document of `hearback._test.s
 dialog starts where VS Code starts it. Both answer with `exportDone`; `copyText` is answered with
 the format `mermaid`. One save dialog runs at a time: an export while one is open is answered
 `cancelled`. A file that cannot be written is answered `failed`, logged, and shown as an error
-notification, since the user started the export. The VS Code calls sit behind `ExportPorts`, so that
-the unit tests stand in for them. For `hearback._test.exportTo`,
+notification, since the user started the export. Its reason names the target in the workspace
+folder, so the notification goes through `notificationText()` like every other one with a name from
+the workspace ([ADR 017](017-host-integration.md), "No links in notifications"). The VS Code calls
+sit behind `ExportPorts`, so that the unit tests stand in for them. For `hearback._test.exportTo`,
 `ExportFiles.expect(format, uri, timeoutMs)` directs the next export of the format to the given file
 without a dialog; the protocol's test action `{kind: 'export', format}` makes the page export as the
 menu does (test mode only).
