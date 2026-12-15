@@ -1,0 +1,628 @@
+// The release-check self-tests (WP29) and the tests of the other CI scripts: commit subjects
+// (scripts/check-commits.mjs), release checks (scripts/release-check.mjs) and release notes
+// (scripts/release-notes.mjs), against synthetic repositories and manifests.
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { readText, repoRoot } from './helpers';
+
+interface Result {
+  readonly code: number;
+  readonly out: string[];
+  readonly err: string[];
+}
+
+interface Manifest {
+  readonly name: string;
+  readonly publisher: string;
+  readonly version: string;
+  readonly repository: string;
+  readonly engine: string;
+  readonly extensionKind: string[];
+  readonly icon: string | undefined;
+}
+
+/** The parts of the scripts' API the tests use; the scripts are plain JavaScript. */
+interface CheckCommits {
+  readonly TYPES: readonly string[];
+  subjectProblem(subject: string, parents: number): string | undefined;
+  checkLog(text: string, options?: { annotate?: boolean }): Result;
+}
+
+interface ReleaseCheck {
+  readonly CHANGE_TYPES: readonly string[];
+  readManifestFields(json: unknown): Manifest;
+  versionProblems(version: string, engineInit: string, pyproject: string): string[];
+  tagProblems(tag: string, version: string): string[];
+  changelogProblems(
+    changelog: string,
+    version: string,
+    context: { repository: string; exists: (relative: string) => boolean },
+  ): string[];
+  vsixManifestProblems(
+    xml: string,
+    manifest: Manifest,
+    context: { preRelease: boolean; exists: (relative: string) => boolean },
+  ): string[];
+  run(argv: readonly string[], environment?: { annotate?: boolean }): Result;
+}
+
+interface ReleaseNotes {
+  releaseBody(
+    changelog: string,
+    version: string,
+    context: { repository: string; tag: string },
+  ): string | undefined;
+  unwrap(markdown: string): string;
+  releaseNotes(body: string, checksums: string | undefined): string;
+  run(argv: readonly string[]): { code: number; out: string; err: string[] };
+}
+
+// Not string literals, so TypeScript does not look for declarations of the .mjs files.
+const checkCommitsPath = '../../scripts/check-commits.mjs';
+const releaseCheckPath = '../../scripts/release-check.mjs';
+const releaseNotesPath = '../../scripts/release-notes.mjs';
+const commits = (await import(/* @vite-ignore */ checkCommitsPath)) as CheckCommits;
+const release = (await import(/* @vite-ignore */ releaseCheckPath)) as ReleaseCheck;
+const notes = (await import(/* @vite-ignore */ releaseNotesPath)) as ReleaseNotes;
+
+const REPOSITORY = 'https://github.com/lldeters/Readback';
+const temporary: string[] = [];
+
+afterAll(() => {
+  for (const directory of temporary) {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+const CHANGELOG = `# Changelog
+
+Intro with a [link](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+## [0.2.0] - 2027-01-15
+
+### Added
+
+- A new view, described in [ADR 020](docs/adr/020-release-and-publishing.md).
+
+### Changed
+
+- Faster layouts, see the
+  [architecture](docs/architecture.md#webview).
+
+### Security
+
+- Safer exports.
+
+## [0.1.0] - 2026-12-20
+
+### Added
+
+- The first release.
+
+[Unreleased]: ${REPOSITORY}/compare/v0.2.0...HEAD
+[0.2.0]: ${REPOSITORY}/compare/v0.1.0...v0.2.0
+[0.1.0]: ${REPOSITORY}/releases/tag/v0.1.0
+`;
+
+const EXISTING = new Set(['docs/adr/020-release-and-publishing.md', 'docs/architecture.md']);
+const context = { repository: REPOSITORY, exists: (file: string) => EXISTING.has(file) };
+
+function changelogProblems(changelog: string, version = '0.2.0'): string[] {
+  return release.changelogProblems(changelog, version, context);
+}
+
+const MANIFEST: Manifest = {
+  name: 'hearback',
+  publisher: 'lldeters',
+  version: '0.1.0',
+  repository: REPOSITORY,
+  engine: '^1.105.0',
+  extensionKind: ['workspace'],
+  icon: undefined,
+};
+
+function vsixManifest(options: { preRelease?: boolean; version?: string; icon?: string } = {}) {
+  const preRelease =
+    options.preRelease === false
+      ? ''
+      : '<Property Id="Microsoft.VisualStudio.Code.PreRelease" Value="true" />';
+  return `<?xml version="1.0" encoding="utf-8"?>
+<PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
+  <Metadata>
+    <Identity Language="en-US" Id="hearback" Version="${options.version ?? '0.1.0'}" Publisher="lldeters" />
+    <DisplayName>Hearback &amp; more</DisplayName>
+    <Properties>
+      <Property Id="Microsoft.VisualStudio.Code.Engine" Value="^1.105.0" />
+      <Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="workspace" />
+      ${preRelease}
+    </Properties>
+    ${options.icon === undefined ? '' : `<Icon>${options.icon}</Icon>`}
+  </Metadata>
+</PackageManifest>`;
+}
+
+/** A synthetic repository root with the files release-check reads. */
+function fakeRepository(
+  options: { version?: string; engineVersion?: string; changelog?: string } = {},
+): string {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'hearback-release-'));
+  temporary.push(root);
+  const version = options.version ?? '0.2.0';
+  mkdirSync(path.join(root, 'engine', 'hearback_engine'), { recursive: true });
+  mkdirSync(path.join(root, 'docs', 'adr'), { recursive: true });
+  writeFileSync(
+    path.join(root, 'package.json'),
+    JSON.stringify({
+      name: 'hearback',
+      publisher: 'lldeters',
+      version,
+      repository: { type: 'git', url: `${REPOSITORY}.git` },
+      engines: { vscode: '^1.105.0' },
+      extensionKind: ['workspace'],
+    }),
+  );
+  writeFileSync(
+    path.join(root, 'engine', 'hearback_engine', '__init__.py'),
+    `ENGINE_VERSION = "${options.engineVersion ?? version}"\n`,
+  );
+  writeFileSync(
+    path.join(root, 'engine', 'pyproject.toml'),
+    `[project]\nname = "hearback-engine"\nversion = "${version}"\ndependencies = []\n`,
+  );
+  writeFileSync(path.join(root, 'CHANGELOG.md'), options.changelog ?? CHANGELOG);
+  writeFileSync(path.join(root, 'docs', 'adr', '020-release-and-publishing.md'), '# ADR 020\n');
+  writeFileSync(path.join(root, 'docs', 'architecture.md'), '# Architecture\n');
+  return root;
+}
+
+describe('scripts/check-commits.mjs (P1-009)', () => {
+  it.each([
+    'feat: add the module graph',
+    'fix(engine): keep the cache bounded',
+    'docs(adr): record the release workflow',
+    'test(repo): check workflow pins',
+    'refactor!: drop the old protocol',
+    'feat(webview)!: new layout options',
+    'build(deps): bump elkjs from 0.12.1 to 0.12.2',
+    'build(deps-dev): bump vitest from 5.0.5 to 5.0.6 in the npm group',
+    'ci(deps): bump actions/checkout from 7.0.1 to 7.0.2',
+    'chore: tidy up',
+    'revert: feat: add the module graph',
+    'Revert "feat: add the module graph"',
+  ])('accepts %j', (subject) => {
+    expect(commits.subjectProblem(subject, 1)).toBeUndefined();
+  });
+
+  it.each([
+    'Update README',
+    'feat add the module graph',
+    'feat:add the module graph',
+    'feat: ',
+    'Feat: add the module graph',
+    'feature: add the module graph',
+    'feat(Engine): upper-case scope',
+    'feat(): empty scope',
+    'fixup! feat: add the module graph',
+    'squash! fix: something',
+    'WIP',
+  ])('rejects %j', (subject) => {
+    expect(commits.subjectProblem(subject, 1)).toBeDefined();
+  });
+
+  it("accepts merge commits as 'merge: …' and as git and GitHub write them", () => {
+    expect(commits.subjectProblem('merge: milestone 6 lanes', 2)).toBeUndefined();
+    expect(commits.subjectProblem("Merge branch 'm7-ci'", 2)).toBeUndefined();
+    expect(
+      commits.subjectProblem('Merge pull request #12 from lldeters/phase-1', 2),
+    ).toBeUndefined();
+    expect(commits.subjectProblem('feat: an octopus', 3)).toBeDefined();
+    expect(commits.subjectProblem('fixup! merge: lanes', 2)).toBeDefined();
+    // 'merge:' is for merge commits only.
+    expect(commits.subjectProblem('merge: not a merge', 1)).toBeDefined();
+  });
+
+  it('skips the root commit', () => {
+    expect(commits.subjectProblem('Initial commit', 0)).toBeUndefined();
+  });
+
+  it('reads git log output and reports every bad subject', () => {
+    const log = [
+      `${'a'.repeat(40)}\t${'b'.repeat(40)}\tfeat: one`,
+      `${'c'.repeat(40)}\t${'d'.repeat(40)}\tUpdate things`,
+      `${'e'.repeat(40)}\t${'f'.repeat(40)} ${'0'.repeat(40)}\tmerge: lanes`,
+      `${'1'.repeat(40)}\t\tInitial commit`,
+      '',
+    ].join('\n');
+    const result = commits.checkLog(log, { annotate: true });
+    expect(result.code).toBe(1);
+    expect(result.err[0]).toBe(
+      `::error title=Commit subject::${'c'.repeat(12)} "Update things": expected 'type(scope): description' with a type of ${commits.TYPES.join(', ')}`,
+    );
+    expect(result.err.at(-1)).toContain('1 of 4 commits');
+    expect(commits.checkLog(log.split('\n').slice(0, 1).join('\n')).code).toBe(0);
+    expect(commits.checkLog('').out).toEqual([
+      'check-commits: 0 commits checked, all follow Conventional Commits.',
+    ]);
+    expect(commits.checkLog('not a log line').code).toBe(2);
+  });
+
+  it('passes every commit of this repository', () => {
+    const log = spawnSync('git', ['log', '--format=%H%x09%P%x09%s', '-n', '1000'], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+    if (log.status !== 0) {
+      // A source archive without Git history.
+      return;
+    }
+    expect(commits.checkLog(log.stdout).err).toEqual([]);
+  });
+
+  it('runs as a filter', () => {
+    const run = spawnSync(process.execPath, [path.join(repoRoot, 'scripts', 'check-commits.mjs')], {
+      input: `${'a'.repeat(40)}\t${'b'.repeat(40)}\tnope\n`,
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_ACTIONS: '' },
+    });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('"nope"');
+  });
+});
+
+describe('scripts/release-check.mjs: versions and tag', () => {
+  it('reads package.json', () => {
+    expect(
+      release.readManifestFields({
+        name: 'hearback',
+        publisher: 'lldeters',
+        version: '0.1.0',
+        repository: { url: 'git+https://github.com/lldeters/Readback.git' },
+        engines: { vscode: '^1.105.0' },
+        extensionKind: ['workspace'],
+        icon: 'media/icon.png',
+      }),
+    ).toEqual({ ...MANIFEST, icon: 'media/icon.png' });
+  });
+
+  it('requires the same version in package.json, the engine and pyproject.toml', () => {
+    const init = 'ENGINE_VERSION = "0.1.0"\n';
+    const pyproject = '[project]\nname = "x"\nversion = "0.1.0"\n';
+    expect(release.versionProblems('0.1.0', init, pyproject)).toEqual([]);
+    expect(release.versionProblems('0.1.1', init, pyproject)).toHaveLength(2);
+    expect(release.versionProblems('0.1.0', 'ENGINE_VERSION = "0.0.1"\n', pyproject)).toEqual([
+      'engine/hearback_engine/__init__.py: ENGINE_VERSION is "0.0.1", package.json has 0.1.0',
+    ]);
+    expect(release.versionProblems('0.1.0-beta.1', init, pyproject)[0]).toContain(
+      'is not major.minor.patch',
+    );
+  });
+
+  it('matches the tag against the version', () => {
+    expect(release.tagProblems('v0.1.0', '0.1.0')).toEqual([]);
+    expect(release.tagProblems('refs/tags/v0.1.0', '0.1.0')).toEqual([]);
+    expect(release.tagProblems('0.1.0', '0.1.0')).toHaveLength(1);
+    expect(release.tagProblems('v0.1.1', '0.1.0')).toHaveLength(1);
+  });
+
+  it('matches the repository: the three versions agree today', () => {
+    const manifest = release.readManifestFields(JSON.parse(readText('package.json')));
+    expect(
+      release.versionProblems(
+        manifest.version,
+        readText('engine/hearback_engine/__init__.py'),
+        readText('engine/pyproject.toml'),
+      ),
+    ).toEqual([]);
+    expect(manifest.repository).toBe(REPOSITORY);
+  });
+});
+
+describe('scripts/release-check.mjs: CHANGELOG (P1-003)', () => {
+  it('accepts a dated newest section with Keep a Changelog subsections and links', () => {
+    expect(changelogProblems(CHANGELOG)).toEqual([]);
+  });
+
+  it('accepts the first release, linked to its tag', () => {
+    const first = CHANGELOG.replace(/## \[0\.2\.0\][\s\S]*?(?=## \[0\.1\.0\])/, '')
+      .replace(/^\[0\.2\.0\]:.*\n/m, '')
+      .replace('compare/v0.2.0...HEAD', 'compare/v0.1.0...HEAD');
+    expect(changelogProblems(first, '0.1.0')).toEqual([]);
+  });
+
+  it('needs a section for the version', () => {
+    expect(changelogProblems(CHANGELOG, '0.3.0')).toEqual([
+      'CHANGELOG.md: no section "## [0.3.0] - YYYY-MM-DD"',
+    ]);
+  });
+
+  it('needs a release date and the newest place', () => {
+    expect(changelogProblems(CHANGELOG.replace('## [0.2.0] - 2027-01-15', '## [0.2.0]'))).toEqual([
+      'CHANGELOG.md line 7: the heading needs a release date, "## [0.2.0] - YYYY-MM-DD"',
+    ]);
+    expect(changelogProblems(CHANGELOG.replace('2027-01-15', '2027-02-30'))[0]).toContain(
+      'needs a release date',
+    );
+    expect(changelogProblems(CHANGELOG, '0.1.0')).toContain(
+      'CHANGELOG.md line 22: 0.1.0 is not the newest version section',
+    );
+  });
+
+  it('allows only Keep a Changelog subsections, in order, each with entries', () => {
+    expect(changelogProblems(CHANGELOG.replace('### Changed', '### Improved'))).toContain(
+      'CHANGELOG.md line 7: "### Improved" is not one of Added, Changed, Deprecated, Removed, Fixed, Security',
+    );
+    expect(changelogProblems(CHANGELOG.replace('### Security', '### Added'))).toContain(
+      'CHANGELOG.md line 7: repeated subsections Added',
+    );
+    expect(
+      changelogProblems(
+        CHANGELOG.replace('### Added', '### Fixed').replace('### Security', '### Removed'),
+      ),
+    ).toContain(
+      'CHANGELOG.md line 7: subsections are not in the order Added, Changed, Deprecated, Removed, Fixed, Security',
+    );
+    expect(changelogProblems(CHANGELOG.replace('- Safer exports.', ''))).toContain(
+      'CHANGELOG.md line 7: a subsection has no entry',
+    );
+    expect(
+      changelogProblems(
+        CHANGELOG.replace(/### Added\n\n- A new view[^\n]*\n/, '').replace(
+          /### Changed[\s\S]*?### Security\n\n- Safer exports\.\n/,
+          'Just text.\n',
+        ),
+      ),
+    ).toContain(
+      'CHANGELOG.md line 7: the section has no subsection (### Added, ### Changed, ### Deprecated, ### Removed, ### Fixed, ### Security)',
+    );
+  });
+
+  it('needs link references to the tag or the comparison with the previous version', () => {
+    expect(changelogProblems(CHANGELOG.replace(/^\[0\.2\.0\]:.*\n/m, ''))).toEqual([
+      `CHANGELOG.md: no link reference "[0.2.0]: ${REPOSITORY}/releases/tag/v0.2.0"`,
+      'CHANGELOG.md line 7: no link reference for [0.2.0]',
+    ]);
+    expect(
+      changelogProblems(CHANGELOG.replace('compare/v0.1.0...v0.2.0', 'releases/tag/v0.2.0')),
+    ).toEqual([]);
+    expect(
+      changelogProblems(CHANGELOG.replace('compare/v0.1.0...v0.2.0', 'compare/v0.0.9...v0.2.0')),
+    ).toEqual([
+      `CHANGELOG.md: [0.2.0] links to ${REPOSITORY}/compare/v0.0.9...v0.2.0, expected ${REPOSITORY}/releases/tag/v0.2.0 or ${REPOSITORY}/compare/v0.1.0...v0.2.0`,
+    ]);
+    expect(changelogProblems(CHANGELOG.replace(/^\[Unreleased\]:.*\n/m, ''))).toEqual([
+      'CHANGELOG.md line 5: no link reference for [Unreleased]',
+    ]);
+  });
+
+  it('checks the links of the section: https only, and relative ones must exist', () => {
+    expect(
+      changelogProblems(CHANGELOG.replace('docs/architecture.md#webview', 'docs/missing.md')),
+    ).toEqual(['CHANGELOG.md line 7: the link docs/missing.md names no file of the repository']);
+    expect(
+      changelogProblems(CHANGELOG.replace('docs/architecture.md#webview', 'http://example.com')),
+    ).toEqual(['CHANGELOG.md line 7: http://example.com is not https']);
+    expect(changelogProblems(CHANGELOG.replace('docs/architecture.md#webview', '#anchor'))).toEqual(
+      [],
+    );
+  });
+
+  it('wants a date on every older version section', () => {
+    expect(changelogProblems(CHANGELOG.replace('## [0.1.0] - 2026-12-20', '## [0.1.0]'))).toEqual([
+      'CHANGELOG.md line 22: "## [0.1.0]" has no release date',
+    ]);
+  });
+});
+
+describe('scripts/release-check.mjs: the VSIX manifest (P1-161)', () => {
+  const exists = () => true;
+
+  it('accepts a pre-release of the package.json identity', () => {
+    expect(
+      release.vsixManifestProblems(vsixManifest(), MANIFEST, { preRelease: true, exists }),
+    ).toEqual([]);
+    expect(
+      release.vsixManifestProblems(vsixManifest({ preRelease: false }), MANIFEST, {
+        preRelease: false,
+        exists,
+      }),
+    ).toEqual([]);
+  });
+
+  it('wants the PreRelease property exactly for pre-releases', () => {
+    expect(
+      release.vsixManifestProblems(vsixManifest({ preRelease: false }), MANIFEST, {
+        preRelease: true,
+        exists,
+      }),
+    ).toEqual([
+      'extension.vsixmanifest: no Microsoft.VisualStudio.Code.PreRelease property with the value true; package with --pre-release',
+    ]);
+    expect(
+      release.vsixManifestProblems(vsixManifest(), MANIFEST, { preRelease: false, exists }),
+    ).toEqual([
+      'extension.vsixmanifest: Microsoft.VisualStudio.Code.PreRelease is true, but this is no pre-release',
+    ]);
+  });
+
+  it('compares the identity, the engine and the extension kind with package.json', () => {
+    expect(
+      release.vsixManifestProblems(vsixManifest({ version: '0.0.1' }), MANIFEST, {
+        preRelease: true,
+        exists,
+      }),
+    ).toEqual(['extension.vsixmanifest: Identity Version is "0.0.1", expected "0.1.0"']);
+    expect(
+      release.vsixManifestProblems(
+        vsixManifest(),
+        { ...MANIFEST, publisher: 'someone', engine: '^1.106.0', extensionKind: ['ui'] },
+        { preRelease: true, exists },
+      ),
+    ).toEqual([
+      'extension.vsixmanifest: Identity Publisher is "lldeters", expected "someone"',
+      'extension.vsixmanifest: engine is "^1.105.0", expected "^1.106.0"',
+      'extension.vsixmanifest: extension kind is "workspace", expected "ui"',
+    ]);
+    expect(
+      release.vsixManifestProblems('<PackageManifest />', MANIFEST, { preRelease: true, exists }),
+    ).toEqual(['extension.vsixmanifest: no Identity element']);
+  });
+
+  it('wants the icon package.json names, packaged', () => {
+    const withIcon = { ...MANIFEST, icon: 'media/icon.png' };
+    expect(
+      release.vsixManifestProblems(vsixManifest({ icon: 'extension/media/icon.png' }), withIcon, {
+        preRelease: true,
+        exists,
+      }),
+    ).toEqual([]);
+    expect(
+      release.vsixManifestProblems(vsixManifest(), withIcon, { preRelease: true, exists }),
+    ).toEqual(['extension.vsixmanifest: Icon is null, expected extension/media/icon.png']);
+    expect(
+      release.vsixManifestProblems(vsixManifest({ icon: 'extension/media/icon.png' }), withIcon, {
+        preRelease: true,
+        exists: () => false,
+      }),
+    ).toEqual(['the icon extension/media/icon.png is not in the VSIX']);
+  });
+});
+
+describe('scripts/release-check.mjs: the command line', () => {
+  it('prints the outputs of a release that passes', () => {
+    const root = fakeRepository();
+    expect(release.run(['--root', root, '--tag', 'v0.2.0'])).toEqual({
+      code: 0,
+      out: [
+        'name=hearback',
+        'version=0.2.0',
+        'tag=v0.2.0',
+        'vsix=hearback-0.2.0.vsix',
+        'pre-release=true',
+      ],
+      err: [],
+    });
+  });
+
+  it('marks only 0.x as a pre-release', () => {
+    const changelog = CHANGELOG.replaceAll('0.2.0', '1.0.0');
+    const root = fakeRepository({ version: '1.0.0', changelog });
+    expect(release.run(['--root', root]).out).toContain('pre-release=false');
+  });
+
+  it('reports every problem, as annotations in GitHub Actions', () => {
+    const root = fakeRepository({ engineVersion: '0.1.9' });
+    const result = release.run(['--root', root, '--tag', 'v0.2.1'], { annotate: true });
+    expect(result.code).toBe(1);
+    expect(result.out).toEqual([]);
+    expect(result.err).toEqual([
+      '::error title=Release check::engine/hearback_engine/__init__.py: ENGINE_VERSION is "0.1.9", package.json has 0.2.0',
+      "::error title=Release check::the tag v0.2.1 does not match package.json's version 0.2.0 (expected v0.2.0)",
+    ]);
+  });
+
+  it('checks an unpacked VSIX', () => {
+    const root = fakeRepository({ version: '0.1.0' });
+    const unpacked = path.join(root, 'vsix');
+    mkdirSync(unpacked);
+    writeFileSync(path.join(unpacked, 'extension.vsixmanifest'), vsixManifest());
+    const manifestPath = path.join(unpacked, 'extension.vsixmanifest');
+    expect(release.run(['--root', root, '--vsix-manifest', manifestPath, '--pre-release'])).toEqual(
+      { code: 0, out: ['extension.vsixmanifest: lldeters.hearback 0.1.0, pre-release'], err: [] },
+    );
+    expect(release.run(['--root', root, '--vsix-manifest', manifestPath]).code).toBe(1);
+  });
+
+  it('refuses wrong usage with exit code 2', () => {
+    expect(release.run(['--tag']).code).toBe(2);
+    expect(release.run(['--pre-release']).code).toBe(2);
+    expect(release.run(['--unknown']).code).toBe(2);
+    expect(release.run(['--root', path.join(os.tmpdir(), 'hearback-no-such-folder')]).code).toBe(2);
+  });
+
+  it('runs from the command line', () => {
+    const root = fakeRepository();
+    const run = spawnSync(
+      process.execPath,
+      [path.join(repoRoot, 'scripts', 'release-check.mjs'), '--root', root, '--tag', 'v0.2.0'],
+      { encoding: 'utf8' },
+    );
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('vsix=hearback-0.2.0.vsix\n');
+  });
+});
+
+describe('scripts/release-notes.mjs', () => {
+  const tagContext = { repository: REPOSITORY, tag: 'v0.2.0' };
+
+  it('takes the section of the version and makes its relative links absolute at the tag', () => {
+    const body = notes.releaseBody(CHANGELOG, '0.2.0', tagContext) ?? '';
+    expect(body.startsWith('### Added')).toBe(true);
+    expect(body).toContain(
+      `[ADR 020](${REPOSITORY}/blob/v0.2.0/docs/adr/020-release-and-publishing.md)`,
+    );
+    expect(body).toContain(`(${REPOSITORY}/blob/v0.2.0/docs/architecture.md#webview)`);
+    expect(body).not.toContain('## [0.1.0]');
+    expect(body).not.toContain('[0.1.0]:');
+    expect(notes.releaseBody(CHANGELOG, '9.9.9', tagContext)).toBeUndefined();
+  });
+
+  it('joins wrapped lines but keeps lists, headings and code', () => {
+    expect(
+      notes.unwrap(
+        [
+          '### Added',
+          '',
+          '- one',
+          '  wrapped',
+          '  - nested',
+          '- two',
+          '',
+          '```text',
+          'a',
+          'b',
+          '```',
+          'para',
+          'graph',
+        ].join('\n'),
+      ),
+    ).toBe(
+      [
+        '### Added',
+        '',
+        '- one wrapped',
+        '  - nested',
+        '- two',
+        '',
+        '```text',
+        'a',
+        'b',
+        '```',
+        'para graph',
+      ].join('\n'),
+    );
+  });
+
+  it('appends the checksums', () => {
+    const text = notes.releaseNotes('### Added\n\n- x', `${'a'.repeat(64)}  hearback-0.2.0.vsix\n`);
+    expect(text).toContain('### SHA-256');
+    expect(text).toContain(`\`\`\`text\n${'a'.repeat(64)}  hearback-0.2.0.vsix\n\`\`\`\n`);
+    expect(notes.releaseNotes('### Added\n\n- x', undefined)).toBe('### Added\n\n- x\n');
+  });
+
+  it('runs with the version of package.json', () => {
+    const root = fakeRepository();
+    const sums = path.join(root, 'SHA256SUMS');
+    writeFileSync(sums, `${'b'.repeat(64)}  hearback-0.2.0.vsix\n`);
+    const result = notes.run(['--root', root, '--checksums', sums]);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain('- Faster layouts, see the [architecture](');
+    expect(result.out).toContain(`${'b'.repeat(64)}  hearback-0.2.0.vsix`);
+    expect(notes.run(['--root', root, '--version', '0.3.0']).code).toBe(1);
+    expect(notes.run(['--version']).code).toBe(2);
+  });
+});

@@ -78,6 +78,7 @@ without approval.
 | `npm run notices`          | License gate, then writes `THIRD_PARTY_NOTICES.md` (run `npm run build:prod` first).                                                             |
 | `npm run notices:check`    | License gate, and fails if `THIRD_PARTY_NOTICES.md` is out of date.                                                                              |
 | `npm run package`          | `vsce package --pre-release --no-dependencies`; `vscode:prepublish` removes engine bytecode, then `vendor:check`, `build:prod`, `notices:check`. |
+| `npm run release:check`    | Before tagging: the three versions agree and `CHANGELOG.md` has a dated section with links for the version (`docs/releasing.md`).                |
 
 Engine tooling, from `engine/` with the development requirements installed in a virtual
 environment (`python -m pip install -r requirements-dev.txt`, for example in `engine/.venv`):
