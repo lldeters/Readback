@@ -1,13 +1,17 @@
-// CHANGELOG.md is the user-facing record of each release (P1-003, WP29). The section of the
-// current version names every contributed command and setting and has the Added, Changed and
-// Security subsections; the file keeps the Keep a Changelog form that scripts/release-check.mjs
-// checks again at release time, where the heading must also carry the release date.
+// CHANGELOG.md is the user-facing record of each release (P1-003, WP29). The section of 0.1.0,
+// the first release, has the Added, Changed and Security subsections; every contributed command
+// and setting is named in the section of a version, or under Unreleased until its release, so a
+// later release that only fixes something needs no more than a Fixed subsection. Every section
+// keeps the Keep a Changelog form that scripts/release-check.mjs checks again at release time for
+// the current version, where the heading must also carry the release date.
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { asRecord, readJson, readText, repoRoot } from './helpers';
 
 const REPOSITORY = 'https://github.com/lldeters/Readback';
+/** The Phase 1 release whose section P1-003 describes. */
+const FIRST_RELEASE = '0.1.0';
 /** The subsections Keep a Changelog 1.1.0 defines, in its order. */
 const CHANGE_TYPES = ['Added', 'Changed', 'Deprecated', 'Removed', 'Fixed', 'Security'];
 
@@ -23,7 +27,10 @@ interface Section {
   readonly body: string;
 }
 
-/** The `## [label] - date` sections, newest first, each up to the next one or the link references. */
+/**
+ * The `## [label] - date` sections, newest first, each up to the next one or the link
+ * references.
+ */
 function sections(markdown: string): Section[] {
   const lines = markdown.split(/\r?\n/);
   const found: { label: string; date: string | undefined; start: number; end: number }[] = [];
@@ -76,8 +83,16 @@ function title(command: Record<string, unknown>): string {
   return key === undefined ? text : String(nls[key]);
 }
 
-const versions = sections(changelog).filter((section) => section.label !== 'Unreleased');
-const current = versions.find((section) => section.label === version);
+/** The `### Name` subsection headings of a section, in order. */
+function subsections(body: string): string[] {
+  return [...body.matchAll(/^### (.+?)\s*$/gm)].map((match) => match[1] ?? '');
+}
+
+const all = sections(changelog);
+const versions = all.filter((section) => section.label !== 'Unreleased');
+const first = versions.find((section) => section.label === FIRST_RELEASE);
+/** Everything the sections say, the way the marketplace shows it. */
+const named = all.map((section) => shownText(section.body)).join(' ');
 
 describe('CHANGELOG.md', () => {
   it("starts with the section of package.json's version", () => {
@@ -96,38 +111,45 @@ describe('CHANGELOG.md', () => {
     }
   });
 
-  it('has the subsections Added, Changed and Security, in the order of Keep a Changelog (P1-003)', () => {
-    const names = [...(current?.body ?? '').matchAll(/^### (.+?)\s*$/gm)].map(
-      (match) => match[1] ?? '',
-    );
-    expect(names).toEqual(expect.arrayContaining(['Added', 'Changed', 'Security']));
-    expect(
-      names.every((name) => CHANGE_TYPES.includes(name)),
-      names.join(', '),
-    ).toBe(true);
-    const order = names.map((name) => CHANGE_TYPES.indexOf(name));
-    expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(new Set(names).size).toBe(names.length);
-    for (const part of (current?.body ?? '').split(/^### .*$/m).slice(1)) {
-      expect(part).toMatch(/^- \S/m);
+  it('keeps the Keep a Changelog subsections in their order, each with an entry', () => {
+    for (const section of all) {
+      const names = subsections(section.body);
+      if (section.label !== 'Unreleased') {
+        expect(names.length, section.label).toBeGreaterThan(0);
+      }
+      expect(
+        names.every((name) => CHANGE_TYPES.includes(name)),
+        `${section.label}: ${names.join(', ')}`,
+      ).toBe(true);
+      const order = names.map((name) => CHANGE_TYPES.indexOf(name));
+      expect(order, section.label).toEqual([...order].sort((a, b) => a - b));
+      expect(new Set(names).size, section.label).toBe(names.length);
+      for (const part of section.body.split(/^### .*$/m).slice(1)) {
+        expect(part, section.label).toMatch(/^- \S/m);
+      }
     }
   });
 
-  it('names every contributed command by its title (P1-003)', () => {
-    const text = shownText(current?.body ?? '');
+  it('has the subsections Added, Changed and Security in the section of 0.1.0 (P1-003)', () => {
+    expect(first, FIRST_RELEASE).toBeDefined();
+    expect(subsections(first?.body ?? '')).toEqual(
+      expect.arrayContaining(['Added', 'Changed', 'Security']),
+    );
+  });
+
+  it('names every contributed command by its title in one of its sections (P1-003)', () => {
     const commands = contributes.commands as Record<string, unknown>[];
     expect(commands.length).toBeGreaterThan(0);
     for (const command of commands) {
-      expect(text, String(command.command)).toContain(`Hearback: ${title(command)}`);
+      expect(named, String(command.command)).toContain(`Hearback: ${title(command)}`);
     }
   });
 
-  it('names every setting (P1-003)', () => {
-    const text = shownText(current?.body ?? '');
+  it('names every setting in one of its sections (P1-003)', () => {
     const properties = Object.keys(asRecord(asRecord(contributes.configuration).properties));
     expect(properties.length).toBeGreaterThan(0);
     for (const setting of properties) {
-      expect(text).toContain(`\`${setting}\``);
+      expect(named).toContain(`\`${setting}\``);
     }
   });
 
