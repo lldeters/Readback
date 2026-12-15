@@ -43,9 +43,12 @@ function isNode(element: FocusedElement | null | undefined): element is FocusedE
   return element?.classes.includes('react-flow__node') === true && element.nodeId !== null;
 }
 
-/** The search field, with the page's document focused, so that typed keys reach it. */
+/**
+ * The search field, at the end of the window's focus chain and with the page's document focused
+ * (with focus emulation, whether or not the window is the active one), so that typed keys reach it.
+ */
 function isSearch(element: FocusedElement | null | undefined): element is FocusedElement {
-  return element?.classes.includes('search__field') === true && element.hasFocus;
+  return element?.classes.includes('search__field') === true && element.framed && element.hasFocus;
 }
 
 /** What tells two focused elements apart. */
@@ -93,7 +96,11 @@ suite('Keyboard (P1-115)', function () {
         description,
       ).then(({ element }) => element);
     } catch (error) {
-      throw new Error(`${String(error)}; focused: ${JSON.stringify(last)}`, { cause: error });
+      throw new Error(
+        `${String(error)}; focused: ${JSON.stringify(last)}; ` +
+          `VS Code's window focused: ${String(vscode.window.state.focused)}`,
+        { cause: error },
+      );
     }
   }
 
@@ -151,6 +158,10 @@ suite('Keyboard (P1-115)', function () {
       (document) => document.view === 'classAnatomy',
       'the class anatomy of retrying_client.py',
     );
+
+    // The pages behave as in the active window, as for a user who presses the command's keys,
+    // also where the window is not the active one, such as on the macOS runner (devtools.ts).
+    await tools().emulateFocus();
 
     // The keyboard in the panel's search field.
     await command('hearback.focusGraphSearch');

@@ -9,6 +9,14 @@
 // 'changes' label chooses a view in the page's view switcher with it (chooseView()), the one way
 // to open the state matrix. Hearback's product code has no part in it. Not a test file: esbuild
 // bundles it into the suite that imports it.
+//
+// document.hasFocus() also depends on the operating system: no document of a window that is not
+// the active one has the focus. On the macOS runner VS Code 1.151's window was not the active one,
+// and the keyboard test waited in vain for it while the search field was the page's active element
+// (CI of 31b8608); an Xvfb without a focused window shows the same on Linux, with VS Code's focus
+// chain ending in the field, and a key press still reaches the field there. emulateFocus()
+// therefore has the pages behave as in the active window, as for a user who presses the command's
+// keys, and focused() reports whether VS Code's focus chain ends in the page (framed).
 import * as assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 
@@ -37,9 +45,25 @@ export interface FocusedElement {
   readonly value: string | null;
   readonly expanded: string | null;
   readonly pressed: string | null;
-  /** Whether the page's document has the focus. */
+  /**
+   * Whether the page's document has the focus: its frame is the focused frame of VS Code's window,
+   * which is active, or emulated as active (emulateFocus()).
+   */
   readonly hasFocus: boolean;
+  /**
+   * Whether the window's focus chain ends in this page: the workbench's active element is the
+   * webview's frame, and the active element of the webview's host frame is the page's frame.
+   */
+  readonly framed: boolean;
 }
+
+/** What READ_FOCUS reads in the webview's host frame, before the workbench's part. */
+type PageFocus = Omit<FocusedElement, 'framed'> & {
+  /** The webview's id: the name of its frame in the workbench. */
+  readonly webview: string;
+  /** Whether the host frame's active element is the page's frame. */
+  readonly hostFramed: boolean;
+};
 
 /** A key of Input.dispatchKeyEvent. */
 interface Key {
@@ -64,9 +88,9 @@ export const KEYS = {
 const SHIFT = 8;
 
 /**
- * Reads the focused element of the page inside the webview: the frame of VS Code's webview host
- * holds the page in its iframe #active-frame, of the same origin. undefined when this frame holds
- * no Hearback page (its search field).
+ * Reads the focused element of the page inside the webview (PageFocus): the frame of VS Code's
+ * webview host holds the page in its iframe #active-frame, of the same origin. undefined when this
+ * frame holds no Hearback page (its search field).
  */
 const READ_FOCUS = `(() => {
   const frame = document.querySelector('iframe#active-frame');
@@ -88,7 +112,15 @@ const READ_FOCUS = `(() => {
     expanded: element.getAttribute('aria-expanded'),
     pressed: element.getAttribute('aria-pressed'),
     hasFocus: inner.hasFocus(),
+    webview: window.name,
+    hostFramed: document.activeElement === frame,
   };
+})()`;
+
+/** The name of the workbench's active element if it is a frame (a webview's: its id), else null. */
+const READ_WORKBENCH_FOCUS = `(() => {
+  const element = document.activeElement;
+  return element && element.tagName === 'IFRAME' ? element.name : null;
 })()`;
 
 /** Reads a toolbar button of the page by its text: its aria-pressed and whether it is disabled. */
@@ -155,6 +187,10 @@ export function devtoolsPort(): number {
 export class DevTools {
   private serial = 0;
   private readonly waiting = new Map<number, (reply: Reply) => void>();
+  /** Set by emulateFocus(). */
+  private emulating = false;
+  /** The sessions of the webviews' frames with focus emulation, by target id, kept attached. */
+  private readonly emulated = new Map<string, string>();
 
   private constructor(
     private readonly socket: WebSocket,
@@ -230,9 +266,32 @@ export class DevTools {
     await this.send('Input.insertText', { text }, this.page);
   }
 
+  /**
+   * Has the workbench page and the webviews' frames behave as in the active window of the operating
+   * system (Emulation.setFocusEmulationEnabled, for the page and for each frame's own renderer
+   * process, which the page's emulation does not reach): a document then has the focus when its
+   * frame is the focused frame of VS Code's window, whether or not that window is the active one,
+   * as a user's window is when they press a key. Unlike Page.bringToFront it asks the operating
+   * system for nothing (which macOS may refuse), and it lasts as long as this connection. Frames
+   * that appear later get it when a read finds them.
+   */
+  async emulateFocus(): Promise<void> {
+    if (!this.emulating) {
+      await this.send('Emulation.setFocusEmulationEnabled', { enabled: true }, this.page);
+      this.emulating = true;
+    }
+    await this.webviewFrames();
+  }
+
   /** The focused element of the graph panel's page; undefined while no page is found. */
   async focused(): Promise<FocusedElement | null | undefined> {
-    return this.inPage<FocusedElement | null>(READ_FOCUS);
+    const page = await this.inPage<PageFocus | null>(READ_FOCUS);
+    if (!page) {
+      return page;
+    }
+    const workbench = await this.evaluate<string | null>(READ_WORKBENCH_FOCUS, this.page);
+    const { webview, hostFramed, ...element } = page;
+    return { ...element, framed: hostFramed && webview !== '' && workbench === webview };
   }
 
   /** A toolbar button of the page by its text. */
@@ -262,26 +321,55 @@ export class DevTools {
   }
 
   private async inPage<T>(expression: string): Promise<T | undefined> {
-    const frames = (await this.targets()).filter(
-      (target) => target.type === 'iframe' && target.url.startsWith('vscode-webview://'),
-    );
-    for (const frame of frames) {
-      const session = await this.attach(frame.targetId);
+    for (const frame of await this.webviewFrames()) {
+      const kept = this.emulated.get(frame.targetId);
+      const session = kept ?? (await this.attach(frame.targetId));
       try {
-        const evaluated = await this.send(
-          'Runtime.evaluate',
-          { expression, returnByValue: true },
-          session,
-        );
-        const result = evaluated.result as { value?: T } | undefined;
-        if (result?.value !== undefined) {
-          return result.value;
+        const value = await this.evaluate<T>(expression, session);
+        if (value !== undefined) {
+          return value;
         }
       } finally {
-        await this.send('Target.detachFromTarget', { sessionId: session });
+        if (kept === undefined) {
+          await this.send('Target.detachFromTarget', { sessionId: session });
+        }
       }
     }
     return undefined;
+  }
+
+  /**
+   * The webviews' frames; while emulating (emulateFocus()), attached for good with focus emulation,
+   * and forgotten once gone.
+   */
+  private async webviewFrames(): Promise<TargetInfo[]> {
+    const frames = (await this.targets()).filter(
+      (target) => target.type === 'iframe' && target.url.startsWith('vscode-webview://'),
+    );
+    if (this.emulating) {
+      for (const targetId of this.emulated.keys()) {
+        if (!frames.some((frame) => frame.targetId === targetId)) {
+          this.emulated.delete(targetId);
+        }
+      }
+      for (const frame of frames) {
+        if (!this.emulated.has(frame.targetId)) {
+          const session = await this.attach(frame.targetId);
+          await this.send('Emulation.setFocusEmulationEnabled', { enabled: true }, session);
+          this.emulated.set(frame.targetId, session);
+        }
+      }
+    }
+    return frames;
+  }
+
+  private async evaluate<T>(expression: string, sessionId: string): Promise<T | undefined> {
+    const evaluated = await this.send(
+      'Runtime.evaluate',
+      { expression, returnByValue: true },
+      sessionId,
+    );
+    return (evaluated.result as { value?: T } | undefined)?.value;
   }
 
   private async targets(): Promise<TargetInfo[]> {
