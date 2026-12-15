@@ -1,0 +1,558 @@
+// The GitHub workflows' security rules (P1-009, P1-165, ADR 020): every action pinned by commit
+// SHA with its version in a comment, minimal permissions per job, no literal tokens, the release
+// environment and id-token only on the publish job, contents: write only on the GitHub release,
+// and the gates the plan puts into CI (WP27, WP29). actionlint 1.7.12 lints the same files in CI.
+import { readdirSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { readText, repoRoot } from './helpers';
+import { isMapping, readYaml, type YamlValue } from './yamlSubset';
+
+const DIRECTORY = '.github/workflows';
+const FILES = readdirSync(path.join(repoRoot, DIRECTORY)).sort();
+
+interface Workflow {
+  readonly file: string;
+  readonly text: string;
+  readonly root: Record<string, YamlValue>;
+  readonly jobs: Record<string, Record<string, YamlValue>>;
+}
+
+function load(file: string): Workflow {
+  const text = readText(`${DIRECTORY}/${file}`);
+  const root = readYaml(text);
+  if (!isMapping(root) || !isMapping(root.jobs)) {
+    throw new Error(`${file}: no jobs`);
+  }
+  const jobs: Record<string, Record<string, YamlValue>> = {};
+  for (const [id, job] of Object.entries(root.jobs)) {
+    if (!isMapping(job)) {
+      throw new Error(`${file}: job ${id} is not a mapping`);
+    }
+    jobs[id] = job;
+  }
+  return { file, text, root, jobs };
+}
+
+const WORKFLOWS = FILES.map(load);
+const CI = WORKFLOWS.find(({ file }) => file === 'ci.yml');
+const RELEASE = WORKFLOWS.find(({ file }) => file === 'release.yml');
+
+function workflow(file: 'ci.yml' | 'release.yml'): Workflow {
+  const found = file === 'ci.yml' ? CI : RELEASE;
+  if (found === undefined) {
+    throw new Error(`${DIRECTORY}/${file} is missing`);
+  }
+  return found;
+}
+
+/** A scalar's text; '' for null, sequences and mappings. */
+function scalarText(value: YamlValue | undefined): string {
+  return typeof value === 'string' ? value : '';
+}
+
+/** Every value below `value`, with its path, depth first. */
+function* walk(value: YamlValue, at: string[] = []): Generator<[string[], YamlValue]> {
+  yield [at, value];
+  if (Array.isArray(value)) {
+    for (const [index, item] of value.entries()) {
+      yield* walk(item, [...at, String(index)]);
+    }
+  } else if (isMapping(value)) {
+    for (const [key, item] of Object.entries(value)) {
+      yield* walk(item, [...at, key]);
+    }
+  }
+}
+
+function steps(job: Record<string, YamlValue>): Record<string, YamlValue>[] {
+  return Array.isArray(job.steps) ? job.steps.filter(isMapping) : [];
+}
+
+/** All run: scripts of a job, joined. */
+function scripts(job: Record<string, YamlValue>): string {
+  return steps(job)
+    .map((step) => (typeof step.run === 'string' ? step.run : ''))
+    .join('\n');
+}
+
+/** A job's permissions as scope → level; the workflow's when the job names none. */
+function permissionsOf(workflow: Workflow, job: Record<string, YamlValue>): Record<string, string> {
+  const value = job.permissions ?? workflow.root.permissions;
+  if (value === undefined || value === null) {
+    throw new Error(`${workflow.file}: a job without permissions inherits the repository default`);
+  }
+  if (typeof value === 'string') {
+    // read-all and write-all are never minimal.
+    return { '*': value };
+  }
+  if (!isMapping(value)) {
+    throw new Error(`${workflow.file}: permissions must be a mapping`);
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([scope, level]) => [scope, scalarText(level)]),
+  );
+}
+
+/** The write permissions the plan allows (ADR 020): file → job → scopes. */
+const WRITE_PERMISSIONS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+  'release.yml': { publish: ['id-token'], 'github-release': ['contents'] },
+};
+
+describe('workflow files', () => {
+  it('are ci.yml and release.yml, as .yml', () => {
+    expect(FILES).toEqual(['ci.yml', 'release.yml']);
+  });
+
+  it('parse in the subset the checks read', () => {
+    for (const { file, root } of WORKFLOWS) {
+      expect(Object.keys(root), file).toEqual(expect.arrayContaining(['name', 'on', 'jobs']));
+    }
+  });
+});
+
+describe('actions are pinned (P1-165)', () => {
+  const USES_LINE = /^\s*(?:-\s+)?uses:\s*(.*)$/;
+  const PINNED =
+    /^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)(?:\/[A-Za-z0-9_./-]+)?@([0-9a-f]{40}) # (v\d+(?:\.\d+){0,2})$/;
+  const LOCAL_WORKFLOW = /^\.\/\.github\/workflows\/[a-z-]+\.yml$/;
+
+  it('by full commit SHA with the version in a comment, or as a local workflow', () => {
+    const problems: string[] = [];
+    for (const { file, text } of WORKFLOWS) {
+      text.split('\n').forEach((line, index) => {
+        const uses = USES_LINE.exec(line)?.[1]?.trim();
+        if (uses !== undefined && !PINNED.test(uses) && !LOCAL_WORKFLOW.test(uses)) {
+          problems.push(`${file}:${String(index + 1)}: ${uses}`);
+        }
+      });
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('finds every uses: the parser sees, and no docker:// image', () => {
+    for (const { file, text, root } of WORKFLOWS) {
+      const parsed = [...walk(root)]
+        .filter(([at, value]) => at.at(-1) === 'uses' && typeof value === 'string')
+        .map(([, value]) => scalarText(value));
+      const lines = text.split('\n').filter((line) => USES_LINE.test(line));
+      expect(lines.length, file).toBe(parsed.length);
+      expect(
+        parsed.filter((uses) => uses.startsWith('docker://')),
+        file,
+      ).toEqual([]);
+    }
+  });
+
+  it('with one SHA and one version per action across the workflows', () => {
+    const pins = new Map<string, Set<string>>();
+    for (const { text } of WORKFLOWS) {
+      for (const line of text.split('\n')) {
+        const match = PINNED.exec(USES_LINE.exec(line)?.[1]?.trim() ?? '');
+        if (match) {
+          const action = match[1] ?? '';
+          pins.set(
+            action,
+            (pins.get(action) ?? new Set()).add(`${match[2] ?? ''} ${match[3] ?? ''}`),
+          );
+        }
+      }
+    }
+    const inconsistent = [...pins].filter(([, versions]) => versions.size > 1);
+    expect(inconsistent).toEqual([]);
+    expect(pins.size).toBeGreaterThanOrEqual(6);
+  });
+
+  it('pins actions/download-artifact at v8.0.2 as the plan approved it', () => {
+    expect(workflow('release.yml').text).toContain(
+      'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2',
+    );
+  });
+});
+
+describe('permissions are minimal (P1-165)', () => {
+  it('are read-only, or none, for each workflow as a whole', () => {
+    for (const { file, root } of WORKFLOWS) {
+      const value = root.permissions;
+      expect(isMapping(value), file).toBe(true);
+      for (const level of Object.values(isMapping(value) ? value : {})) {
+        expect(level, file).toBe('read');
+      }
+    }
+  });
+
+  it('grant write access only where the plan allows it', () => {
+    const writes: string[] = [];
+    for (const workflow of WORKFLOWS) {
+      for (const [id, job] of Object.entries(workflow.jobs)) {
+        for (const [scope, level] of Object.entries(permissionsOf(workflow, job))) {
+          expect(['read', 'write', 'none'], `${workflow.file} ${id} ${scope}`).toContain(level);
+          if (level === 'write') {
+            writes.push(`${workflow.file} ${id} ${scope}`);
+          }
+        }
+      }
+    }
+    const allowed = Object.entries(WRITE_PERMISSIONS).flatMap(([file, jobs]) =>
+      Object.entries(jobs).flatMap(([id, scopes]) =>
+        scopes.map((scope) => `${file} ${id} ${scope}`),
+      ),
+    );
+    expect(writes.sort()).toEqual(allowed.sort());
+  });
+
+  it('are named by every job of the release workflow, whose default is none', () => {
+    const release = workflow('release.yml');
+    expect(release.root.permissions).toEqual({});
+    for (const [id, job] of Object.entries(release.jobs)) {
+      expect(isMapping(job.permissions), id).toBe(true);
+    }
+  });
+
+  it('give the reusable CI only read access', () => {
+    const release = workflow('release.yml');
+    const callers = Object.entries(release.jobs).filter(([, job]) => typeof job.uses === 'string');
+    expect(callers.map(([id]) => id)).toEqual(['ci']);
+    for (const [, job] of callers) {
+      expect(job.permissions).toEqual({ contents: 'read' });
+      expect(job.secrets).toBeUndefined();
+    }
+  });
+});
+
+describe('secrets and tokens (P1-009)', () => {
+  const LITERAL_TOKENS = [
+    /\bgh[pousr]_[A-Za-z0-9]{30,}/,
+    /\bgithub_pat_[A-Za-z0-9_]{20,}/,
+    /\bnpm_[A-Za-z0-9]{30,}/,
+    /\bAKIA[0-9A-Z]{16}\b/,
+    /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
+    /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+    /\b[a-z2-7]{52}\b/, // an Azure DevOps personal access token
+    /Authorization:\s*(?:Bearer|Basic|token)\s+[A-Za-z0-9._~+/-]{8,}/i,
+  ];
+  const SECRET_NAME = /(?:^|[-_])(?:token|pat|password|passwd|secret|credentials?|api[-_]?key)$/i;
+
+  it('contain no literal token', () => {
+    for (const { file, text } of WORKFLOWS) {
+      for (const pattern of LITERAL_TOKENS) {
+        expect(pattern.test(text), `${file}: ${String(pattern)}`).toBe(false);
+      }
+    }
+  });
+
+  it('pass secret-like inputs and variables only as expressions', () => {
+    const literal: string[] = [];
+    for (const { file, root } of WORKFLOWS) {
+      for (const [at, value] of walk(root)) {
+        const key = at.at(-1) ?? '';
+        const parent = at.at(-2) ?? '';
+        if (
+          ['env', 'with'].includes(parent) &&
+          SECRET_NAME.test(key) &&
+          // actions/checkout's switch, which every checkout sets to false.
+          key !== 'persist-credentials' &&
+          typeof value === 'string' &&
+          !/^\$\{\{\s*(?:secrets\.[A-Z_]+|github\.token)\s*\}\}$/.test(value)
+        ) {
+          literal.push(`${file} ${at.join('.')}`);
+        }
+      }
+    }
+    expect(literal).toEqual([]);
+  });
+
+  it('use secrets only where the plan allows: OVSX_PAT for the first Open VSX release', () => {
+    const uses: string[] = [];
+    for (const { file, root } of WORKFLOWS) {
+      for (const [at, value] of walk(root)) {
+        if (typeof value === 'string') {
+          for (const match of value.matchAll(
+            /\b(secrets\.[A-Za-z_]+|github\.token|secrets:\s*inherit)/g,
+          )) {
+            uses.push(`${file} ${at.slice(0, 2).join('.')} ${match[1] ?? ''}`);
+          }
+        }
+        if (at.at(-1) === 'secrets') {
+          uses.push(`${file} ${at.join('.')} secrets: ${JSON.stringify(value)}`);
+        }
+      }
+    }
+    expect(uses.sort()).toEqual([
+      'release.yml jobs.github-release github.token',
+      'release.yml jobs.publish secrets.OVSX_PAT',
+    ]);
+  });
+
+  it('never use VSCE_PAT: the Marketplace takes the OIDC token (D18)', () => {
+    for (const { file, text } of WORKFLOWS) {
+      expect(text, file).not.toMatch(/VSCE_PAT|\b(?:vsce|ovsx(?:@[\d.]+)?) [^\n]*(?:--pat|\s-p)\b/);
+    }
+  });
+
+  it('check out without keeping credentials', () => {
+    for (const { file, jobs } of WORKFLOWS) {
+      for (const [id, job] of Object.entries(jobs)) {
+        for (const step of steps(job).filter((item) =>
+          scalarText(item.uses).startsWith('actions/checkout@'),
+        )) {
+          expect(
+            isMapping(step.with) ? step.with['persist-credentials'] : undefined,
+            `${file} ${id}`,
+          ).toBe('false');
+        }
+      }
+    }
+  });
+});
+
+describe('triggers, environments and jobs', () => {
+  it('never run on pull_request_target or workflow_run', () => {
+    for (const { file, root } of WORKFLOWS) {
+      const on = root.on;
+      expect(isMapping(on), file).toBe(true);
+      expect(Object.keys(isMapping(on) ? on : {}), file).not.toEqual(
+        expect.arrayContaining(['pull_request_target']),
+      );
+      expect(Object.keys(isMapping(on) ? on : {}), file).not.toContain('workflow_run');
+    }
+  });
+
+  it('use the environment release on the publish job only', () => {
+    const environments: string[] = [];
+    for (const { file, jobs } of WORKFLOWS) {
+      for (const [id, job] of Object.entries(jobs)) {
+        if (job.environment !== undefined) {
+          environments.push(`${file} ${id} ${JSON.stringify(job.environment)}`);
+        }
+      }
+    }
+    expect(environments).toEqual(['release.yml publish "release"']);
+  });
+
+  it('give every job a timeout, a runner or a reusable workflow, and a name', () => {
+    for (const { file, jobs } of WORKFLOWS) {
+      for (const [id, job] of Object.entries(jobs)) {
+        expect(typeof job.name, `${file} ${id}`).toBe('string');
+        if (typeof job.uses === 'string') {
+          expect(job['runs-on'], `${file} ${id}`).toBeUndefined();
+        } else {
+          expect(job['runs-on'], `${file} ${id}`).toBeDefined();
+          expect(job['timeout-minutes'], `${file} ${id}`).toMatch(/^\d+$/);
+        }
+      }
+    }
+  });
+
+  it('keep the release workflow out of the CI concurrency group (names compare case-insensitively)', () => {
+    const groups = WORKFLOWS.flatMap(({ file, root, jobs }) =>
+      [root, ...Object.values(jobs)]
+        .map((holder) => holder.concurrency)
+        .filter(isMapping)
+        .map((concurrency) => `${file}: ${scalarText(concurrency.group)}`),
+    );
+    expect(groups).toEqual([
+      'ci.yml: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}',
+      'release.yml: hearback-publish',
+    ]);
+  });
+});
+
+describe('the release workflow (WP29, D18)', () => {
+  const release = workflow('release.yml');
+
+  it('runs on v* tags and as a workflow_dispatch dry run', () => {
+    expect(release.root.on).toEqual({ push: { tags: ['v*'] }, workflow_dispatch: null });
+  });
+
+  it('checks, packages once through ci.yml, publishes, then creates the GitHub release', () => {
+    expect(Object.keys(release.jobs)).toEqual(['check', 'ci', 'publish', 'github-release']);
+    expect(release.jobs.ci?.uses).toBe('./.github/workflows/ci.yml');
+    expect(release.jobs.ci?.needs).toBe('check');
+    expect(release.jobs.ci?.with).toEqual({
+      'release-ref': '${{ github.ref_name }}',
+      'pre-release': "${{ needs.check.outputs.pre-release == 'true' }}",
+    });
+    expect(release.jobs.publish?.needs).toEqual(['check', 'ci']);
+    expect(release.jobs['github-release']?.needs).toEqual(['check', 'ci', 'publish']);
+  });
+
+  it('publishes only from a v* tag, never from the dry run', () => {
+    for (const id of ['publish', 'github-release']) {
+      expect(release.jobs[id]?.if, id).toBe(
+        "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')",
+      );
+    }
+    expect(release.jobs.check?.if).toBeUndefined();
+    expect(release.jobs.ci?.if).toBeUndefined();
+  });
+
+  it('checks the tag, the versions, the CHANGELOG and that the tag is on main', () => {
+    const check = scripts(release.jobs.check ?? {});
+    expect(check).toContain('node scripts/release-check.mjs');
+    expect(check).toContain('--tag "$REF_NAME"');
+    expect(check).toContain('git merge-base --is-ancestor "$GITHUB_SHA" origin/main');
+  });
+
+  it('verifies the SHA-256 before both publishes, which use Trusted Publishing', () => {
+    const publish = scripts(release.jobs.publish ?? {});
+    const verify = publish.indexOf('sha256sum --check --strict SHA256SUMS');
+    const vsce = publish.indexOf(
+      'args=(publish --packagePath "release/$VSIX" --oidc --skip-duplicate)',
+    );
+    const ovsx = publish.indexOf('npx --yes ovsx@1.3.0 publish "release/$VSIX" --skip-duplicate');
+    expect(verify).toBeGreaterThanOrEqual(0);
+    expect(vsce).toBeGreaterThan(verify);
+    expect(ovsx).toBeGreaterThan(vsce);
+    expect(publish).toContain('args+=(--pre-release)');
+    expect(publish).toContain('[ "$actual" != "$SHA256" ]');
+    expect(publish).toContain('npm ci --ignore-scripts');
+  });
+
+  it('creates a GitHub release from the tag with the VSIX and SHA256SUMS', () => {
+    const github = scripts(release.jobs['github-release'] ?? {});
+    expect(github).toContain('sha256sum --check --strict SHA256SUMS');
+    expect(github).toContain('node scripts/release-notes.mjs --checksums release/SHA256SUMS');
+    expect(github).toContain('release create "$TAG" --verify-tag');
+    expect(github).toContain('args+=(--prerelease)');
+    expect(github).toContain('gh "${args[@]}" "release/$VSIX" release/SHA256SUMS');
+  });
+});
+
+describe('the CI gates (WP27)', () => {
+  const ci = workflow('ci.yml');
+
+  it('can be called by the release with release-ref and pre-release, and reports the VSIX', () => {
+    const on = ci.root.on;
+    const call = isMapping(on) && isMapping(on.workflow_call) ? on.workflow_call : {};
+    const inputs = isMapping(call.inputs) ? call.inputs : {};
+    expect(Object.keys(inputs)).toEqual(['release-ref', 'pre-release']);
+    expect(isMapping(inputs['release-ref']) ? inputs['release-ref'].type : undefined).toBe(
+      'string',
+    );
+    expect(isMapping(inputs['pre-release']) ? inputs['pre-release'].type : undefined).toBe(
+      'boolean',
+    );
+    expect(Object.keys(isMapping(call.outputs) ? call.outputs : {})).toEqual([
+      'artifact',
+      'vsix',
+      'sha256',
+    ]);
+    expect(isMapping(on) ? Object.keys(on) : []).toEqual(['push', 'pull_request', 'workflow_call']);
+  });
+
+  it('keeps every artifact of a release run for 35 days', () => {
+    expect(isMapping(ci.root.env) ? ci.root.env.RETENTION_DAYS : undefined).toBe(
+      "${{ inputs.release-ref != '' && 35 || 14 }}",
+    );
+    const uploads = Object.values(ci.jobs).flatMap((job) =>
+      steps(job).filter((step) => scalarText(step.uses).startsWith('actions/upload-artifact@')),
+    );
+    expect(uploads.length).toBe(3);
+    for (const step of uploads) {
+      expect(isMapping(step.with) ? step.with['retention-days'] : undefined).toBe(
+        '${{ env.RETENTION_DAYS }}',
+      );
+    }
+  });
+
+  it('has the jobs the plan names', () => {
+    expect(Object.keys(ci.jobs)).toEqual([
+      'lint',
+      'workflows',
+      'commits',
+      'unit',
+      'engine',
+      'coverage',
+      'integration',
+      'untrusted',
+      'a11y',
+      'package',
+    ]);
+  });
+
+  it('combines the engine coverage of 3.10 and 3.15 and gates python_analysis at 85 % (P1-132)', () => {
+    const coverage = scripts(ci.jobs.coverage ?? {});
+    expect(coverage).toContain('python3.10 -m coverage run --parallel-mode -m pytest');
+    expect(coverage).toContain('python3.15 -m coverage run --parallel-mode -m pytest');
+    expect(coverage).toContain('python3.15 -m coverage combine');
+    expect(coverage).toMatch(
+      /coverage report --include='hearback_engine\/python_analysis\/\*' \\\n\s+--fail-under=85/,
+    );
+    // The per-run gate stays: each engine job's pytest --cov reaches fail_under on its own.
+    expect(scripts(ci.jobs.engine ?? {})).toContain('python -m pytest --cov');
+    expect(readText('engine/pyproject.toml')).toMatch(/^fail_under = 85$/m);
+  });
+
+  it('lints the workflows with the checksum-verified actionlint 1.7.12', () => {
+    const job = ci.jobs.workflows ?? {};
+    expect(job.env).toEqual({
+      ACTIONLINT_VERSION: '1.7.12',
+      ACTIONLINT_SHA256: '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8',
+    });
+    const run = scripts(job);
+    expect(run.indexOf('sha256sum --check --strict')).toBeLessThan(run.indexOf('tar -xzf'));
+    expect(run).toContain('"$RUNNER_TEMP/actionlint" -color');
+  });
+
+  it('checks the commit subjects of pushes and pull requests (P1-009)', () => {
+    const job = ci.jobs.commits ?? {};
+    expect(job.if).toBe(
+      "github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/'))",
+    );
+    expect(scripts(job)).toContain(
+      'git log --format=\'%H%x09%P%x09%s\' "${range[@]}" | node scripts/check-commits.mjs',
+    );
+  });
+
+  it('runs Restricted Mode on Linux and macOS', () => {
+    const strategy = ci.jobs.untrusted?.strategy;
+    const matrix = isMapping(strategy) ? strategy.matrix : undefined;
+    expect(isMapping(matrix) ? matrix.os : undefined).toEqual(['ubuntu-latest', 'macos-latest']);
+  });
+
+  it('runs the High Contrast and keyboard check on Linux and keeps its report (D-M4-9)', () => {
+    const job = ci.jobs.a11y ?? {};
+    expect(job['runs-on']).toBe('ubuntu-latest');
+    const run = scripts(job);
+    expect(run.indexOf('npm run build')).toBeLessThan(run.indexOf('npm run check:a11y'));
+    expect(run).toContain('npm run check:a11y -- --shots a11y-report');
+    const upload = steps(job).find((step) =>
+      scalarText(step.uses).startsWith('actions/upload-artifact@'),
+    );
+    expect(upload?.if).toBe('always()');
+  });
+
+  it('packages <name>-<version>.vsix with SHA256SUMS and checks what it holds (P1-008, P1-161, P1-167)', () => {
+    const run = scripts(ci.jobs.package ?? {});
+    for (const fragment of [
+      'echo "vsix=$name-$version.vsix"',
+      'args=(package --no-dependencies --out "$VSIX")',
+      'args+=(--githubBranch "$RELEASE_REF")',
+      'sha256sum "$VSIX" > SHA256SUMS',
+      'node scripts/release-check.mjs "${args[@]}"',
+      'cmp "node_modules/elkjs/$file" "$shipped"',
+      'budget=12000000',
+      'if [ "$count" -gt 2000 ]; then',
+      'python scripts/vendor_engine.py --check --vendor-dir vsix/extension/engine/vendor',
+    ]) {
+      expect(run).toContain(fragment);
+    }
+  });
+
+  it('expects media, the rules schema and elkjs in the VSIX', () => {
+    const run = scripts(ci.jobs.package ?? {});
+    expect(run).toMatch(
+      /find engine\/run_engine\.py engine\/hearback_engine engine\/vendor media -type f/,
+    );
+    for (const file of [
+      'shared/side-effect-rules.schema.json',
+      'dist/webview/elkjs/elk.bundled.js',
+      'dist/webview/elkjs/LICENSE.md',
+      'media/hearback-activitybar.svg',
+      'media/icon.png',
+    ]) {
+      expect(run).toContain(file);
+    }
+  });
+});
