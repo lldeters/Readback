@@ -858,7 +858,10 @@ block above):
   view's state is `untrusted` without items or message (P1-051), that the user's own rules file is
   ignored with a `rules-file-invalid` banner when it is relative or inside the workspace (D-M4-7,
   [ADR 014](014-side-effect-rules.md)), that the language-server comparison runs, and that the
-  workspace's interpreter never runs.
+  workspace's interpreter never runs. `test/untrusted/zz_noWrites.test.ts`, which runs last,
+  compares the size, modification time and hash of every file and folder of the workspace with a
+  snapshot that a root hook takes before the first suite, and finds no `.hearback` folder (P1-010
+  in Restricted Mode, since the integration review of milestone 6).
 - Keyboard (WP26, P1-115): `.vscode-test.mjs` starts the 'integration' label's VS Code with
   `--remote-debugging-port` on a free loopback port, and `test/integration/devtools.ts` speaks the
   DevTools protocol with the window over Node's `fetch` and `WebSocket`: `Input.dispatchKeyEvent`
