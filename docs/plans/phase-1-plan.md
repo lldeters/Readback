@@ -1968,7 +1968,9 @@ Alternatives:
 
 Untitled documents, notebooks and .pyi files: only the file scheme is supported. Documented as known limits.
 
-Stub files (.pyi), which VS Code opens as Python, are filtered out: no CodeLenses, no Hearback submenu in the editor or the Explorer, and a Show command on one shows an information message instead of a view (owner decision of 2026-12-15, ADR 017).
+Stub files (.pyi), which VS Code opens as Python, are filtered out: no CodeLenses, no Hearback
+submenu in the editor or the Explorer, and a Show command on one shows an information message
+instead of a view (owner decision of 2026-12-15, ADR 017).
 
 Alternatives:
 
