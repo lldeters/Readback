@@ -184,11 +184,16 @@ jobs:
         run: xvfb-run -a npm run test:integration
 
   untrusted:
-    name: Restricted Mode (ubuntu-latest, VS Code stable)
+    name: Restricted Mode (ubuntu-latest, VS Code ${{ matrix.vscode }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # The integration job's versions: the engines.vscode minimum and the current release.
+        vscode: ['1.105.1', stable]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      VSCODE_TEST_VERSION: stable
+      VSCODE_TEST_VERSION: ${{ matrix.vscode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -211,12 +216,18 @@ jobs:
       - run: npm run build
       - name: Compute the VS Code cache key
         id: vscode-cache
-        run: echo "suffix=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+        # A pinned version never changes; "stable" does, so its cache starts over every week.
+        run: |
+          if [ "$VSCODE_TEST_VERSION" = stable ]; then
+            echo "suffix=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+          else
+            echo "suffix=pinned" >> "$GITHUB_OUTPUT"
+          fi
       - name: Cache the VS Code download
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .vscode-test/vscode-*
-          key: vscode-test-${{ runner.os }}-stable-${{ steps.vscode-cache.outputs.suffix }}
+          key: vscode-test-${{ runner.os }}-${{ matrix.vscode }}-${{ steps.vscode-cache.outputs.suffix }}
       # @vscode/test-electron always disables Workspace Trust, so this launcher starts VS Code
       # itself with an untrusted workspace.
       - name: Restricted Mode tests (virtual display)
