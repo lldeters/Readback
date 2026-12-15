@@ -242,6 +242,43 @@ jobs:
         working-directory: engine
         run: python -m pytest --cov --cov-report=term-missing
 
+  engine-perf:
+    name: Engine performance (ubuntu-latest, Python ${{ matrix.python }})
+    # The engine's budget of spec 8 (P1-130, WP27): the class anatomy with its overlays plus
+    # diff/compare of the committed 1,000-line file, a median under 300 ms of 15 runs after three
+    # warm-ups, through the real engine process; and a report of a cold engine on a generated
+    # 2,000-file workspace (engine/tests/perf/, npm run test:engine:perf).
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.15']
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: engine/requirements-dev.txt
+      - run: python -m pip install -r engine/requirements-dev.txt
+      - name: Cache the vendored wheels
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/vendor-wheels
+          key: vendor-wheels-${{ runner.os }}-${{ hashFiles('engine/requirements-vendor.txt') }}
+      - name: Vendor the engine dependencies
+        run: python scripts/vendor_engine.py
+      - name: Check the vendored dependencies
+        run: python scripts/vendor_engine.py --check
+      - name: pytest -m perf
+        # The tests marked perf only (pyproject.toml deselects them by default); they print their
+        # measurements.
+        working-directory: engine
+        run: python -m pytest -m perf
+
   coverage:
     name: Engine coverage (python_analysis, Python 3.10 and 3.15 combined)
     runs-on: ubuntu-latest

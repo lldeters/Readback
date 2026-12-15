@@ -783,6 +783,7 @@ describe('the CI gates (WP27)', () => {
       'unit',
       'perf',
       'engine',
+      'engine-perf',
       'coverage',
       'integration',
       'untrusted',
@@ -839,6 +840,40 @@ describe('the CI gates (WP27)', () => {
     // The tests gate on process.platform themselves; a gate that only reports is never wanted.
     expect(readText('webview/test/perf/layout.perf.test.ts')).toContain(
       "const GATED = PLATFORM === 'linux';",
+    );
+  });
+
+  it("runs the engine's analysis budget on ubuntu-latest with Python 3.10 and 3.15 (P1-130)", () => {
+    const job = ci.jobs['engine-perf'] ?? {};
+    expect(job['runs-on']).toBe('ubuntu-latest');
+    const strategy = job.strategy;
+    const matrix = isMapping(strategy) ? strategy.matrix : undefined;
+    expect(isMapping(matrix) ? matrix.python : undefined).toEqual(['3.10', '3.15']);
+    // The engine job's setup: the same actions at the same pins, the same install and vendoring.
+    const uses = (id: string) =>
+      steps(ci.jobs[id] ?? {})
+        .map((step) => scalarText(step.uses))
+        .filter((used) => used !== '');
+    expect(uses('engine-perf')).toEqual(uses('engine'));
+    const run = scripts(job);
+    for (const fragment of [
+      'python -m pip install -r engine/requirements-dev.txt',
+      'python scripts/vendor_engine.py',
+      'python scripts/vendor_engine.py --check',
+    ]) {
+      expect(scripts(ci.jobs.engine ?? {})).toContain(fragment);
+      expect(run).toContain(fragment);
+    }
+    const pytest = stepNamed(job, 'pytest -m perf');
+    expect(pytest['working-directory']).toBe('engine');
+    expect(pytest.run).toBe('python -m pytest -m perf');
+    // The tests the job runs, and the script that runs them locally.
+    expect(readText('engine/pyproject.toml')).toContain('"-m", "not perf"');
+    expect(readText('engine/tests/perf/test_analysis_budget.py')).toContain(
+      'BUDGET_MS: Final = 300.0',
+    );
+    expect(readText('package.json')).toContain(
+      '"test:engine:perf": "node scripts/python.mjs -m pytest engine -m perf"',
     );
   });
 
