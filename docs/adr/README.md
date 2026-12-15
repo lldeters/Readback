@@ -36,10 +36,11 @@ Decision section changes only together with such a block. The owner confirmed th
 
 ADRs 012 to 019 record the decisions of the Phase 1 plan
 ([`docs/plans/phase-1-plan.md`](../plans/phase-1-plan.md)), which the owner approved on 2026-11-08,
-and the refinements found while implementing them. The refinement blocks of ADR 017 and ADR 019 are
-still to be reported to the owner for confirmation; the owner confirmed the earlier blocks on
-2026-12-03, 2026-12-04 and 2026-12-06. ADR 020 (release and publishing, plan decision D18) is
-written with the release preparation (WP29); the owner confirmed its refinements on 2026-12-15.
+and the refinements found while implementing them. Blocks marked "to be reported to the owner for
+confirmation" are still open in ADR 012 and ADR 016 (how the contract and the engine carry out
+D-M5-1), ADR 017 and ADR 019; the owner confirmed the earlier blocks on 2026-12-03, 2026-12-04 and
+2026-12-06. ADR 020 (release and publishing, plan decision D18) is written with the release
+preparation (WP29); the owner confirmed its refinements on 2026-12-15.
 
 New records use the next number and this outline:
 
