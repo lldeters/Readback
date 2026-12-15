@@ -4,8 +4,8 @@
 // release-openvsx for Open VSX, whose job alone reads OVSX_PAT), contents: write only on the
 // GitHub release, expressions reaching scripts only through env, no cache and only first-party
 // actions where a job can publish or write, tools from the lockfile, release steps that fail on
-// their own, and the gates the plan puts into CI (WP27, WP29). actionlint 1.7.12 lints the same
-// files in CI.
+// their own, a fail-closed check of both environments before either publish job (D-M7-b), and the
+// gates the plan puts into CI (WP27, WP29). actionlint 1.7.12 lints the same files in CI.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -96,10 +96,13 @@ function stepNamed(
 
 /**
  * Runs a step's script with `bash -e`, the shell GitHub uses when a workflow names none: without
- * pipefail, so that a step must fail on its own. Returns the exit code and what it wrote to
- * $GITHUB_OUTPUT.
+ * pipefail, so that a step must fail on its own. Returns the exit code, what it wrote to
+ * $GITHUB_OUTPUT and its log (stdout, then stderr).
  */
-function runStep(script: string, env: Record<string, string>): { status: number; output: string } {
+function runStep(
+  script: string,
+  env: Record<string, string>,
+): { status: number; output: string; log: string } {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'hearback-step-'));
   try {
     const output = path.join(directory, 'output');
@@ -118,7 +121,11 @@ function runStep(script: string, env: Record<string, string>): { status: number;
     } catch {
       // The step wrote no output.
     }
-    return { status: result.status ?? -1, output: written };
+    return {
+      status: result.status ?? -1,
+      output: written,
+      log: `${result.stdout}${result.stderr}`,
+    };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -323,7 +330,7 @@ describe('secrets and tokens (P1-009)', () => {
     expect(literal).toEqual([]);
   });
 
-  it('use secrets only where the plan allows: OVSX_PAT for the first Open VSX release', () => {
+  it('use secrets only where the plan allows: OVSX_PAT for the first Open VSX release, the job token for the GitHub release and the environment check', () => {
     const uses: string[] = [];
     for (const { file, root } of WORKFLOWS) {
       for (const [at, value] of walk(root)) {
@@ -340,6 +347,7 @@ describe('secrets and tokens (P1-009)', () => {
       }
     }
     expect(uses.sort()).toEqual([
+      'release.yml jobs.environments github.token',
       'release.yml jobs.github-release github.token',
       'release.yml jobs.publish-openvsx secrets.OVSX_PAT',
     ]);
@@ -391,7 +399,10 @@ describe('secrets and tokens (P1-009)', () => {
   });
 });
 
-/** The jobs that can publish or write: a write permission, a secret or the GitHub token. */
+/**
+ * The jobs that can publish or write, or read with the job token: a write permission, a secret or
+ * the GitHub token.
+ */
 function privilegedJobs(): { readonly key: string; readonly job: Record<string, YamlValue> }[] {
   return WORKFLOWS.flatMap((workflow) =>
     Object.entries(workflow.jobs)
@@ -450,9 +461,10 @@ describe('script injection, caches and tools (ADR 020)', () => {
     }
   });
 
-  it('keep the jobs that can publish or write to first-party actions and no cache', () => {
+  it('keep the jobs that can publish or write, or hold the job token, to first-party actions and no cache', () => {
     const privileged = privilegedJobs();
     expect(privileged.map(({ key }) => key)).toEqual([
+      'release.yml environments',
       'release.yml publish-marketplace',
       'release.yml publish-openvsx',
       'release.yml github-release',
@@ -474,7 +486,7 @@ describe('script injection, caches and tools (ADR 020)', () => {
     const setups = Object.values(release.jobs).flatMap((job) =>
       steps(job).filter((step) => scalarText(step.uses).startsWith('actions/setup-node@')),
     );
-    expect(setups).toHaveLength(4);
+    expect(setups).toHaveLength(5);
     for (const step of setups) {
       expect(step.with).toEqual({
         'node-version-file': '.nvmrc',
@@ -517,6 +529,7 @@ describe('script injection, caches and tools (ADR 020)', () => {
     });
     expect(Object.fromEntries(tools)).toEqual({
       check: [],
+      environments: [],
       ci: [],
       'publish-marketplace': ['vsce'],
       'publish-openvsx': ['ovsx'],
@@ -597,6 +610,7 @@ describe('the release workflow (WP29, D18)', () => {
   it('checks, packages once through ci.yml, publishes to each registry, then creates the GitHub release', () => {
     expect(Object.keys(release.jobs)).toEqual([
       'check',
+      'environments',
       'ci',
       'publish-marketplace',
       'publish-openvsx',
@@ -608,9 +622,15 @@ describe('the release workflow (WP29, D18)', () => {
       'release-ref': '${{ github.ref_name }}',
       'pre-release': "${{ needs.check.outputs.pre-release == 'true' }}",
     });
-    expect(release.jobs['publish-marketplace']?.needs).toEqual(['check', 'ci']);
-    // Open VSX only after the Marketplace, and the GitHub release only after both.
-    expect(release.jobs['publish-openvsx']?.needs).toEqual(['check', 'ci', 'publish-marketplace']);
+    expect(release.jobs['publish-marketplace']?.needs).toEqual(['check', 'environments', 'ci']);
+    // Open VSX only after the Marketplace (two approvals, D-M7-a), and the GitHub release only
+    // after both.
+    expect(release.jobs['publish-openvsx']?.needs).toEqual([
+      'check',
+      'environments',
+      'ci',
+      'publish-marketplace',
+    ]);
     expect(release.jobs['github-release']?.needs).toEqual([
       'check',
       'ci',
@@ -626,7 +646,68 @@ describe('the release workflow (WP29, D18)', () => {
       );
     }
     expect(release.jobs.check?.if).toBeUndefined();
+    expect(release.jobs.environments?.if).toBeUndefined();
     expect(release.jobs.ci?.if).toBeUndefined();
+  });
+
+  // GitHub creates an environment that a job names when it does not exist, without reviewer or
+  // tag rule, and that job then runs unapproved (ADR 020, owner decision D-M7-b).
+  describe('checks both environments before either publish job (D-M7-b)', () => {
+    const job = release.jobs.environments ?? {};
+    const step = stepNamed(job, 'Check that both release environments exist and are protected');
+
+    it('in a job of its own that both publish jobs need, on tag runs and dry runs', () => {
+      for (const id of Object.keys(PUBLISH_JOBS)) {
+        expect(release.jobs[id]?.needs, id).toContain('environments');
+      }
+      expect(job.needs).toBeUndefined();
+      expect(job.if).toBeUndefined();
+      expect(step.if).toBeUndefined();
+    });
+
+    it('with actions: read in that job alone, and never in a publish job', () => {
+      expect(job.permissions).toEqual({ actions: 'read', contents: 'read' });
+      const reading = WORKFLOWS.flatMap((workflow) =>
+        Object.entries(workflow.jobs)
+          .filter(([, other]) => 'actions' in permissionsOf(workflow, other))
+          .map(([id]) => `${workflow.file} ${id}`),
+      );
+      expect(reading).toEqual(['release.yml environments']);
+    });
+
+    it('reads exactly the environments of the publish jobs with the job token', () => {
+      expect(step.env).toEqual({
+        GITHUB_TOKEN: '${{ github.token }}',
+        EVENT: '${{ github.event_name }}',
+      });
+      const run = scalarText(step.run);
+      expect(run).toContain(`args=(${Object.values(PUBLISH_JOBS).join(' ')})`);
+      expect(run).toContain('node scripts/check-environments.mjs "${args[@]}"');
+      expect(steps(job).map((item) => scalarText(item.uses).split('@')[0])).toEqual([
+        'actions/checkout',
+        'actions/setup-node',
+        '',
+      ]);
+    });
+
+    // Without a token the script reads nothing, so these runs stay offline; the missing token is
+    // the problem they report.
+    it.skipIf(process.platform === 'win32')(
+      'fails every run but the dry run on a problem, and says which run it is',
+      () => {
+        const env = { GITHUB_REPOSITORY: 'lldeters/Readback' };
+        for (const event of ['push', '', 'pull_request']) {
+          const result = runStep(scalarText(step.run), { ...env, EVENT: event });
+          expect(result.status, event).toBe(1);
+          expect(result.log, event).toContain('check-environments: tag run:');
+          expect(result.log, event).toContain('no GITHUB_TOKEN');
+        }
+        const dry = runStep(scalarText(step.run), { ...env, EVENT: 'workflow_dispatch' });
+        expect(dry.status).toBe(0);
+        expect(dry.log).toContain('check-environments: dry run:');
+        expect(dry.log).toContain('check-environments: warning: no GITHUB_TOKEN');
+      },
+    );
   });
 
   it('checks the tag, the versions, the CHANGELOG and that the tag is on main', () => {

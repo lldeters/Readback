@@ -3,10 +3,12 @@
 # owner's approval in two GitHub environments: 'release' for the Visual Studio Marketplace, then
 # 'release-openvsx' for Open VSX, whose tool runs in its own job, so that it never holds a token the
 # Marketplace accepts. Each job checks that same VSIX against its SHA-256 and publishes it with
-# Trusted Publishing; then a GitHub release gets it with SHA256SUMS. A workflow_dispatch run is a
-# dry run: it checks, tests and packages, and never publishes. The publish steps stay in this file,
-# so the OIDC token's workflow_ref names release.yml. Actions are pinned to full commit SHAs; the
-# comment names the release the SHA belongs to.
+# Trusted Publishing; then a GitHub release gets it with SHA256SUMS. Before either publish job, the
+# environments job reads both environments and stops a tag run unless each exists, requires a
+# reviewer and has the deployment tag rule v*. A workflow_dispatch run is a dry run: it checks,
+# tests and packages, reports what the environment check finds, and never publishes. The publish
+# steps stay in this file, so the OIDC token's workflow_ref names release.yml. Actions are pinned
+# to full commit SHAs; the comment names the release the SHA belongs to.
 name: Release
 
 on:
@@ -82,6 +84,41 @@ jobs:
             exit 1
           fi
 
+  environments:
+    name: Check that the release environments are protected
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # The REST API reads environments and their deployment policies with actions: read; no other
+      # job has it.
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          # No cache in the release jobs: setup-node would restore one on its own as soon as
+          # package.json named npm as its packageManager.
+          package-manager-cache: false
+      - name: Check that both release environments exist and are protected
+        # GitHub creates an environment that a job names when it does not exist, without reviewer
+        # or tag rule, and that job then runs unapproved. Both publish jobs need this job, so a tag
+        # run stops here unless release and release-openvsx exist, each require a reviewer and
+        # admit deployments only through selected branches and tags, among them the tag rule v*.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          args=(release release-openvsx)
+          # Only the dry run reports the problems as warnings; any other event fails on them.
+          if [ "$EVENT" = workflow_dispatch ]; then
+            args+=(--report-only)
+          fi
+          node scripts/check-environments.mjs "${args[@]}"
+
   ci:
     name: Test and package
     needs: check
@@ -94,7 +131,7 @@ jobs:
 
   publish-marketplace:
     name: Publish to the Visual Studio Marketplace
-    needs: [check, ci]
+    needs: [check, environments, ci]
     # Only a v* tag publishes; a dry run ends after packaging.
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -161,7 +198,7 @@ jobs:
 
   publish-openvsx:
     name: Publish to Open VSX
-    needs: [check, ci, publish-marketplace]
+    needs: [check, environments, ci, publish-marketplace]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
