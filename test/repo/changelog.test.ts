@@ -140,17 +140,14 @@ describe('CHANGELOG.md', () => {
   it('names every contributed command by its title in one of its sections (P1-003)', () => {
     const commands = contributes.commands as Record<string, unknown>[];
     expect(commands.length).toBeGreaterThan(0);
-    for (const command of commands) {
-      expect(named, String(command.command)).toContain(`Hearback: ${title(command)}`);
-    }
+    const titles = commands.map((command) => `Hearback: ${title(command)}`);
+    expect(titles.filter((text) => !named.includes(text))).toEqual([]);
   });
 
   it('names every setting in one of its sections (P1-003)', () => {
     const properties = Object.keys(asRecord(asRecord(contributes.configuration).properties));
     expect(properties.length).toBeGreaterThan(0);
-    for (const setting of properties) {
-      expect(named).toContain(`\`${setting}\``);
-    }
+    expect(properties.filter((setting) => !named.includes(`\`${setting}\``))).toEqual([]);
   });
 
   it('has a link reference for every section, the current one at its tag', () => {
