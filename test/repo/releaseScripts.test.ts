@@ -220,6 +220,12 @@ describe('scripts/check-commits.mjs (P1-009)', () => {
     'chore: tidy up',
     'revert: feat: add the module graph',
     'Revert "feat: add the module graph"',
+    // git 2.43 and newer, reverting a revert.
+    'Reapply "feat: add the module graph"',
+    'Revert "Revert "feat: add the module graph""',
+    // Dependabot's grouped updates.
+    'build(deps): bump the npm-minor-and-patch group across 1 directory with 3 updates',
+    'ci(deps): bump the actions-minor-and-patch group with 2 updates',
   ])('accepts %j', (subject) => {
     expect(commits.subjectProblem(subject, 1)).toBeUndefined();
   });
@@ -236,6 +242,8 @@ describe('scripts/check-commits.mjs (P1-009)', () => {
     'fixup! feat: add the module graph',
     'squash! fix: something',
     'WIP',
+    'Reapply feat: add the module graph',
+    'Revert ""',
   ])('rejects %j', (subject) => {
     expect(commits.subjectProblem(subject, 1)).toBeDefined();
   });

@@ -5,7 +5,8 @@
 // Each line holds the commit, its parents (space separated) and its subject, tab separated.
 //   - A commit with one parent needs `type(scope)!: description`, with a type from TYPES; the scope
 //     and the `!` are optional. Dependabot's `build(deps): …` and `build(deps-dev): …` pass.
-//     Git's own `Revert "…"` passes too.
+//     Git's own `Revert "…"` passes too, and `Reapply "…"`, which git 2.43 and newer write when a
+//     revert is reverted.
 //   - A merge commit (two or more parents) needs `merge: …`, or the subject git or GitHub gives a
 //     merge (`Merge branch …`, `Merge pull request #1 from …`).
 //   - A root commit (no parent) is not checked.
@@ -31,7 +32,7 @@ export const TYPES = Object.freeze([
 
 const CONVENTIONAL = new RegExp(`^(?:${TYPES.join('|')})(?:\\([a-z0-9][a-z0-9._/-]*\\))?!?: \\S`);
 const MERGE = /^(?:merge: \S|Merge \S)/;
-const REVERT = /^Revert ".+"$/;
+const REVERT = /^(?:Revert|Reapply) ".+"$/;
 const AUTOSQUASH = /^(?:fixup|squash|amend)! /;
 
 export const EXIT_OK = 0;
