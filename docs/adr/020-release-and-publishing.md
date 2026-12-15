@@ -23,6 +23,53 @@ secrets. Two things changed since it was written:
 The owner chose Trusted Publishing on 2026-11-04 and approved the plan with D18 on 2026-11-08. Phase
 1 ends with release 0.1.0 as a pre-release; nothing is published without the owner's approval.
 
+### The tools, as checked on 2026-12-15
+
+Every option the release workflow uses was checked against the tool itself (CLAUDE.md, rule 3):
+
+- **`@vscode/vsce` 4.1.0**, the version in `package-lock.json`: `vsce publish --help`,
+  `vsce package --help`, its README ("Trusted publishing") and `out/publish.js` and `out/oidc.js`.
+  - `--oidc` works on GitHub Actions only. It requests an ID token for the audience
+    `marketplace.visualstudio.com` (the job needs `id-token: write`), exchanges it together with
+    the publisher's name for a Marketplace session token valid for up to 15 minutes, and never
+    falls back to a personal access token. It refuses `--pat` and `--azure-credential`, and
+    `VSCE_PAT` is ignored with it.
+  - `--packagePath` (`-i`) publishes the given VSIX as it is, without packaging and without
+    `vscode:prepublish`; it refuses a version argument and `--target`.
+  - With `--packagePath`, `--pre-release` marks nothing: vsce refuses a VSIX that lacks the
+    PreRelease property, so the flag checks that the tested VSIX is a pre-release.
+  - `--skip-duplicate` succeeds when the gallery already lists the version or answers 409.
+  - A version with a pre-release suffix (`0.1.0-rc.1`) is refused; pre-releases are marked, not
+    suffixed.
+  - `vsce package --githubBranch <ref>` points the README's relative links and images at that ref:
+    packaged here with `--pre-release --githubBranch v0.0.1`, the README links to
+    `…/blob/v0.0.1/…`, and `release-check.mjs --vsix-manifest` finds the PreRelease property.
+  - Publishing a packaged VSIX needs no install script: the `postinstall` of `@vscode/vsce-sign`
+    only installs the signing tool, which `publish --packagePath` uses only with signature options.
+- **`ovsx` 1.3.0**: the npm package (EPL-2.0, integrity
+  `sha512-U5B1YCo+6knEipsEF9O+iO+uwK+vTm8qNQyvc5zzE/2P6Zfzjhw4Xj4UJ7WZ1aU/kVGI70FuUWxv/GVXK5JmXw==`)
+  unpacked and read, not run: its README and `lib/main.js`, `publish.js`, `util.js`, `oidc.js` and
+  `trusted-publishing.js`.
+  - `ovsx publish <file.vsix>` publishes a packaged VSIX as it is. `--pre-release` is ignored for
+    it with a warning; the registry reads the PreRelease property from the VSIX.
+  - The access token comes from `--pat`, else from `OVSX_PAT`, and always takes precedence; an
+    empty `OVSX_PAT` counts as none. Without a token, ovsx uses Trusted Publishing whenever GitHub
+    Actions offers an ID token (`id-token: write`); `--trusted-publishing` or
+    `OVSX_TRUSTED_PUBLISHING=true` would require it. The audience is the registry's URL,
+    `https://open-vsx.org`, and a refused exchange points to the trusted publishers registered for
+    `lldeters.hearback` at `/user-settings/trusted-publishers`.
+  - `--skip-duplicate` succeeds when the registry answers that the version "is already published".
+    A failed publish exits with code 1.
+  - It needs Node.js 22 or newer (the workflow uses `.nvmrc`'s 24). npx resolves its dependencies
+    at run time from caret ranges (`@vscode/vsce` ^4.0.0, `commander`, `@inquirer/prompts`,
+    `cross-keychain`, `semver`, `yauzl-promise`, `is-ci`); no lockfile pins them.
+- **`gh release create`** (gh 2.89.0 here; the runner brings its own): `--verify-tag` aborts when
+  the tag does not exist on GitHub; `--prerelease`, `--title` and `--notes-file` as used. With
+  files to attach, gh creates a draft, uploads them and then publishes it, so a failed upload
+  leaves a draft.
+- **actionlint 1.7.12** (the checksum-verified release) with ShellCheck 0.10.0 reports nothing for
+  either workflow.
+
 ## Decision
 
 **Package once, publish that VSIX.** `.github/workflows/release.yml` runs on `v*` tags. Its `ci`
@@ -119,7 +166,11 @@ checks the subjects of the commits of every push and pull request against Conven
     `noNetwork.test.ts` also covers the webview, where the page's fetch of its own worker scripts is
     the one documented use (ADR 008, ADR 018), and requires the runtime dependencies to be the ones
     the ADRs name; `bidi.test.ts` rejects raw bidirectional controls in the repository's text files
-    (four unit tests still hold one each as input and are listed until they use escapes).
+    (four unit test files still hold seven as input and are listed with their counts until they use
+    escapes).
+14. **The release notes before the approval.** The `check` job writes the GitHub release's body
+    (`scripts/release-notes.mjs`) to its job summary, so the owner reads it before approving the
+    deployment; a dry run shows it too.
 
 ## Consequences
 
@@ -131,6 +182,13 @@ checks the subjects of the commits of every push and pull request against Conven
 - The Marketplace policy names the repository, `release.yml` and the environment. Renaming the
   repository (ADR 010) or the workflow file needs a new policy, at both registries.
 - Re-running a failed publish is safe: `--skip-duplicate` skips a version that is already there.
+  A GitHub release job that fails while uploading leaves a draft release, which the owner deletes
+  before re-running it ([docs/releasing.md](../releasing.md), "Fallbacks").
+- ovsx's own dependencies are resolved by npx at run time, unpinned, and run in the publish job,
+  which can request OIDC tokens for any audience, the Marketplace's included, while it runs. The
+  exact ovsx version, disabled install scripts, vsce publishing first and the approval gate limit
+  the risk; isolating Open VSX from the Marketplace's policy would need a job in a second
+  environment, which is the owner's choice.
 - A tag that is not on `main`, a version mismatch or a CHANGELOG without the dated section stops
   the release before anything is built.
 - Every push now also runs actionlint, the commit-subject check, the combined coverage gate, the

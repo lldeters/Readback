@@ -13,8 +13,9 @@ tag, never approve a deployment and never publish (CLAUDE.md, rule 8).
 1. The owner pushes a tag `v<version>` on a commit of `main`.
 2. **check** runs `scripts/release-check.mjs --tag v<version>`: the tag matches `package.json`'s
    version, `package.json`, `ENGINE_VERSION` in `engine/hearback_engine/__init__.py` and
-   `engine/pyproject.toml` agree, and `CHANGELOG.md` has the version's dated section. Then it checks
-   that the tagged commit is on `main`.
+   `engine/pyproject.toml` agree, and `CHANGELOG.md` has the version's dated section. It writes the
+   release notes, the version's CHANGELOG section, to its job summary, and checks that the tagged
+   commit is on `main`.
 3. **ci** calls [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): every test on Linux,
    Windows and macOS, and the package job, which builds the VSIX once (`<name>-<version>.vsix`,
    as a pre-release for versions 0.x), writes `SHA256SUMS`, checks the VSIX and uploads both as the
@@ -111,8 +112,9 @@ These settings live on GitHub and at the registries; no workflow or agent change
    (VS Code, Cursor and VSCodium; Windows and a remote workspace; Windsurf and Kiro best effort).
    The artifact stays for 35 days; GitHub lets a deployment wait for at most 30.
 
-4. Approve the deployment (the run's "Review deployments"). The publish job publishes the same
-   file to both registries, then the GitHub release is created.
+4. Read the release notes in the **check** job's summary, then approve the deployment (the run's
+   "Review deployments"). The publish job publishes the same file to both registries, then the
+   GitHub release is created.
 5. Check the listings: the Marketplace and Open VSX show the version as a pre-release, "Install
    Pre-Release Version" installs it, and the GitHub release has the VSIX and `SHA256SUMS`.
 6. After the first Open VSX release: register the trusted publisher and delete `OVSX_PAT` (setup,
@@ -120,9 +122,15 @@ These settings live on GitHub and at the registries; no workflow or agent change
 
 ## Fallbacks
 
-- **A publish failed:** fix the cause (for example the trusted publishing policy) and re-run the
-  failed jobs. `--skip-duplicate` skips a registry that already has the version, and the GitHub
-  release is created only after both publishes.
+- **A publish failed:** fix the cause and re-run the failed jobs. `--skip-duplicate` skips a
+  registry that already has the version, and the GitHub release is created only after both
+  publishes. `vsce --oidc` never falls back to a token: if the Marketplace refuses the exchange,
+  compare its trusted publishing policy with the run (repository owner, repository, `release.yml`,
+  environment `release`). ovsx names the trusted publishers page of `lldeters.hearback` when Open
+  VSX refuses.
+- **The GitHub release job failed:** with files to attach, `gh release create` first creates a
+  draft, so a failed upload leaves one. Delete that draft on the repository's Releases page, then
+  re-run the job.
 - **Marketplace by hand:** download the run's artifact, check it with
   `sha256sum --check SHA256SUMS`, and upload the same VSIX at
   <https://marketplace.visualstudio.com/manage> (publisher `lldeters`, the extension's "Update").
