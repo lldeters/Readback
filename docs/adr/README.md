@@ -39,7 +39,7 @@ ADRs 012 to 019 record the decisions of the Phase 1 plan
 and the refinements found while implementing them. The refinement blocks of ADR 017 and ADR 019 are
 still to be reported to the owner for confirmation; the owner confirmed the earlier blocks on
 2026-12-03, 2026-12-04 and 2026-12-06. ADR 020 (release and publishing, plan decision D18) is
-written with the release preparation (WP29).
+written with the release preparation (WP29); the owner confirmed its refinements on 2026-12-15.
 
 New records use the next number and this outline:
 
