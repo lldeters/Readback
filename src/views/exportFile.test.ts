@@ -163,6 +163,16 @@ describe('ExportFiles.copy', () => {
   });
 });
 
+/** 'pending' while `promise` has not settled once the current task's microtasks have run. */
+async function pendingOrSettled(promise: Promise<unknown>): Promise<unknown> {
+  return Promise.race([
+    promise,
+    new Promise((resolve) => {
+      setTimeout(resolve, 0, 'pending');
+    }),
+  ]);
+}
+
 describe('ExportFiles.refused', () => {
   it('answers an export the guard refused as failed, writing nothing', () => {
     const ports = fakePorts();
@@ -188,7 +198,17 @@ describe('ExportFiles.refused', () => {
     // A copy or a file of another format is not the export the test waits for.
     files.refused('copyText', 'mermaid');
     files.refused('exportFile', 'json');
+    expect(await pendingOrSettled(result)).toBe('pending');
     files.refused('exportFile', 'svg');
+    expect(await result).toEqual({ outcome: 'failed', reason: 'an invalid message' });
+  });
+
+  it('leaves a test export of a Mermaid file waiting when a copy is refused', async () => {
+    const files = new ExportFiles(fakePorts(), fakeLog());
+    const result = files.expect('mermaid', vscode.Uri.file('/tmp/a.mmd'), 10_000);
+    files.refused('copyText', 'mermaid');
+    expect(await pendingOrSettled(result)).toBe('pending');
+    files.refused('exportFile', 'mermaid');
     expect(await result).toEqual({ outcome: 'failed', reason: 'an invalid message' });
   });
 });
