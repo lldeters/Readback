@@ -433,7 +433,7 @@ deleted one's place is added without one. The schema's text of `renamedFrom` say
   changed; a docstring edit is modified with `docstringOnly`; and an added or removed call is an
   added or deleted edge in the class anatomy and the call graph (P1-045). `diff/compare` and every
   view report the scenario of P1-157 (edit `_send`, delete `_log_retry`, reformat `get`) and never
-  an attribution (P1-047).
+  an attribution (P1-047); `test/changes/scenario.test.ts` shows it end to end (WP26).
 - Black-style reformatting that removes `u` prefixes or re-indents a docstring is modified
   (`docstringOnly` for the docstring), because the trees differ.
 - A compared view builds both versions, so it costs about twice as much as the plain view on its
@@ -457,7 +457,8 @@ config --local`), so a global setting goes unnoticed. The views show no `changes
   keep this a logged limit for 0.1.0, documented in the README (WP28).
 - None of Hearback's calls writes `.git/index` any more: the 'changes' label touches a file
   without changing it and checks that a snapshot against the merge base leaves `.git/index` alone
-  (`test/changes/mergeBase.test.ts`), so the end-to-end no-writes proof (WP26) can include it.
+  (`test/changes/mergeBase.test.ts`), and the end-to-end no-writes proof (WP26,
+  `test/changes/noWrites.test.ts`, P1-010) includes it under HEAD and under the merge base.
 
 ## Alternatives considered
 

@@ -94,11 +94,17 @@ of comparing with them, and the three shared examples that are fixture results, 
 `npm run snapshots:update` runs it from the repository root and then formats `shared/examples/`
 with Prettier. Review the diff before committing it.
 
-`npm run test:integration` runs two labels: `integration` opens `test/fixtures/workspace`, and
-`changes` opens a temporary Git repository that `scripts/git-fixture.mjs` builds hermetically
-(fixed identity and dates, no user configuration) and removes afterwards. Without `git` on PATH
-the `changes` label is skipped with a warning; requested by name
-(`npm run test:integration -- --label changes`) it fails instead.
+`npm run test:integration` runs three labels: `integration` opens `test/fixtures/workspace`,
+`changes` opens a temporary Git repository that `scripts/git-fixture.mjs` builds hermetically (fixed
+identity and dates, no user configuration) and removes afterwards, and `multiroot` opens a temporary
+`.code-workspace` file that it builds the same way, with two repositories and a folder without Git
+(`test/multiroot/`). The `integration` label's VS Code listens for the DevTools protocol on a free
+loopback port (`HEARBACK_DEVTOOLS_PORT`), through which `test/integration/keyboard.test.ts` presses
+real keys in the graph panel (`devtools.ts`). The `changes` repository is WP26's scenario
+repository: a commit on main, a feature commit, and working-tree edits waiting outside the work
+tree, which `test/changes/scenario.test.ts` copies in and takes back (`test/changes/fixture.ts`).
+Without `git` on PATH the `changes` and `multiroot` labels are skipped with a warning; requested by
+name (`npm run test:integration -- --label multiroot`) they fail instead.
 
 `src/engine/realEngine.test.ts` (part of `npm run test:unit`) starts the real engine without
 VS Code and skips itself without a Python 3.10 or newer: `HEARBACK_TEST_PYTHON` selects the

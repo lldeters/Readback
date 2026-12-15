@@ -756,7 +756,10 @@ id alone, so a function typed at its place later does not replace it until the u
   and a module-level function and checks the panel's view and focused node id (P1-090), and turns
   `hearback.codeLens.enabled` off and on (P1-121); `test/repo/manifest.test.ts` pins the activation
   event (P1-016) and the setting. Unit tests: `codeLens.test.ts` (lens lines and views from the
-  scanner, the setting, the command's target and its checks).
+  scanner, the setting, the command's target and its checks). Since WP26,
+  `test/integration/nestedLens.test.ts` clicks the lenses of a function nested in a function and
+  of one nested in a method (`test/fixtures/workspace/nested.py`) and checks that each shows its
+  own control flow, and the outer function's flow shows the nested one as its header only.
 
 - Changes view (WP19): the root hook shows the Hearback container with the engine idle (P1-017)
   and its welcome content (P1-096); `test/changes/changesTree.test.ts` lists the fixture
@@ -765,8 +768,8 @@ id alone, so a function typed at its place later does not replace it until the u
   the view, its welcome content and menus (P1-093). Unit tests: `changesTreeModel.test.ts`
   (grouping, ghosts, welcome states, symbols on expansion and Refresh only) and
   `changesTree.test.ts` (P1-096 with the real analysis client, hostile names as plain text for
-  P1-100, the context keys). Restricted Mode shows the `untrusted` welcome content (P1-051); the
-  untrusted suite's case for it belongs to WP26.
+  P1-100, the context keys). Restricted Mode shows the `untrusted` welcome content (P1-051), which
+  `test/untrusted/views.test.ts` checks in VS Code (WP26).
 - Language-server comparison (WP24, P1-071): `test/integration/callHierarchy.test.ts` registers a
   call hierarchy provider of its own, compares the call graph of `RetryingClient.get` and checks the
   confirmed, not reported and added edges and the page's banner, and without a provider the
@@ -775,6 +778,44 @@ id alone, so a function typed at its place later does not replace it until the u
   budget, limits, outcomes), `callHierarchyCommands.test.ts`, the controller's and the protocol's
   tests, and on the page `CallGraphView`, `DetailsPanel`, `Legend` and `Banner`. The manual check
   with Pylance and basedpyright stays the owner's.
+- End to end (WP26): the 'changes' label's repository is the scenario repository
+  (`scripts/git-fixture.mjs`). `test/changes/scenario.test.ts` copies its working-tree edits in,
+  runs the Show commands on them and checks their change markers in the exported SVG, which the
+  page paints from its `change--*` classes (P1-157, P1-043, P1-046), clicks the Changes view's
+  items, ghosts included, down to HEAD's text (P1-095), switches a shown view to the merge base
+  (P1-039) and commits an unsaved edit (P1-050). `test/changes/noWrites.test.ts` compares the work
+  tree and `.git/config`, `info`, `hooks` and `index` around every command, view, refresh and
+  export under HEAD and the merge base (P1-010); `test/changes/settings.test.ts` changes the
+  settings at runtime (P1-125); `test/integration/engineRecovery.test.ts` kills the engine by the
+  process id that `hearback._test.engineStatus` reports, shows the view again and resets the
+  restart policy (P1-024). The state matrix opens only from the page's view switcher, for which
+  no test action exists, so the scenario covers the four views the Show commands open.
+- Multi-root (WP26, P1-048): the 'multiroot' label opens a `.code-workspace` file with two
+  repositories that commit the same `shared.py` (only one edits it) and a folder without Git
+  (`scripts/git-fixture.mjs`). `test/multiroot/workspace.test.ts` checks that each subtree of the
+  Changes view lists only its repository's changes and computes their symbols against that
+  repository's HEAD, that a click shows them with the target's folder, that the class anatomy, the
+  module graph and the call graph of a file stay within its folder and compare it with its own
+  repository, and that the views of the folder without Git work and show the `git-unavailable`
+  banner (reason `noRepository`). Nothing calls `updateWorkspaceFolders`.
+- Restricted Mode (WP26): `scripts/test-untrusted.mjs` copies `nested.py` into its untrusted
+  workspace, and `test/untrusted/views.test.ts` checks that the Visualize lenses show, that a
+  lens click and the Show commands open all four views through the sandboxed engine with the
+  `git-unavailable` banner (reason `untrusted`) and nothing compared (P1-126), that the Changes
+  view's state is `untrusted` without items or message (P1-051), that the user's own rules file is
+  ignored with a `rules-file-invalid` banner when it is relative or inside the workspace (D-M4-7,
+  [ADR 014](014-side-effect-rules.md)), that the language-server comparison runs, and that the
+  workspace's interpreter never runs.
+- Keyboard (WP26, P1-115): `.vscode-test.mjs` starts the 'integration' label's VS Code with
+  `--remote-debugging-port` on a free loopback port, and `test/integration/devtools.ts` speaks the
+  DevTools protocol with the window over Node's `fetch` and `WebSocket`: `Input.dispatchKeyEvent`
+  delivers real key presses to the element that has the focus, and `Runtime.evaluate` reads which
+  element of the page in the webview's frame has it. `test/integration/keyboard.test.ts` checks
+  that Escape closes the search's list and then leaves the search for a box of the canvas, that
+  Tab from the search reaches a graph node and an arrow key another, that Enter opens the node in
+  the editor (its name selected) while the keyboard stays in the panel, and that Escape leaves
+  the focus mode. No product code or test action takes part, so the page cannot tell the presses
+  from a user's.
 
 ## Alternatives considered
 

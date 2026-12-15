@@ -7,7 +7,7 @@
 import { downloadAndUnzipVSCode } from '@vscode/test-electron';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -66,6 +66,11 @@ await writeFile(
 );
 await writeFile(userRulesFile, JSON.stringify({ version: 1, rules: [] }, undefined, 2));
 await writeFile(path.join(workspace, 'sample.py'), 'print("untrusted")\n');
+// Classes, methods and nested functions for the lenses and the views (test/untrusted/views.test.ts).
+await copyFile(
+  path.join(root, 'test', 'fixtures', 'workspace', 'nested.py'),
+  path.join(workspace, 'nested.py'),
+);
 await mkdir(path.join(userData, 'User'), { recursive: true });
 await writeFile(
   path.join(userData, 'User', 'settings.json'),
