@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The Hearback icon (draft for the owner's approval, WP29). A check mark drawn as a small graph,
-     three nodes and two edges, for "readback correct"; radio waves at its top node for the
+<!-- The Hearback icon (WP29, approved by the owner on 2026-12-15). A check mark drawn as a small
+     graph, three nodes and two edges, for "readback correct"; radio waves at its top node for the
      hearback, the controller who listens to the readback (ADR 010). White and amber on a navy
      tile with a lighter rim, so that it reads on light and dark backgrounds. Original artwork.
      scripts/render-icon.mjs renders it to media/icon.png. -->
