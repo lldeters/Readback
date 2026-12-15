@@ -322,8 +322,9 @@ Version 0.1.0 has these known limits.
   and third-party packages end in one node per package.
 - Jedi reads the other modules from disk, so their unsaved changes do not reach it; it does not see
   a workspace module that shadows a standard library module, and it has 1.5 s per call graph. It
-  does not resolve calls through attributes that hold a function (such as `self.callback()`), and
-  it infers the type of a parameter without annotation only from the calls in the same module.
+  does not resolve a call through an attribute that holds a function (such as `box.handler()`,
+  where `Box.__init__` stores a function in `self.handler`), and it infers the type of a parameter
+  without annotation only from the calls in the same module.
 - In the module graph, cycles are found among the drawn modules only (a scope can hide one),
   `from __future__` imports draw no edge, and imports with computed names are placeholders.
   `from package import name` draws an edge to the submodule `package.name` when the workspace has
