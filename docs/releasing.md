@@ -126,7 +126,9 @@ These settings live on GitHub and at the registries; no workflow or agent change
    setting the release adds or renames is named in its section, by its title (`Hearback: …`) or
    its key in backticks: `test/repo/changelog.test.ts` checks that the sections together name
    every contributed command and setting, and that the section of 0.1.0 keeps its Added, Changed
-   and Security subsections (P1-003).
+   and Security subsections (P1-003). Move every entry out of `## [Unreleased]`; its heading may
+   stay, empty. `npm run release:check`, the dry run and the tag run fail while it holds entries,
+   which would ship without a section of their own and still count toward that test's names.
 
    ```markdown
    [Unreleased]: https://github.com/lldeters/Readback/compare/vx.y.z...HEAD

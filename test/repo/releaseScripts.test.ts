@@ -40,6 +40,7 @@ interface ReleaseCheck {
   readManifestFields(json: unknown): Manifest;
   versionProblems(version: string, engineInit: string, pyproject: string): string[];
   tagProblems(tag: string, version: string): string[];
+  hasEntries(body: string): boolean;
   changelogProblems(
     changelog: string,
     version: string,
@@ -555,6 +556,44 @@ describe('scripts/release-check.mjs: CHANGELOG (P1-003)', () => {
   it('wants a date on every older version section', () => {
     expect(changelogProblems(CHANGELOG.replace('## [0.1.0] - 2026-12-20', '## [0.1.0]'))).toEqual([
       'CHANGELOG.md line 22: "## [0.1.0]" has no release date',
+    ]);
+  });
+
+  it('wants no entries under [Unreleased] at release time; an empty heading is fine', () => {
+    const unreleased = (body: string) =>
+      CHANGELOG.replace('## [Unreleased]\n', `## [Unreleased]\n${body}`);
+    const left =
+      'CHANGELOG.md line 5: [Unreleased] still has entries; move them into the section of 0.2.0 before the release';
+    for (const body of [
+      '\n### Added\n\n- A command that ships later.\n',
+      '\n- An entry without a subsection.\n',
+      '\nA note about the coming version.\n',
+      '\n<!-- planned -->\n### Fixed\n\n* A fix.\n',
+    ]) {
+      expect(changelogProblems(unreleased(body)), body).toEqual([left]);
+    }
+    for (const body of [
+      '',
+      '\n\n',
+      '\n### Added\n\n### Fixed\n',
+      '\n<!-- Next:\n- an idea, commented out -->\n',
+    ]) {
+      expect(changelogProblems(unreleased(body)), body).toEqual([]);
+    }
+    expect(release.hasEntries('\n### Added\n')).toBe(false);
+    expect(release.hasEntries('<!-- open comment\n- x')).toBe(false);
+    expect(release.hasEntries('#### Details')).toBe(true);
+  });
+
+  it('stops the release command when [Unreleased] has entries', () => {
+    const changelog = CHANGELOG.replace(
+      '## [Unreleased]\n',
+      '## [Unreleased]\n\n### Added\n\n- Later.\n',
+    );
+    const result = release.run(['--root', fakeRepository({ changelog }), '--tag', 'v0.2.0']);
+    expect(result.code).toBe(1);
+    expect(result.err).toEqual([
+      'release-check: CHANGELOG.md line 5: [Unreleased] still has entries; move them into the section of 0.2.0 before the release',
     ]);
   });
 });

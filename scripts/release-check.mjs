@@ -5,8 +5,8 @@
 //     package.json, ENGINE_VERSION in engine/hearback_engine/__init__.py and engine/pyproject.toml
 //     carry the same version; with --tag, the tag is v<version>; CHANGELOG.md has a dated section
 //     for the version (newest first, Keep a Changelog subsections with entries), a link reference
-//     for it, and only links that resolve; package.json names an icon, a PNG of at least 128 by
-//     128 pixels in the repository. On success it prints name, version, tag, vsix and
+//     for it, and only links that resolve, and its [Unreleased] section holds no entries;
+//     package.json names an icon, a PNG of at least 128 by 128 pixels in the repository. On success it prints name, version, tag, vsix and
 //     pre-release as key=value lines for $GITHUB_OUTPUT (versions 0.x are pre-releases).
 //   node scripts/release-check.mjs --vsix-manifest <dir>/extension.vsixmanifest [--pre-release]
 //     The manifest of a packaged and unpacked VSIX: its Identity (publisher, name, version), engine
@@ -247,6 +247,18 @@ function isCalendarDate(date) {
 }
 
 /**
+ * Whether an [Unreleased] section's body holds entries: any text but blank lines, HTML comments
+ * and subsection headings, so that `## [Unreleased]` alone, or with empty headings, passes.
+ * @param {string} body
+ */
+export function hasEntries(body) {
+  return body
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+    .split(/\r?\n/)
+    .some((line) => line.trim() !== '' && !/^###\s/.test(line));
+}
+
+/**
  * Problems with CHANGELOG.md for a release of `version`.
  * @param {string} changelog
  * @param {string} version
@@ -254,6 +266,7 @@ function isCalendarDate(date) {
  * @returns {string[]}
  */
 export function changelogProblems(changelog, version, context) {
+  /** @type {string[]} */
   const problems = [];
   const sections = changelogSections(changelog);
   const versions = sections.filter(({ label }) => label.toLowerCase() !== 'unreleased');
@@ -284,6 +297,15 @@ export function changelogProblems(changelog, version, context) {
     ) {
       problems.push(
         `CHANGELOG.md line ${String(other.line)}: "${other.heading}" has no release date`,
+      );
+    }
+  }
+  // What is still under Unreleased would ship without its section, and changelog.test.ts would
+  // count it toward the commands and settings the released sections must name.
+  for (const other of sections) {
+    if (other.label.toLowerCase() === 'unreleased' && hasEntries(other.body)) {
+      problems.push(
+        `CHANGELOG.md line ${String(other.line)}: [Unreleased] still has entries; move them into the section of ${version} before the release`,
       );
     }
   }

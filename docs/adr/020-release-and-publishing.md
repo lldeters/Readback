@@ -188,6 +188,9 @@ pull request against Conventional Commits.
    `[x.y.z]: …/releases/tag/vx.y.z` or `…/compare/v<previous>...vx.y.z`, a link reference for every
    section heading, `https` links only, and relative links that name files inside the repository.
    Older version sections need a date too. The version is `major.minor.patch` without leading zeros.
+   `## [Unreleased]` holds no entries at release time (its heading may stay, empty, and so may
+   empty subsection headings and comments): `changelog.test.ts` counts its entries toward the
+   commands and settings the sections must name, and they would ship without a section.
 7. **The VSIX manifest check** also compares the engine and the extension kind with `package.json`
    and, once `package.json` names an icon, requires the icon in the manifest and the VSIX. **The
    icon is a release gate**, not a gate of every CI run: `release-check.mjs` stops a tag run and a
@@ -349,8 +352,9 @@ P1-130, P1-131 (its VS Code part) and P1-159 stay open, and P1-002 needs the per
   Marketplace publishing first and the approval gate limit it further; disabled install scripts do
   not stop code that ovsx loads when it runs, and nothing inside one job is isolated (hosted
   runners have passwordless sudo).
-- A tag that is not on `main`, a version mismatch, a CHANGELOG without the dated section or a
-  missing extension icon stops the release before anything is built.
+- A tag that is not on `main`, a version mismatch, a CHANGELOG without the dated section or with
+  entries left under Unreleased, or a missing extension icon stops the release before anything is
+  built.
 - Every push now also runs actionlint, the commit-subject check, the layout performance gate, the
   combined coverage gate, the accessibility check and Restricted Mode on macOS; the CI run of a
   release takes about as long as a normal one.

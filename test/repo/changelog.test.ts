@@ -3,7 +3,8 @@
 // and setting is named in the section of a version, or under Unreleased until its release, so a
 // later release that only fixes something needs no more than a Fixed subsection. Every section
 // keeps the Keep a Changelog form that scripts/release-check.mjs checks again at release time for
-// the current version, where the heading must also carry the release date.
+// the current version, where the heading must also carry the release date and Unreleased must
+// hold no entries.
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
