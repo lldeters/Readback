@@ -179,6 +179,7 @@ export function App({ host, boot, layout }: AppProps) {
       case 'setGraph':
         layout.show(message, receivedAt);
         setComparison(undefined);
+        exporter.documentShown();
         return;
       case 'settings':
         // maxNodes and defaultHops apply to the shown graph at once (P1-123).

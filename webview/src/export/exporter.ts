@@ -3,8 +3,9 @@
 // oversized message without a reply), and sends exportFile or, for "Copy as Mermaid", copyText.
 // The host saves the file through its save dialog and workspace.fs, or writes the clipboard, and
 // answers with exportDone. The exporter keeps the last outcome as a short status text, which the
-// export menu shows and announces; a warning about an export (a Mermaid diagram that renderers may
-// refuse, a PNG scaled down below the graph's size) stays in it with the host's answer.
+// export menu shows and announces until the next document; a warning about an export (a Mermaid
+// diagram that renderers may refuse, a PNG scaled down below the graph's size) stays in it with the
+// host's answer.
 import * as l10n from '@vscode/l10n';
 import type { ViewKind } from '../../../src/shared/generated/graph';
 import {
@@ -259,6 +260,16 @@ export class Exporter {
       index = 0;
     }
     return index < 0 ? undefined : this.postedFiles.splice(index, 1)[0];
+  }
+
+  /**
+   * A document was shown (setGraph): the status of an earlier export belongs to the graph before,
+   * so it goes. An answer the host still owes shows when it comes, with its warning.
+   */
+  documentShown(): void {
+    if (this.status.text !== '') {
+      this.show('');
+    }
   }
 
   /** The host's answer to exportFile or copyText. */

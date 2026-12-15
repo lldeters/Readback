@@ -155,7 +155,8 @@ before it posts (text up to 32 Mi UTF-16 code units, PNG up to 64 MiB, Copy as M
 code units), since the host's guard drops a larger message without a reply, and posts `exportFile`
 or `copyText`. Its status beside the button (a `role="status"` element) shows the host's
 `exportDone` (saved, copied, failed; nothing for cancelled) and the page's own errors (a PNG the
-canvas cannot encode, a size above the limit). A warning about a posted export (the Mermaid warning,
+canvas cannot encode, a size above the limit), until the next document is shown (`setGraph`), so
+that it never stands beside a graph it does not belong to. A warning about a posted export (the Mermaid warning,
 the note on a scaled-down PNG) shows when the page posts it and again after the host's `saved` or
 `copied`, after the outcome. The page keeps the warning with each export the host has not answered
 yet. Since the host answers an export posted while a save dialog is open at once (`cancelled`), an
@@ -272,6 +273,8 @@ shown document) and that the page reported no CSP violation and no error.
     like an inferred engine call and a call it does not report like a confirmed one. The flagged call edges now carry the page's flag as their label
     (`-.->|"language server only"|`, `-->|"not in language server"|`); confirmed and resolved calls
     and Jedi's calls carry none, as on the page. SVG and PNG drew the flags already.
+21. The status beside the Export button goes when the next document is shown (integration review
+    of milestone 6): it stood beside every later graph until the next export.
 
 ## Consequences
 

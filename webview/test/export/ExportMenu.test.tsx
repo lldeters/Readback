@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import german from '../../../l10n/bundle.l10n.de.json';
 import { isWebviewToHostMessage } from '../../../src/shared/webviewProtocol';
 import { renderLaidOut } from '../app';
-import { bootData, postFromHost } from '../fakes';
+import { bootData, graphMessage, postFromHost } from '../fakes';
 import { anatomyDocument } from '../graph/fixtures';
 
 afterEach(() => {
@@ -65,6 +65,23 @@ describe('the export menu', () => {
     });
     const status = within(toolbar()).getByText('Copied the Mermaid diagram to the clipboard.');
     expect(status.closest('[role="status"]')).not.toBeNull();
+  });
+
+  it('drops the status of an export when the next document is shown', async () => {
+    await renderLaidOut(anatomyDocument());
+    act(() => {
+      postFromHost({ type: 'exportDone', format: 'png', outcome: 'saved' });
+    });
+    expect(within(toolbar()).getByText('Saved the PNG export.')).toBeDefined();
+    act(() => {
+      postFromHost(graphMessage(anatomyDocument()));
+    });
+    expect(within(toolbar()).queryByText('Saved the PNG export.')).toBeNull();
+    // An answer that comes after the document still shows.
+    act(() => {
+      postFromHost({ type: 'exportDone', format: 'svg', outcome: 'saved' });
+    });
+    expect(within(toolbar()).getByText('Saved the SVG export.')).toBeDefined();
   });
 
   it('offers no Mermaid for the state matrix', async () => {
