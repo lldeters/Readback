@@ -452,7 +452,7 @@ panel's rule is in [ADR 017](017-host-integration.md), History): the control flo
 gives `ChangeDetail.renamedFrom` like the call graph's and the class anatomy's nodes, and the panel
 shows a visible, localized notice when it shows another function at the lost one's position.
 
-How the contract carries it out, to be reported to the owner for confirmation: two changes of the
+How the contract carries it out, confirmed by the owner on 2026-12-15: two changes of the
 unreleased contract, made in place; `schemaVersion` stays 2.
 
 - `ChangeDetail.renamedFrom` also appears on a control flow's entry node, whatever the entry's own

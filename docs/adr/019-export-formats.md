@@ -1,7 +1,7 @@
 # ADR 019: Export formats: SVG, PNG, Mermaid and JSON
 
 - Status: Accepted (plan decisions D13 and D14, approved by the owner on 2026-11-08); the
-  refinements below are to be reported to the owner for confirmation
+  refinements below were confirmed by the owner on 2026-12-15
 - Date: 2026-12-12
 
 ## Context
@@ -208,7 +208,7 @@ into a folder of `os.tmpdir()` as SVG, PNG, Mermaid and JSON, and checks the SVG
 escaped), the PNG (signature, an IHDR of twice the SVG's size), the class diagram, the JSON (the
 shown document) and that the page reported no CSP violation and no error.
 
-### Refinements of the approved plan (to be reported to the owner for confirmation)
+### Refinements of the approved plan (confirmed by the owner on 2026-12-15)
 
 1. The state matrix exports its table (heading, independent parts, table, legend) for the class
    the details pane shows, not the class cards of the canvas; it has no Mermaid.

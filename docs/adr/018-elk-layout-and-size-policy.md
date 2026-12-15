@@ -934,7 +934,7 @@ second round corrected the first bullet and added to the tab order and the arrow
   the owner on 2026-12-06: the dot `•` with "N hidden changes", as implemented, rather than a `~`
   with another frame or a plain `~`.
 
-**Refinements of the CI fixes of milestone 6**, to be reported to the owner for confirmation:
+**Refinements of the CI fixes of milestone 6**, confirmed by the owner on 2026-12-15:
 
 - **The search's focus request.** `hearback.focusGraphSearch` reveals the panel with the focus and
   posts `focusSearch` at once; the two travel separately, so the page can focus its field before

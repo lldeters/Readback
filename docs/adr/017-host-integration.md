@@ -457,7 +457,7 @@ does not list) after each change.
 
 ### Refinements of the approved plan
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-15:
 
 - **Acting test commands.** Besides the plan's list (webviewAction, exportTo, showDocument,
   resetRestartPolicy, restartEngine), `hearback._test.engineStatus` (which starts the engine) and
@@ -502,7 +502,7 @@ To be reported to the owner for confirmation:
 
 ### Refinements of the approved plan (WP17)
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-15:
 
 - **pathKey from the file system path.** The plan defines the key as `Uri.file(path).toString()`,
   compared case-insensitively on Windows and macOS. `toString()` percent-encodes and does not
@@ -541,7 +541,7 @@ To be reported to the owner for confirmation:
 
 ### Refinements of the approved plan (WP18)
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-15:
 
 - **Properties open the class anatomy.** The plan maps classes, methods and functions; the scanner
   also yields properties (a getter folded with its setter and deleter, as the engine does). A
@@ -563,7 +563,7 @@ To be reported to the owner for confirmation:
 
 ### Refinements of the approved plan (WP19)
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-15:
 
 - **Welcome states.** The plan names untrusted, gitDisabled, gitMissing, noRepository, notOpened and
   baseNotFound. The tree adds `extensionDisabled` (the built-in Git extension is disabled, a reason
@@ -604,7 +604,7 @@ To be reported to the owner for confirmation:
 
 ### Refinements of the approved plan (WP24)
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-15:
 
 - **A host-to-page message for the result.** "Without a provider, a banner explains why" had no
   message: `setBanner` carries analysis failures only, and no `DiagnosticCode` fits. The new message
@@ -645,7 +645,7 @@ To be reported to the owner for confirmation:
 
 ### Refinements of the review of milestone 5
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-15:
 
 - **A user action outlives its re-analysis.** D10 makes re-analysis quiet. An edit, a save or a
   page that loads while a user action's run has not answered yet would cancel that run and leave
@@ -691,13 +691,13 @@ other function it takes at the lost one's position with a visible, localized not
 never a popup; with nothing at the position the ghost or `symbol-not-found` stays (History, above).
 So the control flow's entry names `renamedFrom` like the call graph's and the class anatomy's
 nodes ([ADR 016](016-change-detection.md), "The entry of a renamed function"), the host has a
-code for the notice, `symbol-replaced` (its contract details are to be reported to the owner,
-[ADR 012](012-contract-v2-and-analysis-requests.md)), and the rules that only decided a silent
-takeover (added, modified, the same own name, no change statuses, the base id inherited from a
-followed function) are gone, as is the special case that kept the entry's symbol only while its
-warning showed: an entry keeps its symbol whenever the position alone decided.
+code for the notice, `symbol-replaced` (its contract details, confirmed by the owner on
+2026-12-15, are in [ADR 012](012-contract-v2-and-analysis-requests.md)), and the rules that only
+decided a silent takeover (added, modified, the same own name, no change statuses, the base id
+inherited from a followed function) are gone, as is the special case that kept the entry's symbol
+only while its warning showed: an entry keeps its symbol whenever the position alone decided.
 
-How the host carries it out, to be reported to the owner for confirmation:
+How the host carries it out, confirmed by the owner on 2026-12-15:
 
 - **The remembered base id confirms a rename typed in steps.** Renaming `helper` key by key gives
   `h`, `he`, …, each paired with the base's `helper`; the lost id is then the previous step's, so
@@ -742,7 +742,7 @@ not replace it until the user shows it.
 
 ### Refinements of the approved plan (WP26)
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-15:
 
 - **The Restricted Mode cases have a file of their own.** The plan lists
   `test/untrusted/restricted.test.ts`; it keeps the Phase 0 checks, and WP26's end-to-end cases
@@ -760,8 +760,8 @@ To be reported to the owner for confirmation:
 
 ### Refinements of the integration review of milestone 6
 
-To be reported to the owner for confirmation (the D-M5-1 refinements of this review are in the
-block above):
+Confirmed by the owner on 2026-12-15 (the D-M5-1 refinements of this review are in the block
+above):
 
 - **The call graph's controls share one corner.** "Compare with language server" (WP24) sat in
   the canvas's top-right corner and covered most of the Call levels select at a panel width of

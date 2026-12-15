@@ -419,15 +419,14 @@ side is in [ADR 017](017-host-integration.md), History): a control flow's entry 
 `ChangeDetail.renamedFrom` when the comparison paired its function with a base function of
 another name, as the function's node does in the call graph and the class anatomy.
 
-How the engine carries it out, to be reported to the owner for confirmation: the pairing follows
-the rename rules above, the parent's rename included. The value is the base id of the function in
-the working namespace (a renamed file's module prefix mapped), not an id with `@entry`, so the
-page's change note reads "renamed from <name>". The entry keeps its own status: modified when its
-header names the new name, unchanged for a method that only its class's rename moved. A function
-renamed back to its base name is the base's own again and carries none; an unrelated function new
-at a deleted one's place is added without one. The schema's text of `renamedFrom` says so
-([ADR 012](012-contract-v2-and-analysis-requests.md)); tests in
-`engine/tests/test_changes.py`.
+How the engine carries it out, confirmed by the owner on 2026-12-15: the pairing follows the
+rename rules above, the parent's rename included. The value is the base id of the function in the
+working namespace (a renamed file's module prefix mapped), not an id with `@entry`, so the page's
+change note reads "renamed from <name>". The entry keeps its own status: modified when its header
+names the new name, unchanged for a method that only its class's rename moved. A function renamed
+back to its base name is the base's own again and carries none; an unrelated function new at a
+deleted one's place is added without one. The schema's text of `renamedFrom` says so
+([ADR 012](012-contract-v2-and-analysis-requests.md)); tests in `engine/tests/test_changes.py`.
 
 ## Consequences
 
