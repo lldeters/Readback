@@ -179,7 +179,9 @@ Debugging:
   install "German Language Pack for Visual Studio Code" in the development host to check German.
   `test/repo/l10n.test.ts` checks that every string is translated.
 - **`@types/vscode` must equal the `engines.vscode` minimum** (1.105.0); vsce refuses newer types,
-  and APIs newer than 1.105 must be feature-detected.
+  and APIs newer than 1.105 must be feature-detected. Likewise `@types/node` stays at 22, the Node
+  of the oldest supported extension host (Electron 37 of VS Code 1.105), not the Node 24 of
+  `.nvmrc` ([ADR 002](docs/adr/002-toolchain.md)); both change with `engines.vscode`, by hand.
 - **CommonJS extension bundle.** Cursor 2.1 to 2.3 cannot load ESM extensions, so `package.json`
   has no `"type": "module"`; ESM tool configurations use `.mjs` or `.mts`.
 - **The engine starts with `-I -S`.** Neither the script directory nor site-packages are on

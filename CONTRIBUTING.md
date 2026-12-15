@@ -149,8 +149,11 @@ SHA-256 in `engine/requirements-vendor.txt` ([ADR 007](docs/adr/007-vendoring.md
 Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) proposes weekly updates of the npm
 packages (exact versions, minor and patch updates grouped), of the engine's development tools in
 `engine/requirements-dev.txt` and of the GitHub Actions (their commit pins and version comments).
-It leaves the vendored packages alone, so they stay the manual update described above, and it
-ignores TypeScript 7, `@types/vscode` and new major versions of `@types/node` (see the pitfalls in
+Packages that must move together, Vitest with its coverage provider and React with its types, get
+one pull request for every update, majors included. Dependabot leaves the vendored packages alone,
+so they stay the manual update described above, and it ignores TypeScript 7, `@types/vscode` and
+new major versions of `@types/node`: the types follow the oldest supported extension host, not
+`.nvmrc` ([ADR 002](docs/adr/002-toolchain.md), and the pitfalls in
 [`CLAUDE.md`](CLAUDE.md#pitfalls)). A new dependency still needs the owner's approval.
 
 ## Localization
