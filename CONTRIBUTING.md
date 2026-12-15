@@ -99,6 +99,14 @@ Chromium or Chrome executable, else playwright-core looks for its own
 (`npx playwright-core install chromium` downloads one). `-- --shots <dir>` keeps the screenshots of
 every mode and view. It does not replace a manual look at VS Code's own High Contrast themes.
 
+The README's pictures in `docs/images/` come from `npm run screenshots` (after `npm run build`):
+it asks the real engine for each view of a small edited example and photographs the built webview
+in Chromium, so the same Chromium, fonts and Python give the same files. `-- --vscode` also
+redraws `changes-view.png` in a downloaded VS Code with a temporary Git repository; on headless
+Linux run it as `xvfb-run -a npm run screenshots -- --vscode`. Rerun it when a view changes how it
+looks, review the pictures, and commit them; `test/repo/readme.test.ts` requires the README to
+show every picture.
+
 ## Engine tooling
 
 The engine (`engine/`) uses only the standard library and its vendored packages. Its development

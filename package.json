@@ -401,6 +401,7 @@
     "test:untrusted": "node esbuild.mjs --tests && node scripts/test-untrusted.mjs",
     "test:engine": "node scripts/python.mjs -m pytest engine",
     "check:a11y": "node scripts/a11y-check.mjs",
+    "screenshots": "node scripts/screenshots.mjs",
     "snapshots:update": "node scripts/python.mjs -m pytest engine --snapshot-update && prettier --write shared/examples",
     "vendor": "node scripts/python.mjs scripts/vendor_engine.py",
     "vendor:check": "node scripts/python.mjs scripts/vendor_engine.py --check",

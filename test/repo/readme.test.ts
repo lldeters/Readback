@@ -1,6 +1,6 @@
 // The README is the marketplace page (P1-125, P1-168, WP28): its command and settings tables follow
 // the manifest, its images are PNG files of this repository, and vsce gets nothing it refuses.
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020';
 import { describe, expect, it } from 'vitest';
@@ -132,6 +132,18 @@ describe('README.md', () => {
       expect([...readFileSync(file).subarray(0, 8)], target).toEqual([
         0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
       ]);
+    }
+  });
+
+  it('shows every picture of docs/images, which scripts/screenshots.mjs writes (WP29)', () => {
+    const shownImages = images(shown);
+    expect(shownImages.length).toBeGreaterThan(0);
+    const pictures = readdirSync(path.join(repoRoot, 'docs', 'images'))
+      .filter((name) => name.toLowerCase().endsWith('.png'))
+      .map((name) => `docs/images/${name}`);
+    expect(pictures.length).toBeGreaterThan(0);
+    for (const picture of pictures) {
+      expect(shownImages, picture).toContain(picture);
     }
   });
 

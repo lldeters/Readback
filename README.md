@@ -11,6 +11,8 @@ AI-written changes and want to see their structure, not only their diff.
 Hearback runs in VS Code and in the editors that use Open VSX (VSCodium, Cursor, Windsurf, Kiro).
 Everything happens on your machine: Hearback parses your code and never runs it.
 
+![Hearback in VS Code: the Changes view lists the edited file with its added, modified and deleted members, the editor shows a Visualize CodeLens above every class and method, and the Hearback panel shows the class anatomy with the changes marked](docs/images/changes-view.png)
+
 The name comes from aviation. Pilots read safety-critical clearances back to air traffic control:
 the readback. The controller listens and corrects any mistake: the hearback. If the readback is
 right, the controller may confirm it with "readback correct". Hearback takes the controller's part
@@ -22,9 +24,6 @@ versions will check your understanding against static analysis.
 Version 0.1.0 is a **pre-release** with the Python visualizations. SQL and dbt follow in a later
 version, then an optional comprehension mode that marks the changes you have not yet understood
 and lets you unlock them with short checks.
-
-<!-- TODO(WP29c): screenshots of the four views and the Changes view, as PNG files in docs/images/:
-class-anatomy.png, call-graph.png, control-flow.png, module-graph.png and changes-view.png. -->
 
 ## The views
 
@@ -39,19 +38,34 @@ you opened.
   is drawn between the cards (bases from other files appear as context cards), and calls and
   attribute accesses within the class hierarchy between the member rows. The details pane shows a
   class's method resolution order.
+
+  ![The class anatomy of an edited RetryingClient class: an added post method and _backoff attribute, modified methods, the deleted _log_retry method as a ghost, side-effect badges, and the details of the selected method](docs/images/class-anatomy.png)
+
 - **State matrix.** For one class: which method or property reads (R) or writes (W) which
   attribute, and the groups of members that share no state.
-- **Call graph.** The callers and callees of a function, a given number of hops deep (**Hops** in
-  the toolbar), across the workspace. Calls Hearback cannot resolve end in a placeholder that says
-  why, so no call is silently dropped. Solid lines are certain, dashed lines inferred, dotted lines
-  unresolved.
+- **Call graph.** The callers and callees of a function across the workspace, as many levels deep
+  as **Call levels** above the graph says. Calls Hearback cannot resolve end in a placeholder that
+  says why, so no call is silently dropped. Solid lines are certain, dashed lines inferred, dotted
+  lines unresolved.
+
+  ![The call graph of a modified method: its callers, one of them added, and its callees, among them the standard library's logging and time modules, the deleted _log_retry method and a placeholder for a call whose receiver type is unknown](docs/images/call-graph.png)
+
 - **Control flow.** The branches, loops, `try` blocks, `with` blocks, `match` cases, returns and
   raises of one function, with the exceptions that may leave it.
+
+  ![The control flow of a retry loop: the loop, the try block, the exception handler that logs and waits before the next attempt, the return and the final raise, with the modified statements marked](docs/images/control-flow.png)
+
 - **Module graph.** How the modules of a workspace folder import each other, with import cycles
   marked. **Package boxes** in the toolbar draws packages around their modules (up to 100 boxes).
 
+  ![The module graph of a small shop application: two import cycles reported above the graph, an added and a deleted module, a modified entry point, external packages and unresolved dynamic imports](docs/images/module-graph.png)
+
 Large graphs collapse groups (classes, packages) to stay readable; a group that hides changes shows
 a dot •, and expanding it shows what it contains.
+
+The views follow your color theme, light, dark and High Contrast alike:
+
+![The class anatomy in a light theme](docs/images/class-anatomy-light.png)
 
 ## Changes since a base
 
@@ -102,7 +116,8 @@ interpreter it uses.
 - **Search.** Ctrl+F (Cmd+F on macOS) or `/` focuses the search field; the matches are highlighted.
 - **Keyboard.** Tab reaches the graph, the arrow keys move to the nearest node in their direction,
   Home and End to the first and the last, Space selects, Enter opens, Escape leaves the focus mode.
-- **Focus mode** shows only the selected node and its neighbors; Escape shows everything again.
+- **Focus mode** shows only the selected node and its neighbors, as many steps away as **Hops** in
+  the toolbar says; Escape shows everything again.
 - **Filters** hide private or dunder members, edge kinds and edges below a confidence, or
   everything but the changes.
 - **Legend** explains every symbol, line style and color the graph uses; **Details** shows the

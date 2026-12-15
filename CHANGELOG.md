@@ -28,7 +28,7 @@ cannot be analyzed.
     method or property reads or writes which attribute, and the groups of members that share no
     state.
   - **Call graph**: the callers and callees of a function across the workspace, a chosen number of
-    hops deep. Calls are resolved from local scopes, `self`, `cls` and `super()`, from imports and,
+    call levels deep. Calls are resolved from local scopes, `self`, `cls` and `super()`, from imports and,
     optionally, by Jedi; a call that cannot be resolved ends in a placeholder that says why.
     Certain, inferred and unresolved calls have their own line styles.
   - **Control flow**: the branches, loops, `try`, `with` and `match` blocks, returns and raises of
