@@ -15,7 +15,9 @@
 //   - the selected node, the search matches and the active search option are outlined with 3:1;
 //   - the banners are framed with 3:1;
 //   - forced colors: edges and frames take CanvasText, arrowheads CanvasText, shapes Canvas, the
-//     pressed toolbar button Highlight.
+//     pressed toolbar button Highlight;
+//   - at a panel width of 320 px no control on the canvas (the call graph's Call levels and Compare
+//     with language server, the zoom controls) covers another or leaves the page.
 // The modes are VS Code's Dark and Light High Contrast themes (their body classes and a subset of
 // their color variables) and forced colors (Windows High Contrast) over both of them and over a
 // normal dark theme. It does not replace the manual check in VS Code's own High Contrast themes.
@@ -925,6 +927,47 @@ async function checkSearchAndToolbar(tab, mode, doc, problems, counts) {
 }
 
 /**
+ * The controls on the canvas at a narrow panel width (320 px, a panel beside the editor and a
+ * sidebar): none covers another or leaves the page, so that each stays reachable with the pointer.
+ * @param {import('playwright-core').Page} tab
+ * @param {string[]} problems
+ * @param {Record<string, number>} counts
+ */
+async function checkNarrowControls(tab, problems, counts) {
+  await tab.setViewportSize({ width: 320, height: 700 });
+  await tab.waitForTimeout(300);
+  const found = await tab.evaluate(() => {
+    const controls = [
+      ...document.querySelectorAll('.react-flow__panel button, .react-flow__panel select'),
+    ].filter((element) => element.getClientRects().length > 0);
+    const width = document.documentElement.clientWidth;
+    const rects = controls.map((element) => {
+      const rect = element.getBoundingClientRect();
+      const name = (element.textContent ?? '').trim().slice(0, 30) || element.tagName;
+      return { name, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+    });
+    const failures = [];
+    for (const [index, a] of rects.entries()) {
+      if (a.left < 0 || a.right > width) {
+        failures.push(`"${a.name}" leaves the page at ${String(width)} px`);
+      }
+      for (const b of rects.slice(index + 1)) {
+        const overlap =
+          Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+          Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+        if (overlap) {
+          failures.push(`"${a.name}" and "${b.name}" overlap at ${String(width)} px`);
+        }
+      }
+    }
+    return { failures, controls: rects.length };
+  });
+  problems.push(...found.failures.map((failure) => `narrow panel: ${failure}`));
+  counts['controls at 320 px'] = found.controls;
+  await tab.setViewportSize({ width: 1400, height: 900 });
+}
+
+/**
  * @param {import('playwright-core').Browser} browser
  * @param {number} port
  * @param {Mode} mode
@@ -967,6 +1010,7 @@ async function checkRun(browser, port, mode, doc, shots) {
     problems.push(...messages.map((message) => `page message: ${JSON.stringify(message)}`));
     problems.push(...errors.map((error) => `console: ${error}`));
     await tab.screenshot({ path: path.join(shots, `${mode.name}-${doc.name}.png`) });
+    await checkNarrowControls(tab, problems, result.counts);
     const summary = Object.entries(result.counts)
       .map(([what, n]) => `${what} ${String(n)}`)
       .join(', ');

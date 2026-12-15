@@ -739,6 +739,18 @@ unavailable or in Restricted Mode, a base that does not parse); and a control fl
 deleted function's ghost asks for it by its id alone, so a function typed at its place later does
 not replace it until the user shows it.
 
+### Refinements of the integration review of milestone 6
+
+To be reported to the owner for confirmation (the D-M5-1 refinements of this review are in the
+block above):
+
+- **The call graph's controls share one corner.** "Compare with language server" (WP24) sat in
+  the canvas's top-right corner and covered most of the Call levels select at a panel width of
+  about 310 px, a panel beside the editor and a sidebar, so a pointer could not open the select.
+  Both now sit in the top-left corner and wrap below each other in a narrow panel.
+  `npm run check:a11y` checks at a panel width of 320 px that no control on the canvas covers
+  another or leaves the page ([ADR 018](018-elk-layout-and-size-policy.md), D-M4-9).
+
 ## Consequences
 
 - The Show commands, the view switcher, Back and Forward and Retry run the engine; the panel

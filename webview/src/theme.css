@@ -1157,6 +1157,14 @@ span.graph-box__count {
   max-width: calc(100% - 30px);
 }
 
+/* Controls side by side in one corner, which wrap in a narrow panel instead of overlapping. */
+.graph-panel__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
 /* The call graph's hop control: how many call levels the graph follows. */
 .hop-control {
   display: flex;

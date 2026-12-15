@@ -84,7 +84,8 @@ export function CallGraphView({
         edgeTypes={EDGE_TYPES}
       >
         <ElkEdgeMarkers />
-        <Panel position="top-left" className="graph-panel">
+        {/* One corner for both controls: in a narrow panel they wrap instead of overlapping. */}
+        <Panel position="top-left" className="graph-panel graph-panel__row">
           <div className="hop-control">
             <label htmlFor={hopsId}>{l10n.t('Call levels')}</label>
             <select
@@ -101,8 +102,6 @@ export function CallGraphView({
               ))}
             </select>
           </div>
-        </Panel>
-        <Panel position="top-right" className="graph-panel">
           <button
             type="button"
             className="graph-panel__button"
