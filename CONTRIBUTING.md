@@ -78,7 +78,8 @@ Run one Vitest project with `npx vitest run --project repo` (or `extension`, `we
   the label is skipped with a warning; requested by name
   (`npm run test:integration -- --label changes`) it fails instead.
 
-<!-- TODO(milestone 6, WP26): add the 'multiroot' label (a .code-workspace with several folders). -->
+<!-- TODO(milestone 6, WP26): add the 'multiroot' label, which opens a .code-workspace with several
+folders. -->
 
 `VSCODE_TEST_VERSION` selects the VS Code version (default `stable`; CI also runs `1.105.1`, the
 oldest supported one). On headless Linux, run the VS Code tests under `xvfb-run -a`. VS Code's IPC
