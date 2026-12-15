@@ -735,9 +735,12 @@ id alone, so a function typed at its place later does not replace it until the u
   function silently where the workspace has a base and with the `symbol-replaced` notice where it
   has none (VS Code stable opens the checkout's repository; 1.105 does not), shows the function
   that moves up to a deleted one's place with the notice in the control flow and the call graph,
-  and brings the deleted function back on revert (D-M5-1). `test/changes/unsaved.test.ts` shows
-  that an unsaved edit makes a node modified and its revert unchanged again (the host part of
-  P1-050; committing the edit is WP26's scenario).
+  and brings the deleted function back on revert (D-M5-1). `test/changes/scenario.test.ts` does
+  both in the scenario repository, which has a base in both VS Code versions: the confirmed
+  rename is followed silently with `renamedFrom` on the entry, the deleted function's place shows
+  `_send` with the notice. `test/changes/unsaved.test.ts` shows that an unsaved edit makes a node
+  modified and its revert unchanged again (the host part of P1-050; committing the edit is WP26's
+  scenario).
 - Unit tests: `graphController.test.ts` (runs, cancellation, bases, host diagnostics, re-analysis,
   history, the shown function deleted or renamed with the engine's answers for each case of
   D-M5-1, the page's requests), `graphSession.test.ts`, `targets.test.ts`, `commands.test.ts`,

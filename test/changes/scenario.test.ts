@@ -10,7 +10,10 @@
 // colours. The Changes view lists the edits
 // and opens them, ghosts included. An unsaved edit marks a node modified, and committing it makes
 // it unchanged (the fixture's git commits, then resets). Against the merge base the feature
-// commit's branch_only.py is modified too. suiteTeardown restores the clean work tree and HEAD,
+// commit's branch_only.py is modified too. A shown function renamed in the editor is followed
+// silently once the engine pairs it with the base, and one deleted shows the function now at its
+// place with a notice (owner decision D-M5-1), with a base in both VS Code versions here, unlike
+// the 'integration' label's workspace. suiteTeardown restores the clean work tree and HEAD,
 // which the label's other suites expect, whatever order Mocha runs them in.
 import * as assert from 'node:assert';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -63,6 +66,13 @@ const TIMEOUT = `${CLIENT}.timeout`;
 function changeOf(document: GraphDocument, id: string): string | undefined {
   const node = document.nodes.find((candidate) => candidate.id === id);
   return node === undefined ? undefined : (node.change ?? 'unchanged');
+}
+
+/** The args of the host's symbol-replaced notices in a document (owner decision D-M5-1). */
+function notices(document: GraphDocument): unknown[] {
+  return document.diagnostics
+    .filter((diagnostic) => diagnostic.code === 'symbol-replaced')
+    .map((diagnostic) => diagnostic.args);
 }
 
 /** The change status of every node that has one other than unchanged, by id. */
@@ -651,6 +661,101 @@ suite('Changes: the scenario (P1-157)', function () {
           JSON.stringify(summary(snapshot)) === JSON.stringify(scenarioChanges(repository)),
         'the scenario against the fixture HEAD again',
       );
+    }
+  });
+
+  test('a confirmed rename is followed silently; a deleted function shows its successor with a notice (D-M5-1)', async () => {
+    const editor = await vscode.window.showTextDocument(client, {
+      viewColumn: vscode.ViewColumn.One,
+      preview: false,
+    });
+    const definition = '    def _request_with_retry(self, method: str, url: str) -> bytes:';
+    const line = lineOf(definition);
+    assert.strictEqual(editor.document.lineAt(line).text, definition);
+    const revert = async (description: string, after: number): Promise<Shown> => {
+      await vscode.window.showTextDocument(client, { preview: false });
+      await vscode.commands.executeCommand('workbench.action.files.revert');
+      // The entry kept asking for its function, which the revert brings back.
+      const reverted = await shownAfter(
+        after,
+        (document) =>
+          document.view === 'controlFlow' &&
+          document.focus === `${REQUEST_WITH_RETRY}@entry` &&
+          document.nodes.every((node) => node.change !== 'deleted'),
+        description,
+      );
+      assert.deepStrictEqual(notices(reverted.graph.document), []);
+      return reverted;
+    };
+    try {
+      await cursorAt(line, 8);
+      let after = await serialNow();
+      await command('hearback.showControlFlow');
+      const shown = await shownAfter(
+        after,
+        (document) =>
+          document.view === 'controlFlow' &&
+          document.focus === `${REQUEST_WITH_RETRY}@entry` &&
+          document.meta.baseRevision === head,
+        'the control flow of _request_with_retry',
+      );
+
+      // An unsaved rename: the engine pairs it with HEAD's function, the entry names the old id,
+      // and the view follows without a notice.
+      after = shown.graph.serial ?? 0;
+      const renamed = `${REQUEST_WITH_RETRY}_once`;
+      const rename = new vscode.WorkspaceEdit();
+      rename.insert(client, new vscode.Position(line, definition.indexOf('(')), '_once');
+      assert.ok(await vscode.workspace.applyEdit(rename));
+      const followed = await shownAfter(
+        after,
+        (document) =>
+          document.view === 'controlFlow' &&
+          document.focus === `${renamed}@entry` &&
+          document.meta.baseRevision === head,
+        'the control flow of the renamed function',
+      );
+      const entry = followed.graph.document.nodes.find((node) => node.id === `${renamed}@entry`);
+      assert.strictEqual(
+        entry?.changeDetail?.renamedFrom,
+        REQUEST_WITH_RETRY,
+        JSON.stringify(entry),
+      );
+      assert.deepStrictEqual(notices(followed.graph.document), []);
+      assert.ok(followed.graph.document.nodes.every((node) => node.change !== 'deleted'));
+      await revert('the control flow after the rename is reverted', followed.graph.serial ?? 0);
+
+      // Deleted with its blank line: _send moves up to its position. The engine answers with the
+      // ghost of the deleted function, and the panel shows _send there, with the notice.
+      after = await serialNow();
+      const deletion = new vscode.WorkspaceEdit();
+      deletion.delete(
+        client,
+        new vscode.Range(
+          line,
+          0,
+          lineOf('    def _send(self, method: str, url: str) -> bytes:'),
+          0,
+        ),
+      );
+      assert.ok(await vscode.workspace.applyEdit(deletion));
+      const replaced = await shownAfter(
+        after,
+        (document) =>
+          document.view === 'controlFlow' &&
+          document.focus === `${SEND}@entry` &&
+          document.meta.baseRevision === head,
+        "the control flow at the deleted function's place",
+      );
+      assert.deepStrictEqual(notices(replaced.graph.document), [
+        { symbol: REQUEST_WITH_RETRY, shown: SEND },
+      ]);
+      await revert('the control flow after the deletion is reverted', replaced.graph.serial ?? 0);
+    } finally {
+      if (editor.document.isDirty) {
+        await vscode.window.showTextDocument(client, { preview: false });
+        await vscode.commands.executeCommand('workbench.action.files.revert');
+      }
     }
   });
 });
