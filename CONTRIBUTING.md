@@ -42,19 +42,19 @@ fallback of the interpreter discovery.
 
 The everyday npm scripts; [`CLAUDE.md`](CLAUDE.md#commands) lists all of them.
 
-| Command                    | Purpose                                                                                 |
-| -------------------------- | --------------------------------------------------------------------------------------- |
-| `npm run build`            | Type check, then development bundles with source maps.                                  |
-| `npm run watch`            | Incremental rebuilds (the F5 pre-launch task).                                          |
-| `npm run lint`             | ESLint, then Prettier's check; `npm run format` fixes the formatting.                   |
-| `npm run typecheck`        | TypeScript for the host, the webview, the worker and the tests.                         |
-| `npm run test:unit`        | Vitest: host, webview and repository tests.                                             |
-| `npm run test:integration` | Integration tests in a downloaded VS Code.                                              |
-| `npm run test:untrusted`   | Restricted Mode tests (Linux and macOS).                                                |
-| `npm run test:engine`      | The engine's pytest suite (`HEARBACK_PYTHON` selects the interpreter).                  |
-| `npm run test:perf`        | The layout performance gates (a gate on Linux, a report elsewhere).                     |
-| `npm run check:a11y`       | High Contrast, forced-colors and keyboard check of the webview in Chromium.             |
-| `npm run package`          | Builds the pre-release VSIX with the license gate. Publishing is the owner's step only. |
+| Command                    | Purpose                                                                                  |
+| -------------------------- | ---------------------------------------------------------------------------------------- |
+| `npm run build`            | Type check, then development bundles with source maps.                                   |
+| `npm run watch`            | Incremental rebuilds (the F5 pre-launch task).                                           |
+| `npm run lint`             | ESLint, then Prettier's check; `npm run format` fixes the formatting.                    |
+| `npm run typecheck`        | TypeScript for the host, the webview, the worker and the tests.                          |
+| `npm run test:unit`        | Vitest: host, webview and repository tests.                                              |
+| `npm run test:integration` | Integration tests in a downloaded VS Code.                                               |
+| `npm run test:untrusted`   | Restricted Mode tests (Linux and macOS).                                                 |
+| `npm run test:engine`      | The engine's pytest suite, in the interpreter of `HEARBACK_PYTHON` (see Engine tooling). |
+| `npm run test:perf`        | The layout performance gates (a gate on Linux, a report elsewhere).                      |
+| `npm run check:a11y`       | High Contrast, forced-colors and keyboard check of the webview in Chromium.              |
+| `npm run package`          | Builds the pre-release VSIX with the license gate. Publishing is the owner's step only.  |
 
 ## Tests
 
@@ -127,11 +127,20 @@ CI runs them on Python 3.10 and 3.15. The engine never starts processes, opens s
 `ctypes` (ruff's `banned-api` rule and the engine's audit hook enforce it), and it never writes to
 stdout, which carries the protocol.
 
+`npm run test:engine` and `npm run snapshots:update` run pytest in the interpreter that
+`HEARBACK_PYTHON` names, else in `python3` or `python` from `PATH`, which usually lacks pytest and
+the other development tools. Point them at the virtual environment:
+
+```sh
+HEARBACK_PYTHON=engine/.venv/bin/python npm run test:engine
+# Windows (PowerShell): $env:HEARBACK_PYTHON = 'engine\.venv\Scripts\python.exe'
+```
+
 The engine's results for the fixtures are compared with JSON snapshots in
 `engine/tests/snapshots/`. After a deliberate change of the engine's output, run
-`npm run snapshots:update` from the repository root: it rewrites the snapshots and the shared
-examples in `shared/examples/` and formats the examples with Prettier. Review the diff before you
-commit it.
+`npm run snapshots:update` from the repository root, with `HEARBACK_PYTHON` set as above: it
+rewrites the snapshots and the shared examples in `shared/examples/` and formats the examples with
+Prettier. Review the diff before you commit it.
 
 The contracts are schema first: change `shared/graph-schema.json` or
 `shared/engine-protocol.schema.json`, run `npm run schema:generate`, then update the engine's
