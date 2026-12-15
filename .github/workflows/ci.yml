@@ -1,12 +1,36 @@
 # Lint, unit, engine, coverage, integration, Restricted Mode, accessibility, workflow, commit and
 # packaging checks for every push and pull request (docs/architecture.md, section "Testing").
-# Actions are pinned to full commit SHAs; the comment names the release the SHA belongs to.
+# .github/workflows/release.yml calls this workflow to test and package a release once
+# (docs/adr/020-release-and-publishing.md). Actions are pinned to full commit SHAs; the comment
+# names the release the SHA belongs to.
 name: CI
 
 on:
   push:
     branches: ['**']
   pull_request:
+  workflow_call:
+    inputs:
+      release-ref:
+        description: >-
+          The ref being released, the caller's github.ref_name (a v* tag, or the branch of a dry
+          run). The VSIX's README links point there, and artifacts are kept for 35 days.
+        type: string
+        required: true
+      pre-release:
+        description: Package the VSIX as a pre-release (versions 0.x are).
+        type: boolean
+        required: true
+    outputs:
+      artifact:
+        description: The name of the artifact that holds the VSIX and SHA256SUMS.
+        value: ${{ jobs.package.outputs.artifact }}
+      vsix:
+        description: The file name of the VSIX, <name>-<version>.vsix from package.json.
+        value: ${{ jobs.package.outputs.vsix }}
+      sha256:
+        description: The SHA-256 of the VSIX, as the package job computed it.
+        value: ${{ jobs.package.outputs.sha256 }}
 
 # A newer push to the same branch or pull request cancels the run it supersedes.
 concurrency:
@@ -24,6 +48,8 @@ env:
   NPM_CONFIG_AUDIT: 'false'
   NPM_CONFIG_FUND: 'false'
   PIP_DISABLE_PIP_VERSION_CHECK: '1'
+  # Release runs keep their artifacts until the deployment is approved (GitHub waits up to 30 days).
+  RETENTION_DAYS: ${{ inputs.release-ref != '' && 35 || 14 }}
 
 jobs:
   lint:
@@ -139,7 +165,7 @@ jobs:
           name: coverage
           path: coverage/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ env.RETENTION_DAYS }}
 
   engine:
     name: Engine (${{ matrix.os }}, Python ${{ matrix.python }})
@@ -376,12 +402,20 @@ jobs:
           name: a11y-report
           path: a11y-report/
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: ${{ env.RETENTION_DAYS }}
 
   package:
     name: Package the VSIX
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      artifact: ${{ steps.name.outputs.artifact }}
+      vsix: ${{ steps.name.outputs.vsix }}
+      sha256: ${{ steps.checksum.outputs.sha256 }}
+    env:
+      RELEASE_REF: ${{ inputs.release-ref }}
+      # Empty outside release runs: every other run packages a pre-release, as versions 0.x are.
+      PRE_RELEASE: ${{ inputs.pre-release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -401,17 +435,53 @@ jobs:
           key: vendor-wheels-${{ runner.os }}-${{ hashFiles('engine/requirements-vendor.txt') }}
       - name: Vendor the engine dependencies
         run: python scripts/vendor_engine.py
+      - name: Name the VSIX after package.json
+        id: name
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ -n "$RELEASE_REF" ] && [ "$RELEASE_REF" != "$REF_NAME" ]; then
+            echo "::error::release-ref $RELEASE_REF is not the ref of this run ($REF_NAME)."
+            exit 1
+          fi
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          {
+            echo "artifact=$name-vsix"
+            echo "vsix=$name-$version.vsix"
+          } >> "$GITHUB_OUTPUT"
       # vsce runs vscode:prepublish first: vendor:check, build:prod and notices:check (license gate).
       - name: Package
-        run: npx vsce package --pre-release --no-dependencies -o hearback.vsix
+        env:
+          VSIX: ${{ steps.name.outputs.vsix }}
+        run: |
+          args=(package --no-dependencies --out "$VSIX")
+          if [ "$PRE_RELEASE" != false ]; then
+            args+=(--pre-release)
+          fi
+          if [ -n "$RELEASE_REF" ]; then
+            # The README's relative links and images point at the released ref.
+            args+=(--githubBranch "$RELEASE_REF")
+          fi
+          npx vsce "${args[@]}"
+      - name: Record the SHA-256
+        id: checksum
+        env:
+          VSIX: ${{ steps.name.outputs.vsix }}
+        run: |
+          sha256sum "$VSIX" > SHA256SUMS
+          cat SHA256SUMS
+          echo "sha256=$(cut -d ' ' -f 1 SHA256SUMS)" >> "$GITHUB_OUTPUT"
       - name: List the VSIX contents
         run: npx vsce ls --tree --no-dependencies
       - name: Check the VSIX contents
         # Spec section 12: no tests, fixtures or source maps, and no Python bytecode (vsce lets the
         # "!" patterns in .vscodeignore win over later exclusions); the file limit keeps installs
         # fast.
+        env:
+          VSIX: ${{ steps.name.outputs.vsix }}
         run: |
-          unzip -Z1 hearback.vsix > vsix-files.txt
+          unzip -Z1 "$VSIX" > vsix-files.txt
           count=$(wc -l < vsix-files.txt)
           echo "The VSIX contains $count files."
           if grep -E '\.map$|(^|/)(tests?|__tests__|fixtures?|__pycache__)/|\.(test|spec)\.[cm]?[jt]sx?$|\.py[co]$' vsix-files.txt; then
@@ -426,22 +496,36 @@ jobs:
       # not ship. vsce still packages when a .vscodeignore pattern is too narrow and drops files, so
       # the next steps check and run the unpacked VSIX itself.
       - name: Unpack the VSIX
-        run: unzip -q hearback.vsix -d vsix
+        env:
+          VSIX: ${{ steps.name.outputs.vsix }}
+        run: unzip -q "$VSIX" -d vsix
+      - name: Check the VSIX manifest
+        # Identity, engine and extension kind from package.json, the PreRelease property exactly
+        # for pre-releases, and the icon (scripts/release-check.mjs).
+        run: |
+          args=(--vsix-manifest vsix/extension.vsixmanifest)
+          if [ "$PRE_RELEASE" != false ]; then
+            args+=(--pre-release)
+          fi
+          node scripts/release-check.mjs "${args[@]}"
       - name: Check that the VSIX is complete
         # The expected files come from the tree, not from a hand-kept list: every engine and
-        # vendored file and every bundle, plus the manifest and its translations, the runtime l10n
-        # bundles, the schema of rules files that the manifest's jsonValidation references, the
-        # license files, readme and changelog. vsce stores LICENSE as LICENSE.txt and the readme
-        # and changelog under lowercase names.
+        # vendored file, every bundle and every file in media/, plus the manifest and its
+        # translations, the runtime l10n bundles, the schema of rules files that the manifest's
+        # jsonValidation references, elkjs and its license, the icons, the license files, readme
+        # and changelog. vsce stores LICENSE as LICENSE.txt and the readme and changelog under
+        # lowercase names.
         run: |
           {
-            find engine/run_engine.py engine/hearback_engine engine/vendor -type f \
+            find engine/run_engine.py engine/hearback_engine engine/vendor media -type f \
               ! -path '*/__pycache__/*' ! -name '*.py[co]'
             find dist -type f ! -name '*.map'
             printf '%s\n' package.json package.nls*.json l10n/bundle.l10n.*.json \
               shared/side-effect-rules.schema.json \
+              dist/webview/elkjs/elk.bundled.js dist/webview/elkjs/LICENSE.md \
+              media/hearback-activitybar.svg media/icon.png \
               THIRD_PARTY_NOTICES.md LICENSE.txt readme.md changelog.md
-          } | sort > vsix-expected.txt
+          } | sort -u > vsix-expected.txt
           while IFS= read -r file; do
             [ -f "vsix/extension/$file" ] || echo "$file"
           done < vsix-expected.txt > vsix-missing.txt
@@ -453,6 +537,30 @@ jobs:
             exit 1
           fi
           echo "All $expected expected files are in the VSIX."
+      - name: Check that elkjs ships unmodified, with its license
+        # ADR 009 and ADR 018: elk.bundled.js is the npm file byte for byte (P1-008).
+        run: |
+          for file in lib/elk.bundled.js LICENSE.md; do
+            shipped="vsix/extension/dist/webview/elkjs/${file##*/}"
+            sha256sum "node_modules/elkjs/$file" "$shipped"
+            if ! cmp "node_modules/elkjs/$file" "$shipped"; then
+              echo "::error::$shipped differs from node_modules/elkjs/$file."
+              exit 1
+            fi
+          done
+      - name: Report the size against the 12 MB budget
+        env:
+          VSIX: ${{ steps.name.outputs.vsix }}
+        run: |
+          budget=12000000
+          size=$(stat -c %s "$VSIX")
+          unpacked=$(du -sb vsix/extension | cut -f 1)
+          line="$VSIX: $size bytes, $unpacked bytes unpacked; budget $budget bytes (12 MB)."
+          echo "$line"
+          echo "$line" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$size" -gt "$budget" ]; then
+            echo "::warning::The VSIX is larger than the 12 MB budget: $size bytes."
+          fi
       - name: Check the vendored dependencies in the VSIX
         # VENDOR.json must match the lock, and every license file it lists must have been packaged.
         run: python scripts/vendor_engine.py --check --vendor-dir vsix/extension/engine/vendor
@@ -472,7 +580,9 @@ jobs:
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: hearback-vsix
-          path: hearback.vsix
+          name: ${{ steps.name.outputs.artifact }}
+          path: |
+            ${{ steps.name.outputs.vsix }}
+            SHA256SUMS
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ env.RETENTION_DAYS }}
