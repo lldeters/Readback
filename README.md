@@ -42,7 +42,8 @@ you opened.
   ![The class anatomy of an edited RetryingClient class: an added post method and _backoff attribute, modified methods, the deleted _log_retry method as a ghost, side-effect badges, and the details of the selected method](docs/images/class-anatomy.png)
 
 - **State matrix.** For one class: which method or property reads (R) or writes (W) which
-  attribute, and the groups of members that share no state.
+  attribute, and the groups of members that share no state. Choose **State matrix** in the
+  toolbar's view list while the class anatomy is shown.
 - **Call graph.** The callers and callees of a function across the workspace, as many levels deep
   as **Call levels** above the graph says. Calls Hearback cannot resolve end in a placeholder that
   says why, so no call is silently dropped. Solid lines are certain, dashed lines inferred, dotted
@@ -79,7 +80,8 @@ merge base with the main branch (`hearback.diff.base` set to `mergeBase`).
 - A symbol counts as modified only when its code differs, not when it was only reformatted or
   commented. Docstring-only edits and reordered imports or members are marked as modified with a
   note, and renamed functions show the name they had.
-- **Filters → Only changes and their neighbors** hides the rest.
+- **Filters → Only changes and their neighbors** hides the rest; **Hops** in the toolbar says how
+  far the neighbors reach.
 - Unsaved edits count: the views follow the editor's text, and they update about half a second
   after you stop typing.
 
@@ -99,14 +101,16 @@ configuration or the index.
 2. Open a Python file. A **Visualize** CodeLens appears above every class, function and method,
    nested functions included: on a class it shows the class anatomy, on a method or property the
    class anatomy focused on its row, on a function its control flow.
-3. Or run a **Hearback: Show …** command from the Command Palette, or from the **Hearback** submenu
-   of the editor's or the Explorer's context menu. The cursor picks the class or function; without
-   one, a Quick Pick lists the file's definitions. In the Explorer, a folder (or several selected
-   files) gives the module graph of just those parts of the workspace.
+3. Or run a **Hearback: Show …** command from the Command Palette, or from the **Hearback**
+   submenu of the editor's or the Explorer's context menu. For the call graph and the control
+   flow, the cursor picks the function; without one, a Quick Pick lists the file's functions and
+   methods. The class anatomy shows the file's classes, focused on the one at the cursor, and the
+   module graph the file's workspace folder. In the Explorer, a folder (or several selected files)
+   gives the module graph of just those parts of the workspace.
 
-The analysis engine starts only when you ask for a view or expand a file in the Changes view,
-never when VS Code starts or a Python file opens. Hearback: Show Engine Status says which Python
-interpreter it uses.
+The analysis engine starts only when you ask for something that needs it (a view, a file you
+expand in the Changes view, **Refresh**, Hearback: Show Engine Status), never when VS Code starts
+or a Python file opens. Hearback: Show Engine Status says which Python interpreter it uses.
 
 ### Working in the graph
 
@@ -118,12 +122,12 @@ interpreter it uses.
 - **Keyboard.** Tab reaches the graph, the arrow keys move to the nearest node in their direction,
   Home and End to the first and the last, Space selects, Enter opens, Escape leaves the focus mode.
 - **Focus mode** shows only the selected node and its neighbors, as many steps away as **Hops** in
-  the toolbar says; Escape shows everything again.
+  the toolbar says (`hearback.graph.defaultHops` until you choose); Escape shows everything again.
 - **Filters** hide private or dunder members, edge kinds and edges below a confidence, or
   everything but the changes.
-- **Legend** explains every symbol, line style and color the graph uses; **Details** shows the
-  selected node's facts: its signature, side effects, the exceptions it raises and catches, and
-  its incoming and outgoing edges.
+- **Details** shows the selected node's facts: its signature, side effects, the exceptions it
+  raises and catches, and its incoming and outgoing edges. The details pane also holds the legend,
+  which explains every symbol, line style and color the graph uses.
 - Messages about the analysis (a syntax error, a truncated graph, a missing base) appear as banners
   above the graph, with actions such as Retry or Go to the Error.
 
@@ -159,8 +163,8 @@ choose **Install Pre-Release**, or run:
 code --install-extension lldeters.hearback --pre-release
 ```
 
-- **VSCodium** installs it from [Open VSX](https://open-vsx.org/): search for **Hearback** in the
-  Extensions view and choose **Install Pre-Release**.
+- **VSCodium** installs it from [Open VSX](https://open-vsx.org/extension/lldeters/hearback):
+  search for **Hearback** in the Extensions view and choose **Install Pre-Release**.
 - **Cursor, Windsurf and Kiro** install extensions from Open VSX or a mirror of it, which may lag
   behind a new version. If Hearback is missing there or out of date, download the `.vsix` file from
   the [GitHub releases](https://github.com/lldeters/Readback/releases) and run **Extensions:
@@ -173,7 +177,8 @@ code --install-extension lldeters.hearback --pre-release
 
 ## Requirements
 
-- VS Code 1.105 or newer, or a compatible editor such as VSCodium, Cursor, Windsurf or Kiro.
+- VS Code 1.105 or newer, or an editor based on VS Code 1.105 or newer, such as VSCodium, Cursor,
+  Windsurf or Kiro.
 - CPython 3.10 or newer, found on `PATH` (`python3` or `python`; `py -3` on Windows), selected as
   the active environment in the Python extension, or set in `hearback.engine.pythonPath`. Hearback
   runs it in isolated mode with its own bundled packages, so nothing needs to be installed into it.
@@ -182,6 +187,19 @@ code --install-extension lldeters.hearback --pre-release
 - Optional: the Python extension (for its active environment), Git and VS Code's built-in Git
   extension (for the changes), and a Python language server with call hierarchy support (for the
   comparison).
+
+### If the engine does not start
+
+Without a suitable Python, the first view you ask for reports that Hearback needs Python 3.10 or
+newer and offers **Select Interpreter…**.
+
+- **Hearback: Show Engine Status** lists every interpreter Hearback considered and why it rejected
+  it, for example because it is too old or only an alias that opens the Microsoft Store.
+- **Hearback: Select Python Interpreter** picks another one, or lets you enter or browse for one.
+- **Hearback: Show Log** has the details; **Hearback: Restart Engine** starts the engine again
+  after automatic restarts were paused.
+- On macOS, `/usr/bin/python3` from the Command Line Tools may be Python 3.9, which is too old.
+  Install a newer Python, for example from python.org or Homebrew, or select one.
 
 ## Commands
 
@@ -211,7 +229,7 @@ Ctrl+F (Cmd+F on macOS) focuses the graph's search while the Hearback panel has 
 | `hearback.diff.mainBranch`       | empty   | The main branch that `mergeBase` compares with, for example `main` or `origin/main`. When empty, Hearback detects it: the branch that VS Code recorded for the current branch, then `origin/HEAD`, `origin/main`, `origin/master`, `main` and `master`.                                                                                              |
 | `hearback.codeLens.enabled`      | `true`  | Show the **Visualize** CodeLens above every class, function and method of Python files. Showing the lenses never starts the analysis engine; only a click does.                                                                                                                                                                                      |
 | `hearback.graph.maxNodes`        | `300`   | The largest number of nodes a graph shows, member rows included, before it collapses groups (50 to 5,000). The engine cuts a graph off at ten times this value, at 10,000 nodes at most, and a control flow or a call graph at 3,000 nodes at most.                                                                                                  |
-| `hearback.graph.defaultHops`     | `2`     | How many call levels the call graph follows by default (1 to 10).                                                                                                                                                                                                                                                                                    |
+| `hearback.graph.defaultHops`     | `2`     | How many call levels the call graph follows, and how far focus mode and **Only changes and their neighbors** reach, by default (1 to 10).                                                                                                                                                                                                            |
 | `hearback.sideEffects.rulesFile` | empty   | A JSON file with your own side-effect rules, relative to the workspace folder or absolute (a regular file of at most 1 MiB). When empty, only the built-in rules apply. Ignored in the workspace settings of untrusted workspaces.                                                                                                                   |
 
 A side-effect rules file adds rules to the built-in ones or turns built-in rules off by id. Name it
