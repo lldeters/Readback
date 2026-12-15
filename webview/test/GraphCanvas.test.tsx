@@ -6,6 +6,15 @@ import type { Edge, Node } from '@xyflow/react';
 import { describe, expect, it } from 'vitest';
 import { GraphCanvas, RENDER_VISIBLE_ONLY_ABOVE } from '../src/components/GraphCanvas';
 
+/**
+ * Two tests render 301 boxes in jsdom, which takes about 1.5 s alone and several times that on a
+ * loaded machine (parallel test files, CI). The file's tests get a longer timeout than the default
+ * 5 s, and wait up to 4 s for the canvas, like the page tests that wait for a real layout
+ * (app.tsx).
+ */
+const CANVAS_TIMEOUT = { timeout: 20_000 } as const;
+const CANVAS_WAIT = { timeout: 4_000 } as const;
+
 const NODES: Node[] = [
   {
     id: 'a',
@@ -25,7 +34,7 @@ const NODES: Node[] = [
   },
 ];
 
-describe('GraphCanvas', () => {
+describe('GraphCanvas', CANVAS_TIMEOUT, () => {
   it('reports an edge of the shown graph whose handle does not exist (error 008)', async () => {
     const errors: string[] = [];
     const edges: Edge[] = [{ id: 'e1', source: 'a', target: 'b', sourceHandle: 'missing' }];
@@ -76,7 +85,7 @@ describe('GraphCanvas', () => {
       );
     await waitFor(() => {
       expect(rendered().length).toBeLessThan(count);
-    });
+    }, CANVAS_WAIT);
     expect(rendered()).not.toContain('n0');
     // The stand-in is the canvas's one tab stop, and it hands the focus on to the first box.
     const stop = container.querySelector<HTMLElement>('.graph-canvas__tab-stop');
@@ -85,7 +94,7 @@ describe('GraphCanvas', () => {
     stop?.focus();
     await waitFor(() => {
       expect((document.activeElement as HTMLElement | null)?.dataset.id).toBe('n0');
-    });
+    }, CANVAS_WAIT);
     expect(container.querySelector('.graph-canvas__tab-stop')).toBeNull();
     // Like Tab onto a rendered box, entering through the stand-in selects nothing.
     expect(container.querySelector('.react-flow__node.selected')).toBeNull();
@@ -113,7 +122,7 @@ describe('GraphCanvas', () => {
       );
     await waitFor(() => {
       expect(container.querySelector('.graph-canvas__tab-stop')).not.toBeNull();
-    });
+    }, CANVAS_WAIT);
     const stop = container.querySelector<HTMLElement>('.graph-canvas__tab-stop');
     const next = container.querySelector<HTMLElement>(
       'button[type="button"]:not(.react-flow__controls-button)',
@@ -124,7 +133,7 @@ describe('GraphCanvas', () => {
     next?.focus();
     await waitFor(() => {
       expect(rendered()).toContain('n0');
-    });
+    }, CANVAS_WAIT);
     // Give the canvas the frames it would wait for the box.
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(document.activeElement).toBe(next);
