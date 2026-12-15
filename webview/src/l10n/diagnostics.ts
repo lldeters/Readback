@@ -1,6 +1,7 @@
 // The webview's texts for every DiagnosticCode (D24, P1-036): the engine's codes and the host's
-// own (git-unavailable, base-unavailable, files-capped), with the syntax features of newer-syntax
-// and the other reason sets their args name, such as the engine's reasons of rules-file-invalid.
+// own (git-unavailable, base-unavailable, files-capped, symbol-replaced), with the syntax features
+// of newer-syntax and the other reason sets their args name, such as the engine's reasons of
+// rules-file-invalid.
 // The host keeps the same texts for its tree messages and notifications
 // (src/views/diagnosticText.ts, vscode.l10n.t); both tables are typed by the schema's mappings, so
 // a code or argument the schema renames or adds fails the typecheck, and
@@ -28,7 +29,7 @@ import {
   stringsArg,
   type Texts,
 } from '../../../src/shared/localized';
-import { countIn } from '../../../src/shared/text';
+import { countIn, symbolName } from '../../../src/shared/text';
 import { escapeBidi } from '../text';
 
 /**
@@ -231,6 +232,11 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
           { root, total },
         );
   },
+  'symbol-replaced': ({ symbol, shown }) =>
+    l10n.t('"{symbol}" was not found; showing "{shown}", which is now at its place.', {
+      symbol: symbolName(stringArg(symbol, 'symbol')),
+      shown: symbolName(stringArg(shown, 'shown')),
+    }),
 };
 
 /**

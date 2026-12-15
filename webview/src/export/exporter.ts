@@ -203,17 +203,31 @@ export function pngScaleWarning(scale: number): string | undefined {
   );
 }
 
+/** A file export the page posted that the host has not answered yet. */
+interface PostedFile {
+  readonly format: ExportFormat;
+  /** Its warning, shown again with the host's answer. */
+  readonly warning: string | undefined;
+}
+
 export class Exporter {
   private status: ExportStatus = { text: '', error: false, sequence: 0 };
   private readonly listeners = new Set<() => void>();
   /**
-   * The warnings of the file exports the page posted, by format, and of the last copy, shown again
-   * with the host's answer. A post replaces the format's warning; a cancelled or failed answer
-   * leaves it, since it may answer a second export while a save dialog is open (the host cancels
-   * that one), whose first export is still to be saved.
+   * The file exports the host has not answered yet, in the order the page posted them, each with
+   * its warning, shown again with the host's answer. The host saves one at a time: while the
+   * first waits in its save dialog, it answers each later one at once (cancelled). So an answer
+   * belongs to the oldest later export of its format, and to the first only when no later one has
+   * that format; a second export of the same format can therefore neither take the first one's
+   * warning nor hand it its own.
    */
-  private readonly fileWarnings = new Map<ExportFormat, string>();
-  private copyWarning: string | undefined;
+  private readonly postedFiles: PostedFile[] = [];
+  /**
+   * The warnings of the copies the host has not answered yet, oldest first. The clipboard answers
+   * in order and at once, so a failed Mermaid answer belongs to a copy while one waits, and else
+   * to a Mermaid file.
+   */
+  private readonly postedCopies: (string | undefined)[] = [];
 
   constructor(private readonly options: ExporterOptions) {}
 
@@ -238,26 +252,39 @@ export class Exporter {
     this.show(warning === undefined ? text : `${text} ${warning}`, warning !== undefined);
   }
 
+  /** Takes the file export that the host's answer for `format` belongs to (see postedFiles). */
+  private answeredFile(format: ExportFormat): PostedFile | undefined {
+    let index = this.postedFiles.findIndex((file, at) => at > 0 && file.format === format);
+    if (index < 0 && this.postedFiles[0]?.format === format) {
+      index = 0;
+    }
+    return index < 0 ? undefined : this.postedFiles.splice(index, 1)[0];
+  }
+
   /** The host's answer to exportFile or copyText. */
   done(message: ExportDoneMessage): void {
     const name = formatName(message.format);
     switch (message.outcome) {
       case 'saved': {
-        const warning = this.fileWarnings.get(message.format);
-        this.fileWarnings.delete(message.format);
+        const warning = this.answeredFile(message.format)?.warning;
         this.showWith(l10n.t('Saved the {format} export.', { format: name }), warning);
         return;
       }
       case 'copied': {
-        const warning = this.copyWarning;
-        this.copyWarning = undefined;
+        const warning = this.postedCopies.shift();
         this.showWith(l10n.t('Copied the Mermaid diagram to the clipboard.'), warning);
         return;
       }
       case 'cancelled':
+        this.answeredFile(message.format);
         this.show('');
         return;
       case 'failed':
+        if (message.format === 'mermaid' && this.postedCopies.length > 0) {
+          this.postedCopies.shift();
+        } else {
+          this.answeredFile(message.format);
+        }
         this.show(
           l10n.t('The {format} export failed. The Hearback log has the details.', {
             format: name,
@@ -293,11 +320,7 @@ export class Exporter {
       this.options.host.postMessage(prepared.message);
       // Saved all the same; the status says why a renderer may refuse it or why it is small, and
       // says it again with the host's answer.
-      if (prepared.warning === undefined) {
-        this.fileWarnings.delete(action);
-      } else {
-        this.fileWarnings.set(action, prepared.warning);
-      }
+      this.postedFiles.push({ format: action, warning: prepared.warning });
       this.show(prepared.warning ?? '', prepared.warning !== undefined);
     } catch (error) {
       if (error instanceof PngError) {
@@ -338,7 +361,7 @@ export class Exporter {
     }
     const warning = exceedsMermaidLimits(diagram) ? this.mermaidWarning() : undefined;
     this.options.host.postMessage({ type: 'copyText', text: diagram.text });
-    this.copyWarning = warning;
+    this.postedCopies.push(warning);
     if (warning !== undefined) {
       this.show(warning, true);
     }

@@ -18,6 +18,12 @@ import { FakeHost, bootData, fakeWorkerStarter, graphMessage, postFromHost } fro
 
 const elk = new ELK();
 
+/**
+ * How long a test waits for a layout of the real ELK, which runs in the test's own thread: on a
+ * loaded machine (parallel test files, CI) it can take longer than waitFor's default second.
+ */
+const REAL_LAYOUT_WAIT = { timeout: 4_000 } as const;
+
 /** A worker starter whose worker lays out with the real ELK, in the test's own thread. */
 export function elkWorkerStarter(): StartLayoutWorker {
   return (handlers) =>
@@ -114,7 +120,7 @@ export async function renderLaidOut(
   });
   await waitFor(() => {
     expect(page.host.ofType('layoutDone').length).toBeGreaterThan(before);
-  });
+  }, REAL_LAYOUT_WAIT);
   return page;
 }
 
@@ -124,5 +130,5 @@ export async function nextLayout(host: FakeHost, change: () => void): Promise<vo
   act(change);
   await waitFor(() => {
     expect(host.ofType('layoutDone').length).toBeGreaterThan(before);
-  });
+  }, REAL_LAYOUT_WAIT);
 }

@@ -197,6 +197,13 @@ describe('graph schema', () => {
     expect(
       validateGraph(withDiagnostic({ code: 'files-capped', args: { ...capped, limit: 0 } })),
     ).toBe(false);
+    // The host's symbol-replaced names the lost symbol and the one shown in its place (D-M5-1).
+    const replaced = { symbol: 'py:m.helper', shown: 'py:m.b' };
+    expect(validateGraph(withDiagnostic({ code: 'symbol-replaced', args: replaced }))).toBe(true);
+    expect(validateGraph(withDiagnostic({ code: 'symbol-replaced' }))).toBe(false);
+    expect(
+      validateGraph(withDiagnostic({ code: 'symbol-replaced', args: { symbol: 'py:m.helper' } })),
+    ).toBe(false);
     const unresolved = (props: JsonObject): JsonObject =>
       documentWith(nodeOf('unresolved', props, { reason: 'why' }));
     const receiver = { receiver: 'c', method: 'get' };

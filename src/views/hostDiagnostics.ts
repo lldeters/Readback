@@ -1,8 +1,8 @@
 // The diagnostics the host adds to the documents it shows (ADR 012, ADR 017): its own codes
-// git-unavailable, base-unavailable and files-capped, a changes-partial for a source whose base it
-// could not send, and the documents it makes itself where it sends no request. Each has an English
-// message for the log and the fallback; the page and src/views/diagnosticText.ts localize them by
-// code and args. vscode-free.
+// git-unavailable, base-unavailable, files-capped and symbol-replaced, a changes-partial for a
+// source whose base it could not send, and the documents it makes itself where it sends no request.
+// Each has an English message for the log and the fallback; the page and
+// src/views/diagnosticText.ts localize them by code and args. vscode-free.
 import { baseUnavailableArgs } from '../changes/baseUnavailableArgs';
 import type { BaseProblem } from '../changes/baseResolver';
 import type { FileSet } from '../engine/analysis/fileSet';
@@ -13,6 +13,7 @@ import type {
   GraphDocument,
   ViewKind,
 } from '../shared/generated/graph';
+import { symbolName } from '../shared/text';
 import { GRAPH_SCHEMA_VERSION } from '../shared/webviewProtocol';
 
 const GIT_REASONS: Readonly<Record<GitUnavailableReason, string>> = {
@@ -84,6 +85,20 @@ export function sourceChangesPartialDiagnostic(): Diagnostic {
     code: 'changes-partial',
     message: 'Change information is incomplete: the base of 1 changed files was not available.',
     args: { files: 1 },
+  };
+}
+
+/**
+ * The symbol `symbol` that a view showed is gone, and the view shows `shown`, which is now at the
+ * position of its name and which the engine does not confirm as the same symbol renamed (owner
+ * decision D-M5-1, ADR 017): the notice instead of the engine's symbol-not-found for it.
+ */
+export function symbolReplacedDiagnostic(symbol: string, shown: string): Diagnostic {
+  return {
+    severity: 'warning',
+    code: 'symbol-replaced',
+    message: `"${symbolName(symbol)}" was not found; showing "${symbolName(shown)}", which is now at its place.`,
+    args: { symbol, shown },
   };
 }
 

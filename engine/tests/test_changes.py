@@ -1124,6 +1124,109 @@ def test_the_control_flow_of_a_renamed_function_compares_with_its_old_version() 
         "exit": ("unchanged", None),
     }
     assert {edge.get("change") for edge in document["edges"]} == {"unchanged"}
+    # The entry stands for the function: the base id it was renamed from, as in the call graph
+    # (owner decision D-M5-1). No other node carries a detail.
+    assert _details(document) == {"py:m.new@entry": {"renamedFrom": "py:m.old"}}
+    # The old name is no ghost: the working version has the function under its new name.
+    gone = _flow(base.replace("old", "new"), base, "py:m.old")
+    assert [d["code"] for d in gone["diagnostics"]] == ["symbol-not-found"]
+    assert gone["nodes"] == []
+
+
+def _details(document: GraphDocument) -> dict[str, object]:
+    return {
+        node["id"]: node["changeDetail"] for node in document["nodes"] if "changeDetail" in node
+    }
+
+
+def _flow_at(working: str, base: str, line: int, *, base_file: str | None = None) -> GraphDocument:
+    """The control flow at a position, as the host asks where the shown function's name was."""
+    request: Any = {
+        "source": {"file": "/w/m.py", "text": working},
+        "position": {"line": line, "character": 4},
+        "base": {
+            "revision": REVISION,
+            "text": base,
+            **({} if base_file is None else {"file": base_file}),
+        },
+        "workspace": {"root": "/w"},
+    }
+    document = control_flow.analyze(request, support.analysis_job("python/controlFlow"))
+    _valid(document)
+    return document
+
+
+def test_the_entry_of_a_method_whose_class_was_renamed_names_its_old_id() -> None:
+    """A method that only its class's rename moved keeps its header, so its entry is unchanged,
+    and still carries the old id; a method renamed in its class is modified. (A class whose
+    method was renamed is no rename: its own part names its members.)"""
+    base = "class Old:\n    def f(self):\n        return 1\n\n    def g(self):\n        return 2\n"
+    working = base.replace("class Old", "class New")
+    moved = _flow(working, base, "py:m.New.f")
+    assert _paths(moved)["entry"] == ("unchanged", None)
+    assert {change for change, _ in _paths(moved).values()} == {"unchanged"}
+    assert _details(moved) == {"py:m.New.f@entry": {"renamedFrom": "py:m.Old.f"}}
+    # By position, as the host asks after the class's rename.
+    assert _details(_flow_at(working, base, 4)) == {
+        "py:m.New.g@entry": {"renamedFrom": "py:m.Old.g"}
+    }
+    renamed = _flow(base.replace("def g", "def h"), base, "py:m.Old.h")
+    assert _paths(renamed)["entry"] == ("modified", None)
+    assert _details(renamed) == {"py:m.Old.h@entry": {"renamedFrom": "py:m.Old.g"}}
+
+
+def test_a_function_renamed_back_to_its_base_name_has_no_old_id() -> None:
+    """The working tree renamed helper to fetch (the entry names helper), then the user renamed
+    it back: the function is the base's own again, unchanged and without renamedFrom, and fetch,
+    which neither version has, is not found. The host recognizes the undo by the base id it
+    remembered for fetch (ADR 017)."""
+    base = "def a():\n    return 0\n\n\ndef helper():\n    x = 1\n    return x\n"
+    renamed = base.replace("def helper", "def fetch")
+    assert _details(_flow_at(renamed, base, 4)) == {
+        "py:m.fetch@entry": {"renamedFrom": "py:m.helper"}
+    }
+    back = _flow_at(base, base, 4)
+    assert back["focus"] == "py:m.helper@entry"
+    assert {node.get("change") for node in back["nodes"]} == {"unchanged"}
+    assert _details(back) == {}
+    lost = _flow(base, base, "py:m.fetch")
+    assert [d["code"] for d in lost["diagnostics"]] == ["symbol-not-found"]
+
+
+def test_a_renamed_function_of_a_renamed_file_names_its_old_id_in_the_working_module() -> None:
+    """The base's ids map into the working module first (P1-049), as renamedFrom does in the other
+    views."""
+    base = "def helper():\n    x = 1\n    return x\n"
+    document = _flow_at(base.replace("helper", "fetch"), base, 0, base_file="/w/old.py")
+    assert document["focus"] == "py:m.fetch@entry"
+    assert _details(document) == {"py:m.fetch@entry": {"renamedFrom": "py:m.helper"}}
+
+
+def test_an_unrelated_new_function_at_a_deleted_ones_place_has_no_old_id() -> None:
+    """helper deleted with its blank lines puts the next function at its name's position; a new
+    function there, or one the base has, is no rename (D-M5-1: the host then shows a notice)."""
+    base = (
+        "def a():\n    return 0\n\n\ndef helper():\n    x = 1\n    return x\n\n\n"
+        "def b():\n    y = 2\n    return y\n"
+    )
+    lines = base.splitlines(keepends=True)
+    deleted = "".join(lines[:4] + lines[9:])
+    neighbour = _flow_at(deleted, base, 4)
+    assert neighbour["focus"] == "py:m.b@entry"
+    assert _paths(neighbour)["entry"] == ("unchanged", None)
+    assert _details(neighbour) == {}
+    fresh = base.replace(
+        "def helper():\n    x = 1\n    return x\n",
+        "def fresh(q):\n    for i in q:\n        print(i)\n",
+    )
+    new = _flow_at(fresh, base, 4)
+    assert new["focus"] == "py:m.fresh@entry"
+    assert {node.get("change") for node in new["nodes"]} == {"added"}
+    assert _details(new) == {}
+    # The deleted function itself is drawn as its ghost.
+    ghost = _flow(deleted, base, "py:m.helper")
+    assert {node.get("change") for node in ghost["nodes"]} == {"deleted"}
+    assert _details(ghost) == {}
 
 
 @pytest.mark.parametrize("fixture", ["cfg_cases.py", "cfg_except_star.py", "retrying_client.py"])

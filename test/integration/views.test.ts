@@ -225,6 +225,22 @@ const GET = 'py:retrying_client.RetryingClient.get';
 const REQUEST_WITH_RETRY = 'py:retrying_client.RetryingClient._request_with_retry';
 const SEND = 'py:retrying_client.RetryingClient._send';
 
+/** The symbol-replaced notices of a document (D-M5-1): the lost symbol and the one shown. */
+function notices(document: GraphDocument): unknown[] {
+  return document.diagnostics
+    .filter((diagnostic) => diagnostic.code === 'symbol-replaced')
+    .map((diagnostic) => diagnostic.args);
+}
+
+/** Whether a document still warns that _request_with_retry was not found. */
+function lostWarning(document: GraphDocument): boolean {
+  return document.diagnostics.some(
+    (diagnostic) =>
+      diagnostic.code === 'symbol-not-found' &&
+      (diagnostic.args as { readonly symbol?: unknown } | undefined)?.symbol === REQUEST_WITH_RETRY,
+  );
+}
+
 suite('Show commands', function () {
   this.timeout(180_000);
 
@@ -283,7 +299,7 @@ suite('Show commands', function () {
     );
   });
 
-  test('renaming the shown function keeps its control flow in view', async () => {
+  test('renaming the shown function keeps its control flow in view, with a notice without a base', async () => {
     await cursorAt(25, 8);
     let after = await serialNow();
     await command('hearback.showControlFlow');
@@ -305,37 +321,50 @@ suite('Show commands', function () {
       'the control flow of the renamed function',
     );
     assert.ok(graph.document.nodes.length > 2, JSON.stringify(graph.document.nodes.length));
-    assert.ok(
-      !graph.document.diagnostics.some((diagnostic) => diagnostic.code === 'symbol-not-found'),
-      JSON.stringify(graph.document.diagnostics),
-    );
+    assert.ok(!lostWarning(graph.document), JSON.stringify(graph.document.diagnostics));
     assert.ok(
       graph.document.nodes.every((node) => node.change !== 'deleted'),
       'the renamed function, not the ghost of its old name',
     );
-    // The entry follows the new name: a further edit keeps it.
+    // With a base (VS Code stable opens the checkout's repository) the engine pairs the rename,
+    // its entry names the old id, and the view follows silently (owner decision D-M5-1). Without
+    // one (1.105 opens no repository for the workspace) nothing confirms the rename: the view shows
+    // the function at the old name's position with the notice.
+    const compared = graph.document.meta.baseRevision !== undefined;
+    const entry = graph.document.nodes.find((node) => node.id === `${renamed}@entry`);
+    assert.strictEqual(
+      entry?.changeDetail?.renamedFrom,
+      compared ? REQUEST_WITH_RETRY : undefined,
+      JSON.stringify(entry),
+    );
+    const notice = compared ? [] : [{ symbol: REQUEST_WITH_RETRY, shown: renamed }];
+    assert.deepStrictEqual(notices(graph.document), notice);
+    // A further edit: the view stays on the renamed function, the notice stays without a base.
     after = graph.serial ?? 0;
     const more = new vscode.WorkspaceEdit();
     more.insert(fixtureUri(), new vscode.Position(30, 0), '        pass\n');
     assert.ok(await vscode.workspace.applyEdit(more));
-    await shownAfter(
+    const again = await shownAfter(
       after,
       (document) => document.view === 'controlFlow' && document.focus === `${renamed}@entry`,
       'the control flow of the renamed function after another edit',
     );
-    // Revert: the old name is back, and the view follows it again.
+    assert.deepStrictEqual(notices(again.graph.document), notice);
+    // Revert: the old name is back, as a confirmed undo of the rename, or as the function the
+    // entry kept asking for. Either way without a notice.
     after = await serialNow();
     await vscode.window.showTextDocument(fixtureUri(), { preview: false });
     await vscode.commands.executeCommand('workbench.action.files.revert');
-    await shownAfter(
+    const reverted = await shownAfter(
       after,
       (document) =>
         document.view === 'controlFlow' && document.focus === `${REQUEST_WITH_RETRY}@entry`,
       'the control flow after the revert',
     );
+    assert.deepStrictEqual(notices(reverted.graph.document), []);
   });
 
-  test('deleting the shown function keeps its control flow ghost where the file has a base', async () => {
+  test('deleting the shown function shows the one now at its place with a notice (control flow)', async () => {
     await cursorAt(25, 8);
     let after = await serialNow();
     await command('hearback.showControlFlow');
@@ -345,46 +374,36 @@ suite('Show commands', function () {
         document.view === 'controlFlow' && document.focus === `${REQUEST_WITH_RETRY}@entry`,
       'the control flow of RetryingClient._request_with_retry',
     );
-    // Deleted with the blank line after it: _send moves up to the position of the old name.
+    // Deleted with the blank line after it: _send moves up to the position of the old name. With a
+    // base the first answer is the deleted function's ghost, without one its symbol-not-found; the
+    // panel asks at the position and shows _send there, never silently (owner decision D-M5-1).
     after = before.graph.serial ?? 0;
     const edit = new vscode.WorkspaceEdit();
     edit.delete(fixtureUri(), new vscode.Range(24, 0, 32, 0));
     assert.ok(await vscode.workspace.applyEdit(edit));
     const { graph } = await shownAfter(
       after,
-      (document) =>
-        document.view === 'controlFlow' &&
-        (document.focus === `${REQUEST_WITH_RETRY}@entry` || document.focus === `${SEND}@entry`),
+      (document) => document.view === 'controlFlow' && document.focus === `${SEND}@entry`,
       'the control flow after the deletion',
     );
-    const compared = graph.document.meta.baseRevision !== undefined;
-    const detail = JSON.stringify({ focus: graph.document.focus, compared });
-    if (compared) {
-      // The base has the function: its ghost stays, not the function that moved up.
-      assert.strictEqual(graph.document.focus, `${REQUEST_WITH_RETRY}@entry`, detail);
-      assert.ok(
-        graph.document.nodes.every((node) => node.change === 'deleted'),
-        JSON.stringify(graph.document.nodes.map((node) => node.change)),
-      );
-    } else {
-      // No base (VS Code 1.105 opens no repository for the workspace): the position decides.
-      assert.strictEqual(graph.document.focus, `${SEND}@entry`, detail);
-    }
+    assert.deepStrictEqual(notices(graph.document), [{ symbol: REQUEST_WITH_RETRY, shown: SEND }]);
+    assert.ok(!lostWarning(graph.document), JSON.stringify(graph.document.diagnostics));
+    // The entry kept asking for its function, which the revert brings back, without the notice.
     after = await serialNow();
     await vscode.window.showTextDocument(fixtureUri(), { preview: false });
     await vscode.commands.executeCommand('workbench.action.files.revert');
-    // With a base the entry kept its function, which the revert brings back.
-    await shownAfter(
+    const reverted = await shownAfter(
       after,
       (document) =>
         document.view === 'controlFlow' &&
-        document.focus === `${compared ? REQUEST_WITH_RETRY : SEND}@entry` &&
+        document.focus === `${REQUEST_WITH_RETRY}@entry` &&
         document.nodes.every((node) => node.change !== 'deleted'),
       'the control flow after the revert',
     );
+    assert.deepStrictEqual(notices(reverted.graph.document), []);
   });
 
-  test('deleting the shown function keeps the call graph warning where the file has a base', async () => {
+  test('deleting the shown function shows the one now at its place with a notice (call graph)', async () => {
     await cursorAt(25, 8);
     let after = await serialNow();
     await command('hearback.showCallGraph');
@@ -397,34 +416,25 @@ suite('Show commands', function () {
     const edit = new vscode.WorkspaceEdit();
     edit.delete(fixtureUri(), new vscode.Range(24, 0, 32, 0));
     assert.ok(await vscode.workspace.applyEdit(edit));
-    // The call graph falls back to the position by itself and finds _send there.
+    // The call graph falls back to the position by itself and finds _send there: the notice
+    // replaces the old name's symbol-not-found, with a base or without one.
     const { graph } = await shownAfter(
       after,
       (document) => document.view === 'callGraph' && document.focus === SEND,
       'the call graph after the deletion',
     );
-    const lost = (document: GraphDocument): boolean =>
-      document.diagnostics.some(
-        (diagnostic) =>
-          diagnostic.code === 'symbol-not-found' &&
-          (diagnostic.args as { readonly symbol?: unknown } | undefined)?.symbol ===
-            REQUEST_WITH_RETRY,
-      );
-    const compared = graph.document.meta.baseRevision !== undefined;
-    const detail = JSON.stringify({ diagnostics: graph.document.diagnostics, compared });
-    // With a base, _send was there before: it does not take the deleted function's place, so the
-    // warning says that the view lost its function. Without one, the position decides.
-    assert.strictEqual(lost(graph.document), compared, detail);
+    assert.deepStrictEqual(notices(graph.document), [{ symbol: REQUEST_WITH_RETRY, shown: SEND }]);
+    assert.ok(!lostWarning(graph.document), JSON.stringify(graph.document.diagnostics));
     after = await serialNow();
     await vscode.window.showTextDocument(fixtureUri(), { preview: false });
     await vscode.commands.executeCommand('workbench.action.files.revert');
-    // With a base the entry kept its function, which the revert brings back.
-    await shownAfter(
+    // The entry kept its function, which the revert brings back.
+    const reverted = await shownAfter(
       after,
-      (document) =>
-        document.view === 'callGraph' && document.focus === (compared ? REQUEST_WITH_RETRY : SEND),
+      (document) => document.view === 'callGraph' && document.focus === REQUEST_WITH_RETRY,
       'the call graph after the revert',
     );
+    assert.deepStrictEqual(notices(reverted.graph.document), []);
   });
 
   test('Show Module Graph shows the folder, focused on the module of the editor', async () => {

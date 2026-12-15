@@ -284,10 +284,67 @@ describe('Exporter', () => {
     expect(exporter.getStatus().text).toBe('Copied the Mermaid diagram to the clipboard.');
     exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'saved' });
     expect(exporter.getStatus().text).toMatch(/^Saved the Mermaid export\. Mermaid renderers/);
-    // A later Mermaid file without a warning replaces it.
+    // A later Mermaid file without a warning shows none.
     await exporter.run('mermaid', small, undefined);
     exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'saved' });
     expect(exporter.getStatus()).toMatchObject({ text: 'Saved the Mermaid export.', error: false });
+  });
+
+  it('keeps the warning with a file in its save dialog when a second one of its format is posted', async () => {
+    const host = new FakeHost();
+    const nodes = Array.from({ length: 600 }, (_, position) =>
+      node(`py:m.f${String(position)}`, 'function'),
+    );
+    const edges = nodes.slice(1).map((target) => edge('calls', 'py:m.f0', target.id));
+    const large = inputOnly({ ...documentOf(nodes, edges), focus: 'py:m.f0' }, 5000);
+    const small = await laidOut(anatomyDocument(), { anchor: id('RetryingClient') });
+    const exporter = exporterFor(host);
+    // A: a warned Mermaid file waits in its save dialog. B: a small one, which the host cancels at
+    // once, since A's dialog is open. A is saved with its own warning.
+    await exporter.run('mermaid', large, undefined);
+    await exporter.run('mermaid', small, undefined);
+    exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'cancelled' });
+    exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'saved' });
+    expect(exporter.getStatus()).toMatchObject({ error: true });
+    expect(exporter.getStatus().text).toMatch(/^Saved the Mermaid export\. Mermaid renderers/);
+    // C: a small Mermaid file waits in its save dialog. D: a warned one, which the host cancels.
+    // C is saved without D's warning.
+    await exporter.run('mermaid', small, undefined);
+    await exporter.run('mermaid', large, undefined);
+    expect(exporter.getStatus().text).toMatch(/^Mermaid renderers/);
+    exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'cancelled' });
+    exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'saved' });
+    expect(exporter.getStatus()).toMatchObject({ text: 'Saved the Mermaid export.', error: false });
+    // Each answer belongs to one export: a further answer finds none and shows no warning.
+    exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'saved' });
+    expect(exporter.getStatus()).toMatchObject({ text: 'Saved the Mermaid export.', error: false });
+    expect(host.ofType('exportFile')).toHaveLength(4);
+  });
+
+  it('keeps the warning of a waiting file when a copy fails, and of a copy when a file fails', async () => {
+    const host = new FakeHost();
+    const nodes = Array.from({ length: 600 }, (_, position) =>
+      node(`py:m.f${String(position)}`, 'function'),
+    );
+    const edges = nodes.slice(1).map((target) => edge('calls', 'py:m.f0', target.id));
+    const large = inputOnly({ ...documentOf(nodes, edges), focus: 'py:m.f0' }, 5000);
+    const small = await laidOut(anatomyDocument(), { anchor: id('RetryingClient') });
+    const exporter = exporterFor(host);
+    // A warned Mermaid file waits in its save dialog while a small copy fails: the clipboard
+    // answers at once, so the failure is the copy's.
+    await exporter.run('mermaid', large, undefined);
+    await exporter.run('copyMermaid', small, undefined);
+    exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'failed' });
+    exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'saved' });
+    expect(exporter.getStatus().text).toMatch(/^Saved the Mermaid export\. Mermaid renderers/);
+    // A small file fails while no copy waits; a warned copy keeps its warning.
+    await exporter.run('mermaid', small, undefined);
+    exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'failed' });
+    await exporter.run('copyMermaid', large, undefined);
+    exporter.done({ type: 'exportDone', format: 'mermaid', outcome: 'copied' });
+    expect(exporter.getStatus().text).toMatch(
+      /^Copied the Mermaid diagram to the clipboard\. Mermaid renderers/,
+    );
   });
 
   it('says when a PNG is scaled down below the size of the graph', async () => {

@@ -106,6 +106,25 @@ describe('diagnosticText', () => {
     );
   });
 
+  it('names both symbols of symbol-replaced, without scheme and suffix, bidi controls escaped', () => {
+    expect(
+      diagnosticText(
+        diagnostic('symbol-replaced', {
+          symbol: 'py:retrying_client.RetryingClient._request_with_retry',
+          shown: 'py:sub.m.A.__init__~sub/m.py',
+        }),
+      ),
+    ).toBe(
+      '"retrying_client.RetryingClient._request_with_retry" was not found; showing "sub.m.A.__init__", which is now at its place.',
+    );
+    expect(
+      diagnosticText(diagnostic('symbol-replaced', { symbol: 'py:m.f\u202e', shown: 'py:m.g' })),
+    ).toBe('"m.f⟨U+202E⟩" was not found; showing "m.g", which is now at its place.');
+    expect(diagnosticText(diagnostic('symbol-replaced', { symbol: 'py:m.f' }))).toBe(
+      'English fallback',
+    );
+  });
+
   it('falls back to the English message for unknown codes and unusable args', () => {
     expect(diagnosticText(diagnostic('from-a-newer-engine', {}))).toBe('English fallback');
     expect(diagnosticText(diagnostic('toString', {}))).toBe('English fallback');

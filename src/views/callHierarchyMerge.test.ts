@@ -96,12 +96,17 @@ const OPTIONS: MergeOptions = {
   maxNodes: 3000,
 };
 
+/** The outgoing calls of the asked items, and the incoming calls of those asked for theirs. */
 function exploration(
-  calls: readonly HierarchyCall[],
+  outgoingCalls: readonly HierarchyCall[],
   outgoing: readonly HierarchyItem[] = [PLACE_ORDER_ITEM],
   incoming: readonly HierarchyItem[] = [],
+  incomingCalls: readonly HierarchyCall[] = [],
 ): HierarchyExploration {
-  return { calls, outgoing, incoming };
+  return {
+    outgoing: { asked: outgoing, calls: outgoingCalls },
+    incoming: { asked: incoming, calls: incomingCalls },
+  };
 }
 
 function edge(merged: GraphDocument, source: string, target: string): Edge | undefined {
@@ -177,12 +182,13 @@ describe('mergeCallHierarchy', () => {
     const result = mergeCallHierarchy(
       document(),
       exploration(
+        [],
+        [],
+        [PLACE_ORDER_ITEM, MAIN_ITEM],
         [
           call(HELPER_ITEM, PLACE_ORDER_ITEM, span(14, 4, 14, 15)),
           call(HELPER_ITEM, MAIN_ITEM, span(14, 4, 14, 8)),
         ],
-        [],
-        [PLACE_ORDER_ITEM, MAIN_ITEM],
       ),
       OPTIONS,
     );
@@ -228,6 +234,47 @@ describe('mergeCallHierarchy', () => {
     expect(quiet.silent).toBe(0);
     expect(quiet.complete).toBe(true);
     expect(check(quiet.document, PLACE_ORDER, TOTAL)).toBe('notReported');
+  });
+
+  it('judges each direction by its own answers, as for a recursive function', () => {
+    // total as a recursive function: the engine has its self-call. Its outgoing answer came back
+    // empty (a throwing provider), while its incoming answer reports the self-call and
+    // place_order's call. The self-call names total as a caller, but it is no answer of total's
+    // outgoing calls, so it judges neither of them.
+    const base = document();
+    const recursive: GraphDocument = {
+      ...base,
+      edges: [
+        ...base.edges,
+        {
+          id: `e:calls:${TOTAL}->${TOTAL}`,
+          kind: 'calls',
+          source: TOTAL,
+          target: TOTAL,
+          confidence: 'certain',
+          evidence: [{ file: PRICING, ...span(6, 11, 6, 52) }],
+        },
+      ],
+    };
+    const result = mergeCallHierarchy(
+      recursive,
+      exploration(
+        [],
+        [TOTAL_ITEM],
+        [TOTAL_ITEM],
+        [
+          call(TOTAL_ITEM, TOTAL_ITEM, span(6, 11, 6, 16)),
+          call(PLACE_ORDER_ITEM, TOTAL_ITEM, span(11, 13, 11, 24)),
+        ],
+      ),
+      OPTIONS,
+    );
+    expect(result.silent).toBe(1);
+    expect(result.complete).toBe(false);
+    expect(result.counts).toEqual({ confirmed: 2, notReported: 0, resolved: 0, added: 0 });
+    expect(check(result.document, TOTAL, SUBTOTAL)).toBeUndefined();
+    expect(check(result.document, TOTAL, TOTAL)).toBe('confirmed');
+    expect(check(result.document, PLACE_ORDER, TOTAL)).toBe('confirmed');
   });
 
   it('draws no callee outside the folder that matches no engine call, such as a builtin', () => {
@@ -356,7 +403,7 @@ describe('mergeCallHierarchy', () => {
   });
 
   it('shortens the names of the nodes it adds and shows bidi controls as escapes', () => {
-    const long = item(CLIENT, `${'x'.repeat(200)}‮`, span(9, 4, 10, 38), span(9, 8, 9, 11));
+    const long = item(CLIENT, `${'x'.repeat(200)}\u202E`, span(9, 4, 10, 38), span(9, 8, 9, 11));
     const result = mergeCallHierarchy(
       document(),
       exploration([call(PLACE_ORDER_ITEM, long, span(13, 11, 13, 15))]),
@@ -369,13 +416,15 @@ describe('mergeCallHierarchy', () => {
     expect(added?.label.endsWith('…')).toBe(true);
     const control = mergeCallHierarchy(
       document(),
-      exploration([call(PLACE_ORDER_ITEM, { ...GET_ITEM, name: 'get‮' }, span(13, 11, 13, 15))]),
+      exploration([
+        call(PLACE_ORDER_ITEM, { ...GET_ITEM, name: 'get\u202E' }, span(13, 11, 13, 15)),
+      ]),
       OPTIONS,
     );
     const label = control.document.nodes.find((node) =>
       node.id.startsWith(LANGUAGE_SERVER_NODE_PREFIX),
     )?.label;
-    expect(label).not.toContain('‮');
+    expect(label).not.toContain('\u202E');
   });
 });
 

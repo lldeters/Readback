@@ -412,6 +412,21 @@ Confirmed by the owner on 2026-12-06:
   remembered unread. A read that failed is not repeated for `FAILED_READ_MS` (30 s). The allowed
   API of WP13 and D07 gains `getObjectDetails`.
 
+### The entry of a renamed function
+
+Decided by the owner on 2026-12-15 (D-M5-1, the shown function deleted or renamed; the panel's
+side is in [ADR 017](017-host-integration.md), History): a control flow's entry node carries
+`ChangeDetail.renamedFrom` when the comparison paired its function with a base function of
+another name (the rename rules above, the parent's rename followed), as the function's node does
+in the call graph and the class anatomy. The value is the base id of the function in the working
+namespace (a renamed file's module prefix mapped), not an id with `@entry`, so the page's change
+note reads "renamed from <name>". The entry keeps its own status: modified when its header names
+the new name, unchanged for a method that only its class's rename moved. A function renamed back
+to its base name is the base's own again and carries none; an unrelated function new at a
+deleted one's place is added without one. The schema's text of `renamedFrom` says so
+([ADR 012](012-contract-v2-and-analysis-requests.md)); tests in
+`engine/tests/test_changes.py`.
+
 ## Consequences
 
 - Reformatting (P1-042) leaves every symbol unchanged, with `formattingOnly` where its own lines

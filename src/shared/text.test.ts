@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { notificationText } from './text';
+import { notificationText, symbolName } from './text';
 
 /**
  * The pattern VS Code's notifications turn into links (src/vs/base/common/linkedText.ts, the same in
@@ -24,9 +24,20 @@ describe('notificationText', () => {
   });
 
   it('escapes bidi controls and leaves plain text alone', () => {
-    expect(notificationText('evil‮yp.py')).toBe('evil⟨U+202E⟩yp.py');
+    expect(notificationText('evil\u202Eyp.py')).toBe('evil⟨U+202E⟩yp.py');
     expect(notificationText('The Hearback analysis failed: [Errno 2] (no such file)')).toBe(
       'The Hearback analysis failed: [Errno 2] (no such file)',
     );
+  });
+});
+
+describe('symbolName', () => {
+  it("names a symbol by its dotted name, without 'py:' and the suffix that keeps it apart", () => {
+    expect(symbolName('py:retrying_client.RetryingClient._send')).toBe(
+      'retrying_client.RetryingClient._send',
+    );
+    expect(symbolName('py:shop.Special.run~shop.py')).toBe('shop.Special.run');
+    expect(symbolName('py:a.A.size~attribute')).toBe('a.A.size');
+    expect(symbolName('m.f')).toBe('m.f');
   });
 });

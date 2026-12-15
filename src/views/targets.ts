@@ -34,10 +34,11 @@ export interface GraphTarget {
   /** The position the view is for when no symbol is known, or as a fallback: the cursor. */
   readonly position?: TextPosition;
   /**
-   * The symbol the engine focused when the panel last showed this entry (GraphDocument.focus, a
-   * control flow's function): later requests of the entry name it before the symbol it was opened
-   * for, so that the view stays on its symbol while edits move it. Not part of what makes two
-   * entries the same.
+   * The symbol the engine focused when the panel last showed this entry as its own (GraphDocument
+   * .focus, a control flow's function): later requests of the entry name it before the symbol it
+   * was opened for, so that the view stays on its symbol while edits move it. A function the panel
+   * shows by position alone does not replace it (GraphController's inPlaceOf()). Not part of what
+   * makes two entries the same.
    */
   readonly focus?: string;
   /**
@@ -47,10 +48,11 @@ export interface GraphTarget {
    */
   readonly focusAt?: TextPosition;
   /**
-   * The id the base version has for the focus, where the entry knows it: the id it was renamed
-   * from, the base id of the function the view followed it from, or its own (GraphController's
-   * focusBase()). When the focus is gone, a function found at its position under that id takes its
-   * place: it was renamed back. Not part of what makes two entries the same.
+   * The id the base version has for the focus, where the entry knows it: the id the engine says
+   * it was renamed from, or its own where the base has it (GraphController's baseIdOf()). When the
+   * focus is gone, a function at its position with that base id is the same function, renamed
+   * again or renamed back, and the view follows it silently. Not part of what makes two entries
+   * the same.
    */
   readonly focusBase?: string;
   /** Call graph: the levels the page asked for; undefined follows hearback.graph.defaultHops. */

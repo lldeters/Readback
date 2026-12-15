@@ -299,7 +299,7 @@ export type FlowBranch =
  */
 export type Severity = 'error' | 'warning' | 'information' | 'hint';
 /**
- * Stable diagnostic codes; the UI localizes by code and args (DiagnosticArgsByCode) and falls back to the English message. syntax-error: the file does not parse (the last valid graph stays visible). newer-syntax: the file uses syntax newer than the engine's interpreter; with range.revision set, the base version does, so its changes cannot be computed (the working file parses). base-syntax-error: the base version does not parse, so its changes cannot be computed. self-unused: a method does not use self. attribute-outside-init: an instance attribute is first assigned outside the initializers. mro-conflict: the bases allow no consistent method resolution order. duplicate-definition: a name is defined more than once in one scope. import-cycle: modules import each other in a cycle. rules-file-invalid: the side-effect rules file is invalid; the built-in rules still apply. graph-truncated: the engine reached its safety cap or its edge budget (meta.truncated). file-too-large: a file exceeds the size limit and was skipped. file-unreadable: a file is not a regular file or could not be read. symbol-not-found: there is no suitable symbol at the requested position. jedi-unavailable: Jedi failed, the call graph continues without it. jedi-budget-exceeded: Jedi's time budget ran out, the remaining call sites stay unresolved. changes-partial: change information is incomplete. git-unavailable: Git is not available, so there is no diff base. base-unavailable: Git runs, but the repository gives no diff base (BaseUnavailableReason). files-capped: a workspace folder has, or may have, more Python files than the host analyzes. The engine never emits git-unavailable, base-unavailable and files-capped: the host adds them to its results.
+ * Stable diagnostic codes; the UI localizes by code and args (DiagnosticArgsByCode) and falls back to the English message. syntax-error: the file does not parse (the last valid graph stays visible). newer-syntax: the file uses syntax newer than the engine's interpreter; with range.revision set, the base version does, so its changes cannot be computed (the working file parses). base-syntax-error: the base version does not parse, so its changes cannot be computed. self-unused: a method does not use self. attribute-outside-init: an instance attribute is first assigned outside the initializers. mro-conflict: the bases allow no consistent method resolution order. duplicate-definition: a name is defined more than once in one scope. import-cycle: modules import each other in a cycle. rules-file-invalid: the side-effect rules file is invalid; the built-in rules still apply. graph-truncated: the engine reached its safety cap or its edge budget (meta.truncated). file-too-large: a file exceeds the size limit and was skipped. file-unreadable: a file is not a regular file or could not be read. symbol-not-found: there is no suitable symbol at the requested position. jedi-unavailable: Jedi failed, the call graph continues without it. jedi-budget-exceeded: Jedi's time budget ran out, the remaining call sites stay unresolved. changes-partial: change information is incomplete. git-unavailable: Git is not available, so there is no diff base. base-unavailable: Git runs, but the repository gives no diff base (BaseUnavailableReason). files-capped: a workspace folder has, or may have, more Python files than the host analyzes. symbol-replaced: the symbol a view showed is gone, and the view shows the one now at the position of its name instead, which the engine does not confirm as the same symbol renamed. The engine never emits git-unavailable, base-unavailable, files-capped and symbol-replaced: the host adds them to its results.
  *
  * This interface was referenced by `GraphDocument`'s JSON-Schema
  * via the `definition` "DiagnosticCode".
@@ -323,7 +323,8 @@ export type DiagnosticCode =
   | 'changes-partial'
   | 'git-unavailable'
   | 'base-unavailable'
-  | 'files-capped';
+  | 'files-capped'
+  | 'symbol-replaced';
 /**
  * The args of any diagnostic; the code decides which def applies (DiagnosticArgsByCode).
  *
@@ -347,7 +348,8 @@ export type DiagnosticArgs =
   | ChangesPartialArgs
   | GitUnavailableArgs
   | BaseUnavailableArgs
-  | FilesCappedArgs;
+  | FilesCappedArgs
+  | SymbolReplacedArgs;
 /**
  * The syntax feature of newer-syntax, as a code that the host and the webview localize. except-star: except* (PEP 654). variadic-generics: variadic generics (PEP 646). type-aliases: type aliases (PEP 695). type-parameters: type parameters (PEP 695). f-string-syntax: f-strings (PEP 701). type-parameter-defaults: type parameter defaults (PEP 696). except-without-parentheses: except without parentheses (PEP 758). template-strings: template strings (PEP 750). lazy-imports: lazy imports (PEP 810). comprehension-unpacking: unpacking in comprehensions (PEP 798).
  *
@@ -992,7 +994,7 @@ export interface ChangeDetail {
    */
   changedDescendants?: number;
   /**
-   * Id of the base version's node that this added node was renamed from; that node gets no ghost.
+   * Id of the base version's node that this added node was renamed from; that node gets no ghost. A control flow's entry node, whatever its own status, carries the base id of its renamed function.
    */
   renamedFrom?: string;
 }
@@ -1384,6 +1386,22 @@ export interface FilesCappedArgs {
   searchLimited?: boolean;
 }
 /**
+ * Args of symbol-replaced, which only the host emits: the symbol a view showed is gone, and the view shows the one at the position of its name instead.
+ *
+ * This interface was referenced by `GraphDocument`'s JSON-Schema
+ * via the `definition` "SymbolReplacedArgs".
+ */
+export interface SymbolReplacedArgs {
+  /**
+   * The id of the symbol the view showed, which the engine no longer finds.
+   */
+  symbol: string;
+  /**
+   * The id of the symbol the view shows instead, found at the position of the other one's name.
+   */
+  shown: string;
+}
+/**
  * This interface was referenced by `GraphDocument`'s JSON-Schema
  * via the `definition` "Meta".
  */
@@ -1429,6 +1447,7 @@ export interface DiagnosticArgsByCode {
   'git-unavailable': GitUnavailableArgs;
   'base-unavailable': BaseUnavailableArgs;
   'files-capped': FilesCappedArgs;
+  'symbol-replaced': SymbolReplacedArgs;
 }
 /**
  * The args def of every unresolved reason code, as a type-level mapping (never sent). UnresolvedProps.args must match the def of its reasonCode; the localized texts of host and webview interpolate these names.

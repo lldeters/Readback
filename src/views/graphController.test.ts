@@ -25,6 +25,7 @@ import {
 } from './graphController';
 import type { CallHierarchyPort, PortCall, PortItem } from './callHierarchyCompare';
 import type { EditorCursor } from './editorSync';
+import { symbolReplacedDiagnostic } from './hostDiagnostics';
 import type { GraphTarget } from './targets';
 
 const ROOT = '/work';
@@ -752,263 +753,6 @@ describe('GraphController: failures, retry and re-analysis', () => {
     expect(h.timers.at(-1)?.ms).toBe(0);
   });
 
-  it('follows a renamed function: the control flow asks once more at its last position', async () => {
-    const h = harness();
-    const entryAt = (name: string, line: number): Node => ({
-      id: `py:retrying_client.${name}@entry`,
-      kind: 'entry',
-      label: `def ${name}()`,
-      range: { file: FILE, start: { line, character: 0 }, end: { line, character: 12 } },
-      selectionRange: {
-        file: FILE,
-        start: { line, character: 4 },
-        end: { line, character: 4 + name.length },
-      },
-    });
-    h.controller.show({
-      view: 'controlFlow',
-      root: ROOT,
-      file: FILE,
-      position: { line: 31, character: 8 },
-    });
-    await h.requests(1);
-    const helper = entryAt('helper', 30);
-    await answer(h, 0, documentOf('controlFlow', { focus: helper.id, nodes: [helper] }));
-    h.controller.documentChanged(FILE);
-    h.fireTimers();
-    await h.requests(2);
-    // The function's id wins without a fallback (control_flow.py find_function).
-    expect(h.params(1)).toEqual({
-      source: { file: FILE },
-      symbol: 'py:retrying_client.helper',
-      workspace: { root: ROOT },
-    });
-    const gone: Diagnostic = {
-      severity: 'warning',
-      code: 'symbol-not-found',
-      message: 'The file has no function or method with the id py:retrying_client.helper.',
-      args: { symbol: 'py:retrying_client.helper' },
-    };
-    h.sent[1]?.settle({
-      status: 'ok',
-      result: documentOf('controlFlow', { nodes: [], diagnostics: [gone] }),
-      hostDiagnostics: [],
-    });
-    // Renamed: the same run asks at the name's last position, and the page sees only that answer.
-    await h.requests(3);
-    expect(h.params(2)).toEqual({
-      source: { file: FILE },
-      position: { line: 30, character: 4 },
-      workspace: { root: ROOT },
-    });
-    expect(h.graphs()).toHaveLength(1);
-    const renamed = entryAt('helper_renamed', 30);
-    await answer(h, 2, documentOf('controlFlow', { focus: renamed.id, nodes: [renamed] }));
-    expect(h.graphs().at(-1)?.target).toEqual({ root: ROOT, nodeId: renamed.id });
-    expect(h.sent[1]?.request.userAction).toBe(false);
-    expect(h.sent[2]?.request.userAction).toBe(false);
-    // The entry follows the new name.
-    h.controller.documentChanged(FILE);
-    h.fireTimers();
-    await h.requests(4);
-    expect(h.params(3)).toEqual({
-      source: { file: FILE },
-      symbol: 'py:retrying_client.helper_renamed',
-      workspace: { root: ROOT },
-    });
-  });
-
-  it("follows a renamed function past the base's ghost, and keeps a deleted function's ghost", async () => {
-    const h = harness();
-    const range: Range = {
-      file: FILE,
-      start: { line: 30, character: 0 },
-      end: { line: 30, character: 12 },
-    };
-    const name: Range = {
-      file: FILE,
-      start: { line: 30, character: 4 },
-      end: { line: 30, character: 10 },
-    };
-    const entry: Node = {
-      id: 'py:retrying_client.helper@entry',
-      kind: 'entry',
-      label: 'def helper()',
-      range,
-      selectionRange: name,
-      change: 'unchanged',
-    };
-    const ghost: Node = {
-      ...entry,
-      range: { ...range, revision: REVISION },
-      selectionRange: { ...name, revision: REVISION },
-      change: 'deleted',
-    };
-    const flow = (focus: Node): GraphDocument =>
-      documentOf('controlFlow', { focus: focus.id, nodes: [focus], baseRevision: REVISION });
-    h.controller.show({ view: 'controlFlow', root: ROOT, file: FILE, symbol: 'py:x.helper' });
-    await h.requests(1);
-    await answer(h, 0, flow(entry));
-    // Renamed in a file the base has, past what the engine recognizes as a rename: the old name
-    // answers with its ghost, and the function at the name's position is new.
-    h.controller.documentChanged(FILE);
-    h.fireTimers();
-    await h.requests(2);
-    expect(h.params(1)).toMatchObject({ symbol: 'py:retrying_client.helper' });
-    h.sent[1]?.settle({ status: 'ok', result: flow(ghost), hostDiagnostics: [] });
-    await h.requests(3);
-    expect(h.params(2)).toMatchObject({ position: { line: 30, character: 4 } });
-    const renamed: Node = {
-      ...entry,
-      id: 'py:retrying_client.fetch@entry',
-      label: 'def fetch()',
-      change: 'added',
-    };
-    await answer(h, 2, flow(renamed));
-    expect(h.graphs().at(-1)?.document?.focus).toBe(renamed.id);
-
-    // Deleted with the blank lines after it: the next function moves up to the name's position.
-    // It was there before, so it does not take the deleted one's place, and the ghost stays.
-    h.controller.documentChanged(FILE);
-    h.fireTimers();
-    await h.requests(4);
-    expect(h.params(3)).toMatchObject({ symbol: 'py:retrying_client.fetch' });
-    const fetchGhost: Node = { ...ghost, id: renamed.id };
-    h.sent[3]?.settle({ status: 'ok', result: flow(fetchGhost), hostDiagnostics: [] });
-    await h.requests(5);
-    expect(h.params(4)).toMatchObject({ position: { line: 30, character: 4 } });
-    const next: Node = { ...entry, id: 'py:retrying_client.after@entry', label: 'def after()' };
-    await answer(h, 4, flow(next));
-    expect(h.graphs().at(-1)?.document?.focus).toBe(fetchGhost.id);
-    expect(h.graphs().at(-1)?.document?.nodes).toEqual([fetchGhost]);
-    expect(h.graphs().at(-1)?.target).toEqual({ root: ROOT, nodeId: fetchGhost.id });
-    // A ghost has no working position: later edits ask for it by its id alone.
-    h.controller.documentChanged(FILE);
-    h.fireTimers();
-    await h.requests(6);
-    expect(h.params(5)).toMatchObject({ symbol: 'py:retrying_client.fetch' });
-    h.sent[5]?.settle({ status: 'ok', result: flow(fetchGhost), hostDiagnostics: [] });
-    await vi.waitFor(() => {
-      expect(h.controller.state().busy).toBe(false);
-    });
-    expect(h.sent).toHaveLength(6);
-  });
-
-  it('keeps the ghost when the next function there has a modified header', async () => {
-    const h = harness();
-    const name: Range = {
-      file: FILE,
-      start: { line: 30, character: 4 },
-      end: { line: 30, character: 10 },
-    };
-    const entry: Node = {
-      id: 'py:retrying_client.helper@entry',
-      kind: 'entry',
-      label: 'def helper()',
-      range: name,
-      selectionRange: name,
-      change: 'unchanged',
-    };
-    const ghost: Node = {
-      ...entry,
-      range: { ...name, revision: REVISION },
-      selectionRange: { ...name, revision: REVISION },
-      change: 'deleted',
-    };
-    const flow = (focus: Node): GraphDocument =>
-      documentOf('controlFlow', { focus: focus.id, nodes: [focus], baseRevision: REVISION });
-    h.controller.show({ view: 'controlFlow', root: ROOT, file: FILE, position: name.start });
-    await h.requests(1);
-    await answer(h, 0, flow(entry));
-    h.controller.documentChanged(FILE);
-    h.fireTimers();
-    await h.requests(2);
-    h.sent[1]?.settle({ status: 'ok', result: flow(ghost), hostDiagnostics: [] });
-    await h.requests(3);
-    const next: Node = {
-      ...entry,
-      id: 'py:retrying_client.after@entry',
-      label: 'def after(z=1)',
-      change: 'modified',
-    };
-    await answer(h, 2, flow(next));
-    expect(h.graphs().at(-1)?.document?.focus).toBe(ghost.id);
-  });
-
-  it('follows a function the base renamed, not one that only moved up, after a symbol-not-found', async () => {
-    const h = harness();
-    const at = (id: string, change: Node['change']): Node => ({
-      id: `${id}@entry`,
-      kind: 'entry',
-      label: id,
-      range: { file: FILE, start: { line: 30, character: 4 }, end: { line: 30, character: 10 } },
-      selectionRange: {
-        file: FILE,
-        start: { line: 30, character: 8 },
-        end: { line: 30, character: 12 },
-      },
-      ...(change === undefined ? {} : { change }),
-    });
-    const flow = (options: { focus?: Node; diagnostics?: Diagnostic[] }): GraphDocument =>
-      documentOf('controlFlow', {
-        ...(options.focus === undefined ? {} : { focus: options.focus.id }),
-        nodes: options.focus === undefined ? [] : [options.focus],
-        ...(options.diagnostics === undefined ? {} : { diagnostics: options.diagnostics }),
-        baseRevision: REVISION,
-      });
-    const gone = (symbol: string): Diagnostic => ({
-      severity: 'warning',
-      code: 'symbol-not-found',
-      message: `The file has no function or method with the id ${symbol}.`,
-      args: { symbol },
-    });
-    const shown = at('py:retrying_client.Client.send', 'unchanged');
-    h.controller.show({ view: 'controlFlow', root: ROOT, file: FILE, symbol: 'py:x.send' });
-    await h.requests(1);
-    await answer(h, 0, flow({ focus: shown }));
-    /** One edit: the symbol is gone (no ghost), then the answer at the name's position. */
-    const edit = async (symbol: string, found: Node): Promise<void> => {
-      const asked = h.sent.length;
-      h.controller.documentChanged(FILE);
-      h.fireTimers();
-      await h.requests(asked + 1);
-      expect(h.params(asked)).toMatchObject({ symbol });
-      h.sent[asked]?.settle({
-        status: 'ok',
-        result: flow({ diagnostics: [gone(symbol)] }),
-        hostDiagnostics: [],
-      });
-      await h.requests(asked + 2);
-      expect(h.params(asked + 1)).toMatchObject({ position: { line: 30, character: 8 } });
-      await answer(h, asked + 1, flow({ focus: found }));
-    };
-    // A function new in the working tree, deleted: the next one moves up, unchanged. The first
-    // answer stands, and the entry keeps asking for its function.
-    await edit(
-      'py:retrying_client.Client.send',
-      at('py:retrying_client.Client.close', 'unchanged'),
-    );
-    expect(h.graphs().at(-1)?.document?.focus).toBeUndefined();
-    expect(h.graphs().at(-1)?.document?.diagnostics).toEqual([
-      gone('py:retrying_client.Client.send'),
-    ]);
-    // Its class renamed: the method keeps its name, unchanged.
-    const moved = at('py:retrying_client.Session.send', 'unchanged');
-    await edit('py:retrying_client.Client.send', moved);
-    expect(h.graphs().at(-1)?.document?.focus).toBe(moved.id);
-    expect(h.graphs().at(-1)?.document?.diagnostics).toEqual([]);
-    // Renamed itself: the header changed.
-    const renamed = at('py:retrying_client.Session.transmit', 'modified');
-    await edit('py:retrying_client.Session.send', renamed);
-    expect(h.graphs().at(-1)?.document?.focus).toBe(renamed.id);
-    // Undone at once: the function is back under the id the base has, unchanged, and takes the
-    // place although its name differs.
-    const back = at('py:retrying_client.Client.send', 'unchanged');
-    await edit('py:retrying_client.Session.transmit', back);
-    expect(h.graphs().at(-1)?.document?.focus).toBe(back.id);
-    expect(h.graphs().at(-1)?.document?.diagnostics).toEqual([]);
-  });
-
   it('asks at the last position quietly, also for a user action, and keeps the first answer when that fails', async () => {
     const h = harness();
     const range: Range = {
@@ -1064,150 +808,6 @@ describe('GraphController: failures, retry and re-analysis', () => {
     });
     expect(h.controller.state().banner).toBeNull();
     expect(h.graphs().at(-1)?.document?.nodes).toEqual([ghost]);
-  });
-
-  it('follows a renamed function in the call graph without its symbol-not-found', async () => {
-    const h = harness();
-    h.controller.show({ view: 'callGraph', root: ROOT, file: FILE, symbol: GET.id });
-    await h.indexed(1);
-    h.indexing[0]?.settle({ status: 'ok', files: 2, parsed: 2, reused: 0, diagnostics: [] });
-    await h.requests(1);
-    await answer(h, 0, documentOf('callGraph', { focus: GET.id, nodes: [GET] }));
-    h.controller.documentChanged(FILE);
-    h.fireTimers();
-    await h.indexed(2);
-    h.indexing[1]?.settle({ status: 'ok', files: 2, parsed: 1, reused: 1, diagnostics: [] });
-    await h.requests(2);
-    expect(h.params(1)).toMatchObject({ symbol: GET.id, position: { line: 17, character: 8 } });
-    // The engine fell back to the position and found the renamed method there.
-    const fetch: Node = { ...GET, id: 'py:retrying_client.RetryingClient.fetch', label: 'fetch' };
-    const gone: Diagnostic = {
-      severity: 'warning',
-      code: 'symbol-not-found',
-      message: `The symbol ${GET.id} was not found.`,
-      args: { symbol: GET.id },
-    };
-    await answer(
-      h,
-      1,
-      documentOf('callGraph', { focus: fetch.id, nodes: [fetch], diagnostics: [gone] }),
-    );
-    expect(h.sent).toHaveLength(2);
-    expect(h.graphs().at(-1)?.document?.diagnostics).toEqual([]);
-    expect(h.graphs().at(-1)?.target).toEqual({ root: ROOT, nodeId: fetch.id });
-    // A symbol the user asked for keeps its symbol-not-found.
-    const asked = harness();
-    asked.controller.show({ view: 'classAnatomy', root: ROOT, file: FILE, symbol: GET.id });
-    await asked.requests(1);
-    await answer(asked, 0, documentOf('classAnatomy', { nodes: [GET], diagnostics: [gone] }));
-    expect(asked.graphs().at(-1)?.document?.diagnostics).toEqual([gone]);
-  });
-
-  it('keeps the symbol-not-found of a function deleted from a compared call graph', async () => {
-    const h = harness();
-    const compared = (focus: Node, diagnostics: Diagnostic[] = []): GraphDocument =>
-      documentOf('callGraph', {
-        focus: focus.id,
-        nodes: [focus],
-        diagnostics,
-        baseRevision: REVISION,
-      });
-    const gone = (symbol: string): Diagnostic => ({
-      severity: 'warning',
-      code: 'symbol-not-found',
-      message: `The symbol ${symbol} was not found.`,
-      args: { symbol },
-    });
-    h.controller.show({ view: 'callGraph', root: ROOT, file: FILE, symbol: GET.id });
-    await h.indexed(1);
-    h.indexing[0]?.settle({ status: 'ok', files: 2, parsed: 2, reused: 0, diagnostics: [] });
-    await h.requests(1);
-    await answer(h, 0, compared({ ...GET, change: 'unchanged' }));
-    /** One edit: the engine falls back to the name's position and finds `found` there. */
-    const edit = async (symbol: string, found: Node): Promise<void> => {
-      const asked = h.sent.length;
-      h.controller.documentChanged(FILE);
-      h.fireTimers();
-      await h.indexed(asked + 1);
-      h.indexing[asked]?.settle({ status: 'ok', files: 2, parsed: 1, reused: 1, diagnostics: [] });
-      await h.requests(asked + 1);
-      expect(h.params(asked)).toMatchObject({ symbol, position: { line: 17, character: 8 } });
-      await answer(h, asked, compared(found, [gone(symbol)]));
-    };
-    // Deleted with the blank lines after it: the next method moves up to the name's position. It
-    // was there before (unchanged, or modified), so the warning stays, and so does the entry's
-    // symbol: the next edit names it again.
-    const next: Node = { ...GET, id: 'py:retrying_client.RetryingClient._send', label: '_send' };
-    await edit(GET.id, { ...next, change: 'unchanged' });
-    expect(h.graphs().at(-1)?.document?.diagnostics).toEqual([gone(GET.id)]);
-    expect(h.graphs().at(-1)?.target).toEqual({ root: ROOT, nodeId: next.id });
-    await edit(GET.id, { ...next, change: 'modified' });
-    expect(h.graphs().at(-1)?.document?.diagnostics).toEqual([gone(GET.id)]);
-    // Renamed: the engine names the old id, and the view follows without the warning.
-    const fetch: Node = {
-      ...GET,
-      id: 'py:retrying_client.RetryingClient.fetch',
-      label: 'fetch',
-      change: 'added',
-      changeDetail: { renamedFrom: GET.id },
-    };
-    await edit(GET.id, fetch);
-    expect(h.graphs().at(-1)?.document?.diagnostics).toEqual([]);
-    // Renamed past what the engine recognizes: new in the working tree, it takes the place too.
-    const load: Node = {
-      ...GET,
-      id: 'py:retrying_client.RetryingClient.load',
-      label: 'load',
-      change: 'added',
-    };
-    await edit(fetch.id, load);
-    expect(h.graphs().at(-1)?.document?.diagnostics).toEqual([]);
-    expect(h.graphs().at(-1)?.target).toEqual({ root: ROOT, nodeId: load.id });
-    // Renamed back (an undo): unchanged under the id the base has, it takes the place again.
-    await edit(load.id, { ...GET, change: 'unchanged' });
-    expect(h.graphs().at(-1)?.document?.diagnostics).toEqual([]);
-    expect(h.graphs().at(-1)?.target).toEqual({ root: ROOT, nodeId: GET.id });
-  });
-
-  it('follows a function its working tree renamed when the user renames it back', async () => {
-    const h = harness();
-    const gone = (symbol: string): Diagnostic => ({
-      severity: 'warning',
-      code: 'symbol-not-found',
-      message: `The symbol ${symbol} was not found.`,
-      args: { symbol },
-    });
-    // The class anatomy opened on a method the working tree renamed from get.
-    const fetch: Node = {
-      ...GET,
-      id: 'py:retrying_client.RetryingClient.fetch',
-      label: 'fetch',
-      change: 'added',
-      changeDetail: { renamedFrom: GET.id },
-    };
-    h.controller.show({ ...ANATOMY, symbol: fetch.id });
-    await h.requests(1);
-    await answer(
-      h,
-      0,
-      documentOf('classAnatomy', { focus: fetch.id, nodes: [fetch], baseRevision: REVISION }),
-    );
-    h.controller.documentChanged(FILE);
-    h.fireTimers();
-    await h.requests(2);
-    expect(h.params(1)).toMatchObject({ symbol: fetch.id, position: { line: 17, character: 8 } });
-    const back: Node = { ...GET, change: 'unchanged' };
-    await answer(
-      h,
-      1,
-      documentOf('classAnatomy', {
-        focus: GET.id,
-        nodes: [back],
-        diagnostics: [gone(fetch.id)],
-        baseRevision: REVISION,
-      }),
-    );
-    expect(h.graphs().at(-1)?.document?.diagnostics).toEqual([]);
   });
 
   it('re-analyzes a control flow only for its own file', async () => {
@@ -1343,6 +943,456 @@ describe('GraphController: failures, retry and re-analysis', () => {
     h.controller.trustGranted();
     h.fireTimers();
     await h.requests(2);
+  });
+});
+
+describe('GraphController: the shown function deleted or renamed (D-M5-1)', () => {
+  // The engine's answers are those that engine/tests/test_changes.py pins for these edits: the
+  // lost symbol's ghost or its symbol-not-found, the function at the old name's position with its
+  // change status, and renamedFrom where the engine pairs a rename (a control flow's entry carries
+  // it too). The old name was at line 30, character 4.
+  const AT = { line: 30, character: 4 };
+  const M = 'py:retrying_client';
+
+  /** A node of a function (a control flow's entry when the id ends in '@entry') at line 30. */
+  function at(
+    id: string,
+    options: { change?: Node['change']; renamedFrom?: string; ghost?: boolean } = {},
+  ): Node {
+    const revision = options.ghost === true ? { revision: REVISION } : {};
+    const change = options.ghost === true ? 'deleted' : options.change;
+    return {
+      id,
+      kind: id.endsWith('@entry') ? 'entry' : 'function',
+      label: id,
+      range: {
+        file: FILE,
+        start: { line: 30, character: 0 },
+        end: { line: 32, character: 0 },
+        ...revision,
+      },
+      selectionRange: { file: FILE, start: AT, end: { line: 30, character: 10 }, ...revision },
+      ...(change === undefined ? {} : { change }),
+      ...(options.renamedFrom === undefined
+        ? {}
+        : { changeDetail: { renamedFrom: options.renamedFrom } }),
+    };
+  }
+
+  function gone(symbol: string): Diagnostic {
+    return {
+      severity: 'warning',
+      code: 'symbol-not-found',
+      message: `The file has no function or method with the id ${symbol}.`,
+      args: { symbol },
+    };
+  }
+
+  /** A document that focuses `focus` (none: nothing found), compared unless said otherwise. */
+  function answerOf(
+    view: GraphDocument['view'],
+    options: { focus?: Node; diagnostics?: Diagnostic[]; compared?: boolean } = {},
+  ): GraphDocument {
+    return documentOf(view, {
+      ...(options.focus === undefined ? {} : { focus: options.focus.id }),
+      nodes: options.focus === undefined ? [] : [options.focus],
+      diagnostics: options.diagnostics ?? [],
+      ...(options.compared === false ? {} : { baseRevision: REVISION }),
+    });
+  }
+
+  /** Shows a control flow opened at the cursor, which the engine answers with `shown`. */
+  async function controlFlowOf(shown: Node, compared = true): Promise<Harness> {
+    const h = harness();
+    h.controller.show({ view: 'controlFlow', root: ROOT, file: FILE, position: AT });
+    await h.requests(1);
+    await answer(h, 0, answerOf('controlFlow', { focus: shown, compared }));
+    return h;
+  }
+
+  /**
+   * One edit of a shown control flow: the request names `symbol`, the engine answers `first`, and
+   * where the function is lost, the host asks quietly at the old name's position for `second`.
+   */
+  async function editFlow(
+    h: Harness,
+    symbol: string,
+    first: GraphDocument,
+    second?: GraphDocument,
+  ): Promise<GraphDocument | null | undefined> {
+    const asked = h.sent.length;
+    h.controller.documentChanged(FILE);
+    h.fireTimers();
+    await h.requests(asked + 1);
+    expect(h.params(asked)).toEqual({
+      source: { file: FILE },
+      symbol,
+      workspace: { root: ROOT },
+    });
+    if (second === undefined) {
+      await answer(h, asked, first);
+    } else {
+      h.sent[asked]?.settle({ status: 'ok', result: first, hostDiagnostics: [] });
+      await h.requests(asked + 2);
+      expect(h.params(asked + 1)).toEqual({
+        source: { file: FILE },
+        position: AT,
+        workspace: { root: ROOT },
+      });
+      expect(h.sent[asked + 1]?.request.userAction).toBe(false);
+      await answer(h, asked + 1, second);
+    }
+    expect(h.sent).toHaveLength(asked + (second === undefined ? 1 : 2));
+    return h.graphs().at(-1)?.document;
+  }
+
+  /** Shows a call graph or class anatomy of `shown`, as the engine first answers it. */
+  async function viewOf(
+    view: 'callGraph' | 'classAnatomy',
+    shown: Node,
+    compared = true,
+  ): Promise<Harness> {
+    const h = harness();
+    h.controller.show({ view, root: ROOT, file: FILE, symbol: shown.id });
+    if (view === 'callGraph') {
+      await h.indexed(1);
+      h.indexing[0]?.settle({ status: 'ok', files: 2, parsed: 2, reused: 0, diagnostics: [] });
+    }
+    await h.requests(1);
+    await answer(h, 0, answerOf(view, { focus: shown, compared }));
+    return h;
+  }
+
+  /**
+   * One edit of a shown call graph or class anatomy: the request names `symbol` with the old
+   * name's position, where the engine falls back by itself; it answers `found`.
+   */
+  async function edit(
+    h: Harness,
+    symbol: string,
+    found: GraphDocument,
+  ): Promise<GraphDocument | null | undefined> {
+    const asked = h.sent.length;
+    const indexed = h.indexing.length;
+    h.controller.documentChanged(FILE);
+    h.fireTimers();
+    if (found.view === 'callGraph') {
+      await h.indexed(indexed + 1);
+      h.indexing[indexed]?.settle({
+        status: 'ok',
+        files: 2,
+        parsed: 1,
+        reused: 1,
+        diagnostics: [],
+      });
+    }
+    await h.requests(asked + 1);
+    expect(h.params(asked)).toMatchObject({ symbol, position: AT });
+    await answer(h, asked, found);
+    expect(h.sent).toHaveLength(asked + 1);
+    return h.graphs().at(-1)?.document;
+  }
+
+  it('(i) shows a new function that moved up to a deleted one with the notice, as long as it follows the position', async () => {
+    const helper = `${M}.helper`;
+    const fresh = `${M}.fresh`;
+    const h = await controlFlowOf(at(`${helper}@entry`, { change: 'unchanged' }));
+    // Deleted with the blank lines after it: the base has it (its ghost), and the function after
+    // it, new in the working tree, is now at its name's position.
+    const ghost = answerOf('controlFlow', { focus: at(`${helper}@entry`, { ghost: true }) });
+    const moved = answerOf('controlFlow', { focus: at(`${fresh}@entry`, { change: 'added' }) });
+    let shown = await editFlow(h, helper, ghost, moved);
+    expect(shown?.focus).toBe(`${fresh}@entry`);
+    expect(shown?.diagnostics).toEqual([symbolReplacedDiagnostic(helper, fresh)]);
+    expect(h.graphs().at(-1)?.target).toEqual({ root: ROOT, nodeId: `${fresh}@entry` });
+    // The entry keeps asking for its own function, so the notice stays while the view follows the
+    // position.
+    shown = await editFlow(h, helper, ghost, moved);
+    expect(shown?.diagnostics).toEqual([symbolReplacedDiagnostic(helper, fresh)]);
+    // Undone: the function is back by its id, without the notice and without a second question.
+    shown = await editFlow(h, helper, answerOf('controlFlow', { focus: at(`${helper}@entry`) }));
+    expect(shown?.focus).toBe(`${helper}@entry`);
+    expect(shown?.diagnostics).toEqual([]);
+
+    // The call graph falls back to the position by itself: the notice replaces the old name's
+    // symbol-not-found.
+    const calls = await viewOf('callGraph', at(helper, { change: 'unchanged' }));
+    shown = await edit(
+      calls,
+      helper,
+      answerOf('callGraph', { focus: at(fresh, { change: 'added' }), diagnostics: [gone(helper)] }),
+    );
+    expect(shown?.focus).toBe(fresh);
+    expect(shown?.diagnostics).toEqual([symbolReplacedDiagnostic(helper, fresh)]);
+  });
+
+  it('(ii) shows the next new function in place of a deleted new one with the notice', async () => {
+    const n1 = `${M}.n1`;
+    const n2 = `${M}.n2`;
+    // n1 and n2 are new in the working tree (in a file the branch added, too): no ghost of n1,
+    // and n2 is new, as a function renamed past what the engine pairs would be.
+    const h = await controlFlowOf(at(`${n1}@entry`, { change: 'added' }));
+    const shown = await editFlow(
+      h,
+      n1,
+      answerOf('controlFlow', { diagnostics: [gone(n1)] }),
+      answerOf('controlFlow', { focus: at(`${n2}@entry`, { change: 'added' }) }),
+    );
+    expect(shown?.focus).toBe(`${n2}@entry`);
+    expect(shown?.diagnostics).toEqual([symbolReplacedDiagnostic(n1, n2)]);
+    // Without the notice the old rules took any added function over silently.
+    const calls = await viewOf('callGraph', at(n1, { change: 'added' }));
+    const graph = await edit(
+      calls,
+      n1,
+      answerOf('callGraph', { focus: at(n2, { change: 'added' }), diagnostics: [gone(n1)] }),
+    );
+    expect(graph?.diagnostics).toEqual([symbolReplacedDiagnostic(n1, n2)]);
+  });
+
+  it('(iii) shows the same-named method of the next class with the notice, not silently', async () => {
+    const lost = `${M}.A.__init__`;
+    const next = `${M}.B.__init__`;
+    // A new class A deleted while its __init__ is shown; class B, which the base has, moves up.
+    const h = await controlFlowOf(at(`${lost}@entry`, { change: 'added' }));
+    const shown = await editFlow(
+      h,
+      lost,
+      answerOf('controlFlow', { diagnostics: [gone(lost)] }),
+      answerOf('controlFlow', { focus: at(`${next}@entry`, { change: 'unchanged' }) }),
+    );
+    expect(shown?.focus).toBe(`${next}@entry`);
+    expect(shown?.diagnostics).toEqual([symbolReplacedDiagnostic(lost, next)]);
+    const anatomy = await viewOf('classAnatomy', at(lost, { change: 'added' }));
+    const card = await edit(
+      anatomy,
+      lost,
+      answerOf('classAnatomy', {
+        focus: at(next, { change: 'unchanged' }),
+        diagnostics: [gone(lost)],
+      }),
+    );
+    expect(card?.focus).toBe(next);
+    expect(card?.diagnostics).toEqual([symbolReplacedDiagnostic(lost, next)]);
+  });
+
+  it('follows a rename the engine confirms silently, also renamed again and with its class', async () => {
+    const helper = `${M}.helper`;
+    const h = await controlFlowOf(at(`${helper}@entry`, { change: 'unchanged' }));
+    // Renamed: no ghost, and the function at the position names the old id.
+    const renamed = at(`${M}.helper2@entry`, { change: 'modified', renamedFrom: helper });
+    let shown = await editFlow(
+      h,
+      helper,
+      answerOf('controlFlow', { diagnostics: [gone(helper)] }),
+      answerOf('controlFlow', { focus: renamed }),
+    );
+    expect(shown?.focus).toBe(renamed.id);
+    expect(shown?.diagnostics).toEqual([]);
+    // The entry follows the new name: the next edit names it. Renamed again, the function names
+    // the base's id, which the entry remembers (a rename typed in several steps).
+    const again = at(`${M}.helper23@entry`, { change: 'modified', renamedFrom: helper });
+    shown = await editFlow(
+      h,
+      `${M}.helper2`,
+      answerOf('controlFlow', { diagnostics: [gone(`${M}.helper2`)] }),
+      answerOf('controlFlow', { focus: again }),
+    );
+    expect(shown?.focus).toBe(again.id);
+    expect(shown?.diagnostics).toEqual([]);
+    await editFlow(h, `${M}.helper23`, answerOf('controlFlow', { focus: again }));
+    // Shown before the base was known (Git reports it after the first request): the entry has no
+    // base id, and the old id that the engine names confirms the rename.
+    const early = await controlFlowOf(at(`${helper}@entry`), false);
+    shown = await editFlow(
+      early,
+      helper,
+      answerOf('controlFlow', { diagnostics: [gone(helper)] }),
+      answerOf('controlFlow', { focus: renamed }),
+    );
+    expect(shown?.focus).toBe(renamed.id);
+    expect(shown?.diagnostics).toEqual([]);
+
+    // A method whose class was renamed keeps its header: its entry is unchanged and names the old
+    // id.
+    const method = await controlFlowOf(at(`${M}.A.f@entry`, { change: 'unchanged' }));
+    shown = await editFlow(
+      method,
+      `${M}.A.f`,
+      answerOf('controlFlow', { diagnostics: [gone(`${M}.A.f`)] }),
+      answerOf('controlFlow', {
+        focus: at(`${M}.B.f@entry`, { change: 'unchanged', renamedFrom: `${M}.A.f` }),
+      }),
+    );
+    expect(shown?.focus).toBe(`${M}.B.f@entry`);
+    expect(shown?.diagnostics).toEqual([]);
+
+    // The call graph: the old name's symbol-not-found goes.
+    const calls = await viewOf('callGraph', at(helper, { change: 'unchanged' }));
+    const graph = await edit(
+      calls,
+      helper,
+      answerOf('callGraph', {
+        focus: at(`${M}.fetch`, { change: 'added', renamedFrom: helper }),
+        diagnostics: [gone(helper)],
+      }),
+    );
+    expect(graph?.diagnostics).toEqual([]);
+    expect(calls.graphs().at(-1)?.target).toEqual({ root: ROOT, nodeId: `${M}.fetch` });
+  });
+
+  it('follows the undo of a rename silently, also of one the working tree made', async () => {
+    const helper = `${M}.helper`;
+    // Opened on fetch, which the working tree renamed from helper: its entry names the old id.
+    const h = await controlFlowOf(
+      at(`${M}.fetch@entry`, { change: 'modified', renamedFrom: helper }),
+    );
+    // Renamed back: fetch is in neither version, and helper is the base's own again.
+    let shown = await editFlow(
+      h,
+      `${M}.fetch`,
+      answerOf('controlFlow', { diagnostics: [gone(`${M}.fetch`)] }),
+      answerOf('controlFlow', { focus: at(`${helper}@entry`, { change: 'unchanged' }) }),
+    );
+    expect(shown?.focus).toBe(`${helper}@entry`);
+    expect(shown?.diagnostics).toEqual([]);
+    await editFlow(h, helper, answerOf('controlFlow', { focus: at(`${helper}@entry`) }));
+
+    // Renamed by the user and back again, in the call graph.
+    const calls = await viewOf('callGraph', at(helper, { change: 'unchanged' }));
+    const load = at(`${M}.load`, { change: 'added', renamedFrom: helper });
+    shown = await edit(
+      calls,
+      helper,
+      answerOf('callGraph', { focus: load, diagnostics: [gone(helper)] }),
+    );
+    expect(shown?.diagnostics).toEqual([]);
+    shown = await edit(
+      calls,
+      load.id,
+      answerOf('callGraph', {
+        focus: at(helper, { change: 'unchanged' }),
+        diagnostics: [gone(load.id)],
+      }),
+    );
+    expect(shown?.focus).toBe(helper);
+    expect(shown?.diagnostics).toEqual([]);
+  });
+
+  it('shows a rename in a file without a base with the notice, until the name comes back', async () => {
+    const helper = `${M}.helper`;
+    // Without a base nothing can confirm a rename: the position decides, with the notice.
+    const h = await controlFlowOf(at(`${helper}@entry`), false);
+    const renamed = answerOf('controlFlow', { focus: at(`${M}.helper2@entry`), compared: false });
+    const lost = answerOf('controlFlow', { diagnostics: [gone(helper)], compared: false });
+    let shown = await editFlow(h, helper, lost, renamed);
+    expect(shown?.focus).toBe(`${M}.helper2@entry`);
+    expect(shown?.diagnostics).toEqual([symbolReplacedDiagnostic(helper, `${M}.helper2`)]);
+    shown = await editFlow(h, helper, lost, renamed);
+    expect(shown?.diagnostics).toEqual([symbolReplacedDiagnostic(helper, `${M}.helper2`)]);
+    // The old name typed back.
+    shown = await editFlow(
+      h,
+      helper,
+      answerOf('controlFlow', { focus: at(`${helper}@entry`), compared: false }),
+    );
+    expect(shown?.diagnostics).toEqual([]);
+
+    const calls = await viewOf('callGraph', at(helper), false);
+    shown = await edit(
+      calls,
+      helper,
+      answerOf('callGraph', {
+        focus: at(`${M}.helper2`),
+        diagnostics: [gone(helper)],
+        compared: false,
+      }),
+    );
+    expect(shown?.diagnostics).toEqual([symbolReplacedDiagnostic(helper, `${M}.helper2`)]);
+  });
+
+  it('keeps the ghost or the symbol-not-found when nothing is at the position', async () => {
+    const last = `${M}.last`;
+    // The last function deleted: the base draws its ghost, and nothing is at its name's position.
+    const ghost = answerOf('controlFlow', { focus: at(`${last}@entry`, { ghost: true }) });
+    const h = await controlFlowOf(at(`${last}@entry`, { change: 'unchanged' }));
+    let shown = await editFlow(
+      h,
+      last,
+      ghost,
+      answerOf('controlFlow', { diagnostics: [gone(last)] }),
+    );
+    expect(shown).toEqual(ghost);
+    // The ghost has no working position: later edits ask for it by its id alone.
+    await editFlow(h, last, ghost);
+    // Without a base: the symbol-not-found.
+    const plain = await controlFlowOf(at(`${last}@entry`), false);
+    const lost = answerOf('controlFlow', { diagnostics: [gone(last)], compared: false });
+    shown = await editFlow(plain, last, lost, lost);
+    expect(shown?.diagnostics).toEqual([gone(last)]);
+    // The call graph without a base: its symbol-not-found, nothing shown.
+    const calls = await viewOf('callGraph', at(last), false);
+    shown = await edit(
+      calls,
+      last,
+      answerOf('callGraph', { diagnostics: [gone(last)], compared: false }),
+    );
+    expect(shown?.diagnostics).toEqual([gone(last)]);
+    expect(shown?.focus).toBeUndefined();
+    // A symbol the user asked for, which no shown function stands for yet, keeps its warning.
+    const asked = harness();
+    asked.controller.show({ view: 'classAnatomy', root: ROOT, file: FILE, symbol: GET.id });
+    await asked.requests(1);
+    await answer(
+      asked,
+      0,
+      documentOf('classAnatomy', { nodes: [GET], diagnostics: [gone(GET.id)] }),
+    );
+    expect(asked.graphs().at(-1)?.document?.diagnostics).toEqual([gone(GET.id)]);
+  });
+
+  it('drops the notice when the user makes an explicit choice, and adopts what the entry showed', async () => {
+    const helper = `${M}.helper`;
+    const next = `${M}.next`;
+    const h = await controlFlowOf(at(`${helper}@entry`, { change: 'unchanged' }));
+    const lost = answerOf('controlFlow', { focus: at(`${helper}@entry`, { ghost: true }) });
+    const moved = answerOf('controlFlow', { focus: at(`${next}@entry`, { change: 'unchanged' }) });
+    await editFlow(h, helper, lost, moved);
+    // Back at the first entry moves nothing, and the entry keeps following the position.
+    h.controller.pageRequest({ type: 'navigate', direction: 'back' });
+    let shown = await editFlow(h, helper, lost, moved);
+    expect(shown?.diagnostics).toEqual([symbolReplacedDiagnostic(helper, next)]);
+    // The view switcher opens the call graph of the function shown.
+    h.controller.pageRequest({ type: 'requestView', view: 'callGraph', nodeId: `${next}@entry` });
+    await h.indexed(1);
+    h.indexing[0]?.settle({ status: 'ok', files: 2, parsed: 2, reused: 0, diagnostics: [] });
+    const asked = h.sent.length;
+    await h.requests(asked + 1);
+    expect(h.params(asked)).toMatchObject({ symbol: next, position: AT });
+    await answer(h, asked, answerOf('callGraph', { focus: at(next, { change: 'unchanged' }) }));
+    // Back: the control flow's entry adopted the function it showed, which it asks for now.
+    h.controller.pageRequest({ type: 'navigate', direction: 'back' });
+    await h.requests(asked + 2);
+    expect(h.params(asked + 1)).toEqual({
+      source: { file: FILE },
+      symbol: next,
+      workspace: { root: ROOT },
+    });
+    expect(h.sent[asked + 1]?.request.userAction).toBe(true);
+    await answer(h, asked + 1, moved);
+    shown = h.graphs().at(-1)?.document;
+    expect(shown?.focus).toBe(`${next}@entry`);
+    expect(shown?.diagnostics).toEqual([]);
+
+    // A Show command does the same for the entry it leaves.
+    const shows = await controlFlowOf(at(`${helper}@entry`, { change: 'unchanged' }));
+    await editFlow(shows, helper, lost, moved);
+    shows.controller.show(ANATOMY);
+    await shows.requests(shows.sent.length + 1);
+    await answer(shows, shows.sent.length - 1, documentOf('classAnatomy'));
+    shows.controller.pageRequest({ type: 'navigate', direction: 'back' });
+    await shows.requests(shows.sent.length + 1);
+    expect(shows.params(shows.sent.length - 1)).toMatchObject({ symbol: next });
   });
 });
 

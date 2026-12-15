@@ -161,7 +161,9 @@ export async function compareCallGraph(
     maxNodes: callGraphNodeCap(request.maxNodes),
   });
   options.log?.info(
-    `Language server comparison: ${String(explored.exploration.calls.length)} calls reported, ` +
+    `Language server comparison: ${String(
+      explored.exploration.outgoing.calls.length + explored.exploration.incoming.calls.length,
+    )} calls reported, ` +
       `${String(merged.counts.confirmed)} confirmed, ${String(merged.counts.notReported)} not ` +
       `reported, ${String(merged.counts.resolved)} resolved, ${String(merged.counts.added)} added, ` +
       `${String(merged.notDrawn)} outside the call graph's folder` +
@@ -235,7 +237,7 @@ export async function explore(
   if (roots === LATE) {
     options.log?.info('Language server comparison: no call hierarchy within the budget.');
     return {
-      exploration: { calls: [], outgoing: [], incoming: [] },
+      exploration: { outgoing: { asked: [], calls: [] }, incoming: { asked: [], calls: [] } },
       complete: false,
     };
   }
@@ -249,9 +251,8 @@ export async function explore(
   ]);
   return {
     exploration: {
-      calls: [...outgoing.calls, ...incoming.calls],
-      outgoing: outgoing.asked,
-      incoming: incoming.asked,
+      outgoing: { asked: outgoing.asked, calls: outgoing.calls },
+      incoming: { asked: incoming.asked, calls: incoming.calls },
     },
     complete: outgoing.complete && incoming.complete,
   };

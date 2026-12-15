@@ -24,7 +24,9 @@
 //   unresolved nodes stay unmarked unless resolved (neither side names a target), and ghosts of a
 //   compared document take no part (the language server knows the working tree only). An empty
 //   answer where the engine has a certain call is no answer: VS Code also answers [] when the
-//   provider throws, so such an item judges nothing and the comparison is incomplete.
+//   provider throws, so such an item judges nothing and the comparison is incomplete. Each
+//   direction counts by its own answers: a caller named only in an incoming answer (a recursive
+//   function's self-call) has not answered its outgoing calls.
 import type {
   Edge,
   GraphDocument,
@@ -71,13 +73,25 @@ export interface HierarchyCall {
   readonly sites: readonly Span[];
 }
 
-/** What the language server answered within the call graph's hops (callHierarchyCompare.ts). */
-export interface HierarchyExploration {
+/** What the language server answered in one direction. */
+export interface HierarchyAnswers {
+  /** The items whose calls in this direction arrived. */
+  readonly asked: readonly HierarchyItem[];
+  /**
+   * The calls they answered with: outgoing calls have an asked item as `from`, incoming calls as
+   * `to`.
+   */
   readonly calls: readonly HierarchyCall[];
-  /** The items whose outgoing calls arrived. */
-  readonly outgoing: readonly HierarchyItem[];
-  /** The items whose incoming calls arrived. */
-  readonly incoming: readonly HierarchyItem[];
+}
+
+/**
+ * What the language server answered within the call graph's hops (callHierarchyCompare.ts), per
+ * direction, so that each direction is judged by its own answers: a recursive function's
+ * self-call in its incoming answer is no answer of its outgoing calls.
+ */
+export interface HierarchyExploration {
+  readonly outgoing: HierarchyAnswers;
+  readonly incoming: HierarchyAnswers;
 }
 
 export interface MergeOptions {
@@ -341,7 +355,7 @@ export function mergeCallHierarchy(
   };
   let notDrawn = 0;
 
-  for (const call of exploration.calls) {
+  for (const call of [...exploration.outgoing.calls, ...exploration.incoming.calls]) {
     const source = nodeOf(call.from);
     const target = nodeOf(call.to);
     if (source !== undefined && target !== undefined) {
@@ -396,8 +410,10 @@ export function mergeCallHierarchy(
       certainTo.add(edge.target);
     }
   }
-  const reportedFrom = new Set(exploration.calls.map((call) => itemKey(call.from)));
-  const reportedTo = new Set(exploration.calls.map((call) => itemKey(call.to)));
+  // Each direction by its own answers: an item that is only the caller in an incoming answer (a
+  // recursive function's self-call) did not answer its outgoing calls.
+  const reportedFrom = new Set(exploration.outgoing.calls.map((call) => itemKey(call.from)));
+  const reportedTo = new Set(exploration.incoming.calls.map((call) => itemKey(call.to)));
   let silent = 0;
   const answered = (
     items: readonly HierarchyItem[],
@@ -420,8 +436,8 @@ export function mergeCallHierarchy(
     return ids;
   };
   // Disagreements: engine calls the language server was asked about and did not report.
-  const askedFrom = new Set(answered(exploration.outgoing, reportedFrom, certainFrom));
-  const askedTo = new Set(answered(exploration.incoming, reportedTo, certainTo));
+  const askedFrom = new Set(answered(exploration.outgoing.asked, reportedFrom, certainFrom));
+  const askedTo = new Set(answered(exploration.incoming.asked, reportedTo, certainTo));
   for (const edge of engineEdge.values()) {
     if (checks.has(edge.id) || byId.get(edge.target)?.kind === 'unresolved') {
       continue;

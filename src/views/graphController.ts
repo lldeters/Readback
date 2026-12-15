@@ -81,6 +81,7 @@ import {
   hostDocument,
   isUnparsed,
   sourceChangesPartialDiagnostic,
+  symbolReplacedDiagnostic,
   withDiagnostics,
 } from './hostDiagnostics';
 import { EditorSync, type EditorCursor } from './editorSync';
@@ -260,6 +261,11 @@ export class GraphController {
   private comparison: LanguageServerComparison | null = null;
   /** Counts the comparisons, so that only the last one shows its result. */
   private comparisons = 0;
+  /**
+   * The history entry whose shown function the panel took by position alone (inPlaceOf()), and
+   * the entry as it would be with that function adopted, which an explicit choice makes it.
+   */
+  private following: { readonly entry: GraphTarget; readonly adopted: GraphTarget } | undefined;
   private readonly sync: EditorSync;
 
   constructor(private readonly ports: GraphControllerPorts) {
@@ -313,9 +319,24 @@ export class GraphController {
       return;
     }
     this.testDocument = false;
+    this.adoptFollowed();
     this.session.open(target);
     this.ports.page.reveal();
     this.start(target, true);
+  }
+
+  /**
+   * An explicit choice (a Show command, a CodeLens, a tree item, the view switcher, Back or
+   * Forward) ends following by position (inPlaceOf()): the entry the user leaves adopts the
+   * function it showed, so that it shows that function, without the notice, when the user comes
+   * back to it.
+   */
+  private adoptFollowed(): void {
+    const following = this.following;
+    this.following = undefined;
+    if (following !== undefined && this.session.current === following.entry) {
+      this.session.update(following.adopted);
+    }
   }
 
   /**
@@ -326,6 +347,7 @@ export class GraphController {
     this.cancelRun();
     this.clearTimer();
     this.session.clear();
+    this.following = undefined;
     this.testDocument = true;
     this.stale = false;
     const message: SetGraphMessage = {
@@ -379,6 +401,7 @@ export class GraphController {
     this.clearTimer();
     this.ports.analysis.cancelOwner(PANEL_OWNER);
     this.session.clear();
+    this.following = undefined;
     this.shown = EMPTY_GRAPH_MESSAGE;
     this.shownFor = undefined;
     this.broken = undefined;
@@ -555,12 +578,14 @@ export class GraphController {
   }
 
   private navigate(direction: 'back' | 'forward'): void {
-    if (this.testDocument) {
+    const { index, length } = this.session.state;
+    if (this.testDocument || (direction === 'back' ? index <= 0 : index >= length - 1)) {
+      // At the first or last entry: the page's buttons stay enabled, nothing happens.
       return;
     }
+    this.adoptFollowed();
     const target = direction === 'back' ? this.session.back() : this.session.forward();
     if (target === undefined) {
-      // At the first or last entry: the page's buttons stay enabled, nothing happens.
       return;
     }
     this.ports.page.reveal();
@@ -864,45 +889,36 @@ export class GraphController {
     if (outcome === undefined || this.running !== run) {
       return;
     }
-    const lost = target.focus;
-    if (
-      outcome.status === 'ok' &&
-      target.view === 'controlFlow' &&
-      lost !== undefined &&
-      target.focusAt !== undefined &&
-      lostFunction(target, lookup, outcome.result)
-    ) {
-      // The working function the entry showed is gone, renamed perhaps: unlike the other views, the
-      // control flow does not fall back to the position by itself (control_flow.py find_function),
-      // and a base that still has the old name answers with its ghost. Ask once more where its name
-      // was; the function there wins where it takes the lost one's place (entryTakesPlace()), else
-      // the first answer stands: a deleted function's ghost, or its symbol-not-found. The question
-      // is quiet: the first answer stands if it fails, so the user action did not.
+    const lost = outcome.status === 'ok' ? lostSymbol(target, lookup, outcome.result) : undefined;
+    if (lost !== undefined && target.view === 'controlFlow' && target.focusAt !== undefined) {
+      // Unlike the other views, the control flow does not fall back to the position by itself
+      // (control_flow.py find_function), and a base that still has the lost function answers with
+      // its ghost: ask once more where its name was (inPlaceOf() decides what the answer is worth).
+      // The question is quiet: the first answer stands if it fails, so the user action did not.
       this.log.debug('Graph view: the shown function is gone; asking at its last position.');
-      const ghost = focusNode(outcome.result)?.change === 'deleted';
       const again = await this.request(run, gathered, { position: target.focusAt }, true);
       if (again === undefined || this.running !== run) {
         return;
       }
-      if (
-        again.status === 'ok' &&
-        entryTakesPlace(focusNode(again.result), lost, target.focusBase, ghost)
-      ) {
+      if (again.status === 'ok' && again.result.focus !== undefined) {
         outcome = again;
       } else {
-        this.log.debug('Graph view: no function takes the place of the shown one.');
+        this.log.debug('Graph view: no function is at the position of the shown one.');
       }
     }
     switch (outcome.status) {
-      case 'ok':
+      case 'ok': {
+        const shown =
+          lost === undefined
+            ? { document: outcome.result, byPosition: false }
+            : inPlaceOf(target, lost, outcome.result);
         this.showResult(
           run,
-          withDiagnostics(withoutLostFocus(target, lookup, outcome.result), [
-            ...outcome.hostDiagnostics,
-            ...gathered.diagnostics,
-          ]),
+          withDiagnostics(shown.document, [...outcome.hostDiagnostics, ...gathered.diagnostics]),
+          shown.byPosition,
         );
         return;
+      }
       case 'dropped':
         // Not by this controller, which forgets a run before it cancels it: the client closed.
         this.finish(run, this.banner);
@@ -1213,8 +1229,12 @@ export class GraphController {
     this.finish(run, failureBanner(failure));
   }
 
-  /** Sends a result and remembers the symbol it focused for the history entry. */
-  private showResult(run: Run, result: GraphDocument): void {
+  /**
+   * Sends a result and remembers the symbol it focused for the history entry, except for a result
+   * that shows a function by position alone (byPosition, inPlaceOf()): the entry then keeps asking
+   * for its own symbol, and only remembers what to adopt when the user moves on.
+   */
+  private showResult(run: Run, result: GraphDocument, byPosition = false): void {
     const { target } = run;
     const document: GraphDocument =
       target.view === 'stateMatrix' ? { ...result, view: 'stateMatrix' } : result;
@@ -1254,19 +1274,14 @@ export class GraphController {
     }
     // The page drops the comparison's banner with every document; the edges carry its results.
     this.comparison = null;
-    // A document that still says the entry's focus is gone shows what the position found in its
-    // place without taking it over: the entry keeps asking for its symbol (withoutLostFocus()).
     const focus = focusSymbol(document);
-    if (focus !== undefined && this.session.current === target && !reportsLost(target, document)) {
-      const at = focusPosition(document, target.file, this.platform);
-      const base = focusBase(document, focus, target);
-      const { focusAt: _focusAt, focusBase: _focusBase, ...rest } = target;
-      this.session.update({
-        ...rest,
-        focus,
-        ...(at === undefined ? {} : { focusAt: at }),
-        ...(base === undefined ? {} : { focusBase: base }),
-      });
+    if (!keepsLast && this.session.current === target) {
+      const adopted =
+        focus === undefined ? undefined : withFocus(target, document, focus, this.platform);
+      this.following = byPosition && adopted !== undefined ? { entry: target, adopted } : undefined;
+      if (!byPosition && adopted !== undefined) {
+        this.session.update(adopted);
+      }
     }
     this.ports.page.post(message);
     if (!keepsLast) {
@@ -1323,38 +1338,26 @@ function lookupOf(target: GraphTarget): Lookup {
 }
 
 /**
- * Whether a request named the symbol its entry focused before, and the engine no longer found it:
- * symbol-not-found for it (the file changed under the view, a function was renamed).
+ * The symbol its entry focused, when the engine no longer finds it where the request named it: it
+ * reports symbol-not-found for it (the call graph and the class anatomy then fall back to the
+ * position by themselves), or, in a control flow, answers with its ghost, which a base that still
+ * has the function draws. The class anatomy finds a deleted method's ghost by its id too, and never
+ * looks at the position then: it keeps showing the ghost in its class.
  */
-function lostFocus(target: GraphTarget, lookup: Lookup, document: GraphDocument): boolean {
-  return (
-    target.focus !== undefined &&
-    lookup.symbol === target.focus &&
-    document.diagnostics.some((diagnostic) => notFound(diagnostic, target.focus))
-  );
-}
-
-/**
- * Whether a control flow lost the working function its entry focused: not found any more, or
- * found only as the ghost of a base version that still has it (a renamed or deleted function).
- */
-function lostFunction(target: GraphTarget, lookup: Lookup, document: GraphDocument): boolean {
-  if (lostFocus(target, lookup, document)) {
-    return true;
+function lostSymbol(
+  target: GraphTarget,
+  lookup: Lookup,
+  document: GraphDocument,
+): string | undefined {
+  const lost = target.focus;
+  if (lost === undefined || lookup.symbol !== lost) {
+    return undefined;
   }
-  return (
-    target.focus !== undefined &&
-    lookup.symbol === target.focus &&
-    focusNode(document)?.change === 'deleted'
-  );
-}
-
-/** Whether a document still reports the symbol its entry focused as not found. */
-function reportsLost(target: GraphTarget, document: GraphDocument): boolean {
-  return (
-    target.focus !== undefined &&
-    document.diagnostics.some((diagnostic) => notFound(diagnostic, target.focus))
-  );
+  if (document.diagnostics.some((diagnostic) => notFound(diagnostic, lost))) {
+    return lost;
+  }
+  const ghost = target.view === 'controlFlow' && focusNode(document)?.change === 'deleted';
+  return ghost ? lost : undefined;
 }
 
 /** The node a document focuses. */
@@ -1363,81 +1366,86 @@ function focusNode(document: GraphDocument): Node | undefined {
 }
 
 /**
- * Whether the function or class that the call graph or the class anatomy found at the position of
- * the lost focus `lost` takes its place. Without change statuses (no base, or one that does not
- * parse) the position decides. With them only a renamed or new one does: an added node, one
- * renamed from the lost id, or the one the base has under the lost focus's base id `base` (renamed
- * back, an undo). Another node the base has does not: deleting the lost function with the blank
- * lines after it moves the next one up to its name's position.
+ * The id the base version has for a document's focus `symbol` (its node `node`): the id the
+ * engine says it was renamed from (a control flow's entry carries it too, ADR 016), else its own
+ * id where the base has it (unchanged, modified); none for a new function and without change
+ * statuses (no base).
  */
-function takesPlace(node: Node | undefined, lost: string, base: string | undefined): boolean {
-  return (
-    node !== undefined &&
-    (node.change === undefined ||
-      node.change === 'added' ||
-      node.changeDetail?.renamedFrom === lost ||
-      (base !== undefined && node.id === base))
-  );
-}
-
-/**
- * The same for a control flow's entry, which carries no renamedFrom: an added entry takes the
- * place. After a ghost of the lost function, which the engine builds only for a function it did not
- * find renamed, nothing else does. After its symbol-not-found (the base renamed it or never had
- * it), the entry of the lost focus's base id does (renamed back), a modified entry, whose own name
- * may have changed, and an unchanged one of the same name, whose class or function around it was
- * renamed. Known limit: a function new in the working tree and deleted gives way to a next one
- * whose header changed.
- */
-function entryTakesPlace(
-  entry: Node | undefined,
-  lost: string,
-  base: string | undefined,
-  afterGhost: boolean,
-): boolean {
-  if (entry === undefined || entry.change === 'deleted') {
-    return false;
-  }
-  if (entry.change === undefined || entry.change === 'added') {
-    return true;
-  }
-  if (afterGhost) {
-    return false;
-  }
-  const symbol = entry.id.slice(0, -ENTRY_SUFFIX.length);
-  return entry.change === 'modified' || symbol === base || ownName(symbol) === ownName(lost);
-}
-
-/**
- * The id the base version has for a document's focus `focus` (GraphTarget.focusBase): the id it
- * was renamed from; for a focus the view followed from the entry's last one (a control flow's
- * entry names no renamedFrom), the base id of that one; else its own id where the base has it
- * (unchanged, modified); else, for the same focus (its ghost), what the entry knew.
- */
-function focusBase(
-  document: GraphDocument,
-  focus: string,
-  target: GraphTarget,
-): string | undefined {
-  const node = focusNode(document);
-  const renamedFrom = node?.changeDetail?.renamedFrom;
+function baseIdOf(node: Node, symbol: string): string | undefined {
+  const renamedFrom = node.changeDetail?.renamedFrom;
   if (renamedFrom !== undefined) {
     return renamedFrom;
   }
-  const followed = target.focus !== undefined && target.focus !== focus;
-  if (followed && target.focusBase !== undefined) {
-    return target.focusBase;
-  }
-  if (node?.change === 'unchanged' || node?.change === 'modified') {
-    return focus;
-  }
-  return followed ? undefined : target.focusBase;
+  return node.change === 'unchanged' || node.change === 'modified' ? symbol : undefined;
 }
 
-/** A symbol id's own name: its last part, without the suffix of a file or kind (ADR 013). */
-function ownName(symbol: string): string {
-  const plain = symbol.split('~', 1)[0] ?? symbol;
-  return plain.slice(plain.lastIndexOf('.') + 1);
+/**
+ * What the panel shows when the engine no longer finds the entry's focus `lost` (owner decision
+ * D-M5-1, ADR 017 "History"): the one rule of the panel for a function that was deleted or
+ * renamed under it.
+ * - Nothing at the position of its name (no focus, or only its ghost): the engine's answer as it
+ *   is, the ghost or the symbol-not-found.
+ * - The engine confirms that the function there is the lost one: its renamedFrom is the lost id,
+ *   or its base id is the one the entry remembers (focusBase: renamed again, or renamed back, an
+ *   undo). The panel follows it silently: the old name's symbol-not-found goes, and the entry
+ *   takes the function over.
+ * - Any other function there (new, modified, unchanged, of the same own name, or any function
+ *   without change statuses, where nothing can confirm a rename): shown by position alone, with
+ *   the symbol-replaced notice instead of the old name's symbol-not-found. The entry keeps asking
+ *   for its own symbol (byPosition), so the notice stays while the view follows the position, and
+ *   goes when the function, or a confirmed rename of it, comes back, or when the user chooses
+ *   something else (adoptFollowed()).
+ */
+function inPlaceOf(
+  target: GraphTarget,
+  lost: string,
+  document: GraphDocument,
+): { readonly document: GraphDocument; readonly byPosition: boolean } {
+  const node = focusNode(document);
+  const symbol = focusSymbol(document);
+  if (node === undefined || symbol === undefined || symbol === lost || node.change === 'deleted') {
+    return { document, byPosition: false };
+  }
+  const diagnostics = document.diagnostics.filter((diagnostic) => !notFound(diagnostic, lost));
+  const base = baseIdOf(node, symbol);
+  if (
+    node.changeDetail?.renamedFrom === lost ||
+    (base !== undefined && base === target.focusBase)
+  ) {
+    return { document: { ...document, diagnostics }, byPosition: false };
+  }
+  return {
+    document: {
+      ...document,
+      diagnostics: [...diagnostics, symbolReplacedDiagnostic(lost, symbol)],
+    },
+    byPosition: true,
+  };
+}
+
+/**
+ * The entry with a document's focus `symbol` as its own: later requests name it, with its name's
+ * working position as the fallback and its base id (baseIdOf()) to confirm a rename. A ghost of
+ * the entry's own focus keeps the base id the entry knew.
+ */
+function withFocus(
+  target: GraphTarget,
+  document: GraphDocument,
+  symbol: string,
+  platform: NodeJS.Platform,
+): GraphTarget {
+  const node = focusNode(document);
+  const at = focusPosition(document, target.file, platform);
+  const base =
+    (node === undefined ? undefined : baseIdOf(node, symbol)) ??
+    (symbol === target.focus ? target.focusBase : undefined);
+  const { focusAt: _focusAt, focusBase: _focusBase, ...rest } = target;
+  return {
+    ...rest,
+    focus: symbol,
+    ...(at === undefined ? {} : { focusAt: at }),
+    ...(base === undefined ? {} : { focusBase: base }),
+  };
 }
 
 /** Whether a diagnostic says that the engine did not find the symbol. */
@@ -1449,32 +1457,6 @@ function notFound(diagnostic: Diagnostic, symbol: string | undefined): boolean {
     args !== null &&
     (args as { readonly symbol?: unknown }).symbol === symbol
   );
-}
-
-/**
- * A document without the symbol-not-found of a focus that is gone where the position found
- * another one that takes its place (takesPlace()): the call graph and the class anatomy fall back
- * to the position by themselves, and the view simply follows the renamed function. Where the one
- * found there does not take its place, the warning stays, and so does the entry's symbol.
- */
-function withoutLostFocus(
-  target: GraphTarget,
-  lookup: Lookup,
-  document: GraphDocument,
-): GraphDocument {
-  const lost = target.focus;
-  if (
-    lost === undefined ||
-    document.focus === undefined ||
-    !lostFocus(target, lookup, document) ||
-    !takesPlace(focusNode(document), lost, target.focusBase)
-  ) {
-    return document;
-  }
-  return {
-    ...document,
-    diagnostics: document.diagnostics.filter((diagnostic) => !notFound(diagnostic, target.focus)),
-  };
 }
 
 /** The working position of the name of a document's focus in the target's file, if it has one. */

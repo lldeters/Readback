@@ -99,7 +99,12 @@ counterparts of its ends; a flow of the base that no edge stands for comes back 
 the nodes that correspond to its ends, when both still exist (a removed break leaves its flow to
 the return deleted). A function that only the base has (a ghost, named by params.symbol) is
 drawn from the base version with every node and edge deleted and ranges in the base revision;
-one that only the working version has is added throughout.
+one that only the working version has is added throughout. A renamed function (ADR 016: the
+change detection paired it with a base function of another name, the parent's rename followed)
+is compared with its old version, and its entry carries ChangeDetail.renamedFrom, the base id of
+the function, as the function's node does in the call graph and the class anatomy (owner decision
+D-M5-1), whatever the entry's own status: modified when its header names the new name, unchanged
+for a method that only its class's rename moved.
 """
 
 from __future__ import annotations
@@ -402,8 +407,14 @@ def _compare(  # noqa: PLR0913 - the parts of one comparison
     if change is None:
         return
     status, detail = change
+    renamed = detail.get("renamedFrom")
+    if renamed is not None:
+        # The entry stands for the function: the base id it was renamed from (D-M5-1).
+        for node in document["nodes"]:
+            if node["id"] == document.get("focus"):
+                node["changeDetail"] = {"renamedFrom": renamed}
     old = None
-    if old_module is not None and (status != "added" or "renamedFrom" in detail):
+    if old_module is not None and (status != "added" or renamed is not None):
         old = find_function(old_module.symbols, comparison.base_id(symbol.id), None)
     if old_module is None or old is None:
         for node in document["nodes"]:

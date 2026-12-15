@@ -1,6 +1,6 @@
 // Localized texts for the diagnostic and unresolved-reason codes, for tree messages and
 // notifications on the host: the engine's codes and the host's own (git-unavailable,
-// base-unavailable and files-capped). The webview keeps its own tables (@vscode/l10n). Every table
+// base-unavailable, files-capped and symbol-replaced). The webview keeps its own tables (@vscode/l10n). Every table
 // is typed by the schema's mappings, so a code or argument that the schema renames or adds fails
 // the typecheck; test/repo/l10nCodes.test.ts checks the placeholders and the German bundle. The
 // args come from the engine unchecked, so every text function checks each value it shows and
@@ -32,7 +32,7 @@ import {
   stringsArg,
   type Texts,
 } from '../shared/localized';
-import { countIn, diagnosticFile, escapeBidi, relativePath } from '../shared/text';
+import { countIn, diagnosticFile, escapeBidi, relativePath, symbolName } from '../shared/text';
 
 /** A count in the digits and grouping of VS Code's display language: 2,000,000, in German 2.000.000. */
 function countText(value: number): string {
@@ -264,6 +264,11 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
           { root, total },
         );
   },
+  'symbol-replaced': ({ symbol, shown }) =>
+    vscode.l10n.t('"{symbol}" was not found; showing "{shown}", which is now at its place.', {
+      symbol: symbolName(stringArg(symbol, 'symbol')),
+      shown: symbolName(stringArg(shown, 'shown')),
+    }),
 };
 
 const UNRESOLVED_REASONS: Texts<UnresolvedArgsByCode> = {

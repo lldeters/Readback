@@ -149,6 +149,7 @@ DiagnosticCode = Literal[
     "git-unavailable",
     "base-unavailable",
     "files-capped",
+    "symbol-replaced",
 ]
 
 UnresolvedReasonCode = Literal[
@@ -356,6 +357,11 @@ class FilesCappedArgs(_FilesCappedArgsRequired, total=False):
     searchLimited: bool
 
 
+class SymbolReplacedArgs(TypedDict):
+    symbol: str
+    shown: str
+
+
 class DynamicCallArgs(TypedDict):
     function: str
 
@@ -418,6 +424,7 @@ DiagnosticArgsByCode = TypedDict(
         "git-unavailable": GitUnavailableArgs,
         "base-unavailable": BaseUnavailableArgs,
         "files-capped": FilesCappedArgs,
+        "symbol-replaced": SymbolReplacedArgs,
     },
 )
 
@@ -440,6 +447,7 @@ DiagnosticArgs = (
     | GitUnavailableArgs
     | BaseUnavailableArgs
     | FilesCappedArgs
+    | SymbolReplacedArgs
 )
 
 UnresolvedArgsByCode = TypedDict(
