@@ -1,12 +1,9 @@
 // Dependabot's version updates (owner decision D-M3-6): npm, pip and the GitHub actions, with
 // commit subjects that the commit check of CI accepts (scripts/check-commits.mjs, ADR 020), and the
-// engine's vendored packages left to the vendoring procedure (CLAUDE.md, ADR 007). The
-// configuration arrives with the documentation lane of milestone 7; until both are merged, this
-// suite is skipped.
-import { existsSync } from 'node:fs';
-import path from 'node:path';
+// engine's vendored packages left to the vendoring procedure (CLAUDE.md, ADR 007). A missing
+// configuration fails every case.
 import { describe, expect, it } from 'vitest';
-import { readText, repoRoot } from './helpers';
+import { readText } from './helpers';
 import { isMapping, readYaml, type YamlValue } from './yamlSubset';
 
 interface CheckCommits {
@@ -18,7 +15,6 @@ const checkCommitsPath = '../../scripts/check-commits.mjs';
 const commits = (await import(/* @vite-ignore */ checkCommitsPath)) as CheckCommits;
 
 const FILE = '.github/dependabot.yml';
-const PRESENT = existsSync(path.join(repoRoot, FILE));
 
 /** The prefix each ecosystem's commits get: build for packages, ci for the workflows' actions. */
 const PREFIXES: Readonly<Record<string, string>> = {
@@ -63,7 +59,7 @@ function sampleSubjects(update: Record<string, YamlValue>): string[] {
   return subjects;
 }
 
-describe.skipIf(!PRESENT)(`${FILE} (D-M3-6)`, () => {
+describe(`${FILE} (D-M3-6)`, () => {
   it('updates npm, the engine requirements and the actions every week', () => {
     const entries = updates();
     expect(
