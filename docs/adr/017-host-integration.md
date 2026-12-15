@@ -707,7 +707,10 @@ To be reported to the owner for confirmation:
   and a module-level function and checks the panel's view and focused node id (P1-090), and turns
   `hearback.codeLens.enabled` off and on (P1-121); `test/repo/manifest.test.ts` pins the activation
   event (P1-016) and the setting. Unit tests: `codeLens.test.ts` (lens lines and views from the
-  scanner, the setting, the command's target and its checks).
+  scanner, the setting, the command's target and its checks). Since WP26,
+  `test/integration/nestedLens.test.ts` clicks the lenses of a function nested in a function and
+  of one nested in a method (`test/fixtures/workspace/nested.py`) and checks that each shows its
+  own control flow, and the outer function's flow shows the nested one as its header only.
 
 - Changes view (WP19): the root hook shows the Hearback container with the engine idle (P1-017)
   and its welcome content (P1-096); `test/changes/changesTree.test.ts` lists the fixture

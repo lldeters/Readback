@@ -63,6 +63,28 @@ describe('test/fixtures/workspace/non_ascii.py', () => {
   });
 });
 
+describe('test/fixtures/workspace/nested.py', () => {
+  // test/integration/nestedLens.test.ts clicks the lenses of a function nested in a function and
+  // of one nested in a method: keep the definitions, their nesting and LF line ends.
+  it('nests weight in a function and in a method, with LF line ends', () => {
+    const text = readFileSync(path.join(repoRoot, 'test/fixtures/workspace/nested.py'), 'utf8');
+    expect(text.includes('\r')).toBe(false);
+    const definitions = text
+      .split('\n')
+      .map((line, index) => [index, line] as const)
+      .filter(([, line]) => /^\s*(?:def|class) /.test(line))
+      .map(([index, line]) => `${String(index)} ${line.trimEnd()}`);
+    expect(definitions).toEqual([
+      '3 def outer(values: list[int]) -> list[int]:',
+      '4     def weight(value: int) -> int:',
+      '12 class Ranking:',
+      '13     def ranked(self, values: list[int]) -> list[int]:',
+      '14         def weight(value: int) -> int:',
+      '19     def best(self, values: list[int]) -> int:',
+    ]);
+  });
+});
+
 describe('the scenario edits of the changes label (scripts/git-fixture.mjs, WP26)', () => {
   // test/changes/scenario.test.ts copies these files over the fixture repository's work tree and
   // expects exactly these edits of the committed files (P1-157).
