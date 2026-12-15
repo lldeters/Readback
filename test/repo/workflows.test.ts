@@ -1,7 +1,9 @@
 // The GitHub workflows' security rules (P1-009, P1-165, ADR 020): every action pinned by commit
 // SHA with its version in a comment, minimal permissions per job, no literal tokens, the release
 // environment and id-token only on the publish job, contents: write only on the GitHub release,
-// and the gates the plan puts into CI (WP27, WP29). actionlint 1.7.12 lints the same files in CI.
+// expressions reaching scripts only through env, no cache and only first-party actions where a job
+// can publish or write, tools from the lockfile, release steps that fail on their own, and the
+// gates the plan puts into CI (WP27, WP29). actionlint 1.7.12 lints the same files in CI.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -350,6 +352,110 @@ describe('secrets and tokens (P1-009)', () => {
   });
 });
 
+/** The jobs that can publish or write: a write permission, a secret or the GitHub token. */
+function privilegedJobs(): { readonly key: string; readonly job: Record<string, YamlValue> }[] {
+  return WORKFLOWS.flatMap((workflow) =>
+    Object.entries(workflow.jobs)
+      .filter(
+        ([, job]) =>
+          Object.values(permissionsOf(workflow, job)).includes('write') ||
+          /\b(?:secrets\.|github\.token\b)/.test(JSON.stringify(job)),
+      )
+      .map(([id, job]) => ({ key: `${workflow.file} ${id}`, job })),
+  );
+}
+
+/** Every match of `pattern` in the run: scripts of the workflow's jobs. */
+function inScripts(workflow: Workflow, pattern: RegExp): string[] {
+  return Object.values(workflow.jobs).flatMap((job) =>
+    [...scripts(job).matchAll(pattern)].map((match) => match[0]),
+  );
+}
+
+describe('script injection, caches and tools (ADR 020)', () => {
+  it('pass expressions to run: scripts only through env', () => {
+    const inline: string[] = [];
+    for (const { file, jobs } of WORKFLOWS) {
+      for (const [id, job] of Object.entries(jobs)) {
+        for (const step of steps(job)) {
+          if (scalarText(step.run).includes('${{')) {
+            inline.push(`${file} ${id}: ${scalarText(step.name) || scalarText(step.run)}`);
+          }
+        }
+      }
+    }
+    expect(inline).toEqual([]);
+  });
+
+  it('never let a check pass on error', () => {
+    for (const { file, jobs } of WORKFLOWS) {
+      for (const [id, job] of Object.entries(jobs)) {
+        expect(job['continue-on-error'], `${file} ${id}`).toBeUndefined();
+        for (const step of steps(job)) {
+          expect(step['continue-on-error'], `${file} ${id}`).toBeUndefined();
+        }
+      }
+    }
+  });
+
+  it('keep the jobs that can publish or write to first-party actions and no cache', () => {
+    const privileged = privilegedJobs();
+    expect(privileged.map(({ key }) => key)).toEqual([
+      'release.yml publish',
+      'release.yml github-release',
+    ]);
+    for (const { key, job } of privileged) {
+      for (const step of steps(job)) {
+        const uses = scalarText(step.uses);
+        if (uses !== '') {
+          // checkout, setup-node and download-artifact; never actions/cache.
+          expect(uses, key).toMatch(/^actions\/(?:checkout|setup-node|download-artifact)@/);
+        }
+        expect(isMapping(step.with) ? Object.keys(step.with) : [], key).not.toContain('cache');
+      }
+    }
+  });
+
+  it("turn off setup-node's own npm cache in every release job", () => {
+    const release = workflow('release.yml');
+    const setups = Object.values(release.jobs).flatMap((job) =>
+      steps(job).filter((step) => scalarText(step.uses).startsWith('actions/setup-node@')),
+    );
+    expect(setups).toHaveLength(3);
+    for (const step of setups) {
+      expect(step.with).toEqual({
+        'node-version-file': '.nvmrc',
+        'package-manager-cache': 'false',
+      });
+    }
+  });
+
+  it("run the lockfile's tools through npx --no, and ovsx at 1.3.0 without install scripts", () => {
+    expect(inScripts(workflow('ci.yml'), /\bnpx\b\s+\S+\s+\S+/g)).toEqual([
+      'npx --no vsce',
+      'npx --no vsce',
+      'npx --no vitest',
+    ]);
+    const release = workflow('release.yml');
+    expect(inScripts(release, /\bnpx\b\s+\S+\s+\S+/g)).toEqual([
+      'npx --no vsce',
+      'npx --yes ovsx@1.3.0',
+    ]);
+    const ovsx = stepNamed(release.jobs.publish, 'Publish to Open VSX');
+    expect(ovsx.env).toEqual({
+      OVSX_PAT: '${{ secrets.OVSX_PAT }}',
+      NPM_CONFIG_IGNORE_SCRIPTS: 'true',
+    });
+  });
+
+  it('install nothing in the release but vsce from the lockfile, without install scripts', () => {
+    const release = workflow('release.yml');
+    expect(inScripts(release, /\b(?:npm|pnpm|yarn|pip|curl|wget)\s[^\n]*/g)).toEqual([
+      'npm ci --ignore-scripts',
+    ]);
+  });
+});
+
 describe('triggers, environments and jobs', () => {
   it('never run on pull_request_target or workflow_run', () => {
     for (const { file, root } of WORKFLOWS) {
@@ -435,7 +541,21 @@ describe('the release workflow (WP29, D18)', () => {
     const check = scripts(release.jobs.check ?? {});
     expect(check).toContain('node scripts/release-check.mjs');
     expect(check).toContain('--tag "$REF_NAME"');
-    expect(check).toContain('git merge-base --is-ancestor "$GITHUB_SHA" origin/main');
+    // Exactly, so that no condition or edit can turn the check off.
+    const main = stepNamed(release.jobs.check, 'Check that the tag is on main');
+    expect(main).toEqual({
+      name: 'Check that the tag is on main',
+      if: "github.event_name == 'push'",
+      run: [
+        'if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then',
+        '  echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main; tag a commit of main."',
+        '  exit 1',
+        'fi',
+        '',
+      ].join('\n'),
+    });
+    const checkout = steps(release.jobs.check ?? {})[0];
+    expect(isMapping(checkout?.with) ? checkout.with['fetch-depth'] : undefined).toBe('0');
   });
 
   it('runs every step with bash -eo pipefail (shell: bash)', () => {

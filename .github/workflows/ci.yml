@@ -465,7 +465,7 @@ jobs:
             # The README's relative links and images point at the released ref.
             args+=(--githubBranch "$RELEASE_REF")
           fi
-          npx vsce "${args[@]}"
+          npx --no vsce "${args[@]}"
       - name: Record the SHA-256
         id: checksum
         env:
@@ -475,7 +475,7 @@ jobs:
           cat SHA256SUMS
           echo "sha256=$(cut -d ' ' -f 1 SHA256SUMS)" >> "$GITHUB_OUTPUT"
       - name: List the VSIX contents
-        run: npx vsce ls --tree --no-dependencies
+        run: npx --no vsce ls --tree --no-dependencies
       - name: Check the VSIX contents
         # Spec section 12: no tests, fixtures or source maps, and no Python bytecode (vsce lets the
         # "!" patterns in .vscodeignore win over later exclusions); the file limit keeps installs
@@ -574,7 +574,7 @@ jobs:
           HEARBACK_ENGINE_DIR: ${{ github.workspace }}/vsix/extension/engine
           HEARBACK_EXPECT_VENDORED: '1'
         run: |
-          npx vitest run src/engine/realEngine.test.ts --reporter=default \
+          npx --no vitest run src/engine/realEngine.test.ts --reporter=default \
             --reporter=github-actions --reporter=json --outputFile.json=engine-tests.json
           if ! jq -e '.numTotalTests > 0 and .numPassedTests == .numTotalTests' engine-tests.json > /dev/null; then
             echo "::error::Not every engine test ran; they skip themselves when they find no Python 3.10 or newer."
