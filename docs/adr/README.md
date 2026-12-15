@@ -21,7 +21,7 @@ resulting design.
 | [007](007-vendoring.md)                          | Vendoring the engine's Python dependencies                  | Accepted                                                                                                      |
 | [008](008-webview.md)                            | Webview: CSP, workers, theme and localization               | Accepted, amended by [018](018-elk-layout-and-size-policy.md)                                                 |
 | [009](009-license-policy.md)                     | License policy and the license gate                         | Accepted                                                                                                      |
-| [010](010-product-name.md)                       | Product name Hearback                                       | Accepted                                                                                                      |
+| [010](010-product-name.md)                       | Product name Hearback                                       | Accepted, amended by [020](020-release-and-publishing.md)                                                     |
 | [011](011-workspace-interpreter-confirmation.md) | Confirming workspace interpreters from the Python extension | Accepted                                                                                                      |
 | [012](012-contract-v2-and-analysis-requests.md)  | Contract v2: graph schema, protocol, analysis requests      | Accepted, amended by [016](016-change-detection.md)                                                           |
 | [013](013-python-analysis-model.md)              | Python analysis model: ids, module names, resolution        | Accepted                                                                                                      |
@@ -31,6 +31,7 @@ resulting design.
 | [017](017-host-integration.md)                   | Host integration: panel, commands, Changes view, test hooks | Accepted                                                                                                      |
 | [018](018-elk-layout-and-size-policy.md)         | ELK packaging, layout worker and graph size policy          | Accepted                                                                                                      |
 | [019](019-export-formats.md)                     | Export formats: SVG, PNG, Mermaid and JSON                  | Accepted                                                                                                      |
+| [020](020-release-and-publishing.md)             | Release and publishing: one VSIX, Trusted Publishing        | Accepted                                                                                                      |
 
 New records use the next number and this outline:
 

@@ -1,0 +1,175 @@
+# Releasing Hearback
+
+How a version of Hearback (`lldeters.hearback`) reaches the Visual Studio Marketplace, Open VSX and
+GitHub. The design and its reasons are in
+[ADR 020](adr/020-release-and-publishing.md); the workflow is
+[`.github/workflows/release.yml`](../.github/workflows/release.yml).
+
+Only the owner releases. Agents prepare the release commit and the checks, but never push a `v*`
+tag, never approve a deployment and never publish (CLAUDE.md, rule 8).
+
+## How a release runs
+
+1. The owner pushes a tag `v<version>` on a commit of `main`.
+2. **check** runs `scripts/release-check.mjs --tag v<version>`: the tag matches `package.json`'s
+   version, `package.json`, `ENGINE_VERSION` in `engine/hearback_engine/__init__.py` and
+   `engine/pyproject.toml` agree, `CHANGELOG.md` has the version's dated section, and `package.json`
+   names the extension icon, a PNG of at least 128 by 128 pixels. It writes the release notes, the
+   version's CHANGELOG section, to its job summary, and checks that the tagged commit is on `main`.
+3. **ci** calls [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): every test on Linux,
+   Windows and macOS, and the package job, which builds the VSIX once (`<name>-<version>.vsix`,
+   as a pre-release for versions 0.x), writes `SHA256SUMS`, checks the VSIX and uploads both as the
+   artifact `<name>-vsix`, kept for 35 days.
+4. **publish** waits for the owner's approval in the GitHub environment `release`. Then it checks
+   the VSIX against `SHA256SUMS` and the package job's SHA-256 and publishes that file:
+   - to the Visual Studio Marketplace with
+     `vsce publish --packagePath <vsix> --oidc --skip-duplicate --pre-release` (Trusted Publishing,
+     no token);
+   - to Open VSX with `npx --yes ovsx@1.3.0 publish <vsix> --skip-duplicate`, with Trusted
+     Publishing, or for the first version with the environment secret `OVSX_PAT`.
+5. **github-release** creates the GitHub release `v<version>` (`--prerelease` for 0.x) with the
+   VSIX, `SHA256SUMS` and the CHANGELOG section as notes (`scripts/release-notes.mjs`).
+
+A run started by hand (Actions → Release → Run workflow) is a **dry run**: it does steps 2 and 3
+(without the tag and `main` checks) and never publishes.
+
+## One-time setup (owner)
+
+These settings live on GitHub and at the registries; no workflow or agent changes them.
+
+1. **GitHub environment `release`** (Settings → Environments → New environment):
+   - required reviewer: the owner; "Prevent self-review" off, so that the owner can approve their
+     own tag;
+   - "Allow administrators to bypass configured protection rules" off;
+   - deployment branches and tags: selected, with the tag rule `v*`.
+2. **Rulesets** (Settings → Rules → Rulesets; recommended, to be confirmed by the owner, ADR 020
+   refinement 16): the check that a tag is on `main` runs from the tagged commit's own workflow, so
+   it cannot stop a release tag on another branch's commit; only these rules and your approval do.
+   - a tag ruleset for `refs/tags/v*` that restricts creations, updates and deletions, with only
+     the owner (the repository admin role) in the bypass list;
+   - a branch ruleset for `main` that blocks force pushes and deletion and requires a pull request.
+3. **Visual Studio Marketplace, Trusted Publishing:** at
+   <https://marketplace.visualstudio.com/manage>, publisher `lldeters`, add a trusted publishing
+   policy with repository owner `lldeters`, repository `Readback`, workflow `release.yml` and
+   environment `release`. The names must match exactly; renaming the repository or the workflow
+   file needs a new policy. The environment `release` is required: it is what ties publishing to
+   your approval. If the form offers no environment field, stop: the approval would not protect
+   the Marketplace, so report it before tagging. Write the fields the policy names into ADR 020's
+   Context, which has not been able to verify them.
+4. **Open VSX:** the namespace `lldeters` exists and is verified. For the first release of
+   `lldeters.hearback` either:
+   - create an access token at <https://open-vsx.org/user-settings/tokens> and store it as the
+     secret `OVSX_PAT` of the environment `release`, or
+   - upload the first version by hand (see "Fallbacks").
+
+   Make sure that no repository or organization secret named `OVSX_PAT` exists: a leftover one would
+   stand in for the environment's, and ovsx always prefers a token to Trusted Publishing.
+
+   After the first version exists, register the trusted publisher at
+   <https://open-vsx.org/user-settings/trusted-publishers> (repository `lldeters/Readback`, workflow
+   `release.yml`, environment `release`) and delete the secret `OVSX_PAT`. The environment is
+   optional at Open VSX but required here, for the same reason as at the Marketplace. An unset
+   secret is empty, and ovsx then uses Trusted Publishing.
+
+5. **Private vulnerability reporting:** Settings → Security → enable (SECURITY.md points there).
+
+## Before each release
+
+1. **Name check (P1-169):** search the Visual Studio Marketplace and Open VSX for "Hearback" and
+   for the ID `lldeters.hearback`. Only this extension may use them; if another one appeared, stop
+   and decide with ADR 010 in mind.
+2. **Version:** set the same version in `package.json`, `ENGINE_VERSION` in
+   `engine/hearback_engine/__init__.py` and `engine/pyproject.toml` (`test/repo/versions.test.ts`
+   checks them), then run `npm run snapshots:update`, because the generated examples carry the
+   engine version, and review the diff.
+3. **CHANGELOG:** turn the changes into a section `## [x.y.z] - YYYY-MM-DD` above the older ones,
+   with the subsections Added, Changed, Deprecated, Removed, Fixed and Security as needed (in that
+   order), and add the link references at the end:
+
+   ```markdown
+   [Unreleased]: https://github.com/lldeters/Readback/compare/vx.y.z...HEAD
+   [x.y.z]: https://github.com/lldeters/Readback/releases/tag/vx.y.z
+   ```
+
+   From the second release on, `[x.y.z]` may compare with the previous tag instead
+   (`…/compare/v<previous>...vx.y.z`). Use the planned release date.
+
+4. **ADRs:** every block marked "to be reported to the owner for confirmation" is confirmed and
+   says "confirmed by the owner on <date>".
+5. **Checks:** `npm run release:check` passes, and so do the local checks of CLAUDE.md and the CI
+   run of the release commit.
+6. **Merge** the release commit into `main` and wait for CI on `main`.
+7. **Dry run:** Actions → Release → Run workflow on `main`. It must be green through packaging. Its
+   VSIX can be installed for a first look; the manual checklist below uses the tag run's VSIX.
+
+## Release
+
+1. Tag the release commit on `main` and push the tag (owner only):
+
+   ```sh
+   git switch main && git pull --ff-only
+   git tag -a vx.y.z -m "Hearback x.y.z"
+   git push origin vx.y.z
+   ```
+
+2. Wait until **check** and **ci** are green; **publish** then waits for approval.
+3. Download the artifact `<name>-vsix` of the run and check it:
+
+   ```sh
+   sha256sum --check SHA256SUMS
+   ```
+
+   Install the VSIX and fill in [the manual test checklist](manual-test-checklist.md) on it
+   (VS Code, Cursor and VSCodium; Windows and a remote workspace; Windsurf and Kiro best effort).
+   The artifact stays for 35 days; GitHub lets a deployment wait for at most 30.
+
+4. Before approving, check that the tag is the one you pushed (`git ls-remote origin vx.y.z` names
+   your commit) and that the **check** job's step "Check that the tag is on main" passed for that
+   commit. Read the release notes in the **check** job's summary, then approve the deployment (the
+   run's "Review deployments"). The publish job publishes the same file to both registries, then
+   the GitHub release is created.
+5. Check the listings: the Marketplace and Open VSX show the version as a pre-release, "Install
+   Pre-Release Version" installs it, and the GitHub release has the VSIX and `SHA256SUMS`.
+6. After the first Open VSX release: register the trusted publisher, delete `OVSX_PAT` and make sure
+   that no repository or organization secret of that name is left (setup, step 4). From the next
+   release on, the Open VSX step shows no notice that it publishes with `OVSX_PAT`.
+
+## Fallbacks
+
+- **A publish failed:** fix the cause and use "Re-run failed jobs". Never use "Re-run all jobs" on a
+  release run: it runs the CI again and packages a new VSIX, so the registries would get different
+  bytes. `--skip-duplicate` skips a registry that already has the version, and the GitHub release
+  is created only after both publishes. `vsce --oidc` never falls back to a token: if the Marketplace refuses the exchange,
+  compare its trusted publishing policy with the run (repository owner, repository, `release.yml`,
+  environment `release`). ovsx names the trusted publishers page of `lldeters.hearback` when Open
+  VSX refuses.
+- **The GitHub release job failed:** with files to attach, `gh release create` first creates a
+  draft, so a failed upload leaves one. Delete that draft on the repository's Releases page, then
+  re-run the job.
+- **Marketplace by hand:** download the run's artifact, check it with
+  `sha256sum --check SHA256SUMS`, and upload the same VSIX at
+  <https://marketplace.visualstudio.com/manage> (publisher `lldeters`, the extension's "Update").
+  Never package again for a manual upload.
+- **Open VSX by hand:** upload the same VSIX at <https://open-vsx.org/user-settings/extensions>, or
+  run `npx --yes ovsx@1.3.0 publish <vsix> --skip-duplicate` on your machine with `OVSX_PAT` set
+  in the environment for that command only.
+- **GitHub release by hand:**
+  `gh release create vx.y.z --verify-tag --prerelease --notes-file <notes> <vsix> SHA256SUMS`, with
+  notes from `node scripts/release-notes.mjs --checksums SHA256SUMS`.
+- **A bad release:** a published version number cannot be reused. Fix the problem and release the
+  next patch version.
+
+## What CI checks in the VSIX
+
+The package job of `ci.yml`, in every push and pull request and in the release run:
+
+- no tests, fixtures, source maps or Python bytecode, and at most 2,000 files;
+- every expected file: engine and vendored files, bundles, every file of `media/` (the activity bar
+  icon and, once it exists, the extension icon), `dist/webview/elkjs/`, the rules schema, manifest
+  translations, l10n bundles, license, notices, readme and changelog;
+- the manifest's Identity (publisher, name, version), engine, extension kind and icon match
+  `package.json`, and the PreRelease property is set exactly for pre-releases;
+- `elk.bundled.js` and its license are the npm files byte for byte;
+- the vendored packages match their lock, and the packaged engine starts with jedi, parso and
+  sqlglot;
+- the size is reported against the budget of 12 MB.
