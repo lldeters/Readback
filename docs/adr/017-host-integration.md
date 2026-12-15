@@ -445,7 +445,7 @@ tests.
 | `hearback._test.restartEngine`             | Test only | Restarts the engine without a notification.                                                                                                        |
 | `hearback._test.engineStatus`              | Test only | Pings the engine, starting it, and returns its status.                                                                                             |
 | `hearback._test.resolveInterpreter`        | Test only | Resolves an interpreter without asking.                                                                                                            |
-| `hearback._test.exportTo`                  | Test only | WP25: exports the shown graph to a path.                                                                                                           |
+| `hearback._test.exportTo`                  | Test only | WP25: exports the shown graph to a path, without a dialog, and returns the outcome ([ADR 019](019-export-formats.md)).                             |
 | `hearback._test.changesTree`               | always    | The Changes view: its state, message, description and items; `{expand: [file]}` (Test mode only) expands files as the user does.                   |
 | `hearback._test.compareWithLanguageServer` | Test only | WP24: compares the shown call graph with the language server as the page's button does; returns the result once it is sent to the page, else null. |
 
