@@ -130,8 +130,10 @@ jobs:
             git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             range=("$BEFORE..$AFTER")
           else
-            # A new branch, or rewritten history: the commits that no other branch has.
-            range=("$AFTER" --not --exclude="refs/remotes/origin/$BRANCH" --remotes=origin)
+            # A new branch, or rewritten history: the commits that no other branch has. --exclude
+            # takes the names that --remotes lists (origin/<branch>), and origin/HEAD may point
+            # at this branch.
+            range=("$AFTER" --not --exclude=origin/HEAD --exclude="origin/$BRANCH" --remotes=origin)
           fi
           git log --format='%H%x09%P%x09%s' "${range[@]}" | node scripts/check-commits.mjs
 

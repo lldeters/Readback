@@ -500,8 +500,13 @@ describe('the CI gates (WP27)', () => {
     expect(job.if).toBe(
       "github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/'))",
     );
-    expect(scripts(job)).toContain(
+    const run = scripts(job);
+    expect(run).toContain(
       'git log --format=\'%H%x09%P%x09%s\' "${range[@]}" | node scripts/check-commits.mjs',
+    );
+    // --exclude names refs as --remotes lists them; a refs/remotes/ prefix would match nothing.
+    expect(run).toContain(
+      'range=("$AFTER" --not --exclude=origin/HEAD --exclude="origin/$BRANCH" --remotes=origin)',
     );
   });
 

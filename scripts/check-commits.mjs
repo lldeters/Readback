@@ -105,9 +105,10 @@ export function checkLog(text, options = {}) {
   }
   const counted = `${String(commits.length)} commit${commits.length === 1 ? '' : 's'}`;
   if (err.length > 0) {
+    const verb = err.length === 1 ? 'does' : 'do';
     err.push(
-      `check-commits: ${String(err.length)} of ${counted} do not follow Conventional Commits ` +
-        '(CLAUDE.md). Reword them, for example with git rebase.',
+      `check-commits: ${String(err.length)} of ${counted} ${verb} not follow Conventional ` +
+        'Commits (CLAUDE.md). Reword them, for example with git rebase.',
     );
     return { code: EXIT_FAILED, out: [], err };
   }
