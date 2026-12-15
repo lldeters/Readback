@@ -99,16 +99,21 @@ Chromium or Chrome executable, else `/opt/pw-browsers/chromium` when it exists, 
 playwright-core finds itself (`npx playwright-core install chromium` downloads one). `-- --shots <dir>` keeps the screenshots of
 every mode and view. It does not replace a manual look at VS Code's own High Contrast themes.
 
-The README's pictures in `docs/images/` come from `npm run screenshots` (after `npm run build`):
-it asks the real engine for each view of a small edited example and photographs the built webview
-in Chromium at twice the resolution, so that the pictures stay sharp in the README's column.
+The README's pictures in `docs/images/` come from `npm run screenshots` (after `npm run build`): it
+asks the real engine for each view of a small edited example and photographs the built webview in
+Chromium at twice the resolution, so that the pictures stay sharp in the README's column.
 `-- --vscode` also redraws `changes-view.png` in a downloaded VS Code with a temporary Git
-repository; on headless Linux run it as `xvfb-run -a npm run screenshots -- --vscode`. The
-pictures are reproducible on an idle machine: the same Chromium, fonts and Python give the same
-files. Every result must report exactly the diagnostics the script expects for it; when Jedi's
-time budget runs out on a busy machine, the script asks once more and then refuses to write the
-picture. Rerun it when a view changes how it looks, review the pictures at the width of the README
-column, and commit them; `test/repo/readme.test.ts` requires the README to show every picture. The extension icon `media/icon.png` is drawn the same way from its source
+repository. VS Code sizes its sidebar by the screen, so this needs a screen of at least 2400 by 1500
+pixels (the window of 1200 by 750 at twice the resolution), and the script refuses a smaller one;
+xvfb-run's default screen is too small, so on headless Linux run
+`xvfb-run -a -s "-screen 0 2560x1600x24" npm run screenshots -- --vscode`. The pictures are
+reproducible on an idle machine: the same Chromium, fonts and Python, and for `changes-view.png` the
+same VS Code version, give the same files; `changes-view.png` also follows VS Code's timing, which
+can move its CodeLenses by a pixel. Every result must report exactly the diagnostics the script
+expects for it; when Jedi's time budget runs out on a busy machine, the script asks once more and
+then refuses to write the picture. Rerun it when a view changes how it looks, review the pictures at
+the width of the README column, and commit them; `test/repo/readme.test.ts` requires the README to
+show every picture. The extension icon `media/icon.png` is drawn the same way from its source
 `scripts/icon.svg` by `node scripts/render-icon.mjs`.
 
 ## Engine tooling
