@@ -74,6 +74,7 @@ without approval.
 | `npm run test:integration`  | Bundles the tests into `out/test` and runs them in VS Code (`VSCODE_TEST_VERSION`, default `stable`; CI uses `1.105.1` too).                                                                |
 | `npm run test:untrusted`    | Restricted Mode tests through `scripts/test-untrusted.mjs` (Linux and macOS; `xvfb-run -a` on headless Linux).                                                                              |
 | `npm run test:engine`       | `pytest` for the engine through `scripts/python.mjs` (`HEARBACK_PYTHON` selects the interpreter).                                                                                           |
+| `npm run test:engine:perf`  | The engine's `perf` tests (`scripts/python.mjs`): the analysis budget of a 1,000-line file, under 300 ms, and a cold 2,000-file workspace report.                                           |
 | `npm run snapshots:update`  | Rewrites the engine's JSON snapshots and the shared examples that are fixture results (`pytest --snapshot-update`), then formats `shared/examples/` with Prettier.                          |
 | `npm run check:a11y`        | High Contrast, forced-colors and real-Tab check in Chromium after `npm run build` (`HEARBACK_CHROMIUM`; screenshots: `-- --shots <dir>`).                                                   |
 | `npm run screenshots`       | README pictures in `docs/images/` from engine results in Chromium, after `npm run build`; `-- --vscode` adds the VS Code picture (needs a screen of 2400×1500, see CONTRIBUTING.md).        |
