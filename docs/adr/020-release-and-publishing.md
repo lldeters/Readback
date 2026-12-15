@@ -247,9 +247,9 @@ pull request against Conventional Commits.
 
 The Node layout gate runs in CI (`perf` job: `npm run test:perf`, a gate on ubuntu-latest and a
 report on windows-latest, each corpus the best of up to three rounds). The other performance gates
-of WP27 need budgets measured on the finished views, so they follow once milestone 6 (end-to-end
-tests) is merged. Until then P1-129, P1-130, P1-131 (its VS Code part) and P1-159 stay open, and
-P1-002 needs the perf job green:
+of WP27 need budgets measured on the finished views. Milestone 6 (end-to-end tests) is merged, so
+they follow in the performance step after it, which has not run yet. Until it lands, P1-129,
+P1-130, P1-131 (its VS Code part) and P1-159 stay open, and P1-002 needs the perf job green:
 
 - **Engine** (P1-130): `engine/tests/perf/test_analysis_budget.py`, classAnatomy with overlays plus
   `diff/compare` on the committed 1,000-line `engine/tests/fixtures/python/perf/perf_1000_lines.py`,
@@ -259,7 +259,7 @@ P1-002 needs the perf job green:
 - **VS Code** (P1-131): `test/integration/layoutPerf.test.ts` on ubuntu, benchmark documents
   loaded through `hearback._test.showDocument`, layoutMs under 2,000 ms and no long task over
   200 ms, the first-view time reported. Its corpus follows the owner's decisions of 2026-12-06 in
-  [ADR 018](018-elk-layout-and-size-policy.md): the control flow's cap stays at 3,000 boxes, and
+  [ADR 018](018-elk-layout-and-size-policy.md): the control flow's cap stays at 3,000 nodes, and
   extreme functions show the `tooLarge` state with the `hearback.graph.maxNodes` remedy (D-M4-2);
   the module graph draws at most 800 lines (its line budget, D-M4-3).
 - **Cold start** (P1-129): an assertion under 2 s in `src/engine/realEngine.test.ts`, which the
@@ -280,6 +280,12 @@ P1-002 needs the perf job green:
 - A release asks for two approvals: `release`, then `release-openvsx` once the Marketplace job has
   published. GitHub's "Review deployments" approves the environments that wait at that moment, and
   the Open VSX job waits only after the Marketplace job.
+- GitHub creates an environment that a job names when it does not exist, without reviewers, tag
+  rule or secrets, and nothing in the workflow fails on that: a deleted or misspelt environment
+  would let its publish job run unapproved. [docs/releasing.md](../releasing.md) has the owner
+  check both environments before every tag and cancel a run whose publish job does not wait. A
+  check job step that reads the environments' protection rules and stops without them would fail
+  closed, but needs another permission and is left to the owner.
 - Re-running a failed publish with "Re-run failed jobs" is safe: `--skip-duplicate` skips a
   version that is already there. "Re-run all jobs" is never used on a release run: it runs
   `ci.yml` again and packages a new VSIX, so a registry that already has the version would keep
