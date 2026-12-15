@@ -1,6 +1,6 @@
-# Lint, unit, engine, coverage, integration, Restricted Mode and packaging checks for every push and
-# pull request (docs/architecture.md, section "Testing"). Actions are pinned to full commit SHAs;
-# the comment names the release the SHA belongs to.
+# Lint, unit, engine, coverage, integration, Restricted Mode, accessibility and packaging checks for
+# every push and pull request (docs/architecture.md, section "Testing"). Actions are pinned to full
+# commit SHAs; the comment names the release the SHA belongs to.
 name: CI
 
 on:
@@ -275,6 +275,46 @@ jobs:
       - name: Restricted Mode tests (virtual display)
         if: runner.os == 'Linux'
         run: xvfb-run -a npm run test:untrusted
+
+  a11y:
+    name: High Contrast, forced colors and keyboard (ubuntu-latest, Chrome)
+    # The automated check of the built webview (P1-044, P1-098, P1-115; D-M4-9, ADR 018). The
+    # manual check in VS Code's own High Contrast themes stays on the release checklist.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Find the runner's Chrome
+        id: chrome
+        # playwright-core drives an installed Chrome; nothing is downloaded.
+        run: |
+          chrome=$(command -v google-chrome || command -v google-chrome-stable || true)
+          if [ -z "$chrome" ]; then
+            echo "::error::No Google Chrome on the runner; set HEARBACK_CHROMIUM to a Chromium."
+            exit 1
+          fi
+          "$chrome" --version
+          echo "path=$chrome" >> "$GITHUB_OUTPUT"
+      - name: Check High Contrast, forced colors and the keyboard
+        env:
+          HEARBACK_CHROMIUM: ${{ steps.chrome.outputs.path }}
+        run: npm run check:a11y -- --shots a11y-report
+      - name: Upload the screenshots and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: a11y-report
+          path: a11y-report/
+          if-no-files-found: warn
+          retention-days: 14
 
   package:
     name: Package the VSIX
