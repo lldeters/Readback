@@ -105,12 +105,16 @@ These settings live on GitHub and at the registries; no workflow or agent change
    version in `package.json`, `package-lock.json`, `ENGINE_VERSION` in
    `engine/hearback_engine/__init__.py`, `engine/pyproject.toml` and the shared examples
    (`test/repo/versions.test.ts` checks that they agree). That test also pins the Phase 1 version
-   0.1.0 (P1-166); for any later version, change the pin in its first case to the new version. Then
-   run `npm run snapshots:update`, which writes the generated examples from the engine again, and
-   review the diff.
+   0.1.0 (P1-166); for any later version, change the pin in its first case, and the version in
+   that case's name, to the new version. Then run `npm run snapshots:update`, which writes the
+   generated examples from the engine again, and review the diff.
 4. **CHANGELOG:** turn the changes into a section `## [x.y.z] - YYYY-MM-DD` above the older ones,
    with the subsections Added, Changed, Deprecated, Removed, Fixed and Security as needed (in that
-   order), and add the link references at the end:
+   order, at least one, each with an entry), and add the link references at the end. A command or
+   setting the release adds or renames is named in its section, by its title (`Hearback: …`) or
+   its key in backticks: `test/repo/changelog.test.ts` checks that the sections together name
+   every contributed command and setting, and that the section of 0.1.0 keeps its Added, Changed
+   and Security subsections (P1-003).
 
    ```markdown
    [Unreleased]: https://github.com/lldeters/Readback/compare/vx.y.z...HEAD
