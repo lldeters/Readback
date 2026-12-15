@@ -1,6 +1,6 @@
-# Lint, unit, engine, coverage, integration, Restricted Mode, accessibility and packaging checks for
-# every push and pull request (docs/architecture.md, section "Testing"). Actions are pinned to full
-# commit SHAs; the comment names the release the SHA belongs to.
+# Lint, unit, engine, coverage, integration, Restricted Mode, accessibility, workflow and packaging
+# checks for every push and pull request (docs/architecture.md, section "Testing"). Actions are
+# pinned to full commit SHAs; the comment names the release the SHA belongs to.
 name: CI
 
 on:
@@ -46,6 +46,32 @@ jobs:
         run: |
           npm run l10n:export
           git diff --exit-code l10n/bundle.l10n.json
+
+  workflows:
+    name: Workflows (actionlint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ACTIONLINT_VERSION: 1.7.12
+      # actionlint_1.7.12_linux_amd64.tar.gz in actionlint_1.7.12_checksums.txt of the release.
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download actionlint and check its SHA-256
+        run: |
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/$archive"
+          echo "$ACTIONLINT_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -version
+      - name: actionlint
+        # It checks the run: scripts with the runner's shellcheck.
+        run: |
+          "$RUNNER_TEMP/actionlint" -color
 
   unit:
     name: Unit tests (${{ matrix.os }})
