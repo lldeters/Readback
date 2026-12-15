@@ -300,6 +300,9 @@ describe('scripts/release-check.mjs: versions and tag', () => {
     expect(release.versionProblems('0.1.0-beta.1', init, pyproject)[0]).toContain(
       'is not major.minor.patch',
     );
+    expect(release.versionProblems('0.01.0', init, pyproject)[0]).toContain(
+      'is not major.minor.patch',
+    );
   });
 
   it('matches the tag against the version', () => {
@@ -409,6 +412,17 @@ describe('scripts/release-check.mjs: CHANGELOG (P1-003)', () => {
     expect(changelogProblems(CHANGELOG.replace('docs/architecture.md#webview', '#anchor'))).toEqual(
       [],
     );
+    // Outside the repository, even when the file exists next to the checkout.
+    const outside = { repository: REPOSITORY, exists: () => true };
+    for (const target of ['../README.md', 'docs/../../README.md', '..', '/etc/hosts']) {
+      expect(
+        release.changelogProblems(
+          CHANGELOG.replace('docs/architecture.md#webview', target),
+          '0.2.0',
+          outside,
+        ),
+      ).toEqual([`CHANGELOG.md line 7: the link ${target} names no file of the repository`]);
+    }
   });
 
   it('wants a date on every older version section', () => {
@@ -569,6 +583,16 @@ describe('scripts/release-notes.mjs', () => {
     expect(body).not.toContain('## [0.1.0]');
     expect(body).not.toContain('[0.1.0]:');
     expect(notes.releaseBody(CHANGELOG, '9.9.9', tagContext)).toBeUndefined();
+  });
+
+  it('points images at the raw file and keeps absolute links and anchors', () => {
+    const changelog = CHANGELOG.replace(
+      '- Safer exports.',
+      '- Safer exports: ![the dialog](docs/images/export.png), [notes](https://example.com/a) and [above](#added).',
+    );
+    const body = notes.releaseBody(changelog, '0.2.0', tagContext) ?? '';
+    expect(body).toContain(`![the dialog](${REPOSITORY}/raw/v0.2.0/docs/images/export.png)`);
+    expect(body).toContain('[notes](https://example.com/a) and [above](#added).');
   });
 
   it('joins wrapped lines but keeps lists, headings and code', () => {

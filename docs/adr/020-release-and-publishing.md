@@ -138,16 +138,16 @@ checks the subjects of the commits of every push and pull request against Conven
    date, the newest version section, only Keep a Changelog subsections (Added, Changed, Deprecated,
    Removed, Fixed, Security) in that order and each with entries, a link reference
    `[x.y.z]: …/releases/tag/vx.y.z` or `…/compare/v<previous>...vx.y.z`, a link reference for every
-   section heading, `https` links only, and relative links that name files of the repository. Older
-   version sections need a date too.
+   section heading, `https` links only, and relative links that name files inside the repository.
+   Older version sections need a date too. The version is `major.minor.patch` without leading zeros.
 7. **The VSIX manifest check** also compares the engine and the extension kind with `package.json`
    and, once `package.json` names an icon, requires the icon in the manifest and the VSIX.
 8. **The size budget** is 12,000,000 bytes for the VSIX file; above it the job warns (the plan says
    "reported"), and it also reports the unpacked size. 0.0.1 packs to 3.3 MB (11.4 MB unpacked).
 9. **GitHub release.** It needs the publish job, so a release that is rejected or fails to publish
    gets none. Its title is the tag; its notes are the CHANGELOG section
-   (`scripts/release-notes.mjs`, relative links made absolute at the tag, wrapped lines joined) with
-   the SHA-256 of both files.
+   (`scripts/release-notes.mjs`, relative links made absolute at the tag, images through `raw/`,
+   wrapped lines joined) with the SHA-256 of both files.
 10. **One publish at a time.** The publish job is in the concurrency group `hearback-publish`
     without cancelling. The CI's group (`<workflow>-<ref>`) differs from it; GitHub compares group
     names case-insensitively, and a caller and its reusable workflow in one group would deadlock.

@@ -22,7 +22,8 @@ class UsageError extends Error {}
 
 /**
  * The body of the CHANGELOG section of `version`, without its heading, with relative links made
- * absolute at `tag` on GitHub. Undefined when there is no such section.
+ * absolute at `tag` on GitHub: pages under blob/, images under raw/ (as vsce does for the README).
+ * Undefined when there is no such section.
  * @param {string} changelog
  * @param {string} version
  * @param {{ repository: string, tag: string }} context
@@ -33,12 +34,16 @@ export function releaseBody(changelog, version, context) {
   if (section === undefined) {
     return undefined;
   }
-  const absolute = (/** @type {string} */ target) =>
+  const absolute = (/** @type {string} */ target, /** @type {boolean} */ image) =>
     /^([a-z][a-z0-9+.-]*:|#)/i.test(target)
       ? target
-      : `${context.repository}/blob/${context.tag}/${target.replace(/^\.\//, '')}`;
+      : `${context.repository}/${image ? 'raw' : 'blob'}/${context.tag}/${target.replace(/^\.\//, '')}`;
   return section.body
-    .replace(/\]\(([^)\s]+)\)/g, (_, /** @type {string} */ target) => `](${absolute(target)})`)
+    .replace(
+      /(!\[[^\]]*)?\]\(([^)\s]+)\)/g,
+      (_, /** @type {string | undefined} */ image, /** @type {string} */ target) =>
+        `${image ?? ''}](${absolute(target, image !== undefined)})`,
+    )
     .trim();
 }
 

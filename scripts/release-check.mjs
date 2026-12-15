@@ -85,8 +85,9 @@ export function readManifestFields(json) {
  */
 export function versionProblems(version, engineInit, pyproject) {
   const problems = [];
-  if (!/^\d+\.\d+\.\d+$/.test(version)) {
-    // The Marketplace accepts major.minor.patch only; pre-releases are marked, not suffixed.
+  if (!/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(version)) {
+    // The Marketplace accepts major.minor.patch only (semver, so without leading zeros);
+    // pre-releases are marked, not suffixed.
     problems.push(`package.json: version ${JSON.stringify(version)} is not major.minor.patch`);
   }
   const engine = /^ENGINE_VERSION\s*=\s*"([^"]*)"/m.exec(engineInit)?.[1];
@@ -275,7 +276,10 @@ export function changelogProblems(changelog, version, context) {
       problems.push(`${where}: ${target} is not https`);
     } else if (!/^(https:|mailto:|#)/i.test(target)) {
       const file = target.split('#')[0] ?? '';
-      if (file === '' || file.startsWith('/') || !context.exists(file)) {
+      // A link that leaves the repository breaks on GitHub, even when the file exists locally.
+      const normalized = path.posix.normalize(file);
+      const outside = file.startsWith('/') || normalized === '..' || normalized.startsWith('../');
+      if (file === '' || outside || !context.exists(file)) {
         problems.push(`${where}: the link ${target} names no file of the repository`);
       }
     }
