@@ -156,13 +156,13 @@ code units), since the host's guard drops a larger message without a reply, and 
 or `copyText`. Its status beside the button (a `role="status"` element) shows the host's
 `exportDone` (saved, copied, failed; nothing for cancelled) and the page's own errors (a PNG the
 canvas cannot encode, a size above the limit), until the next document is shown (`setGraph`), so
-that it never stands beside a graph it does not belong to. A warning about a posted export (the Mermaid warning,
-the note on a scaled-down PNG) shows when the page posts it and again after the host's `saved` or
-`copied`, after the outcome. The page keeps the warning with each export the host has not answered
-yet. Since the host answers an export posted while a save dialog is open at once (`cancelled`), an
-answer belongs to the oldest such later file export of its format, and to the one in the dialog
-only when there is none; a failed Mermaid answer belongs to a copy while one waits, as the
-clipboard answers at once. So a second export of the same format can neither take the waiting
+that it never stands beside a graph it does not belong to. A warning about a posted export (the
+Mermaid warning, the note on a scaled-down PNG) shows when the page posts it and again after the
+host's `saved` or `copied`, after the outcome. The page keeps the warning with each export the host
+has not answered yet. Since the host answers an export posted while a save dialog is open at once
+(`cancelled`), an answer belongs to the oldest such later file export of its format, and to the one
+in the dialog only when there is none; a failed Mermaid answer belongs to a copy while one waits, as
+the clipboard answers at once. So a second export of the same format can neither take the waiting
 export's warning nor hand it its own. An unexpected exception also goes to the host's log as an
 `error` message.
 
@@ -268,11 +268,12 @@ shown document) and that the page reported no CSP violation and no error.
 19. The exports' texts follow the display language (titles, section titles, the state matrix's
     texts, Mermaid's edge kinds, branch labels, hidden-members counts, kind annotations and
     notes); ids and texts from analyzed code are never translated.
-20. Mermaid carries the language-server comparison's flags (integration review of milestone 6):
-    the exporter did not read WP24's edge props, so a call only the language server reports read
-    like an inferred engine call and a call it does not report like a confirmed one. The flagged call edges now carry the page's flag as their label
-    (`-.->|"language server only"|`, `-->|"not in language server"|`); confirmed and resolved calls
-    and Jedi's calls carry none, as on the page. SVG and PNG drew the flags already.
+20. Mermaid carries the language-server comparison's flags (integration review of milestone 6): the
+    exporter did not read WP24's edge props, so a call only the language server reports read like an
+    inferred engine call and a call it does not report like a confirmed one. The flagged call edges
+    now carry the page's flag as their label (`-.->|"language server only"|`,
+    `-->|"not in language server"|`); confirmed and resolved calls and Jedi's calls carry none, as
+    on the page. SVG and PNG drew the flags already.
 21. The status beside the Export button goes when the next document is shown (integration review
     of milestone 6): it stood beside every later graph until the next export.
 

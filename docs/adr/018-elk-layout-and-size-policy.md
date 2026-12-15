@@ -324,11 +324,12 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   otherwise it is ignored.
 - The focus mode starts from the focused node and its descendants, so a focused class keeps its
   members.
-- Collapsing: a group is a visible node with visible children or inherited rows. Groups collapse
-  by depth (deepest first), then by the number of visible nodes and inherited rows below them
-  (largest first), then in document order, until at most maxNodes nodes and rows are drawn. The user's choices win: a group the user collapsed stays
-  collapsed below the limit, one the user expanded never collapses automatically. The warning shows
-  whenever more than maxNodes nodes are visible, also when collapsing cannot get below the limit.
+- Collapsing: a group is a visible node with visible children or inherited rows. Groups collapse by
+  depth (deepest first), then by the number of visible nodes and inherited rows below them (largest
+  first), then in document order, until at most maxNodes nodes and rows are drawn. The user's
+  choices win: a group the user collapsed stays collapsed below the limit, one the user expanded
+  never collapses automatically. The warning shows whenever more than maxNodes nodes are visible,
+  also when collapsing cannot get below the limit.
 - An edge into a collapsed group ends at the group, an edge inside one disappears (a genuine
   self-loop stays), and edges of one kind between the same two drawn nodes merge into one with the
   surest confidence, the change status they share (else `modified`) and an id that starts with `#`.
@@ -427,8 +428,8 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
 - The MRO marks the class itself, classes of other files, classes outside the workspace and
   unresolved bases, and explains `mroError` with the localized `mro-conflict` text. The plan's
   self-unused marker of the state matrix is the `self` badge in the method's row header.
-- `test/integration/views.test.ts` shows the engine's snapshots through `hearback._test.showDocument`;
-  Hearback: Show Class Anatomy comes with WP16.
+- `test/integration/views.test.ts` shows the engine's snapshots through
+  `hearback._test.showDocument`; Hearback: Show Class Anatomy comes with WP16.
 
 **Refinements of the integration of milestone 3**, confirmed by the owner on 2026-12-04:
 
@@ -476,9 +477,10 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   a builtin says "outside the workspace, or left out of the cut-off graph"; the engine keeps the
   classes of the focused class's MRO, so its own list is exact.
 - The engine also cuts every document at 4 × its node cap in edges, keeping the edges at the focus
-  first, and lists at most 100 classes in `ClassProps.mro` ([ADR 012](012-contract-v2-and-analysis-requests.md),
-  "The edge budget"): documents below the node cap held up to 59,200 edges and 55 MiB, which made
-  messages of many MiB, main-thread stalls in the page and layouts that ran into the timeout.
+  first, and lists at most 100 classes in `ClassProps.mro`
+  ([ADR 012](012-contract-v2-and-analysis-requests.md), "The edge budget"): documents below the node
+  cap held up to 59,200 edges and 55 MiB, which made messages of many MiB, main-thread stalls in the
+  page and layouts that ran into the timeout.
 - Bidirectional control characters (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069)
   in a string literal or a comment reordered how a label reads (Trojan Source, CVE-2021-42574): a
   condition could look like a comparison followed by a comment. `DocumentIndex` hands every text

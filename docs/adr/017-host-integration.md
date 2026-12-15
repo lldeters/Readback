@@ -783,15 +783,15 @@ above):
 - The integration suite `Show commands` (`test/integration/views.test.ts`) runs every Show command
   through the real engine on the workspace's copy of the fixture, with a Uri, the workspace folder
   and a folder inside it (`test/fixtures/workspace/pkg/`) that scopes the module graph (P1-092),
-  sees the syntax error of an unsaved edit over the last graph (P1-025), follows a renamed
-  function silently where the workspace has a base and with the `symbol-replaced` notice where it
-  has none (VS Code stable opens the checkout's repository; 1.105 does not), shows the function
-  that moves up to a deleted one's place with the notice in the control flow and the call graph,
-  and brings the deleted function back on revert (D-M5-1); each time it waits until the page
-  reports the notice among the banners it shows, or no longer shows it.
-  `test/changes/scenario.test.ts` does both in the scenario repository, which has a base in both
-  VS Code versions: the confirmed rename is followed silently with `renamedFrom` on the entry, the
-  deleted function's place shows `_send` with the notice on the page. `test/changes/unsaved.test.ts` shows that an unsaved edit makes a node
+  sees the syntax error of an unsaved edit over the last graph (P1-025), follows a renamed function
+  silently where the workspace has a base and with the `symbol-replaced` notice where it has none
+  (VS Code stable opens the checkout's repository; 1.105 does not), shows the function that moves up
+  to a deleted one's place with the notice in the control flow and the call graph, and brings the
+  deleted function back on revert (D-M5-1); each time it waits until the page reports the notice
+  among the banners it shows, or no longer shows it. `test/changes/scenario.test.ts` does both in
+  the scenario repository, which has a base in both VS Code versions: the confirmed rename is
+  followed silently with `renamedFrom` on the entry, the deleted function's place shows `_send` with
+  the notice on the page. `test/changes/unsaved.test.ts` shows that an unsaved edit makes a node
   modified and its revert unchanged again (the host part of P1-050; committing the edit is WP26's
   scenario).
 - Unit tests: `graphController.test.ts` (runs, cancellation, bases, host diagnostics, re-analysis,
