@@ -3,9 +3,9 @@
 What the automated tests cannot show: Hearback installed from the release's VSIX in real editors,
 on Windows and in remote windows, in VS Code's own High Contrast themes and in German. The owner
 fills in this checklist for every release in two parts: part 1 on the VSIX of the tag's release
-run, before approving the deployment (`docs/releasing.md`, P1-160), and part 2, a short smoke test
-of the published extension, after the publish. Copy it into the release's notes or an issue, fill
-it in there, and keep the file in the repository unchanged.
+run, before approving the deployment `release` (`docs/releasing.md`, P1-160), and part 2, a short
+smoke test of the published extension, after both publishes. Copy it into the release's notes or
+an issue, fill it in there, and keep the file in the repository unchanged.
 
 ## The release under test
 
@@ -18,7 +18,7 @@ it in there, and keep the file in the repository unchanged.
 | Tester and date                |       |
 | Python versions used           |       |
 
-## Part 1: before approving the deployment
+## Part 1: before approving the deployment `release`
 
 Everything in this part uses the VSIX of the tag's release run.
 
@@ -180,11 +180,14 @@ With the German Language Pack installed and **Configure Display Language** set t
 
 - [ ] Every required row passed, or each failure has an issue and a decision.
 - [ ] Best-effort rows recorded.
-- [ ] The deployment of the release run approved (name and date):
+- [ ] The deployment `release` of the release run approved (name and date):
+- [ ] The deployment `release-openvsx` approved once the Marketplace job had published (name and
+      date):
 
 ## Part 2: after the publish
 
-A smoke test of what the registries serve, once the publish job and the GitHub release are done.
+A smoke test of what the registries serve, once both publish jobs and the GitHub release are
+done.
 
 - [ ] VS Code's Extensions view finds Hearback in the Visual Studio Marketplace, shows **Install
       Pre-Release**, and installs the version above.
