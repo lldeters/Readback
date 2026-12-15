@@ -60,7 +60,7 @@ you opened.
 - **Module graph.** How the modules of a workspace folder import each other, with import cycles
   marked. **Package boxes** in the toolbar draws packages around their modules (up to 100 boxes).
 
-  ![The module graph of a small shop application: two import cycles reported above the graph, an added and a deleted module, a modified entry point, external packages and unresolved dynamic imports](docs/images/module-graph.png)
+  ![The module graph of a small shop application: an import cycle between the orders and the stock reported above the graph, an added audit module, a deleted discounts module, the modified entry point, orders and prices, external packages, an inferred import of an exporter and a placeholder for an import whose module name is computed at run time](docs/images/module-graph.png)
 
 Large graphs collapse groups (classes, packages) to stay readable; a group that hides changes shows
 a dot •, and expanding it shows what it contains.
