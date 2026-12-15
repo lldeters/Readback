@@ -33,11 +33,11 @@ you opened.
 
 - **Class anatomy.** The classes of a file as cards: bases and decorators, methods with their
   signatures, properties and attributes, with badges for `async`, side effects (output, logging,
-  files, network, subprocesses, databases, environment, global state, changed arguments), methods
-  that do not use `self`, attributes first assigned outside `__init__`, and complexity. Inheritance
-  is drawn between the cards (bases from other files appear as context cards), and calls and
-  attribute accesses within the class hierarchy between the member rows. The details pane shows a
-  class's method resolution order.
+  files, network, subprocesses, databases, writes through `write()`, environment, global state,
+  changed arguments), methods that do not use `self`, attributes first assigned outside
+  `__init__`, and complexity. Inheritance is drawn between the cards (bases from other files
+  appear as context cards), and calls and attribute accesses within the class hierarchy between
+  the member rows. The details pane shows a class's method resolution order.
 
   ![The class anatomy of an edited RetryingClient class: an added post method and _backoff attribute, modified methods, the deleted _log_retry method as a ghost, side-effect badges, and the details of the selected method](docs/images/class-anatomy.png)
 
@@ -46,9 +46,10 @@ you opened.
 - **Call graph.** The callers and callees of a function across the workspace, as many levels deep
   as **Call levels** above the graph says. Calls Hearback cannot resolve end in a placeholder that
   says why, so no call is silently dropped. Solid lines are certain, dashed lines inferred, dotted
-  lines unresolved.
+  lines unresolved. The graph also shows the exception classes each function raises or catches,
+  including those that propagate from its callees.
 
-  ![The call graph of a modified method: its callers, one of them added, and its callees, among them the standard library's logging and time modules, the deleted _log_retry method and a placeholder for a call whose receiver type is unknown](docs/images/call-graph.png)
+  ![The call graph of a modified method: its callers, one of them added, and its callees, among them the standard library's logging and time modules, the deleted _log_retry method and a placeholder for a call whose receiver type is unknown, and the TimeoutError and RuntimeError classes that the functions raise and catch](docs/images/call-graph.png)
 
 - **Control flow.** The branches, loops, `try` blocks, `with` blocks, `match` cases, returns and
   raises of one function, with the exceptions that may leave it.
@@ -289,21 +290,29 @@ Version 0.1.0 has these known limits.
 - On Python 3.12 and later, the label of a statement with a nested f-string that reuses its quotes
   can join lines in the control flow.
 - Texts copied from the code into the graph are cut at 120 characters.
+- A file nested very deeply (for example a chain of 100,000 operators) is analyzed on Python 3.10
+  and 3.11, but reported as a syntax error on 3.12 and later, whose parser refuses it.
 
 **Analysis**
 
 - Calls are resolved from local scopes, `self`, `cls` and `super()`, then from imports in the
   workspace, then (with `hearback.engine.useJedi`) by Jedi. Anything else is an unresolved
-  placeholder with a reason. Builtins are not drawn as call targets, and calls into the standard
-  library and third-party packages end in one node per package.
+  placeholder with a reason. Builtin functions are not drawn as call targets, while builtin
+  exception classes appear as the targets of raises and catches. Calls into the standard library
+  and third-party packages end in one node per package.
 - Jedi reads the other modules from disk, so their unsaved changes do not reach it; it does not see
-  a workspace module that shadows a standard library module, and it has 1.5 s per call graph.
+  a workspace module that shadows a standard library module, and it has 1.5 s per call graph. It
+  does not resolve calls through attributes that hold a function (such as `self.callback()`), and
+  it infers the type of a parameter without annotation only from the calls in the same module.
 - In the module graph, cycles are found among the drawn modules only (a scope can hide one),
   `from __future__` imports draw no edge, and imports with computed names are placeholders.
+  `from package import name` draws an edge to the submodule `package.name` when the workspace has
+  one, even if `name` is also defined in the package itself.
 - Control flows and call graphs are capped at 3,000 nodes, other graphs at ten times
-  `hearback.graph.maxNodes` (at most 10,000); a cut-off graph says so. A function too long to lay
-  out (for example thousands of `if`/`elif` branches) shows "This graph is too large to lay out";
-  lower `hearback.graph.maxNodes` to see a smaller part of it.
+  `hearback.graph.maxNodes` (at most 10,000), and every graph at four times as many edges as its
+  node cap; a cut-off graph says so. A function too long to lay out (for example thousands of
+  `if`/`elif` branches) shows "This graph is too large to lay out"; lower `hearback.graph.maxNodes`
+  to see a smaller part of it.
 - A module graph where nothing is left to collapse (many modules without packages, or many densely
   connected packages), or a package you expand, can draw more lines than its budget of about 800,
   lay out slowly or hit the layout timeout.
