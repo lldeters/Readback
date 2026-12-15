@@ -152,10 +152,10 @@ Mermaid. JSON is available whenever a document is shown, the others once its lay
 not for the state matrix. The exporter suggests `<symbol>-<view>.<ext>` (the anchor's label; for a
 control flow the function's name; for the state matrix its class), checks the protocol's limits
 before it posts (text up to 32 Mi UTF-16 code units, PNG up to 64 MiB, Copy as Mermaid up to 1 Mi
-code units), since the host's guard drops a larger message without a reply, and posts `exportFile`
-or `copyText`. Its status beside the button (a `role="status"` element) shows the host's
-`exportDone` (saved, copied, failed; nothing for cancelled) and the page's own errors (a PNG the
-canvas cannot encode, a size above the limit), until the next document is shown (`setGraph`), so
+code units), since the host's guard refuses a larger message and can only answer that it failed, and
+posts `exportFile` or `copyText`. Its status beside the button (a `role="status"` element) shows the
+host's `exportDone` (saved, copied, failed; nothing for cancelled) and the page's own errors (a PNG
+the canvas cannot encode, a size above the limit), until the next document is shown (`setGraph`), so
 that it never stands beside a graph it does not belong to. A warning about a posted export (the
 Mermaid warning, the note on a scaled-down PNG) shows when the page posts it and again after the
 host's `saved` or `copied`, after the outcome. The page keeps the warning with each export the host
@@ -194,7 +194,11 @@ The graph panel's VS Code adapter (`src/views/graphPanel.ts`) owns one `ExportFi
 page's `exportFile` and `copyText` to it; the other requests go to the panel controller
 ([ADR 017](017-host-integration.md)), which stays free of `vscode`. The `exportDone` answer goes
 only to the page of the panel that asked: a panel the user closed while its save dialog was open
-gets none, and a new panel does not get the old one's.
+gets none, and a new panel does not get the old one's. An `exportFile` or `copyText` that the
+protocol's guard refuses (a page that skipped its own checks) writes nothing and is answered at once
+with a failed `exportDone` when it names a known format (a copy is always `mermaid`), which also
+ends a waiting `hearback._test.exportTo` of that format instead of letting it time out; without a
+format no answer could reach the export that waits, so it only gets the guard's warning in the log.
 
 `hearback._test.exportTo(format, path, timeoutMs?)` is registered in ExtensionMode.Test only (D19,
 `src/testing/testCommands.ts`). It takes `svg`, `png`, `mermaid` or `json`, an absolute path and a

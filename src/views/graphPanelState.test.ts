@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   EMPTY_GRAPH_MESSAGE,
+  MAX_COPY_TEXT_LENGTH,
   type GraphPanelState,
   type SetGraphMessage,
 } from '../shared/webviewProtocol';
@@ -311,6 +312,59 @@ describe('handleWebviewMessage', () => {
     expect(outcome.log).toEqual({
       level: 'warn',
       message: `Graph view: dropped an invalid message (${description}).`,
+    });
+  });
+
+  // The page waits for exportDone, which names the format: an export the guard refuses is
+  // answered as failed at once, so that the page and hearback._test.exportTo need not time out.
+  it.each([
+    [
+      'an export whose name has a directory part',
+      { type: 'exportFile', format: 'svg', suggestedName: '../g.svg', data: '<svg/>' },
+      'exportFile',
+      'svg',
+    ],
+    [
+      'an export with an unknown key',
+      { type: 'exportFile', format: 'json', suggestedName: 'g.json', data: '{}', extra: 1 },
+      'exportFile',
+      'json',
+    ],
+    [
+      'a PNG export whose data is text',
+      { type: 'exportFile', format: 'png', suggestedName: 'g.png', data: 'x' },
+      'exportFile',
+      'png',
+    ],
+    ['a copy without text', { type: 'copyText' }, 'copyText', 'mermaid'],
+    [
+      'a copy above the limit',
+      { type: 'copyText', text: 'x'.repeat(MAX_COPY_TEXT_LENGTH + 1) },
+      'copyText',
+      'mermaid',
+    ],
+  ])('refuses %s and answers it as failed', (_name, message, type, format) => {
+    const before = readyState();
+    const outcome = handleWebviewMessage(before, message);
+    expect(outcome.state).toBe(before);
+    expect(outcome.request).toBeUndefined();
+    expect(outcome.refusedExport).toEqual({ type, format });
+    expect(outcome.log).toEqual({
+      level: 'warn',
+      message: `Graph view: dropped an invalid message (type "${type}") and answered that the export failed.`,
+    });
+  });
+
+  it.each([
+    ['an unknown format', { type: 'exportFile', format: 'pdf', suggestedName: 'g', data: '' }],
+    ['no format', { type: 'exportFile', suggestedName: 'g.svg', data: '<svg/>' }],
+    ['a format that is not text', { type: 'exportFile', format: ['svg'], data: '' }],
+  ])('only logs an invalid export with %s, which no answer can name', (_name, message) => {
+    const outcome = handleWebviewMessage(readyState(), message);
+    expect(outcome.refusedExport).toBeUndefined();
+    expect(outcome.log).toEqual({
+      level: 'warn',
+      message: 'Graph view: dropped an invalid message (type "exportFile").',
     });
   });
 

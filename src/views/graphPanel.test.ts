@@ -1064,6 +1064,39 @@ describe('exports', () => {
     });
   });
 
+  it('answers an export the guard refuses at once as failed, and writes nothing', async () => {
+    register(TEST);
+    const { webview } = readyPanel();
+    const result = handle.exportTo('svg', '/tmp/g.svg', 60_000);
+    webview.postMessage.mockClear();
+    webview.received.fire({ ...SVG, suggestedName: '../g.svg' });
+    const pending = new Promise((resolve) => setTimeout(resolve, 100, 'still waiting'));
+    expect(await Promise.race([result, pending])).toEqual({
+      outcome: 'failed',
+      reason: 'an invalid message',
+    });
+    expect(webview.postMessage).toHaveBeenCalledExactlyOnceWith({
+      type: 'exportDone',
+      format: 'svg',
+      outcome: 'failed',
+    });
+    webview.received.fire({ type: 'copyText', text: 42 });
+    expect(webview.postMessage).toHaveBeenLastCalledWith({
+      type: 'exportDone',
+      format: 'mermaid',
+      outcome: 'failed',
+    });
+    // Without a format there is no answer the page could match: only the warning.
+    webview.received.fire({ type: 'exportFile', format: 'pdf', suggestedName: 'g', data: '' });
+    expect(webview.postMessage).toHaveBeenCalledTimes(2);
+    expect(log.warn).toHaveBeenCalledWith(
+      'Graph view: dropped an invalid message (type "exportFile").',
+    );
+    expect(fake.showSaveDialog).not.toHaveBeenCalled();
+    expect(fake.writeFile).not.toHaveBeenCalled();
+    expect(fake.writeClipboard).not.toHaveBeenCalled();
+  });
+
   it('ends a test export when the panel closes', async () => {
     register(TEST);
     readyPanel();

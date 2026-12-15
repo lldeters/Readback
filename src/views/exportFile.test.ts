@@ -163,6 +163,36 @@ describe('ExportFiles.copy', () => {
   });
 });
 
+describe('ExportFiles.refused', () => {
+  it('answers an export the guard refused as failed, writing nothing', () => {
+    const ports = fakePorts();
+    const files = new ExportFiles(ports, fakeLog());
+    expect(files.refused('exportFile', 'svg')).toEqual({
+      type: 'exportDone',
+      format: 'svg',
+      outcome: 'failed',
+    });
+    expect(files.refused('copyText', 'mermaid')).toEqual({
+      type: 'exportDone',
+      format: 'mermaid',
+      outcome: 'failed',
+    });
+    expect(ports.dialogs).toEqual([]);
+    expect(ports.writes).toEqual([]);
+    expect(ports.clipboard).toEqual([]);
+  });
+
+  it("ends a test export of the refused file's format at once", async () => {
+    const files = new ExportFiles(fakePorts(), fakeLog());
+    const result = files.expect('svg', vscode.Uri.file('/tmp/a.svg'), 10_000);
+    // A copy or a file of another format is not the export the test waits for.
+    files.refused('copyText', 'mermaid');
+    files.refused('exportFile', 'json');
+    files.refused('exportFile', 'svg');
+    expect(await result).toEqual({ outcome: 'failed', reason: 'an invalid message' });
+  });
+});
+
 describe('ExportFiles.expect (hearback._test.exportTo)', () => {
   it('writes the next export of the format to the path without a dialog', async () => {
     const ports = fakePorts();

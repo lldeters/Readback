@@ -385,6 +385,10 @@ class GraphPanel implements vscode.Disposable, PagePort {
         this.post({ type: 'focusSearch' });
       }
     }
+    if (outcome.refusedExport !== undefined) {
+      const { type, format } = outcome.refusedExport;
+      this.post(this.exports.refused(type, format));
+    }
     const { request } = outcome;
     if (request?.type === 'exportFile' || request?.type === 'copyText') {
       this.export(webview, request);

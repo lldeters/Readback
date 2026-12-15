@@ -2,10 +2,12 @@
 // unit-tested. src/views/graphPanel.ts applies each outcome: it stores the state, writes the log
 // line, lets the panel controller (graphController.ts) send a loaded page what the panel shows,
 // and hands the page's requests to it.
+import { isExportFormat } from './exportPolicy';
 import {
   EMPTY_GRAPH_MESSAGE,
   isWebviewToHostMessage,
   type CspViolation,
+  type ExportFormat,
   type GraphPanelState,
   type LayoutReport,
   type SetGraphMessage,
@@ -86,6 +88,17 @@ export interface MessageOutcome {
   readonly loaded?: true;
   /** A request of the page. */
   readonly request?: PageRequest;
+  /**
+   * An exportFile or copyText message that the guard refused, with the format its exportDone
+   * names: the page that waits for that answer gets it, as failed, at once (ADR 019).
+   */
+  readonly refusedExport?: RefusedExport;
+}
+
+/** An export of the page that its message's guard refused (MessageOutcome.refusedExport). */
+export interface RefusedExport {
+  readonly type: 'exportFile' | 'copyText';
+  readonly format: ExportFormat;
 }
 
 /**
@@ -98,13 +111,23 @@ export function handleWebviewMessage(
   current: SetGraphMessage = EMPTY_GRAPH_MESSAGE,
 ): MessageOutcome {
   if (!isWebviewToHostMessage(message)) {
-    return {
-      state,
-      log: {
-        level: 'warn',
-        message: `Graph view: dropped an invalid message (${describeInvalid(message)}).`,
-      },
-    };
+    const refused = refusedExport(message);
+    return refused === undefined
+      ? {
+          state,
+          log: {
+            level: 'warn',
+            message: `Graph view: dropped an invalid message (${describeInvalid(message)}).`,
+          },
+        }
+      : {
+          state,
+          refusedExport: refused,
+          log: {
+            level: 'warn',
+            message: `Graph view: dropped an invalid message (type "${refused.type}") and answered that the export failed.`,
+          },
+        };
   }
   switch (message.type) {
     case 'ready':
@@ -219,6 +242,22 @@ export function handleWebviewMessage(
         log: { level: 'debug', message: `Graph view: the page asks for '${message.type}'.` },
       };
   }
+}
+
+/**
+ * The export a refused message asked for, if its answer can name the format: exportDone carries
+ * only the format, and a copy is always Mermaid. Without a known format the page could not match
+ * an answer, so there is none.
+ */
+function refusedExport(value: unknown): RefusedExport | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return undefined;
+  }
+  const { type, format } = value as Record<string, unknown>;
+  if (type === 'copyText') {
+    return { type, format: 'mermaid' };
+  }
+  return type === 'exportFile' && isExportFormat(format) ? { type, format } : undefined;
 }
 
 /**
