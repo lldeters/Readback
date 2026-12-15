@@ -131,16 +131,17 @@ checks the subjects of the commits of every push and pull request against Conven
    on `publish` only, `contents: write` on `github-release` only. `ci.yml` keeps
    `contents: read`.
 3. **Tools in the publish job.** vsce comes from the lockfile (`npm ci --ignore-scripts`; publishing
-   needs no install script) and runs as `npx --no vsce`, which never downloads a package (without
+   needs no install script) and runs as `npx --no -- vsce`, which never downloads a package (without
    `--no`, npx in CI would fetch a missing one, such as the old unscoped `vsce`); the package job
-   uses `npx --no` too. ovsx runs with `NPM_CONFIG_IGNORE_SCRIPTS=true`. No cache is restored in a
-   job that holds the OIDC token, a secret or `contents: write`: no `cache` input, and
-   `package-manager-cache: false` on every `setup-node` of `release.yml`, which setup-node 7.1.0
-   would otherwise turn on by itself once `package.json` names npm as its `packageManager`. Those
-   jobs use only `actions/checkout`, `actions/setup-node` and `actions/download-artifact`. An unset
-   `OVSX_PAT` is empty, and ovsx then uses Trusted Publishing; when it is set, the step says so in
-   a notice. ovsx ignores `--pre-release` for a packaged VSIX, so it is not passed; the VSIX
-   carries the flag.
+   uses `npx --no --` too. The `--` ends npx's own options: npx takes the word after `--no` for the
+   option's value, so `npx --no vsce --version` prints npm's version (checked with npm 11.21.3).
+   ovsx runs with `NPM_CONFIG_IGNORE_SCRIPTS=true`. No cache is restored in a job that holds the
+   OIDC token, a secret or `contents: write`: no `cache` input, and `package-manager-cache: false`
+   on every `setup-node` of `release.yml`, which setup-node 7.1.0 would otherwise turn on by itself
+   once `package.json` names npm as its `packageManager`. Those jobs use only `actions/checkout`,
+   `actions/setup-node` and `actions/download-artifact`. An unset `OVSX_PAT` is empty, and ovsx then
+   uses Trusted Publishing; when it is set, the step says so in a notice. ovsx ignores
+   `--pre-release` for a packaged VSIX, so it is not passed; the VSIX carries the flag.
 4. **The dry run** passes its branch as `release-ref`, so it packages like a tag run (README links
    at that branch, artifacts kept 35 days) and its VSIX serves a first look; the manual checklist
    uses the tag run's VSIX, which is the file both registries receive (the dry run's README links
@@ -191,7 +192,7 @@ checks the subjects of the commits of every push and pull request against Conven
     `src/shared/text.ts` escapes; the unit tests write their inputs as escapes). `workflows.test.ts`
     also rejects expressions inside `run:` scripts (they reach scripts only through `env`),
     `continue-on-error`, other actions or a cache in the jobs that can publish or write, any `npx`
-    but `npx --no` and `npx --yes ovsx@1.3.0`, any install in the release but
+    but `npx --no --` and `npx --yes ovsx@1.3.0`, any install in the release but
     `npm ci --ignore-scripts`, and any change to the tag-on-`main` step; it runs the release
     steps that decide what is published under `bash -e`. `dependabot.test.ts` checks the
     Dependabot configuration of D-M3-6 (npm, pip in `engine/`, the actions; prefixes `build` and

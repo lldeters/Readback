@@ -153,8 +153,9 @@ jobs:
           if [ "$PRE_RELEASE" = true ]; then
             args+=(--pre-release)
           fi
-          # --no: the vsce of the lockfile, never one downloaded in this job.
-          npx --no vsce "${args[@]}"
+          # --no: the vsce of the lockfile, never one downloaded in this job; -- ends npx's own
+          # options, which would otherwise take the word after --no for its value.
+          npx --no -- vsce "${args[@]}"
       - name: Publish to Open VSX
         # Trusted Publishing once the trusted publisher is registered. Only for the first version,
         # the environment secret OVSX_PAT stands in (docs/releasing.md); unset, it is empty and ovsx

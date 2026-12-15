@@ -374,6 +374,19 @@ function inScripts(workflow: Workflow, pattern: RegExp): string[] {
   );
 }
 
+/**
+ * Every npx call in the workflow's run: scripts, outside comments, as its first four words (fewer if
+ * its line has fewer), so that `npx --no -- <tool>` and `npx --yes <package>@<version> <command>`
+ * compare exactly.
+ */
+function npxCalls(workflow: Workflow): string[] {
+  return Object.values(workflow.jobs)
+    .flatMap((job) => scripts(job).split('\n'))
+    .filter((line) => !line.trim().startsWith('#'))
+    .flatMap((line) => [...line.matchAll(/\bnpx\s[^\n]*/g)])
+    .map((match) => match[0].trim().split(/\s+/).slice(0, 4).join(' '));
+}
+
 describe('script injection, caches and tools (ADR 020)', () => {
   it('pass expressions to run: scripts only through env', () => {
     const inline: string[] = [];
@@ -432,17 +445,16 @@ describe('script injection, caches and tools (ADR 020)', () => {
     }
   });
 
-  it("run the lockfile's tools through npx --no, and ovsx at 1.3.0 without install scripts", () => {
-    expect(inScripts(workflow('ci.yml'), /\bnpx\b\s+\S+\s+\S+/g)).toEqual([
-      'npx --no vsce',
-      'npx --no vsce',
-      'npx --no vitest',
+  // npx takes the word after --no for the option's value: `npx --no vsce --version` would print
+  // npm's version. `--` ends npx's options, so the tool's own arguments can never reach npm.
+  it("run the lockfile's tools through npx --no --, and ovsx at 1.3.0 without install scripts", () => {
+    expect(npxCalls(workflow('ci.yml'))).toEqual([
+      'npx --no -- vsce',
+      'npx --no -- vsce',
+      'npx --no -- vitest',
     ]);
     const release = workflow('release.yml');
-    expect(inScripts(release, /\bnpx\b\s+\S+\s+\S+/g)).toEqual([
-      'npx --no vsce',
-      'npx --yes ovsx@1.3.0',
-    ]);
+    expect(npxCalls(release)).toEqual(['npx --no -- vsce', 'npx --yes ovsx@1.3.0 publish']);
     const ovsx = stepNamed(release.jobs.publish, 'Publish to Open VSX');
     expect(ovsx.env).toEqual({
       OVSX_PAT: '${{ secrets.OVSX_PAT }}',
