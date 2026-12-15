@@ -517,7 +517,8 @@ The graph panel and what feeds it follow [ADR 017](adr/017-host-integration.md).
   moving the viewport.
 - **CodeLens** (`codeLens.ts`). A "Visualize" lens on every class, function and method of Python
   files on disk, from the host's definition scanner, so showing lenses never starts the engine;
-  `hearback.codeLens.enabled` is read live.
+  `hearback.codeLens.enabled` is read live. Stub files (`.pyi`) get no lenses, no submenu and no
+  view: the Show commands say that they are not supported (D20, ADR 017).
 - **Changes view** (`changesTreeModel.ts`, `changesTree.ts`). The activity bar container
   `hearback` holds `hearback.changes`: repositories with their base, changed files with + ~ −, and
   a file's changed symbols from `diff/compare` once the user expands it or presses Refresh. Its
