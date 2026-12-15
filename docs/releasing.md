@@ -51,6 +51,12 @@ These settings live on GitHub and at the registries; no workflow or agent change
    required reviewer, "Prevent self-review" off, no administrator bypass and the tag rule `v*`. The
    Open VSX job runs in it, so that the tool it downloads never holds a token that the
    Marketplace's policy accepts.
+
+   Create both environments before the first tag and spell their names exactly. A job that names
+   an environment that does not exist makes GitHub create it, without reviewers, tag rule or
+   secrets, and that job then runs without asking for approval; nothing in the workflow fails on
+   that.
+
 3. **Rulesets** (Settings → Rules → Rulesets; required before the first tag, ADR 020 refinement
    16): the check that a tag is on `main` runs from the tagged commit's own workflow, so it cannot
    stop a release tag on another branch's commit; only these rules and your approval do. Create
@@ -72,9 +78,10 @@ These settings live on GitHub and at the registries; no workflow or agent change
      secret `OVSX_PAT` of the environment `release-openvsx`, or
    - upload the first version by hand (see "Fallbacks").
 
-   Make sure that no repository or organization secret named `OVSX_PAT` exists, and none in the
-   environment `release`: a leftover one would stand in for the environment's, and ovsx always
-   prefers a token to Trusted Publishing.
+   Make sure that no repository or organization secret named `OVSX_PAT` exists: a leftover one
+   would stand in for the environment's while that is unset, and ovsx always prefers a token to
+   Trusted Publishing. Store none in the environment `release` either, so that no Open VSX token
+   sits where the Marketplace job runs vsce and the lockfile's packages.
 
    After the first version exists, register the trusted publisher at
    <https://open-vsx.org/user-settings/trusted-publishers> (repository `lldeters/Readback`, workflow
@@ -86,16 +93,21 @@ These settings live on GitHub and at the registries; no workflow or agent change
 
 ## Before each release
 
-1. **Setup:** the environments `release` and `release-openvsx` and both rulesets of the one-time
-   setup are in place and active; no release tag is pushed without them.
+1. **Setup:** under Settings → Environments, both `release` and `release-openvsx` exist, each with
+   the owner as required reviewer and the tag rule `v*`, and both rulesets of the one-time setup
+   are active; no release tag is pushed without them. GitHub creates a missing environment without
+   protection as soon as a job names it, so a deleted or misspelt one would let its publish job run
+   without your approval.
 2. **Name check (P1-169):** search the Visual Studio Marketplace and Open VSX for "Hearback" and
    for the ID `lldeters.hearback`. Only this extension may use them; if another one appeared, stop
    and decide with ADR 010 in mind.
 3. **Version:** run `npm run version:set -- x.y.z` (`scripts/set-version.mjs`), which sets the
    version in `package.json`, `package-lock.json`, `ENGINE_VERSION` in
    `engine/hearback_engine/__init__.py`, `engine/pyproject.toml` and the shared examples
-   (`test/repo/versions.test.ts` checks that they agree). Then run `npm run snapshots:update`, which
-   writes the generated examples from the engine again, and review the diff.
+   (`test/repo/versions.test.ts` checks that they agree). That test also pins the Phase 1 version
+   0.1.0 (P1-166); for any later version, change the pin in its first case to the new version. Then
+   run `npm run snapshots:update`, which writes the generated examples from the engine again, and
+   review the diff.
 4. **CHANGELOG:** turn the changes into a section `## [x.y.z] - YYYY-MM-DD` above the older ones,
    with the subsections Added, Changed, Deprecated, Removed, Fixed and Security as needed (in that
    order), and add the link references at the end:
@@ -138,14 +150,25 @@ These settings live on GitHub and at the registries; no workflow or agent change
    it before approving (VS Code, Cursor and VSCodium; Windows and a remote workspace; Windsurf and
    Kiro best effort). The artifact stays for 35 days; GitHub lets a deployment wait for at most 30.
 
-4. Before approving, check that the tag is the one you pushed (`git ls-remote origin vx.y.z` names
-   your commit) and that the **check** job's step "Check that the tag is on main" passed for that
-   commit. Read the release notes in the **check** job's summary, then approve the deployment
+4. Before approving, check that the run tests the tag you pushed. The tag is annotated, so the
+   remote's commit is on its peeled line:
+
+   ```sh
+   git ls-remote origin 'refs/tags/vx.y.z^{}'
+   git rev-parse 'vx.y.z^{commit}'
+   ```
+
+   Both print the same SHA, and it is the commit that the run's summary page names (the run's
+   `GITHUB_SHA`); `git ls-remote origin vx.y.z` without `^{}` prints the tag object's SHA, which
+   never equals it. Check that the **check** job's step "Check that the tag is on main" passed for
+   that commit. Read the release notes in the **check** job's summary, then approve the deployment
    `release` (the run's "Review deployments"): the Marketplace job publishes the file. Then the
    Open VSX job waits for `release-openvsx`; approve it the same way. "Review deployments" approves
    every environment that waits at that moment, and `release-openvsx` waits only once the
    Marketplace job has published, so a release takes two reviews. After both publishes the GitHub
-   release is created.
+   release is created. If a publish job starts without waiting for your approval, its environment
+   lacks its protection (Before each release, step 1): cancel the run at once.
+
 5. Fill in part 2 of [the manual test checklist](manual-test-checklist.md) (the smoke test of the
    published extension): the Marketplace and Open VSX show the version as a pre-release, "Install
    Pre-Release Version" installs it, and the installed extension opens a view. Check that the
