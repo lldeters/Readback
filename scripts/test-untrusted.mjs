@@ -7,7 +7,7 @@
 import { downloadAndUnzipVSCode } from '@vscode/test-electron';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +30,10 @@ const executable = await downloadAndUnzipVSCode({
   cachePath: path.join(root, '.vscode-test'),
 });
 
-const sandbox = await mkdtemp(path.join(os.tmpdir(), 'hearback-untrusted-'));
+// The real path, as scripts/git-fixture.mjs uses: on macOS the temporary folder lies behind a
+// symbolic link (/var to /private/var), and the suites compare the paths VS Code and the engine
+// report with this one, so every side spells the folder the same way whether it resolves links.
+const sandbox = await realpath(await mkdtemp(path.join(os.tmpdir(), 'hearback-untrusted-')));
 const workspace = path.join(sandbox, 'workspace');
 const userData = path.join(sandbox, 'user-data');
 const extensions = path.join(sandbox, 'extensions');
