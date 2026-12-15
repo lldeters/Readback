@@ -101,7 +101,8 @@ These settings live on GitHub and at the registries; no workflow or agent change
    run of the release commit.
 6. **Merge** the release commit into `main` and wait for CI on `main`.
 7. **Dry run:** Actions → Release → Run workflow on `main`. It must be green through packaging. Its
-   VSIX can be installed for a first look; the manual checklist below uses the tag run's VSIX.
+   VSIX can be installed for a first look; part 1 of the manual test checklist (Release, step 3)
+   uses the tag run's VSIX.
 
 ## Release
 
@@ -120,17 +121,19 @@ These settings live on GitHub and at the registries; no workflow or agent change
    sha256sum --check SHA256SUMS
    ```
 
-   Install the VSIX and fill in [the manual test checklist](manual-test-checklist.md) on it
-   (VS Code, Cursor and VSCodium; Windows and a remote workspace; Windsurf and Kiro best effort).
-   The artifact stays for 35 days; GitHub lets a deployment wait for at most 30.
+   Install the VSIX and fill in part 1 of [the manual test checklist](manual-test-checklist.md) on
+   it before approving (VS Code, Cursor and VSCodium; Windows and a remote workspace; Windsurf and
+   Kiro best effort). The artifact stays for 35 days; GitHub lets a deployment wait for at most 30.
 
 4. Before approving, check that the tag is the one you pushed (`git ls-remote origin vx.y.z` names
    your commit) and that the **check** job's step "Check that the tag is on main" passed for that
    commit. Read the release notes in the **check** job's summary, then approve the deployment (the
    run's "Review deployments"). The publish job publishes the same file to both registries, then
    the GitHub release is created.
-5. Check the listings: the Marketplace and Open VSX show the version as a pre-release, "Install
-   Pre-Release Version" installs it, and the GitHub release has the VSIX and `SHA256SUMS`.
+5. Fill in part 2 of [the manual test checklist](manual-test-checklist.md) (the smoke test of the
+   published extension): the Marketplace and Open VSX show the version as a pre-release, "Install
+   Pre-Release Version" installs it, and the installed extension opens a view. Check that the
+   GitHub release has the VSIX and `SHA256SUMS`.
 6. After the first Open VSX release: register the trusted publisher, delete `OVSX_PAT` and make sure
    that no repository or organization secret of that name is left (setup, step 4). From the next
    release on, the Open VSX step shows no notice that it publishes with `OVSX_PAT`.
