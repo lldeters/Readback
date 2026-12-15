@@ -258,6 +258,8 @@ Version 0.1.0 has these known limits.
   `site-packages`, `node_modules`, `__pycache__`, hidden folders, and folders named `build`,
   `dist`, `env` or `venv` that are not packages.
 - A class nested in a function opens the class anatomy of its file, which may show no focus.
+- In a remote window, the editor's **Hearback** submenu may be missing, because its menu condition
+  expects a local file; the Command Palette and the CodeLenses work there.
 - Back and Forward stay enabled at the ends of the history and then do nothing.
 - The highlight of the node under the cursor does not move the graph's viewport. Exits of a control
   flow and package boxes of the module graph open nothing in the editor.
