@@ -3,7 +3,7 @@
 // host's focusSearch move the focus into the field; identifiers are text (P1-100).
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import german from '../../l10n/bundle.l10n.de.json';
 import type { GraphDocument } from '../../src/shared/generated/graph';
 import { targetKey } from '../src/state/viewState';
@@ -137,6 +137,45 @@ describe('the graph search', () => {
     // In the field, / is text.
     fireEvent.keyDown(field, { key: '/' });
     expect(document.activeElement).toBe(field);
+  });
+
+  it("keeps the host's focusSearch in the field when the reveal focuses the panel after it", async () => {
+    // VS Code's reveal focuses the webview's host frame, which clears the page's focused element
+    // and blurs its window, and then focuses the page's window without an element (focusHold.ts).
+    // jsdom has one frame: document.hasFocus() stands in for the window's focus.
+    let windowFocused = true;
+    vi.spyOn(document, 'hasFocus').mockImplementation(() => windowFocused);
+    const revealFocusesThePanel = (): void => {
+      windowFocused = false;
+      (document.activeElement as HTMLElement | null)?.blur();
+      window.dispatchEvent(new FocusEvent('blur'));
+      windowFocused = true;
+      window.dispatchEvent(new FocusEvent('focus'));
+    };
+    try {
+      const { container } = await renderLaidOut(anatomyDocument());
+      const field = searchField();
+      const box = card(container, id('RetryingClient'));
+      box.focus();
+      act(() => {
+        postFromHost({ type: 'focusSearch' });
+      });
+      expect(document.activeElement).toBe(field);
+      revealFocusesThePanel();
+      await waitFor(() => {
+        expect(document.activeElement).toBe(field);
+      });
+      // Escape leaves the search for the canvas: the user's choice ends the request.
+      fireEvent.keyDown(field, { key: 'Escape' });
+      await waitFor(() => {
+        expect(document.activeElement).toBe(box);
+      });
+      revealFocusesThePanel();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(document.activeElement).toBe(document.body);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it('says when nothing matches, in German too', async () => {

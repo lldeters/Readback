@@ -2,9 +2,11 @@
 // aria-activedescendant, so the focus stays in the field). Typing highlights the matching nodes on
 // the canvas, the arrow keys move through the list, Enter moves to the active match (or the first)
 // and focuses it, Escape closes the list and then clears the search and returns to the canvas.
-// '/' and Ctrl+F (Cmd+F) focus the field: the page's own keys and hearback.focusGraphSearch.
+// '/' and Ctrl+F (Cmd+F) focus the field: the page's own keys and hearback.focusGraphSearch, each
+// a request held against VS Code's focus handling (focusHold.ts).
 import * as l10n from '@vscode/l10n';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { holdFocus } from '../focusHold';
 import { nodeKindText, nodeText } from '../graph/aria';
 import { hasKind, type DocumentIndex } from '../graph/documentIndex';
 import type { SearchMatch } from '../graph/search';
@@ -56,11 +58,17 @@ export function SearchBox({
   const activeIndex = Math.min(active, listed.length - 1);
   const optionId = (position: number): string => `${listId}-${String(position)}`;
 
+  // Each request holds the focus briefly against VS Code's own focus handling of a revealed panel
+  // (focusHold.ts); the next request or unmounting releases it.
   useEffect(() => {
-    if (focusSignal > 0) {
-      field.current?.focus();
-      field.current?.select();
+    const element = field.current;
+    if (focusSignal <= 0 || element === null) {
+      return undefined;
     }
+    return holdFocus(element, () => {
+      element.focus();
+      element.select();
+    });
   }, [focusSignal]);
 
   const accept = (position: number): void => {

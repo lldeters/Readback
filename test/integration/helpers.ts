@@ -1,8 +1,10 @@
 import { Ajv2020 } from 'ajv/dist/2020';
 import * as assert from 'node:assert';
+import path from 'node:path';
 import * as vscode from 'vscode';
 import graphSchema from '../../shared/graph-schema.json';
 import type { GraphDocument } from '../../src/shared/generated/graph';
+import { pathKey } from '../../src/shared/pathKey';
 import type {
   GraphPanelState,
   LayoutReport,
@@ -49,6 +51,30 @@ export async function waitFor<T>(
   }
   const reason = last instanceof Error ? `: ${last.message}` : '';
   throw new Error(`Timed out waiting for ${description}${reason}`);
+}
+
+/**
+ * A file path's key, compared the way the product and the platform's file system compare names
+ * (src/shared/pathKey.ts): on Windows regardless of case, separator and the drive letter's case
+ * (VS Code's Uri.fsPath spells 'c:', a temporary folder of the fixtures 'C:'), on macOS also
+ * regardless of Unicode normalization. For comparing only.
+ */
+export function pathKeyOf(file: string): string {
+  return pathKey(file, process.platform);
+}
+
+/** Whether two paths name the same file (pathKeyOf). */
+export function samePath(first: string, second: string): boolean {
+  return pathKeyOf(first) === pathKeyOf(second);
+}
+
+/** Whether file is folder or lies below it, compared by pathKeyOf. */
+export function isInside(folder: string, file: string): boolean {
+  const relative = path.relative(pathKeyOf(folder), pathKeyOf(file));
+  return (
+    relative === '' ||
+    (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+  );
 }
 
 /** What the page reported and what the host shows (hearback._test.graphPanelState). */

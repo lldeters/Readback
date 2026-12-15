@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { command, waitFor } from '../integration/helpers';
+import { command, samePath, waitFor } from '../integration/helpers';
 
 export interface ScenarioDescription {
   /** A folder outside the work tree with the edited files at their repository-relative paths. */
@@ -73,12 +73,6 @@ export function fixture(): Fixture {
     'the fixture repository has no scenario (scripts/git-fixture.mjs)',
   );
   return parsed as Fixture;
-}
-
-/** Git and VS Code may spell a path differently where the file system ignores case. */
-export function samePath(a: string, b: string): boolean {
-  const fold = process.platform === 'win32' || process.platform === 'darwin';
-  return fold ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
 /** The changes as '<path> <kind>' lines, renames with their base path. */

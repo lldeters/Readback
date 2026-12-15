@@ -10,7 +10,14 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import type { GraphDocument } from '../../src/shared/generated/graph';
 import type { GraphPanelState, TestFilters, TestViewport } from '../../src/shared/webviewProtocol';
-import { command, extension, graphPanelState as panelState, showGraph, waitFor } from './helpers';
+import {
+  command,
+  extension,
+  graphPanelState as panelState,
+  samePath,
+  showGraph,
+  waitFor,
+} from './helpers';
 
 /** A tab of the Hearback graph panel; VS Code prefixes the view type of extension panels. */
 function isGraphTab(tab: vscode.Tab): boolean {
@@ -126,7 +133,8 @@ suite('View state', function () {
     const editors = vscode.window.tabGroups.all
       .flatMap((candidate) => candidate.tabs)
       .filter(
-        (tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.fsPath === file.fsPath,
+        (tab) =>
+          tab.input instanceof vscode.TabInputText && samePath(tab.input.uri.fsPath, file.fsPath),
       );
     await vscode.window.tabGroups.close(editors);
   });
