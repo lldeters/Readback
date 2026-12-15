@@ -19,13 +19,18 @@ visualizations; an optional comprehension mode follows in later phases.
 - Three parts: the extension host (TypeScript, `src/`), a sandboxed Python analysis engine
   (`engine/`, CPython 3.10 or newer, JSON-RPC 2.0 over stdio) and a React webview (`webview/`).
   The contracts are the JSON Schemas in `shared/`.
-- Current state: Phase 1 in progress, the Python visualizations (release 0.1.0, pre-release),
-  following the approved plan in [`docs/plans/phase-1-plan.md`](docs/plans/phase-1-plan.md) (work
-  packages WP01 to WP29). Phase 0 (foundation) is finished. Phase 2 brings SQL and dbt, Phase 3
-  the comprehension ledger and checks, Phase 4 the commit gate and agent hooks, Phase 5
-  LLM-assisted checks.
+- Current state: Phase 1, the Python visualizations (release 0.1.0, pre-release), following the
+  approved plan in [`docs/plans/phase-1-plan.md`](docs/plans/phase-1-plan.md) (work packages WP01
+  to WP29). The analyses, the host integration (graph panel, Show commands, editor sync, CodeLens,
+  the Changes view, the language-server comparison) and the export are done (WP01 to WP25); the
+  end-to-end tests, the CI gates, the documentation and the release preparation (WP26 to WP29)
+  finish the phase. Nothing is published: the owner approves and starts the release. Phase 0
+  (foundation) is finished. Phase 2 brings SQL and dbt, Phase 3 the comprehension ledger and
+  checks, Phase 4 the commit gate and agent hooks, Phase 5 LLM-assisted checks.
 - Read [`docs/architecture.md`](docs/architecture.md) for the design and
-  [`docs/adr/`](docs/adr/README.md) for the decisions behind it.
+  [`docs/adr/`](docs/adr/README.md) for the decisions behind it. [`README.md`](README.md) is the
+  user-facing page shown on the marketplaces; [`CONTRIBUTING.md`](CONTRIBUTING.md) explains the
+  development setup for people.
 
 ## Working rules
 
@@ -116,7 +121,9 @@ Debugging:
   start with `code --log lldeters.hearback:trace`. The engine receives the level too.
 - Hearback: Show Engine Status shows the interpreter, its source, the versions, the sandbox state
   and every candidate that was rejected, with the reason.
-- Hidden `hearback._test.*` commands return engine and panel state; the integration tests use them.
+- Hidden `hearback._test.*` commands return engine, panel, change and tree state; the integration
+  tests use them. The acting ones (`showDocument`, `webviewAction`, `exportTo`, …) exist only in
+  `ExtensionMode.Test`, not in an F5 host ([ADR 017](docs/adr/017-host-integration.md)).
 
 ## Conventions
 
@@ -191,6 +198,52 @@ Debugging:
 - **VS Code's IPC socket needs a short path.** It lives in `.vscode-test/user-data/`, and a
   checkout path longer than about 70 characters exceeds the 107-character limit of Unix sockets
   (`listen EINVAL`). On Linux, `XDG_RUNTIME_DIR` set to a short private folder (mode 700) moves it.
+- **ELK claims `onmessage`.** In a worker, `new ELK()` from `elk.bundled.js` installs ELK's own
+  message dispatcher as `self.onmessage`, which would answer (or crash on) every message.
+  `webview/worker/layout.worker.ts` sets it to `null` right after the constructor; keep that line.
+- **Engine deadlines start at dispatch.** Call `EngineConnection.request` only from a scheduler
+  job's `run` (`src/engine/analysis/scheduler.ts`): the engine answers one request at a time, and
+  `hearback.engine.timeoutMs` counts from the moment a request is sent, not from when it was
+  queued. Workspace-wide work goes through `python/indexFiles` batches so that each request fits.
+- **Git API traps** (`src/changes/gitAccess.ts` exposes a typed read-only subset): `getBranchBase`
+  writes `.git/config`; `diffWith(ref)` refreshes stat information and rewrites `.git/index`;
+  `diffWithHEAD` compares with the index, not with HEAD; `state.refs` is always empty. VS Code's
+  own source control history writes `branch.<name>.vscode-merge-base`; Hearback only reads it with
+  `getConfig`.
+- **Snapshot updates.** `engine/tests/snapshots/` and `engine/tests/fixtures/` are in
+  `.prettierignore` (byte for byte), `shared/examples/` is not: run `npm run snapshots:update`, not
+  `pytest --snapshot-update` alone, which leaves the examples on one line so that `npm run lint`
+  fails. `retrying_client.py` has two snapshots per view; both are rewritten. The examples carry
+  `ENGINE_VERSION`, so rerun the update after a version change.
+- **pytest's `norecursedirs`** in `engine/pyproject.toml` repeats pytest's defaults and adds
+  `fixtures` and `snapshots`, so nothing in them is collected or imported. Setting the option
+  replaces the defaults; keep them when you add a folder.
+- **CRLF is built in the tests.** `.gitattributes` checks every text file out with LF, so CRLF and
+  CR sources are made from LF text inside the test (`text.replace("\n", "\r\n")`) and written
+  with `newline=""` or as bytes: Python's `write_text` turns `\n` into `\r\n` on Windows.
+- **Acting test commands are registered in `ExtensionMode.Test` only.** A new acting
+  `hearback._test.*` command joins `ACTING` in `src/testing/testCommands.test.ts`, and the page
+  honors test hooks only with `testMode` in its boot data.
+- **Limits that live on both sides.** `webview/src/layout/engineCaps.ts` and the caps in
+  `src/views/callHierarchyCompare.ts` mirror `engine/hearback_engine/graph.py`;
+  `test/repo/limits.test.ts` compares them, so change both sides together.
+- **Engine texts are localized by code on both sides.** Diagnostic codes, unresolved reasons and
+  built-in side-effect rule ids have `Record<…>` tables in `src/views/` (host) and
+  `webview/src/l10n/` (page); `test/repo/l10nCodes.test.ts` checks both against the enums and the
+  German bundle.
+- **Names from the workspace in notifications.** VS Code renders `[label](command:…)` in an
+  extension's notification as a link that runs the command, so every notification text with a file
+  name, a setting's value or an engine message goes through `notificationText()`
+  (`src/shared/text.ts`); labels of analyzed code go through `escapeBidi()`.
+- **A new analysis request** registers in the order of ADR 012 in `src/engine/protocol.ts`,
+  `src/engine/analysis/requests.ts`, `engine/hearback_engine/protocol.py`, the engine's analysis
+  table, `test_server.py`'s method list, `shared/examples/initialize-result.json` and
+  `protocolParams.test.ts`, and joins `test_handlers.py`'s lazy-import test (only Jedi resolution
+  may import jedi, parso or sqlglot). Never ask Jedi about base code: it reads the working tree.
+- **ELK's model order** (`considerModelOrder`) is set only in `DEFAULT_VARIANT_VIEW_OPTIONS`
+  (`webview/src/graph/elk/options.ts`); `options.test.ts` fails if the fast variant keeps it.
+- **Timing guards.** Unit tests on shared CI runners are slow; widen a budget instead of dropping a
+  guard, and keep real timing gates in `npm run test:perf`.
 - **The GitHub repository keeps the working title.** Its URL `https://github.com/lldeters/Readback`
   stays until the owner renames the repository. The slogan "Readback correct." and the aviation
   term readback in the name story do not depend on that rename and stay; everything else says
