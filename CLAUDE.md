@@ -83,6 +83,7 @@ without approval.
 | `npm run l10n:export`       | Extracts runtime strings into `l10n/bundle.l10n.json`.                                                                                                                                      |
 | `npm run notices`           | License gate, then writes `THIRD_PARTY_NOTICES.md` (run `npm run build:prod` first).                                                                                                        |
 | `npm run notices:check`     | License gate, and fails if `THIRD_PARTY_NOTICES.md` is out of date.                                                                                                                         |
+| `npm run version:set`       | Sets one version in `package.json`, `package-lock.json`, the engine (`ENGINE_VERSION`, `pyproject.toml`) and the shared examples: `npm run version:set -- 0.2.0`.                           |
 | `npm run package`           | `vsce package --pre-release --no-dependencies`, which runs `vscode:prepublish` first.                                                                                                       |
 | `npm run vscode:prepublish` | Run by vsce before packaging: removes engine bytecode, then `vendor:check`, `build:prod`, `notices:check`.                                                                                  |
 

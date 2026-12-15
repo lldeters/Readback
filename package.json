@@ -409,6 +409,7 @@
     "l10n:export": "vscode-l10n-dev export --outDir ./l10n ./src ./webview/src",
     "notices": "node scripts/notices.mjs",
     "notices:check": "node scripts/notices.mjs --check",
+    "version:set": "node scripts/set-version.mjs",
     "package": "vsce package --pre-release --no-dependencies",
     "vscode:prepublish": "node scripts/clean.mjs pycache && npm run vendor:check && npm run build:prod && npm run notices:check"
   },
