@@ -78,18 +78,17 @@ cannot be analyzed.
 - Side-effect rules files (`hearback-rules.json`) that add rules or turn built-in ones off, with
   validation and completion in the editor.
 - VS Code's themes, High Contrast and forced colors included, and a complete German translation.
-- Documentation: a README with the known limits, a guide for contributors (`CONTRIBUTING.md`), the
-  architecture overview, the architecture decision records and the security policy.
+- Documentation: a README with the known limits, a security policy and a guide for contributors.
 
 <!-- TODO(milestone 6): add the user-visible additions of milestone 6 above: the notice when the
 shown function was deleted or renamed (D-M5-1), and whatever WP26 changes that users see. -->
 
 ### Changed
 
-- The working title Readback became Hearback, because that name is already taken in the Visual
-  Studio Marketplace ([ADR 010](docs/adr/010-product-name.md)).
-- Compared with the development builds of Phase 0, Hearback also activates when a Python file
-  opens, to show its CodeLenses; it still starts the analysis engine only when you ask for a view.
+- Hearback was developed under the working title Readback, a name already taken in the Visual
+  Studio Marketplace.
+- Hearback activates when a Python file opens, but only to show its CodeLenses: the analysis
+  engine starts only when you ask for a view.
 - **Hearback: Open Graph View** shows the Hearback panel beside the editor without taking the
   keyboard focus; the panel stays empty until a view is shown.
 
