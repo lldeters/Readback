@@ -1,0 +1,61 @@
+# Dependabot version updates (owner decision D-M3-6, 2026-12-04). Every update is a pull request
+# that CI checks like any other; nothing merges on its own, and new dependencies still need the
+# owner's approval (CLAUDE.md). The commit messages follow Conventional Commits, as CI's commit
+# check requires: build(deps): … and build(deps-dev): … for packages, ci(deps): … for actions.
+#
+# The engine's vendored packages (jedi, parso, sqlglot in engine/requirements-vendor.txt, pinned
+# with their SHA-256) are updated by hand: a new pin needs `npm run vendor`, the fixture snapshot
+# tests and new notices (CONTRIBUTING.md, Vendoring), so Dependabot ignores them.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # package.json pins exact versions; "increase" replaces a pin with the new exact version.
+    versioning-strategy: increase
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # TypeScript 7 has no JavaScript API, which typescript-eslint needs (CLAUDE.md, Pitfalls).
+      - dependency-name: typescript
+        versions: ['>= 7']
+      # @types/vscode must equal the minimum of engines.vscode, or vsce refuses to package
+      # (CLAUDE.md, Pitfalls); both change together, by hand.
+      - dependency-name: '@types/vscode'
+      # The Node types follow the Node version of .nvmrc, which changes by hand.
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: pip
+    directory: /engine
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      pip-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Vendored and pinned by hash in engine/requirements-vendor.txt: updated by hand.
+      - dependency-name: jedi
+      - dependency-name: parso
+      - dependency-name: sqlglot
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # The workflows pin actions by commit SHA with the version in a comment; Dependabot updates
+    # both.
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions-minor-and-patch:
+        update-types: [minor, patch]

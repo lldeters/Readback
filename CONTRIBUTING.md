@@ -146,6 +146,13 @@ SHA-256 in `engine/requirements-vendor.txt` ([ADR 007](docs/adr/007-vendoring.md
 `npm run vendor`, rerun the engine's snapshot tests, then `npm run build:prod` and
 `npm run notices`, and commit `THIRD_PARTY_NOTICES.md`.
 
+Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) proposes weekly updates of the npm
+packages (exact versions, minor and patch updates grouped), of the engine's development tools in
+`engine/requirements-dev.txt` and of the GitHub Actions (their commit pins and version comments).
+It leaves the vendored packages alone, so they stay the manual update described above, and it
+ignores TypeScript 7, `@types/vscode` and new major versions of `@types/node` (see the pitfalls in
+[`CLAUDE.md`](CLAUDE.md#pitfalls)). A new dependency still needs the owner's approval.
+
 ## Localization
 
 English is the base language, and the German translation is always complete.
