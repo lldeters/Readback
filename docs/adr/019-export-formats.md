@@ -113,8 +113,9 @@ boxes, dotted links for inferred, unresolved and exception edges, and labels for
 kinds other than the view's own and import cycles (`↻ <number>`; a cycle through deferred or
 type-only imports, which the page draws with dashed rails, `↻ <number> (deferred or type-only)`).
 The texts the page draws beside or below a label follow it after a middle dot (`label · note`): an
-unresolved target's reason (in full, where the page cuts it to two lines), a control-flow node's
-removed lines, an expanded external package's names, and the change notes in a class card's title.
+unresolved target's reason (in full, where the page cuts it to three lines, `MAX_REASON_LINES`), a
+control-flow node's removed lines, an expanded external package's names, and the change notes in a
+class card's title.
 Changes show as the symbols + ~ − in labels, not as colors; a collapsed group that hides changes
 shows the dot • where the page draws it (D-M4-8): before a summary box's label, before a collapsed
 card's "N hidden members" and before a collapsed method, unless the group's own change symbol takes
@@ -153,8 +154,12 @@ or `copyText`. Its status beside the button (a `role="status"` element) shows th
 `exportDone` (saved, copied, failed; nothing for cancelled) and the page's own errors (a PNG the
 canvas cannot encode, a size above the limit). A warning about a posted export (the Mermaid warning,
 the note on a scaled-down PNG) shows when the page posts it and again after the host's `saved` or
-`copied`, after the outcome; the page keeps it per format for files and for the clipboard, and the
-next post of the same kind replaces it. An unexpected exception also goes to the host's log as an
+`copied`, after the outcome. The page keeps the warning with each export the host has not answered
+yet. Since the host answers an export posted while a save dialog is open at once (`cancelled`), an
+answer belongs to the oldest such later file export of its format, and to the one in the dialog
+only when there is none; a failed Mermaid answer belongs to a copy while one waits, as the
+clipboard answers at once. So a second export of the same format can neither take the waiting
+export's warning nor hand it its own. An unexpected exception also goes to the host's log as an
 `error` message.
 
 ### The host (src/views/exportPolicy.ts, exportFile.ts)
@@ -251,7 +256,9 @@ shown document) and that the page reported no CSP violation and no error.
 18. Warnings stay with the outcome: the Mermaid warning and the note on a PNG drawn below the
     graph's size (scale under 1, in whole percent) show again after "Saved …" or "Copied …", so that
     a copy, which the host answers within milliseconds, keeps its warning. A PNG below that scale
-    is still saved (D13 clamps; it does not refuse).
+    is still saved (D13 clamps; it does not refuse). Each answer shows the warning of the export it
+    belongs to, also when a second export of the same format is posted while the first waits in
+    its save dialog (review nit of milestone 5).
 19. The exports' texts follow the display language (titles, section titles, the state matrix's
     texts, Mermaid's edge kinds, branch labels, hidden-members counts, kind annotations and
     notes); ids and texts from analyzed code are never translated.
