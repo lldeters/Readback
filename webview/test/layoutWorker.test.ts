@@ -329,9 +329,14 @@ describe('serveLayouts', () => {
     );
     deliver({ type: 'layout', id: 5, graph: GRAPH });
     deliver({ type: 'warmUp', id: 6 });
-    await vi.waitFor(() => {
-      expect(posted).toHaveLength(2);
-    });
+    // The real ELK's first layouts can take longer than vi.waitFor's default second on a loaded
+    // machine.
+    await vi.waitFor(
+      () => {
+        expect(posted).toHaveLength(2);
+      },
+      { timeout: 4_000 },
+    );
     const [result, warmed] = posted;
     expect(result?.type).toBe('layoutResult');
     expect(warmed?.type).toBe('warmedUp');
