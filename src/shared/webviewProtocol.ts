@@ -12,13 +12,16 @@ export const ROOT_ELEMENT_ID = 'root';
 /** Longest text a message carries in a text field, in UTF-16 code units. */
 export const MAX_TEXT_LENGTH = 2000;
 
-/** Longest SVG, Mermaid or JSON text that exportFile carries (32 MB as UTF-16 code units). */
+/**
+ * Longest SVG, Mermaid or JSON text that exportFile carries: 32 Mi UTF-16 code units, which the
+ * host writes as UTF-8 (a file of at most 96 MiB; ADR 019).
+ */
 export const MAX_EXPORT_TEXT_LENGTH = 32 * 1024 * 1024;
 
-/** Largest PNG that exportFile carries (64 MB). */
+/** Largest PNG that exportFile carries (64 MiB). */
 export const MAX_EXPORT_PNG_BYTES = 64 * 1024 * 1024;
 
-/** Longest text that copyText carries (1 MB as UTF-16 code units). */
+/** Longest text that copyText carries (1 Mi UTF-16 code units). */
 export const MAX_COPY_TEXT_LENGTH = 1024 * 1024;
 
 /** At most this many long-task durations travel in one layoutDone message. */
