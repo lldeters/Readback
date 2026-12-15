@@ -569,25 +569,90 @@ describe('registerGraphPanel', () => {
 
   // VS Code drops a message only when the panel's page is gone (hidden, moved or reloading); the
   // page that replaces it reports ready and gets the panel's state again (ADR 017).
-  it('warns about a message VS Code did not deliver, and sends the graph again on the next ready', async () => {
-    register(TEST);
-    handle.showDocument(DOCUMENT);
-    const { webview } = onlyPanel();
-    webview.received.fire({ type: 'ready' });
-    // The page is gone: VS Code drops what the host posts to it.
-    webview.postMessage.mockResolvedValue(false);
-    handle.showDocument(DOCUMENT);
-    await vi.waitFor(() => {
-      expect(log.warn).toHaveBeenCalledWith(
-        "Graph view: 'setGraph' was not delivered (the page is gone); its next page gets the panel's state when it reports ready.",
-      );
+  describe('undelivered messages', () => {
+    const NOT_DELIVERED =
+      "was not delivered (the page is gone); its next page gets the panel's state when it reports ready.";
+
+    function logged(calls: unknown[][], text: string): string[] {
+      return calls.map(([line]) => String(line)).filter((line) => line.includes(text));
+    }
+
+    function graphsPosted(calls: unknown[][]): number[] {
+      return calls
+        .map(([message]) => message as { type: string; serial?: number })
+        .filter((message) => message.type === 'setGraph')
+        .map((message) => message.serial ?? -1);
+    }
+
+    it('warns once per lost page, and its successor gets the latest graph exactly once', async () => {
+      register(TEST);
+      handle.showDocument(DOCUMENT);
+      const { webview } = onlyPanel();
+      webview.received.fire({ type: 'ready' });
+      // The page is gone: VS Code drops what the host posts to it.
+      webview.postMessage.mockClear().mockResolvedValue(false);
+      handle.showDocument(DOCUMENT);
+      handle.showDocument(DOCUMENT);
+      const lost = webview.postMessage.mock.calls.length;
+      expect(lost).toBeGreaterThan(2);
+      await vi.waitFor(() => {
+        expect(logged(log.debug.mock.calls, 'was not delivered either')).toHaveLength(lost - 1);
+      });
+      // setBusy went first; the other lost messages of the same page are debug lines.
+      expect(logged(log.warn.mock.calls, 'was not delivered')).toEqual([
+        `Graph view: 'setBusy' ${NOT_DELIVERED}`,
+      ]);
+      // Its successor reports ready and gets the newest graph, once.
+      webview.postMessage.mockClear().mockResolvedValue(true);
+      webview.received.fire({ type: 'ready' });
+      expect(graphsPosted(webview.postMessage.mock.calls)).toEqual([3]);
+      // A page lost after that warns again.
+      webview.postMessage.mockResolvedValue(false);
+      handle.showDocument(DOCUMENT);
+      await vi.waitFor(() => {
+        expect(logged(log.warn.mock.calls, 'was not delivered')).toHaveLength(2);
+      });
     });
-    // Its successor reports ready and gets the graph that was lost.
-    webview.postMessage.mockClear().mockResolvedValue(true);
-    webview.received.fire({ type: 'ready' });
-    expect(webview.postMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'setGraph', serial: 2 }),
-    );
+
+    it('posts nothing to a hidden panel and the newest graph once its new page is ready', () => {
+      register(TEST);
+      handle.showDocument(DOCUMENT);
+      const panel = onlyPanel();
+      panel.webview.received.fire({ type: 'ready' });
+      panel.setVisible(false);
+      panel.webview.postMessage.mockClear();
+      // The test hook reveals the panel; its new page has not reported ready yet.
+      handle.showDocument(DOCUMENT);
+      handle.showDocument(DOCUMENT);
+      expect(panel.webview.postMessage).not.toHaveBeenCalled();
+      panel.webview.received.fire({ type: 'ready' });
+      expect(graphsPosted(panel.webview.postMessage.mock.calls)).toEqual([3]);
+    });
+
+    it('logs what a closed panel did not get at debug level only', async () => {
+      register(TEST);
+      handle.showDocument(DOCUMENT);
+      const panel = onlyPanel();
+      panel.webview.received.fire({ type: 'ready' });
+      const pending: ((delivered: boolean) => void)[] = [];
+      panel.webview.postMessage.mockImplementation(
+        () =>
+          new Promise<boolean>((resolve) => {
+            pending.push(resolve);
+          }),
+      );
+      handle.showDocument(DOCUMENT);
+      expect(pending.length).toBeGreaterThan(0);
+      // The user closes the panel while the messages travel; VS Code answers false.
+      panel.dispose();
+      for (const resolve of pending) {
+        resolve(false);
+      }
+      await vi.waitFor(() => {
+        expect(logged(log.debug.mock.calls, '(the panel was closed)')).toHaveLength(pending.length);
+      });
+      expect(logged(log.warn.mock.calls, 'was not delivered')).toEqual([]);
+    });
   });
 
   it('resets the state when the user closes the panel and can open a new one', () => {
