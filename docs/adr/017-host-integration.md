@@ -447,7 +447,9 @@ any case) decides at every entry point:
   Command Palette keeps the Show commands for a stub file's editor, so the message explains why
   nothing opens: the palette's resource keys follow the focused part, and a `.pyi` selected in the
   Explorer would otherwise hide them from the Python file in the editor;
-- the Changes tree lists `.py` files only (`isAnalyzedFile()`), so it offers no stub file.
+- the Changes tree lists `.py` files only (`isAnalyzedFile()`), so it offers no stub file. Its
+  hidden command `hearback.openChangedSymbol` still shows the message for a stub file's argument,
+  as `hearback.visualize` does, since anyone can run it.
 
 ### Test hooks (D19)
 
