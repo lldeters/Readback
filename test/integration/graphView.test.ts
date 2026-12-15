@@ -7,6 +7,7 @@ import {
   command,
   extension,
   graphPanelState as panelState,
+  samePath,
   showGraph as show,
   waitFor,
 } from './helpers';
@@ -112,7 +113,8 @@ suite('Graph view', function () {
     const editors = vscode.window.tabGroups.all
       .flatMap((candidate) => candidate.tabs)
       .filter(
-        (tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.fsPath === file.fsPath,
+        (tab) =>
+          tab.input instanceof vscode.TabInputText && samePath(tab.input.uri.fsPath, file.fsPath),
       );
     await vscode.window.tabGroups.close(editors);
   });

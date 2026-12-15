@@ -7,7 +7,14 @@ import * as assert from 'node:assert';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import type { GraphDocument } from '../../src/shared/generated/graph';
-import { command, extension, serialNow, shownAfter, waitFor } from '../integration/helpers';
+import {
+  command,
+  extension,
+  samePath,
+  serialNow,
+  shownAfter,
+  waitFor,
+} from '../integration/helpers';
 
 interface Fixture {
   readonly root: string;
@@ -25,11 +32,6 @@ function fixture(): Fixture {
   const description = process.env.HEARBACK_GIT_FIXTURE;
   assert.ok(description, 'HEARBACK_GIT_FIXTURE is not set; run this label through vscode-test');
   return JSON.parse(description) as Fixture;
-}
-
-function samePath(a: string, b: string): boolean {
-  const fold = process.platform === 'win32' || process.platform === 'darwin';
-  return fold ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
 /** The change status of greet's node in a call graph of it; undefined while there is none. */

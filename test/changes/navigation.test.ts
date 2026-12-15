@@ -10,6 +10,7 @@ import {
   command,
   extension,
   graphPanelState,
+  samePath,
   serialNow,
   shownAfter,
   waitFor,
@@ -32,11 +33,6 @@ function fixture(): Fixture {
   const description = process.env.HEARBACK_GIT_FIXTURE;
   assert.ok(description, 'HEARBACK_GIT_FIXTURE is not set; run this label through vscode-test');
   return JSON.parse(description) as Fixture;
-}
-
-function samePath(a: string, b: string): boolean {
-  const fold = process.platform === 'win32' || process.platform === 'darwin';
-  return fold ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
 suite('Changes: navigation to the base version', function () {

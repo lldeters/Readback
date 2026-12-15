@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import type { ChangesTreeTestState } from '../../src/views/changesTree';
-import { command, extension, fixtureUri } from './helpers';
+import { command, extension, fixtureUri, isInside } from './helpers';
 
 /** A Visualize lens as the root hook collected it. */
 interface CollectedLens {
@@ -175,16 +175,6 @@ function inRepository(folder: string): boolean {
       return false;
     }
   }
-}
-
-/** Whether file is folder or lies below it, as the file system compares paths. */
-function isInside(folder: string, file: string): boolean {
-  const fold = process.platform === 'win32' || process.platform === 'darwin';
-  const relative = path.relative(
-    fold ? folder.toLowerCase() : folder,
-    fold ? file.toLowerCase() : file,
-  );
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
 
 suite('Changes view', () => {

@@ -17,6 +17,7 @@ import {
   extension,
   graphPanelState,
   lastGraph,
+  samePath,
   serialNow,
   shownAfter,
   waitFor,
@@ -205,10 +206,10 @@ suite('Restricted Mode: views, lenses and the Changes view', function () {
     assert.deepStrictEqual(modules, ['py:nested', 'py:sample']);
     await assertUntrustedBanner(moduleGraph.graph.document);
     for (const { state } of [...shown, callGraph, moduleGraph]) {
-      assert.strictEqual(
+      assert.ok(
         state.target?.root !== undefined &&
-          path.resolve(state.target.root) === path.resolve(workspaceFolder),
-        true,
+          samePath(path.resolve(state.target.root), path.resolve(workspaceFolder)),
+        JSON.stringify(state.target),
       );
     }
     assert.strictEqual(existsSync(marker), false);

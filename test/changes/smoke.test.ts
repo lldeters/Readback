@@ -6,7 +6,7 @@ import * as assert from 'node:assert';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { command, extension, waitFor } from '../integration/helpers';
+import { command, extension, samePath, waitFor } from '../integration/helpers';
 
 interface Fixture {
   readonly root: string;
@@ -41,12 +41,6 @@ function fixture(): Fixture {
   const description = process.env.HEARBACK_GIT_FIXTURE;
   assert.ok(description, 'HEARBACK_GIT_FIXTURE is not set; run this label through vscode-test');
   return JSON.parse(description) as Fixture;
-}
-
-/** Git and VS Code may spell a path differently where the file system ignores case. */
-function samePath(a: string, b: string): boolean {
-  const fold = process.platform === 'win32' || process.platform === 'darwin';
-  return fold ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
 // Root-level hook: it runs before the suites of every file in this label, whatever order Mocha

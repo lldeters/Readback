@@ -16,7 +16,6 @@ import {
   CHANGES_CONTAINER,
   CHANGES_TREE,
   TRACKER_STATE,
-  samePath,
   summary,
   trackerSnapshot,
   type TrackerState,
@@ -25,6 +24,9 @@ import {
   command,
   extension,
   graphPanelState,
+  isInside,
+  pathKeyOf,
+  samePath,
   serialNow,
   shownAfter,
   waitFor,
@@ -59,15 +61,9 @@ const [alpha, beta] = fixture.repositories;
 assert.ok(alpha?.name === 'alpha' && beta?.name === 'beta', JSON.stringify(fixture));
 const plain = fixture.plain.root;
 
-/** Whether file lies in folder, compared as the file system compares paths. */
+/** Whether file lies below folder, compared as the file system compares paths. */
 function inFolder(folder: string, file: string): boolean {
-  const relative = path.relative(folder, file);
-  return (
-    relative !== '' &&
-    !relative.startsWith('..') &&
-    !path.isAbsolute(relative) &&
-    samePath(path.join(folder, relative), file)
-  );
+  return isInside(folder, file) && !samePath(folder, file);
 }
 
 function uriOf(folder: string, relative: string): vscode.Uri {
@@ -205,9 +201,11 @@ suite('Multi-root: the Changes view (P1-048)', function () {
     const state = await command<TrackerState & { base?: unknown }>(TRACKER_STATE, {
       baseOf: path.join(plain, 'plain.py'),
     });
+    // VS Code spells a root as Uri.fsPath does ('c:' on Windows), the fixture as its folder was
+    // created ('C:'): compared by their keys, as the product compares paths.
     assert.deepStrictEqual(
-      state.repositories.map((snapshot) => snapshot.root).sort(),
-      [alpha.root, beta.root].sort(),
+      state.repositories.map((snapshot) => pathKeyOf(snapshot.root)).sort(),
+      [alpha.root, beta.root].map(pathKeyOf).sort(),
     );
     assert.deepStrictEqual(state.base, { kind: 'unavailable', reason: 'noRepository' });
   });
@@ -222,12 +220,13 @@ suite('Multi-root: the Changes view (P1-048)', function () {
         candidate.items.every((item) => (item.children ?? []).length > 0),
       'a subtree for each repository',
     );
-    // Sorted by root: alpha, then beta. The folder without Git has none.
+    // Sorted by root: alpha, then beta. The folder without Git has none. The roots compare by
+    // their keys, as in the tracker's test above.
     assert.deepStrictEqual(
-      state.items.map((item) => [item.label, rootOfItem(item)]),
+      state.items.map((item) => [item.label, pathKeyOf(rootOfItem(item))]),
       [
-        ['alpha', alpha.root],
-        ['beta', beta.root],
+        ['alpha', pathKeyOf(alpha.root)],
+        ['beta', pathKeyOf(beta.root)],
       ],
     );
     for (const repository of [alpha, beta]) {

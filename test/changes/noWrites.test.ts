@@ -26,6 +26,7 @@ import {
   cursorAt,
   extension,
   graphPanelState,
+  isInside,
   serialNow,
   shownAfter,
   waitFor,
@@ -315,7 +316,7 @@ suite('Changes: Hearback writes nothing into the repository (P1-010)', function 
     await extension().activate();
     devtools = await DevTools.connect(devtoolsPort());
     exports = mkdtempSync(path.join(os.tmpdir(), 'hearback-no-writes-'));
-    assert.ok(!exports.startsWith(root), 'the exports go outside the repository');
+    assert.ok(!isInside(root, exports), 'the exports go outside the repository');
     await trackerSnapshot(
       root,
       (snapshot) =>

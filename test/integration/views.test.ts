@@ -21,6 +21,7 @@ import {
   fixtureUri,
   graphPanelState,
   lastGraph,
+  samePath,
   serialNow,
   showGraph as show,
   shownAfter,
@@ -496,7 +497,10 @@ suite('Show commands', function () {
       ),
       JSON.stringify(scoped.graph.document.edges.map((edge) => edge.id)),
     );
-    assert.strictEqual(scoped.graph.target?.root, folder.fsPath);
+    assert.ok(
+      samePath(scoped.graph.target?.root ?? '', folder.fsPath),
+      JSON.stringify(scoped.graph.target),
+    );
   });
 
   test('an edit that breaks the file shows its syntax error over the last graph (P1-025)', async () => {
