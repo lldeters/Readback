@@ -994,6 +994,9 @@ Amended after milestone 6, files the implementation added or changed beyond this
 - src/engine/commands.ts, test/integration/helpers.ts and test/stubs/vscode.ts
 - webview/src/App.tsx, webview/src/testHooks.ts, webview/src/diagnostics.ts and their tests
 - test/fixtures/workspace/pkg/ (P1-092) and test/changes/unsaved.test.ts (P1-050, host part)
+- from the review fixes of milestone 5, no workspace name as a link in a notification:
+  src/shared/text.ts and its test, src/engine/failureUi.ts, src/engine/selectInterpreter.ts and
+  src/engine/analysis/editorAdapters.ts and its test
 - docs/architecture.md and docs/adr/README.md
 
 **Details:**
@@ -1063,7 +1066,8 @@ Amended after milestone 6, files the implementation added or changed beyond this
 - test/repo/fixtures.test.ts (pins non_ascii.py)
 - test/changes/navigation.test.ts (ghost navigation in a real repository)
 - src/engine/analysis/fileSet.ts and its test, src/engine/analysis/workspaceIndexer.ts,
-  src/changes/changeTracker.ts and src/changes/changeSet.ts (pathKey imports)
+  src/changes/changeTracker.ts, src/changes/changeSet.ts and src/views/targets.ts (pathKey
+  imports)
 - l10n/*.json, docs/architecture.md and docs/adr/017-host-integration.md
 
 **Details:**
@@ -1492,6 +1496,7 @@ Amended after milestone 6, files the implementation added or changed beyond this
 - test/integration/devtools.ts and test/integration/keyboard.test.ts (real key presses, P1-115)
 - test/integration/nestedLens.test.ts and test/fixtures/workspace/nested.py
 - test/repo/fixtures.test.ts and CLAUDE.md
+- docs/adr/016-change-detection.md and docs/adr/017-host-integration.md
 
 **Details:**
 
@@ -2332,7 +2337,7 @@ Alternatives:
 | P1-093      | manifest.test.ts checks viewsContainers and views; the CI VSIX check finds media/hearback-activitybar.svg.                                                                                                                                                                                                                                                                                                                                   |
 | P1-094      | changesTreeModel.test.ts, and test/changes/changesTree.test.ts with the modified fixture repository.                                                                                                                                                                                                                                                                                                                                         |
 | P1-095      | test/changes/changesTree.test.ts: clicking items, ghosts included, sets the panel's view and focused node id.                                                                                                                                                                                                                                                                                                                                |
-| P1-096      | changesTree.test.ts (unit): visibility changes and getChildren never call ensureStarted. The integration label shows the welcome content of the tracker's state, which depends on the VS Code version (amended after milestone 6): 1.105 does not open the parent repository (notOpened), newer versions do (noChanges or its changes).                                                                                                      |
+| P1-096      | changesTree.test.ts (unit): visibility changes and getChildren never call ensureStarted. In the integration label the Changes view depends on the VS Code version (amended after milestone 6): 1.105 does not open the parent repository and shows the welcome content of notOpened, newer versions open it and list the checkout's changes or show noChanges.                                                                               |
 | P1-097      | graphView.test.ts (WP14) on 1.105.1 and stable: layoutDone arrives through the real blob worker with zero CSP violations. workerBundle.test.ts scans the worker bundle and the concatenated blob.                                                                                                                                                                                                                                            |
 | P1-098      | theme.test.ts covers the new classes; both High Contrast themes are checked manually.                                                                                                                                                                                                                                                                                                                                                        |
 | P1-099      | webviewHtml.test.ts asserts the exact, unchanged CSP. The views and export integration tests see zero securitypolicyviolation events.                                                                                                                                                                                                                                                                                                        |
