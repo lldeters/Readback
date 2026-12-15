@@ -309,6 +309,12 @@ P1-002 needs the perf job green:
 - **Manual uploads only:** no reproducible link between the tested and the published file; they
   stay the fallback ([docs/releasing.md](../releasing.md)).
 - **Packaging again in the publish job:** the published bytes would not be the tested ones.
+- **One publish job for both registries** (D18 as first approved): ovsx and the packages npx
+  resolves for it would run where a token for the Marketplace's audience names the environment
+  that its policy accepts (refinement 18).
+- **The Open VSX job without `needs: publish-marketplace`:** both deployments would wait at once
+  and could be approved in one review, but Open VSX could then publish a version that the
+  Marketplace refuses; the owner's decision publishes to the Marketplace first.
 - **ovsx as a devDependency:** EPL-2.0 tooling for one job (ADR 009); `npx` at an exact version is
   enough.
 - **Build attestations:** not in 0.1.0 (plan, open question on release mechanics).
