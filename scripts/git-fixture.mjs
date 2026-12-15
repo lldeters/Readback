@@ -1,15 +1,20 @@
 // @ts-check
-// Temporary Git repositories for the integration labels that open one: 'changes' (WP13) and the
-// scenario and multi-root workspaces of WP26. Git runs hermetically: no system configuration, an
-// empty global configuration, no line-ending conversion, no signing, a fixed identity and fixed
-// dates, and no inherited GIT_* variables, so every machine builds the same repository and none
-// of the user's Git setup leaks in. Hearback itself never runs git; only these fixtures do.
+// Temporary Git repositories for the integration labels that open them: 'changes' (WP13, since
+// WP26 the scenario repository) and 'multiroot' (WP26's multi-root workspace). Git runs
+// hermetically: no system configuration, an empty global configuration, no line-ending
+// conversion, no signing, a fixed identity and fixed dates, and no inherited GIT_* variables, so
+// every machine builds the same repositories and none of the user's Git setup leaks in. Hearback
+// itself never runs git; only these fixtures do.
 //
-// .vscode-test.mjs creates a label's repository before VS Code starts and hands VS Code the same
-// hermetic environment, so its Git extension reads the repository the way the fixture wrote it.
-// Fixture files are copied from the repository (spec fixtures included), never kept twice.
+// .vscode-test.mjs creates a label's repositories before VS Code starts and hands VS Code the same
+// hermetic environment, so its Git extension reads them the way the fixture wrote them. Fixture
+// files are copied from the repository (spec fixtures included), never kept twice; the small
+// modules of the multi-root workspace are written here.
 //
-//   node scripts/git-fixture.mjs    creates the 'changes' repository and prints its description
+//   node scripts/git-fixture.mjs             creates the 'changes' repository and prints its
+//                                            description
+//   node scripts/git-fixture.mjs multiroot   creates the 'multiroot' workspace and prints its
+//                                            description
 import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
@@ -315,10 +320,158 @@ export function createChangesRepository(sandbox, name = 'changes') {
   };
 }
 
+/**
+ * @typedef {object} MultiRootRepository
+ * @property {string} name The folder's name, which is also its name in the workspace.
+ * @property {string} root Real path of the repository's work tree, a folder of the workspace.
+ * @property {string} head The SHA of HEAD.
+ * @property {string[]} changes Its work tree's changes against HEAD as '<path> <kind>' lines,
+ *   sorted: what its subtree of the Changes view lists, and nothing of the other repository.
+ */
+
+/**
+ * @typedef {object} MultiRootDescription
+ * @property {string} workspaceFile Real path of the .code-workspace file the label opens.
+ * @property {MultiRootRepository[]} repositories The two repositories, in the workspace's order.
+ * @property {{ root: string, files: string[] }} plain The folder without Git and its files.
+ */
+
+/** The class both repositories commit as shared.py: the same module id, py:shared, in each. */
+const LEDGER =
+  'class Ledger:\n    def add(self, amount: int) -> int:\n        return amount + 1\n\n' +
+  '    def total(self) -> int:\n        return 0\n';
+
+/**
+ * @typedef {object} MultiRootRepositoryFiles
+ * @property {string} name
+ * @property {Record<string, string>} committed The files of its only commit.
+ * @property {Record<string, string>} edits The work tree's edits: a file of a committed name is
+ *   modified, any other added (untracked).
+ * @property {string[]} deleted Committed files the work tree lacks.
+ */
+
+/**
+ * The repositories of the multi-root workspace (P1-048), in the workspace's order. Both commit a
+ * shared.py, but only alpha edits it, so a view or a subtree that mixed up the repositories would
+ * show it (test/multiroot/workspace.test.ts; test/repo/fixtures.test.ts pins these files).
+ * @type {readonly MultiRootRepositoryFiles[]}
+ */
+export const MULTI_ROOT_REPOSITORIES = [
+  {
+    name: 'alpha',
+    committed: {
+      'shared.py': LEDGER,
+      'alpha_only.py':
+        'from shared import Ledger\n\n\ndef open_ledger() -> Ledger:\n    return Ledger()\n',
+    },
+    edits: {
+      'shared.py':
+        LEDGER.replace('amount + 1', 'amount + 2') +
+        '\n    def close(self) -> None:\n        return None\n',
+      'alpha_new.py':
+        'from shared import Ledger\n\n\ndef book(ledger: Ledger) -> int:\n    return ledger.add(1)\n',
+    },
+    deleted: [],
+  },
+  {
+    name: 'beta',
+    committed: {
+      'shared.py': LEDGER,
+      'beta_only.py':
+        'from shared import Ledger\n\n\ndef beta_total(ledger: Ledger) -> int:\n' +
+        '    return ledger.total()\n',
+      'beta_gone.py': 'def gone() -> int:\n    return 0\n',
+    },
+    edits: {
+      'beta_only.py':
+        'from shared import Ledger\n\n\ndef beta_total(ledger: Ledger) -> int:\n' +
+        '    return ledger.total() + 1\n',
+    },
+    deleted: ['beta_gone.py'],
+  },
+];
+
+/** The multi-root workspace's folder without Git: Python files that no repository holds. */
+export const MULTI_ROOT_PLAIN_FILES = {
+  'plain.py': 'class Note:\n    def text(self) -> str:\n        return "plain"\n',
+};
+
+/**
+ * A repository's work-tree changes against its commit, as '<path> <kind>' lines, sorted: what the
+ * change tracker reports and its subtree of the Changes view lists.
+ * @param {MultiRootRepositoryFiles} repository
+ * @returns {string[]}
+ */
+export function multiRootChanges({ committed, edits, deleted }) {
+  return [
+    ...Object.keys(edits).map(
+      (relative) => `${relative} ${relative in committed ? 'modified' : 'added'}`,
+    ),
+    ...deleted.map((relative) => `${relative} deleted`),
+  ].sort();
+}
+
+/**
+ * Writes files below root: { 'pkg/a.py': 'text' }.
+ * @param {string} root
+ * @param {Record<string, string>} files
+ */
+function writeFiles(root, files) {
+  for (const [relative, text] of Object.entries(files)) {
+    const target = path.join(root, ...relative.split('/'));
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, text);
+  }
+}
+
+/**
+ * WP26's multi-root workspace (P1-048): a .code-workspace file with the folders alpha and beta,
+ * each its own repository without a remote and with changes in its work tree, and plain, a folder
+ * without Git. The workspace file names the folders relative to itself, and the tests never call
+ * updateWorkspaceFolders, so VS Code writes nothing into it.
+ * @param {Sandbox} sandbox
+ * @returns {MultiRootDescription}
+ */
+export function createMultiRootWorkspace(sandbox) {
+  const repositories = MULTI_ROOT_REPOSITORIES.map(({ name, committed, edits, deleted }) => {
+    const root = path.join(sandbox.directory, name);
+    mkdirSync(root);
+    sandbox.git(root, 'init', '--quiet');
+    sandbox.git(root, 'config', 'core.autocrlf', 'false');
+    writeFiles(root, committed);
+    sandbox.git(root, 'add', '--', ...Object.keys(committed));
+    sandbox.git(root, 'commit', '--quiet', '--no-verify', '-m', `Add the ${name} modules`);
+    const head = sandbox.git(root, 'rev-parse', 'HEAD');
+    writeFiles(root, edits);
+    for (const relative of deleted) {
+      rmSync(path.join(root, ...relative.split('/')));
+    }
+    return { name, root, head, changes: multiRootChanges({ name, committed, edits, deleted }) };
+  });
+  const plain = path.join(sandbox.directory, 'plain');
+  mkdirSync(plain);
+  writeFiles(plain, MULTI_ROOT_PLAIN_FILES);
+  const workspaceFile = path.join(sandbox.directory, 'multiroot.code-workspace');
+  const folders = [...repositories.map(({ name }) => name), path.basename(plain)];
+  writeFileSync(
+    workspaceFile,
+    `${JSON.stringify({ folders: folders.map((folder) => ({ path: folder })) }, undefined, 2)}\n`,
+  );
+  return {
+    workspaceFile,
+    repositories,
+    plain: { root: plain, files: Object.keys(MULTI_ROOT_PLAIN_FILES) },
+  };
+}
+
 if (
   process.argv[1] !== undefined &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   const sandbox = createSandbox();
-  console.log(JSON.stringify({ ...createChangesRepository(sandbox), env: sandbox.env }, null, 2));
+  const created =
+    process.argv[2] === 'multiroot'
+      ? createMultiRootWorkspace(sandbox)
+      : createChangesRepository(sandbox);
+  console.log(JSON.stringify({ ...created, env: sandbox.env }, null, 2));
 }

@@ -738,6 +738,14 @@ To be reported to the owner for confirmation:
   process id that `hearback._test.engineStatus` reports, shows the view again and resets the
   restart policy (P1-024). The state matrix opens only from the page's view switcher, for which
   no test action exists, so the scenario covers the four views the Show commands open.
+- Multi-root (WP26, P1-048): the 'multiroot' label opens a `.code-workspace` file with two
+  repositories that commit the same `shared.py` (only one edits it) and a folder without Git
+  (`scripts/git-fixture.mjs`). `test/multiroot/workspace.test.ts` checks that each subtree of the
+  Changes view lists only its repository's changes and computes their symbols against that
+  repository's HEAD, that a click shows them with the target's folder, that the class anatomy, the
+  module graph and the call graph of a file stay within its folder and compare it with its own
+  repository, and that the views of the folder without Git work and show the `git-unavailable`
+  banner (reason `noRepository`). Nothing calls `updateWorkspaceFolders`.
 
 ## Alternatives considered
 

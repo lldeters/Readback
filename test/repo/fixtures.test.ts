@@ -9,6 +9,13 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { repoRoot } from './helpers';
 
+interface MultiRootRepositoryFiles {
+  readonly name: string;
+  readonly committed: Readonly<Record<string, string>>;
+  readonly edits: Readonly<Record<string, string>>;
+  readonly deleted: readonly string[];
+}
+
 interface GitFixtureModule {
   readonly RETRYING_CLIENT: string;
   writeScenarioEdits(directory: string): {
@@ -16,6 +23,9 @@ interface GitFixtureModule {
     readonly modified: readonly string[];
     readonly untracked: readonly string[];
   };
+  readonly MULTI_ROOT_REPOSITORIES: readonly MultiRootRepositoryFiles[];
+  readonly MULTI_ROOT_PLAIN_FILES: Readonly<Record<string, string>>;
+  multiRootChanges(repository: MultiRootRepositoryFiles): string[];
 }
 
 // Not a string literal, so TypeScript does not look for declarations of the .mjs file.
@@ -97,5 +107,65 @@ describe('the scenario edits of the changes label (scripts/git-fixture.mjs, WP26
 
   afterAll(() => {
     rmSync(directory, { recursive: true, force: true });
+  });
+});
+
+describe('the multi-root workspace of the multiroot label (scripts/git-fixture.mjs, WP26)', () => {
+  // test/multiroot/workspace.test.ts expects these repositories, changes and symbols (P1-048).
+  const [alpha, beta] = gitFixture.MULTI_ROOT_REPOSITORIES;
+  const definitions = (text: string | undefined) =>
+    [...(text ?? '').matchAll(/^(?:class|def| {4}def) (\w+)/gm)].map((match) => match[1] ?? '');
+
+  it('has the repositories alpha and beta, and plain without Git', () => {
+    expect(gitFixture.MULTI_ROOT_REPOSITORIES.map((repository) => repository.name)).toEqual([
+      'alpha',
+      'beta',
+    ]);
+    expect(Object.keys(gitFixture.MULTI_ROOT_PLAIN_FILES)).toEqual(['plain.py']);
+    expect(definitions(gitFixture.MULTI_ROOT_PLAIN_FILES['plain.py'])).toEqual(['Note', 'text']);
+  });
+
+  it('lists each work tree change of a repository, and none of the other', () => {
+    expect(alpha && gitFixture.multiRootChanges(alpha)).toEqual([
+      'alpha_new.py added',
+      'shared.py modified',
+    ]);
+    expect(beta && gitFixture.multiRootChanges(beta)).toEqual([
+      'beta_gone.py deleted',
+      'beta_only.py modified',
+    ]);
+  });
+
+  it("commits the same shared.py in both, and only alpha's work tree changes it", () => {
+    expect(alpha?.committed['shared.py']).toBe(beta?.committed['shared.py']);
+    expect(beta?.edits['shared.py']).toBeUndefined();
+    const committed = alpha?.committed['shared.py'];
+    const edited = alpha?.edits['shared.py'];
+    expect(definitions(committed)).toEqual(['Ledger', 'add', 'total']);
+    expect(definitions(edited)).toEqual(['Ledger', 'add', 'total', 'close']);
+    // add changes, total stays.
+    expect(committed).toContain('return amount + 1');
+    expect(edited).toContain('return amount + 2');
+    expect(edited?.startsWith(committed?.replace('amount + 1', 'amount + 2') ?? '-')).toBe(true);
+  });
+
+  it("keeps alpha's new module calling Ledger.add, and beta's edit inside beta_total", () => {
+    expect(alpha?.edits['alpha_new.py']).toMatch(/^from shared import Ledger\n[\s\S]*def book\(/);
+    expect(alpha?.edits['alpha_new.py']).toContain('ledger.add(1)');
+    expect(definitions(beta?.committed['beta_only.py'])).toEqual(['beta_total']);
+    expect(definitions(beta?.edits['beta_only.py'])).toEqual(['beta_total']);
+    expect(beta?.edits['beta_only.py']).not.toBe(beta?.committed['beta_only.py']);
+    expect(definitions(beta?.committed['beta_gone.py'])).toEqual(['gone']);
+  });
+
+  it('writes LF-only text', () => {
+    const texts = [
+      ...gitFixture.MULTI_ROOT_REPOSITORIES.flatMap((repository) => [
+        ...Object.values(repository.committed),
+        ...Object.values(repository.edits),
+      ]),
+      ...Object.values(gitFixture.MULTI_ROOT_PLAIN_FILES),
+    ];
+    expect(texts.every((text) => text.endsWith('\n') && !text.includes('\r'))).toBe(true);
   });
 });
