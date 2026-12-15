@@ -394,6 +394,22 @@ describe('the release workflow (WP29, D18)', () => {
     expect(check).toContain('git merge-base --is-ancestor "$GITHUB_SHA" origin/main');
   });
 
+  it('shows the release notes for review before the deployment is approved', () => {
+    const check = release.jobs.check ?? {};
+    const notes = steps(check).find(
+      (step) => typeof step.run === 'string' && step.run.includes('node scripts/release-notes.mjs'),
+    );
+    expect(notes?.run).toContain('} >> "$GITHUB_STEP_SUMMARY"');
+    expect(isMapping(notes?.env) ? notes.env.TAG : undefined).toBe(
+      '${{ steps.check.outputs.tag }}',
+    );
+    expect(isMapping(check.outputs) ? Object.keys(check.outputs) : []).toEqual([
+      'name',
+      'version',
+      'pre-release',
+    ]);
+  });
+
   it('verifies the SHA-256 before both publishes, which use Trusted Publishing', () => {
     const publish = scripts(release.jobs.publish ?? {});
     const verify = publish.indexOf('sha256sum --check --strict SHA256SUMS');

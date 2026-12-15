@@ -55,6 +55,17 @@ jobs:
             args+=(--tag "$REF_NAME")
           fi
           node scripts/release-check.mjs "${args[@]}" | tee -a "$GITHUB_OUTPUT"
+      - name: Show the release notes in the job summary
+        # The body the GitHub release gets, for review before the deployment is approved; a dry run
+        # shows it too. Its relative links point at the tag.
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          {
+            echo "## Release notes of $TAG"
+            echo
+            node scripts/release-notes.mjs
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Check that the tag is on main
         if: github.event_name == 'push'
         run: |
