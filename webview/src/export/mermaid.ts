@@ -19,6 +19,7 @@ import {
 } from '../graph/aria';
 import { changeOf, hasKind, propsOf } from '../graph/documentIndex';
 import { moreNamesText } from '../graph/elk/buildModuleGraph';
+import { languageServerFlag, languageServerFlagLabel } from '../graph/languageServer';
 import { unresolvedReasonText } from '../l10n/unresolvedReasons';
 import type {
   BoxModel,
@@ -389,6 +390,12 @@ function edgeLabel(model: EdgeModel, view: ViewKind): string | undefined {
   }
   if (model.branch !== undefined || model.text !== undefined) {
     parts.push(flowEdgeLabel(model.branch, model.text));
+  } else {
+    // A call on which the language-server comparison disagrees (WP24), flagged as on the page.
+    const flag = languageServerFlag(model.edge.edges);
+    if (flag !== undefined) {
+      parts.push(languageServerFlagLabel(flag));
+    }
   }
   if (model.cycle !== undefined) {
     parts.push(cycleLabel(model.cycle));

@@ -110,8 +110,11 @@ the flowcharts. Boxes of a class diagram that are no classes (functions, unresol
 boxes) carry their kind as an annotation (`<<Function>>`, shown as «Function»). Flowcharts use
 Mermaid's shapes for the control flow (hexagon, rounded, stadium, subroutine), subgraphs for package
 boxes, dotted links for inferred, unresolved and exception edges, and labels for branches, edge
-kinds other than the view's own and import cycles (`↻ <number>`; a cycle through deferred or
-type-only imports, which the page draws with dashed rails, `↻ <number> (deferred or type-only)`).
+kinds other than the view's own, import cycles (`↻ <number>`; a cycle through deferred or
+type-only imports, which the page draws with dashed rails, `↻ <number> (deferred or type-only)`)
+and, in a call graph compared with the language server (WP24), its disagreements with the page's
+flags: "language server only" for a call only the language server reports and "not in language
+server" for one it does not report.
 The texts the page draws beside or below a label follow it after a middle dot (`label · note`): an
 unresolved target's reason (in full, where the page cuts it to three lines, `MAX_REASON_LINES`), a
 control-flow node's removed lines, an expanded external package's names, and the change notes in a
@@ -264,6 +267,11 @@ shown document) and that the page reported no CSP violation and no error.
 19. The exports' texts follow the display language (titles, section titles, the state matrix's
     texts, Mermaid's edge kinds, branch labels, hidden-members counts, kind annotations and
     notes); ids and texts from analyzed code are never translated.
+20. Mermaid carries the language-server comparison's flags (integration review of milestone 6):
+    the exporter did not read WP24's edge props, so a call only the language server reports read
+    like an inferred engine call and a call it does not report like a confirmed one. The flagged call edges now carry the page's flag as their label
+    (`-.->|"language server only"|`, `-->|"not in language server"|`); confirmed and resolved calls
+    and Jedi's calls carry none, as on the page. SVG and PNG drew the flags already.
 
 ## Consequences
 

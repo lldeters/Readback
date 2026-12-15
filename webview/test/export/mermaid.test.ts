@@ -29,6 +29,7 @@ import {
   documentOf,
   edge,
   id,
+  languageServerDocument,
   moduleGraphSnapshot,
   node,
 } from '../graph/fixtures';
@@ -139,6 +140,25 @@ describe('golden Mermaid files of the fixture', () => {
     expect(lines).toContain('c1 --> c0 : Calls');
     expect(lines).toContain('c1 ..> c0 : Calls');
     await expect(diagram.text).toMatchFileSnapshot('./golden/class-anatomy-compared.mmd');
+  });
+
+  it("flags the language server's disagreements on a compared call graph's edges (WP24)", async () => {
+    const diagram = await diagramOf(languageServerDocument());
+    inert(diagram);
+    const lines = linesOf(diagram);
+    // A call only the language server reports, and one it does not report, as the page flags
+    // them; a confirmed or resolved call and Jedi's call carry no flag, as on the page.
+    const only = lines.filter((line) => line.includes('|"language server only"|'));
+    const notReported = lines.filter((line) => line.includes('|"not in language server"|'));
+    expect(only).toHaveLength(1);
+    expect(only[0]).toMatch(/^n\d+ -\.->\|"language server only"\| n\d+$/);
+    expect(notReported).toHaveLength(1);
+    expect(notReported[0]).toMatch(/^n\d+ -->\|"not in language server"\| n\d+$/);
+    await expect(diagram.text).toMatchFileSnapshot('./golden/call-graph-compared.mmd');
+    l10n.config({ contents: german });
+    const translated = await diagramOf(languageServerDocument());
+    expect(translated.text).not.toContain('language server only');
+    expect(translated.text).not.toContain('not in language server');
   });
 
   it('writes the compared module graph with change symbols, flat and nested', async () => {
