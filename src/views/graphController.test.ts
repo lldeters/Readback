@@ -1360,6 +1360,121 @@ describe('GraphController: the shown function deleted or renamed (D-M5-1)', () =
     expect(asked.graphs().at(-1)?.document?.diagnostics).toEqual([gone(GET.id)]);
   });
 
+  it('keeps the function it follows by position when an edit above moves it', async () => {
+    const helper = `${M}.helper`;
+    const fresh = `${M}.fresh`;
+    const other = `${M}.other`;
+    /** A node `lines` lines further down. */
+    const down = (node: Node, lines: number): Node => {
+      const move = (range: Range): Range => ({
+        ...range,
+        start: { ...range.start, line: range.start.line + lines },
+        end: { ...range.end, line: range.end.line + lines },
+      });
+      return {
+        ...node,
+        ...(node.range === undefined ? {} : { range: move(node.range) }),
+        ...(node.selectionRange === undefined ? {} : { selectionRange: move(node.selectionRange) }),
+      };
+    };
+    const below = { line: AT.line + 7, character: AT.character };
+
+    // The call graph without a base: helper deleted, fresh moved up to its place.
+    const calls = await viewOf('callGraph', at(helper), false);
+    let shown = await edit(
+      calls,
+      helper,
+      answerOf('callGraph', { focus: at(fresh), diagnostics: [gone(helper)], compared: false }),
+    );
+    expect(shown?.diagnostics).toEqual([symbolReplacedDiagnostic(helper, fresh)]);
+    // Seven lines typed above it: nothing is at the position any more. The host asks quietly for
+    // the function it follows by its id, and keeps it in view with the notice.
+    let asked = calls.sent.length;
+    calls.controller.documentChanged(FILE);
+    calls.fireTimers();
+    await calls.indexed(3);
+    calls.indexing[2]?.settle({ status: 'ok', files: 2, parsed: 1, reused: 1, diagnostics: [] });
+    await calls.requests(asked + 1);
+    expect(calls.params(asked)).toMatchObject({ symbol: helper, position: AT });
+    calls.sent[asked]?.settle({
+      status: 'ok',
+      result: answerOf('callGraph', { diagnostics: [gone(helper)], compared: false }),
+      hostDiagnostics: [],
+    });
+    await calls.requests(asked + 2);
+    expect(calls.params(asked + 1)).toMatchObject({ symbol: fresh });
+    expect(calls.params(asked + 1)).not.toHaveProperty('position');
+    expect(calls.sent[asked + 1]?.request.userAction).toBe(false);
+    await answer(calls, asked + 1, answerOf('callGraph', { focus: down(at(fresh), 7) }));
+    shown = calls.graphs().at(-1)?.document;
+    expect(shown?.focus).toBe(fresh);
+    expect(shown?.diagnostics).toEqual([symbolReplacedDiagnostic(helper, fresh)]);
+    // From now on the entry asks for helper at fresh's new position, where the engine finds it.
+    asked = calls.sent.length;
+    calls.controller.documentChanged(FILE);
+    calls.fireTimers();
+    await calls.indexed(4);
+    calls.indexing[3]?.settle({ status: 'ok', files: 2, parsed: 1, reused: 1, diagnostics: [] });
+    await calls.requests(asked + 1);
+    expect(calls.params(asked)).toMatchObject({ symbol: helper, position: below });
+    await answer(
+      calls,
+      asked,
+      answerOf('callGraph', {
+        focus: down(at(fresh), 7),
+        diagnostics: [gone(helper)],
+        compared: false,
+      }),
+    );
+    expect(calls.sent).toHaveLength(asked + 1);
+    expect(calls.graphs().at(-1)?.document?.diagnostics).toEqual([
+      symbolReplacedDiagnostic(helper, fresh),
+    ]);
+
+    // The control flow with a base: helper's ghost, and another function at the position after
+    // the edit above. The followed function wins over what slid under the position.
+    const h = await controlFlowOf(at(`${helper}@entry`, { change: 'unchanged' }));
+    const ghost = answerOf('controlFlow', { focus: at(`${helper}@entry`, { ghost: true }) });
+    shown = await editFlow(
+      h,
+      helper,
+      ghost,
+      answerOf('controlFlow', { focus: at(`${fresh}@entry`, { change: 'added' }) }),
+    );
+    expect(shown?.diagnostics).toEqual([symbolReplacedDiagnostic(helper, fresh)]);
+    asked = h.sent.length;
+    h.controller.documentChanged(FILE);
+    h.fireTimers();
+    await h.requests(asked + 1);
+    h.sent[asked]?.settle({ status: 'ok', result: ghost, hostDiagnostics: [] });
+    await h.requests(asked + 2);
+    expect(h.params(asked + 1)).toMatchObject({ position: AT });
+    h.sent[asked + 1]?.settle({
+      status: 'ok',
+      result: answerOf('controlFlow', { focus: at(`${other}@entry`, { change: 'added' }) }),
+      hostDiagnostics: [],
+    });
+    await h.requests(asked + 3);
+    expect(h.params(asked + 2)).toEqual({
+      source: { file: FILE },
+      symbol: fresh,
+      workspace: { root: ROOT },
+    });
+    expect(h.sent[asked + 2]?.request.userAction).toBe(false);
+    await answer(
+      h,
+      asked + 2,
+      answerOf('controlFlow', { focus: down(at(`${fresh}@entry`, { change: 'added' }), 7) }),
+    );
+    shown = h.graphs().at(-1)?.document;
+    expect(shown?.focus).toBe(`${fresh}@entry`);
+    expect(shown?.diagnostics).toEqual([symbolReplacedDiagnostic(helper, fresh)]);
+    // The lost function back by its id ends the following, without the notice.
+    shown = await editFlow(h, helper, answerOf('controlFlow', { focus: at(`${helper}@entry`) }));
+    expect(shown?.focus).toBe(`${helper}@entry`);
+    expect(shown?.diagnostics).toEqual([]);
+  });
+
   it('drops the notice when the user makes an explicit choice, and adopts what the entry showed', async () => {
     const helper = `${M}.helper`;
     const next = `${M}.next`;

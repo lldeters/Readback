@@ -906,6 +906,29 @@ export class GraphController {
         this.log.debug('Graph view: no function is at the position of the shown one.');
       }
     }
+    const followed = this.following?.entry === target ? this.following.adopted.focus : undefined;
+    if (
+      lost !== undefined &&
+      followed !== undefined &&
+      outcome.status === 'ok' &&
+      !answersFollowing(target, lost, outcome.result, followed)
+    ) {
+      // The view follows a function by position (inPlaceOf()), and an edit above it moved it away
+      // from the position the entry asks at: ask once more for that function by its id, quietly.
+      // Found, it stays in view with the notice; else the first answer stands.
+      this.log.debug('Graph view: the followed function moved; asking for it by its id.');
+      const again = await this.request(run, gathered, { symbol: followed }, true);
+      if (again === undefined || this.running !== run) {
+        return;
+      }
+      if (
+        again.status === 'ok' &&
+        focusSymbol(again.result) === followed &&
+        focusNode(again.result)?.change !== 'deleted'
+      ) {
+        outcome = again;
+      }
+    }
     switch (outcome.status) {
       case 'ok': {
         const shown =
@@ -1232,7 +1255,8 @@ export class GraphController {
   /**
    * Sends a result and remembers the symbol it focused for the history entry, except for a result
    * that shows a function by position alone (byPosition, inPlaceOf()): the entry then keeps asking
-   * for its own symbol, and only remembers what to adopt when the user moves on.
+   * for its own symbol, at that function's position, and only remembers what to adopt when the
+   * user moves on.
    */
   private showResult(run: Run, result: GraphDocument, byPosition = false): void {
     const { target } = run;
@@ -1278,9 +1302,17 @@ export class GraphController {
     if (!keepsLast && this.session.current === target) {
       const adopted =
         focus === undefined ? undefined : withFocus(target, document, focus, this.platform);
-      this.following = byPosition && adopted !== undefined ? { entry: target, adopted } : undefined;
-      if (!byPosition && adopted !== undefined) {
-        this.session.update(adopted);
+      if (byPosition && adopted !== undefined) {
+        // The entry keeps asking for its own symbol, at the position of the function it follows:
+        // an edit above that function moves both, so the view keeps showing it.
+        const entry = followingAt(target, adopted.focusAt);
+        this.session.update(entry);
+        this.following = { entry, adopted };
+      } else {
+        this.following = undefined;
+        if (adopted !== undefined) {
+          this.session.update(adopted);
+        }
       }
     }
     this.ports.page.post(message);
@@ -1392,8 +1424,9 @@ function baseIdOf(node: Node, symbol: string): string | undefined {
  * - Any other function there (new, modified, unchanged, of the same own name, or any function
  *   without change statuses, where nothing can confirm a rename): shown by position alone, with
  *   the symbol-replaced notice instead of the old name's symbol-not-found. The entry keeps asking
- *   for its own symbol (byPosition), so the notice stays while the view follows the position, and
- *   goes when the function, or a confirmed rename of it, comes back, or when the user chooses
+ *   for its own symbol (byPosition), at the shown function's position, so the notice stays while
+ *   the view follows that function (asked by its id when an edit above moved it, execute()), and
+ *   goes when the lost function, or a confirmed rename of it, comes back, or when the user chooses
  *   something else (adoptFollowed()).
  */
 function inPlaceOf(
@@ -1448,6 +1481,35 @@ function withFocus(
     ...(at === undefined ? {} : { focusAt: at }),
     ...(base === undefined ? {} : { focusBase: base }),
   };
+}
+
+/**
+ * Whether an answer settles an entry that follows the function `followed` by position, while its
+ * own focus `lost` is gone: it shows `followed` at the position, or the engine confirms that the
+ * function there is the lost one (a rename or an undo of one, inPlaceOf()). Nothing at the
+ * position (no focus, the lost function's ghost) or another function there does not.
+ */
+function answersFollowing(
+  target: GraphTarget,
+  lost: string,
+  document: GraphDocument,
+  followed: string,
+): boolean {
+  const node = focusNode(document);
+  const symbol = focusSymbol(document);
+  if (node === undefined || symbol === undefined || symbol === lost || node.change === 'deleted') {
+    return false;
+  }
+  return symbol === followed || !inPlaceOf(target, lost, document).byPosition;
+}
+
+/**
+ * The entry while it follows a function by position (inPlaceOf()): it keeps its own focus and base
+ * id, so that the lost function's return, or a confirmed rename of it, still ends the notice, and
+ * asks at the working position of the followed function's name, where an edit above it moved it.
+ */
+function followingAt(target: GraphTarget, at: TextPosition | undefined): GraphTarget {
+  return at === undefined ? target : { ...target, focusAt: at };
 }
 
 /** Whether a diagnostic says that the engine did not find the symbol. */

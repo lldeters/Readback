@@ -714,6 +714,13 @@ How the host carries it out, to be reported to the owner for confirmation:
   without `py:` and without a `~` suffix, so that two methods of one name in different classes
   read apart (`m.A.__init__`, `m.B.__init__`), and the page shows it as a warning, like the
   `symbol-not-found` it replaces.
+- **The followed function stays when an edit above moves it** (the integration review of
+  milestone 6). While the view follows a function by position, the entry asks for its own symbol
+  at that function's name, not at the lost name's old position; when an edit above it moved the
+  function away (nothing, the lost function's ghost or another function at the position), the
+  host asks once more, quietly, for the followed function by its id and keeps it in view with the
+  notice. Before, any edit above it dropped the view to the ghost or to `symbol-not-found`, or
+  showed whatever came under the position.
 - **The notice never folds** (the integration review of milestone 6). The page shows at most three
   of a document's diagnostic banners and folds the others behind "Show N more messages"
   ([ADR 018](018-elk-layout-and-size-policy.md)), and a folder with three files above the size
@@ -722,14 +729,15 @@ How the host carries it out, to be reported to the owner for confirmation:
   switches without a visible word. The test-mode report of the banners lists only those the page
   shows, so that a folded notice cannot pass for a shown one.
 
-Known limits: following the position goes by line and character, so an edit above the shown
-function while the view follows the position can bring another function under it, which shows
-with the notice; a rename the engine does not pair shows the notice although it is the same
-function: the name and the body changed together, the function is new in the working tree (an
-untracked file or one the branch added is compared with an empty base, so all of its functions
-are new), or the file has no base (no repository, Git unavailable or in Restricted Mode, a base
-that does not parse); and a control flow that shows a deleted function's ghost asks for it by its
-id alone, so a function typed at its place later does not replace it until the user shows it.
+Known limits: following the position goes by line and character, so the first edit after the
+shown function is lost can bring another function under its position, which shows with the
+notice (once the view follows a function, it keeps that one); a rename the engine does not pair
+shows the notice although it is the same function: the name and the body changed together, the
+function is new in the working tree (an untracked file or one the branch added is compared with
+an empty base, so all of its functions are new), or the file has no base (no repository, Git
+unavailable or in Restricted Mode, a base that does not parse); and a control flow that shows a
+deleted function's ghost asks for it by its id alone, so a function typed at its place later does
+not replace it until the user shows it.
 
 ## Consequences
 
