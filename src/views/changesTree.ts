@@ -168,7 +168,8 @@ export function noteText(element: NoteElement, file: string): string {
     case 'diagnostic':
       return diagnosticMessage(note.diagnostic, { root: note.folder, shownFile: file });
     case 'failure':
-      return describeAnalysisFailure(note.failure);
+      // The engine's message can carry text from the workspace.
+      return escapeBidi(describeAnalysisFailure(note.failure));
     case 'noSymbols':
       return vscode.l10n.t('No class, function, method or property changed.');
     case 'pending':
@@ -302,7 +303,8 @@ export function viewMessage(view: ChangesView): string | undefined {
   const several = view.repositories > 1;
   return view.problems
     .map(({ root, problem }) => {
-      const text = describeBaseProblem(problem);
+      // A base problem can name hearback.diff.mainBranch, a workspace setting.
+      const text = escapeBidi(describeBaseProblem(problem));
       return several
         ? vscode.l10n.t('{repository}: {message}', {
             repository: escapeBidi(path.basename(root) || root),

@@ -548,6 +548,27 @@ describe('the view state', () => {
     expect(viewMessage({ state: 'noChanges', problems: [], repositories: 1 })).toBeUndefined();
   });
 
+  it('escapes bidirectional controls in the message and in a failure note', () => {
+    // hearback.diff.mainBranch is a resource-scoped setting, which the workspace can set.
+    const message = viewMessage({
+      state: 'changes',
+      problems: [
+        { root: '/other', problem: { kind: 'mainBranchNotFound', mainBranch: 'ma\u202Ein' } },
+      ],
+      repositories: 2,
+    });
+    expect(message).toContain('ma⟨U+202E⟩in');
+    expect(message).not.toMatch(/\u202E/);
+    const failure = treeItemOf({
+      type: 'note',
+      id: 'n',
+      parent: FILE_ELEMENT.id,
+      note: { kind: 'failure', failure: { kind: 'engineError', message: 'bad\u202Eyp.py' } },
+    });
+    expect(failure.label).toContain('bad⟨U+202E⟩yp.py');
+    expect(failure.tooltip).toBe(failure.label);
+  });
+
   it('reports the folder of an unopened repository as notOpened', async () => {
     const { view, setTracker } = setup(
       { status: 'idle', repositories: [] },
