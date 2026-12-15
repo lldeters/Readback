@@ -369,7 +369,7 @@ describe('the items', () => {
   });
 
   it('escapes bidirectional controls in names and paths', () => {
-    const item = treeItemOf(symbol({ name: 'admin‮' }));
+    const item = treeItemOf(symbol({ name: 'admin\u202E' }));
     expect(item.label).toBe('admin⟨U+202E⟩');
   });
 

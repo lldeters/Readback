@@ -195,7 +195,7 @@ describe('displayName', () => {
   it('escapes icon syntax and bidirectional controls and cuts long names', () => {
     expect(displayName('json')).toBe('json');
     expect(displayName('a$(zap)b')).toBe('a\\$(zap)b');
-    expect(displayName('a‮b')).not.toContain('‮');
+    expect(displayName('a\u202Eb')).not.toContain('\u202E');
     const long = displayName('x'.repeat(500));
     expect(long).toHaveLength(200);
     expect(long.endsWith('…')).toBe(true);

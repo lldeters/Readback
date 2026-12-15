@@ -403,7 +403,7 @@ describe('mergeCallHierarchy', () => {
   });
 
   it('shortens the names of the nodes it adds and shows bidi controls as escapes', () => {
-    const long = item(CLIENT, `${'x'.repeat(200)}‮`, span(9, 4, 10, 38), span(9, 8, 9, 11));
+    const long = item(CLIENT, `${'x'.repeat(200)}\u202E`, span(9, 4, 10, 38), span(9, 8, 9, 11));
     const result = mergeCallHierarchy(
       document(),
       exploration([call(PLACE_ORDER_ITEM, long, span(13, 11, 13, 15))]),
@@ -416,13 +416,15 @@ describe('mergeCallHierarchy', () => {
     expect(added?.label.endsWith('…')).toBe(true);
     const control = mergeCallHierarchy(
       document(),
-      exploration([call(PLACE_ORDER_ITEM, { ...GET_ITEM, name: 'get‮' }, span(13, 11, 13, 15))]),
+      exploration([
+        call(PLACE_ORDER_ITEM, { ...GET_ITEM, name: 'get\u202E' }, span(13, 11, 13, 15)),
+      ]),
       OPTIONS,
     );
     const label = control.document.nodes.find((node) =>
       node.id.startsWith(LANGUAGE_SERVER_NODE_PREFIX),
     )?.label;
-    expect(label).not.toContain('‮');
+    expect(label).not.toContain('\u202E');
   });
 });
 

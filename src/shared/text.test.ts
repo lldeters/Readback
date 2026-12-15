@@ -24,7 +24,7 @@ describe('notificationText', () => {
   });
 
   it('escapes bidi controls and leaves plain text alone', () => {
-    expect(notificationText('evil‮yp.py')).toBe('evil⟨U+202E⟩yp.py');
+    expect(notificationText('evil\u202Eyp.py')).toBe('evil⟨U+202E⟩yp.py');
     expect(notificationText('The Hearback analysis failed: [Errno 2] (no such file)')).toBe(
       'The Hearback analysis failed: [Errno 2] (no such file)',
     );
