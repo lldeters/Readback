@@ -212,10 +212,10 @@ reject unknown types, unknown keys and oversized values.
   `error`, `openNode{nodeId, focusEditor}`, `requestView{view, nodeId?, hops?}` (one of the five
   Python views, 1 to 10 hops), `navigate{direction}` (back or forward), `retry`,
   `selectInterpreter`, `openDiagnostic{index}` (into the shown document's diagnostics),
-  `exportFile{format, suggestedName, data}` (text up to 32 MB as UTF-16 code units, PNG bytes as a
-  `Uint8Array` up to 64 MB; the name is a file name without a directory part, so no `/`, `\`,
+  `exportFile{format, suggestedName, data}` (text up to 32 Mi UTF-16 code units, PNG bytes as a
+  `Uint8Array` up to 64 MiB; the name is a file name without a directory part, so no `/`, `\`,
   control characters, `.` or `..`, and the host still makes it valid on its platform), `copyText`
-  (up to 1 MB), `compareWithLanguageServer`,
+  (up to 1 Mi code units), `compareWithLanguageServer`,
   `layoutDone{layoutMs, cached, firstViewMs?, longTasks?}` and, in test mode only, `viewState`
   (WP23), which reports the saved view state. The page sends node ids only. Texts stay
   capped at 2,000 characters.
