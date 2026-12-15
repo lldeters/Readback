@@ -146,8 +146,10 @@ Debugging:
   run `npm run schema:generate`, then update the engine's `TypedDict`s, the conformance tests and
   `shared/examples/`. Incompatible changes bump `schemaVersion` or `PROTOCOL_VERSION` on both sides
   (`test/repo/versions.test.ts` checks them).
-- **Versions:** `package.json`, `ENGINE_VERSION` in `engine/hearback_engine/__init__.py` and
-  `engine/pyproject.toml` carry the same version.
+- **Versions:** `package.json`, the root entries of `package-lock.json`, `ENGINE_VERSION` in
+  `engine/hearback_engine/__init__.py`, `engine/pyproject.toml` and the shared examples'
+  `engineVersion` carry the same version. Set it with `npm run version:set -- x.y.z`
+  (`test/repo/versions.test.ts` checks them).
 - **Vendoring updates:** change the pin and its SHA-256 in `engine/requirements-vendor.txt` (pure
   wheels only), run `npm run vendor`, rerun the engine's fixture snapshot tests, regenerate the
   notices and commit `THIRD_PARTY_NOTICES.md`. Never commit `engine/vendor/`.
@@ -216,7 +218,7 @@ Debugging:
   `.prettierignore` (byte for byte), `shared/examples/` is not: run `npm run snapshots:update`, not
   `pytest --snapshot-update` alone, which leaves the examples on one line so that `npm run lint`
   fails. `retrying_client.py` has two snapshots per view; both are rewritten. The examples carry
-  `ENGINE_VERSION`, so rerun the update after a version change.
+  `ENGINE_VERSION`; `npm run version:set` updates them.
 - **pytest's `norecursedirs`** in `engine/pyproject.toml` repeats pytest's defaults and adds
   `fixtures` and `snapshots`, so nothing in them is collected or imported. Setting the option
   replaces the defaults; keep them when you add a folder.
