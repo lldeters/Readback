@@ -45,7 +45,9 @@ cannot be analyzed.
 - The Hearback activity bar container with the **Changes** view: the workspace's repositories with
   their base, their changed Python files and, once a file is expanded, its changed classes,
   functions, methods and properties. A click shows a view, the context menu offers the other
-  views, and **Hearback: Refresh Changes** compares again.
+  views, and **Hearback: Refresh Changes** compares again. In a multi-root workspace each
+  repository lists its own changes and every view compares with the repository of its folder; in a
+  folder without Git the views work and a banner says why they show no changes.
 - The commands **Hearback: Show Class Anatomy**, **Hearback: Show Call Graph**, **Hearback: Show
   Control Flow** and **Hearback: Show Module Graph**, in the Command Palette and in a Hearback
   submenu of the editor's and the Explorer's context menus. For the call graph and the control
@@ -58,7 +60,9 @@ cannot be analyzed.
   screen reader labels, focus mode, filters (private and dunder members, edge kinds, confidence,
   only the changes and their neighbors), a legend, a details pane, banners with actions, Back and
   Forward, and a switch between the views of the same code. Large graphs collapse classes and
-  packages; a collapsed group that hides changes shows a dot •.
+  packages; a collapsed group that hides changes shows a dot •. In a small panel the controls make
+  room for each other: **Compare with language server** shrinks to an icon, and the zoom controls
+  move from a column to a row, or out of the way where neither fits.
 - A view follows the function it shows when you rename it. When the function disappears in another
   way, the view shows the function now at its place with a notice in the panel that names both,
   never without a word; with nothing at its place, it shows the deleted function's ghost or says
@@ -66,7 +70,8 @@ cannot be analyzed.
 - **Compare with language server** in the call graph: asks a Python language server with call
   hierarchy support, such as Pylance or basedpyright, for the same calls and labels where it
   disagrees.
-- Export of the shown graph as SVG, PNG, Mermaid (`.mmd`) or JSON, and Copy as Mermaid.
+- Export of the shown graph as SVG, PNG, Mermaid (`.mmd`) or JSON, and Copy as Mermaid. A status
+  beside the Export button reports whether the file was saved, the text copied or the export failed.
 - The analysis engine for CPython 3.10 or newer: one process per window, started on first use and
   restarted automatically after a crash or when it stops responding. It handles one request at a
   time, the view you asked for before background work such as indexing the workspace in batches.
@@ -75,7 +80,9 @@ cannot be analyzed.
   3.10 or newer. **Hearback: Select Python Interpreter** saves a choice in the user settings;
   **Hearback: Show Engine Status** shows the interpreter, its source, the versions, the sandbox and
   every rejected candidate with the reason; **Hearback: Restart Engine**, **Hearback: Show Log** and
-  **Hearback: Open Graph View** complete the commands.
+  **Hearback: Open Graph View** complete the commands. The log also warns when VS Code could not
+  deliver an update to the panel's page, for example because the panel moved to another editor
+  group; the page that replaces it gets the current state when it loads.
 - The settings `hearback.engine.pythonPath`, `hearback.engine.timeoutMs`,
   `hearback.engine.useJedi`, `hearback.diff.base`, `hearback.diff.mainBranch`,
   `hearback.codeLens.enabled`, `hearback.graph.maxNodes`, `hearback.graph.defaultHops` and
@@ -83,7 +90,13 @@ cannot be analyzed.
 - Side-effect rules files (`hearback-rules.json`) that add rules or turn built-in ones off, with
   validation and completion in the editor.
 - VS Code's themes, High Contrast and forced colors included, and a complete German translation.
-- Documentation: a README with the known limits, a security policy and a guide for contributors.
+- Documentation: a README with the known limits, a security policy, a guide for contributors, the
+  architecture and its decision records, and the release process with a manual test checklist.
+- Checks in CI: unit tests on Linux, Windows and macOS, the engine on Python 3.10 and 3.15,
+  end-to-end tests in VS Code 1.105.1 and the current version (among them a Git scenario
+  repository, a multi-root workspace, Restricted Mode and real key presses in the panel), High
+  Contrast, forced-colors and keyboard checks in Chrome, performance budgets for the layout and the
+  engine, and checks of the workflows, the commit subjects and the packaged VSIX.
 
 ### Changed
 
@@ -116,5 +129,9 @@ cannot be analyzed.
   message; names from the code are shown as text, with bidirectional control characters (Trojan
   Source) shown as visible escapes. Exported SVG and Mermaid files are inert.
 - No telemetry, no accounts and no network access for the analysis.
+- Releases: CI builds the VSIX once, and the release publishes that same file, checked against its
+  SHA-256, first to the Visual Studio Marketplace with Trusted Publishing (no stored token), then
+  to Open VSX, each after its own approval and only once a check has found both release
+  environments protected. The GitHub pre-release carries the VSIX and its `SHA256SUMS`.
 
 [0.1.0]: https://github.com/lldeters/Readback/releases/tag/v0.1.0
