@@ -1,6 +1,6 @@
 // @ts-check
 // The notes of a GitHub release (WP29, ADR 020): the CHANGELOG.md section of the version, with
-// relative links made absolute at the tag, and the SHA-256 of the attached files.
+// relative links made absolute at the tag, and the SHA-256 of the attached VSIX from SHA256SUMS.
 //   node scripts/release-notes.mjs [--version 0.1.0] [--checksums SHA256SUMS] [--root <dir>]
 // The version defaults to package.json's, the tag to v<version>. The notes go to stdout.
 // Exit codes: 0 written, 1 the CHANGELOG has no section for the version, 2 usage or input error.
@@ -81,7 +81,8 @@ export function unwrap(markdown) {
 }
 
 /**
- * The release notes: the CHANGELOG body and, when given, the checksums of the attached files.
+ * The release notes: the CHANGELOG body and, when given, the checksums of SHA256SUMS. The release
+ * attaches the VSIX and SHA256SUMS, which holds the VSIX's line only (ci.yml's package job).
  * @param {string} body
  * @param {string | undefined} checksums the text of a SHA256SUMS file
  * @returns {string}
@@ -97,7 +98,7 @@ export function releaseNotes(body, checksums) {
       '',
       '### SHA-256',
       '',
-      'The attached files, as `sha256sum --check SHA256SUMS` verifies them:',
+      'The attached VSIX, as `sha256sum --check SHA256SUMS` verifies it:',
       '',
       '```text',
       ...sums,

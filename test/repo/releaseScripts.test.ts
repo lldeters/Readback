@@ -810,7 +810,9 @@ describe('scripts/release-notes.mjs', () => {
 
   it('appends the checksums', () => {
     const text = notes.releaseNotes('### Added\n\n- x', `${'a'.repeat(64)}  hearback-0.2.0.vsix\n`);
-    expect(text).toContain('### SHA-256');
+    expect(text).toContain(
+      '### SHA-256\n\nThe attached VSIX, as `sha256sum --check SHA256SUMS` verifies it:\n',
+    );
     expect(text).toContain(`\`\`\`text\n${'a'.repeat(64)}  hearback-0.2.0.vsix\n\`\`\`\n`);
     expect(notes.releaseNotes('### Added\n\n- x', undefined)).toBe('### Added\n\n- x\n');
   });

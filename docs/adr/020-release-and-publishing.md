@@ -207,7 +207,7 @@ pull request against Conventional Commits.
 9. **GitHub release.** It needs both publish jobs, so a release that is rejected or fails to
    publish at either registry gets none. Its title is the tag; its notes are the CHANGELOG section
    (`scripts/release-notes.mjs`, relative links made absolute at the tag, images through `raw/`,
-   wrapped lines joined) with the SHA-256 of both files.
+   wrapped lines joined) with the VSIX's SHA-256 from SHA256SUMS.
 10. **One publish at a time.** Both publish jobs are in the concurrency group `hearback-publish`
     without cancelling; within a run the Open VSX job waits for the Marketplace job anyway. The CI's
     group (`<workflow>-<ref>`) differs from it; GitHub compares group names case-insensitively, and
