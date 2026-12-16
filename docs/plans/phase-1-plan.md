@@ -1632,8 +1632,10 @@ report the budget without gating it.
 - marks 003, 005, 006 and 008 'Accepted, amended by …';
 - an accepted record's Decision section changes only together with a marked block of refinements, as the README's rule requires (confirmed by the owner on 2026-12-04).
 - Amended after milestone 7: the owner confirmed the last open blocks on 2026-12-16 (the
-  milestone 6 follow-ups of ADR 017 and ADR 019, and ADR 020's refinement 20), so the index says
-  that no block marked "to be reported to the owner for confirmation" is open.
+  milestone 6 follow-ups of ADR 017 and ADR 019, and ADR 020's refinement 20). The engine's
+  speed-up then added three blocks of 2026-12-16 (ADR 013, ADR 016 and ADR 020's performance
+  step), which the index lists as open until the owner confirms them (docs/releasing.md, "Before
+  each release", step 5).
 - architecture.md:
 - describes the Phase 1 components and the scheduler;
 - adds a quality-goals section that defines 'warm';
