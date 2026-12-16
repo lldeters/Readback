@@ -315,11 +315,11 @@ WP27's performance gates that needed the finished views ran in the performance s
 (2026-12-16). P1-129, the VS Code part of P1-131 and P1-159 are covered; P1-130's gate is in place,
 and after its budget proved tight on Python 3.10, the engine was made faster (below), with which the
 gate passes locally on 3.10 and 3.15; its evidence on CI's runners, and P1-002, need the two new
-jobs green as well. The step measured on the 4-vCPU development sandbox after a
-container restart, with no other agent running: its measuring runs started at a 1-minute load
-average under 0.4 and its P1-159 demonstrations under 0.7, and VS Code itself raised the load to 1.5
-to 3.4 during its runs. The review of the step and its fix round measured again while the other
-lanes ran their tests, at loads of 0.5 to 3.6 and 1.5 to 3.8.
+jobs green as well. The step measured on the 4-vCPU development sandbox after a container restart,
+with no other agent running: its measuring runs started at a 1-minute load average under 0.4 and its
+P1-159 demonstrations under 0.7, and VS Code itself raised the load to 1.5 to 3.4 during its runs.
+The review of the step and its fix round measured again while the other lanes ran their tests, at
+loads of 0.5 to 3.6 and 1.5 to 3.8.
 
 - **Engine** (P1-130): `engine/tests/perf/test_analysis_budget.py` sends the real engine process,
   started as the extension starts it, the class anatomy with its overlays and the edited text as the
@@ -425,13 +425,13 @@ lanes ran their tests, at loads of 0.5 to 3.6 and 1.5 to 3.8.
   code lines without `tokenize` before 3.12. The engine lane's A/B numbers are the table above. A
   quiet run after the integration (71e7411, 2026-12-16, no other agent running, each run started at
   a 1-minute load average under 0.5) ran `npm run test:engine:perf` three times per version, and
-  every run passed in its first round, with medians of 198.1, 189.1 and 158.0 ms on 3.10 (load
-  0.19, 0.37 and 0.22 at the start, 0.23, 0.46 and 0.34 after the round) and 120.7, 125.2 and
-  120.9 ms on 3.15 (load 0.45, 0.22 and 0.23; 0.49, 0.34 and 0.29). The class anatomy took 119 to
-  159 ms and `diff/compare` 36 to 43 ms on 3.10, 87 to 93 and 28 to 33 ms on 3.15. So the gate
-  passes locally on both versions, on 3.10 at least 100 ms under the budget. Its evidence on CI's
-  runners comes with the first push: the `engine-perf` job gates on ubuntu-latest with 3.10 and
-  3.15, and its windows-latest legs only report. A real engine process (RSS from
+  every run passed in its first round, with medians of 198.1, 189.1 and 158.0 ms on 3.10 (load 0.19,
+  0.37 and 0.22 at the start, 0.23, 0.46 and 0.34 after the round) and 120.7, 125.2 and 120.9 ms on
+  3.15 (load 0.45, 0.22 and 0.23; 0.49, 0.34 and 0.29). The class anatomy took 119 to 159 ms and
+  `diff/compare` 36 to 43 ms on 3.10, 87 to 93 and 28 to 33 ms on 3.15. So the gate passes locally
+  on both versions, on 3.10 at least 100 ms under the budget. Its evidence on CI's runners comes
+  with the first push: the `engine-perf` job gates on ubuntu-latest with 3.10 and 3.15, and its
+  windows-latest legs report the budget without gating it. A real engine process (RSS from
   `/proc/<pid>/status`) held 17 MiB after `engine/initialize` on 3.10 and 19 MiB on 3.15, and 121
   and 152 MiB after the gate's workload run for three rounds (peaks 122 and 154 MiB), its parse
   cache then full of the edited texts.
@@ -448,20 +448,20 @@ lanes ran their tests, at loads of 0.5 to 3.6 and 1.5 to 3.8.
   included (336 and 233 ms before it), and 254 to 332 and 191 to 201 ms in the quiet runs after the
   integration, as the base version's anatomy is built and compared again with every request. The
   lead decided on 2026-12-16 that the budget covers what P1-130 names, the class anatomy with its
-  overlays plus `diff/compare`, and that this request stays a report.
-  `gen_module.py` writes the committed `perf_1000_lines.py` and the 2,000 modules of
-  `test_workspace_cold.py`, which reports in two runs on 3.10 (one on 3.15): spawn to initialize 50
-  and 64 ms (59 ms), the `indexFiles` batches of 250 files 6.7 and 7.3 s cold (4.3 s) and 60 ms
-  cached (35 ms), the module graph 1.5 and 1.6 s (1.3 s), a call graph 156 and 113 ms without Jedi
-  (89 ms) and 2.1 and 1.9 s with its first import (2.0 s), which ran out of Jedi's time budget
-  (`jedi-budget-exceeded`). The quiet runs after the integration, three per version, measured on
-  3.10 (3.15): spawn to initialize 58 to 73 ms (58 to 65 ms), the batches 6.5 to 7.4 s cold (3.9 to
-  4.5 s) and 55 to 62 ms cached (34 to 37 ms), the module graph 1.5 to 1.7 s (1.2 to 1.7 s), a call
-  graph 106 to 168 ms without Jedi (79 to 127 ms) and 1.7 to 1.9 s with its first import, again out
-  of Jedi's time budget (1.2 to 1.6 s, within it); the marker scan passed in every run. CI's
-  `engine-perf` job runs every test marked `perf`, the budget, the cold workspace report and the
-  linear marker scan of a large broken file in `test_syntax.py`, on ubuntu-latest and
-  windows-latest with 3.10 and 3.15 (`npm run test:engine:perf` locally).
+  overlays plus `diff/compare`, and that this request stays a report. `gen_module.py` writes the
+  committed `perf_1000_lines.py` and the 2,000 modules of `test_workspace_cold.py`, which reports in
+  two runs on 3.10 (one on 3.15): spawn to initialize 50 and 64 ms (59 ms), the `indexFiles` batches
+  of 250 files 6.7 and 7.3 s cold (4.3 s) and 60 ms cached (35 ms), the module graph 1.5 and 1.6 s
+  (1.3 s), a call graph 156 and 113 ms without Jedi (89 ms) and 2.1 and 1.9 s with its first import
+  (2.0 s), which ran out of Jedi's time budget (`jedi-budget-exceeded`). The quiet runs after the
+  integration, three per version, measured on 3.10 (3.15): spawn to initialize 58 to 73 ms (58 to
+  65 ms), the batches 6.5 to 7.4 s cold (3.9 to 4.5 s) and 55 to 62 ms cached (34 to 37 ms), the
+  module graph 1.5 to 1.7 s (1.2 to 1.7 s), a call graph 106 to 168 ms without Jedi (79 to 127 ms)
+  and 1.7 to 1.9 s with its first import, again out of Jedi's time budget (1.2 to 1.6 s, within it);
+  the marker scan passed in every run. CI's `engine-perf` job runs every test marked `perf`, the
+  budget, the cold workspace report and the linear marker scan of a large broken file in
+  `test_syntax.py`, on ubuntu-latest and windows-latest with 3.10 and 3.15
+  (`npm run test:engine:perf` locally).
 
 - **VS Code** (P1-131): `test/integration/layoutPerf.test.ts`, the label `perf` that runs only when
   named, shows documents in the engine's shape (`webview/test/perf/documents.ts`,
@@ -499,7 +499,7 @@ lanes ran their tests, at loads of 0.5 to 3.6 and 1.5 to 3.8.
   with medians of 1,556, 1,432 and 1,526 ms against the gate of 1.3 s, at a load of 0.41 at the
   start that the run itself raised to 1.17. Alone, the corpus passed in its second round (1,328 and
   1,162 ms), and three more full runs passed every corpus in its first round (`elifChain150` 1,207,
-  1,255 and 1,154 ms; the other gated corpora 19 to 590 ms, the labels 13.6 to 17.6 ms for the fan
+  1,255 and 1,154 ms; the other gated corpora 19 to 543 ms, the labels 14.3 to 17.6 ms for the fan
   and 192 to 223 ms for the trunk). ADR 018 measured `elifChain150` at 1.0 to 1.1 s; in this sandbox
   it now takes 1.15 to 1.56 s, so its margin under the gate is small. The gate stays as it is.
 
@@ -524,15 +524,16 @@ lanes ran their tests, at loads of 0.5 to 3.6 and 1.5 to 3.8.
   that Jedi stays unloaded until the first call graph that uses it (`test_e2e.py`,
   `test_handlers.py`).
 
-- **P1-159:** each gate failed with a lowered threshold; with the thresholds restored, the runs
-  above passed, apart from the engine budget on 3.10. With the rounds, the VS Code gate with a
-  layout limit of 100 ms failed each of its 12 gated documents after three rounds, every message
-  listing all three, and passed the 3 cases without a layout limit; the engine budget at 50 ms
-  failed after three rounds with medians of 256, 256 and 271 ms, its message listing all three (one
-  round of 343 ms before the fix round), and the cold start at 20 ms with 260 ms. The earlier
-  measurement of the step lowered the long task limit to 10 ms, the Node layout limit to 10 ms and
-  the `python_analysis` coverage to 100 %, each with the same result. Started after `npm run build`,
-  the label `perf` fails in its suite setup on the development bundles.
+- **P1-159:** each gate failed with a lowered threshold; with the thresholds restored, the runs of
+  the step passed, apart from the engine budget on 3.10, which passes since the engine was made
+  faster (above). With the rounds, the VS Code gate with a layout limit of 100 ms failed each of its
+  12 gated documents after three rounds, every message listing all three, and passed the 3 cases
+  without a layout limit; the engine budget at 50 ms failed after three rounds with medians of 256,
+  256 and 271 ms, its message listing all three (one round of 343 ms before the fix round), and the
+  cold start at 20 ms with 260 ms. The earlier measurement of the step lowered the long task limit
+  to 10 ms, the Node layout limit to 10 ms and the `python_analysis` coverage to 100 %, each with
+  the same result. Started after `npm run build`, the label `perf` fails in its suite setup on the
+  development bundles.
 
 `workflows.test.ts` names both jobs, checks their setup and pins, and requires the VS Code gate's
 three rounds, warm-up and check of the bundles, and the engine budget's rounds, Linux gate and

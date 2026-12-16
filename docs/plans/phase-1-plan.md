@@ -1596,7 +1596,8 @@ option (b)): it keeps each base text's module and digests between requests, and 
 less work for the same results. In a quiet local run after the integration the gate passed in its
 first round three times on each version, with medians of 158 to 198 ms on 3.10 and 121 to 125 ms on
 3.15 (1-minute load average under 0.5 at the start). The evidence on CI's runners comes with the
-first push: `engine-perf` gates on ubuntu-latest with 3.10 and 3.15 and reports on windows-latest.
+first push: `engine-perf` gates on ubuntu-latest with 3.10 and 3.15, and its windows-latest legs
+report the budget without gating it.
 
 **Tests:**
 
