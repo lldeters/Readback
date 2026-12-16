@@ -19,15 +19,13 @@ const DOCUMENTS = [
 /**
  * Markers that wait for work merged after them, each allowed only while that work is missing.
  * Milestone 6 (D-M5-1 and WP26) brings the multiroot test label, so its merge must resolve its
- * markers; WP27's quality gates may take until the release. Remove an entry once its markers are
- * gone.
+ * markers. Remove an entry once its markers are gone.
  */
 const PENDING: readonly { readonly prefix: string; readonly pending: () => boolean }[] = [
   {
     prefix: 'TODO(milestone 6',
     pending: () => !existsSync(path.join(repoRoot, 'test', 'multiroot')),
   },
-  { prefix: 'TODO(WP27, milestone 7', pending: () => true },
 ];
 
 /** The TODO markers of a text, as `line: marker`. */

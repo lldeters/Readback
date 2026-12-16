@@ -243,28 +243,55 @@ pull request against Conventional Commits.
     needs both. The Marketplace's policy keeps the environment `release`, so it refuses a token
     minted in the Open VSX job, and `OVSX_PAT` is read only from `release-openvsx`.
 
-### Deferred to the performance step after milestone 6
+### The performance step after milestone 6 (done)
 
-The Node layout gate runs in CI (`perf` job: `npm run test:perf`, a gate on ubuntu-latest and a
-report on windows-latest, each corpus the best of up to three rounds). The other performance gates
-of WP27 need budgets measured on the finished views. Milestone 6 (end-to-end tests) is merged, so
-they follow in the performance step after it, which has not run yet. Until it lands, P1-129,
-P1-130, P1-131 (its VS Code part) and P1-159 stay open, and P1-002 needs the perf job green:
+WP27's performance gates that needed the finished views ran in the performance step of milestone 7
+(2026-12-16); P1-129, P1-130, the VS Code part of P1-131 and P1-159 are covered, and P1-002 needs
+the two new jobs green as well. Measured on the 4-vCPU development sandbox with up to three other
+agents, at a 1-minute load average of 0.9 to 1.5:
 
-- **Engine** (P1-130): `engine/tests/perf/test_analysis_budget.py`, classAnatomy with overlays plus
-  `diff/compare` on the committed 1,000-line `engine/tests/fixtures/python/perf/perf_1000_lines.py`,
-  a unique comment per request to force a cache miss, Jedi not involved, 3 warm-ups and 15 runs, a
-  median under 300 ms on Python 3.10 and 3.15; `test_workspace_cold.py`, a report on a
-  2,000-file workspace from `gen_module.py`; the script `test:engine:perf` and its CI job.
-- **VS Code** (P1-131): `test/integration/layoutPerf.test.ts` on ubuntu, benchmark documents
-  loaded through `hearback._test.showDocument`, layoutMs under 2,000 ms and no long task over
-  200 ms, the first-view time reported. Its corpus follows the owner's decisions of 2026-12-06 in
-  [ADR 018](018-elk-layout-and-size-policy.md): the control flow's cap stays at 3,000 nodes, and
-  extreme functions show the `tooLarge` state with the `hearback.graph.maxNodes` remedy (D-M4-2);
-  the module graph draws at most 800 lines (its line budget, D-M4-3).
-- **Cold start** (P1-129): an assertion under 2 s in `src/engine/realEngine.test.ts`, which the
-  package job runs from the unpacked VSIX, besides the end-to-end tests on every OS.
-- `workflows.test.ts` then names the new jobs.
+- **Engine** (P1-130): `engine/tests/perf/test_analysis_budget.py` sends the real engine process,
+  started as the extension starts it, the class anatomy with its overlays and the edited text as
+  the dirty document's overlay, plus `diff/compare` against the base, each request with a comment
+  of its own and Jedi off. After 3 warm-ups the median of 15 runs was 238 ms on Python 3.10 (class
+  anatomy 171 ms, `diff/compare` 67 ms) and 163 ms on 3.15 (110 and 55 ms); the budget is 300 ms.
+  Beside it the test reports the class anatomy compared with the base, as the host asks for it for
+  an edited file in a Git repository: 375 ms on 3.10 and 252 ms on 3.15, since the base version's
+  anatomy is built and compared again with every request. Whether the budget should cover that
+  request too is the owner's question. `gen_module.py` writes the committed
+  `perf_1000_lines.py` and the 2,000 modules of `test_workspace_cold.py`, which reports on 3.10:
+  spawn to initialize 59 ms, the `indexFiles` batches of 250 files 5.8 s cold and 59 ms cached,
+  the module graph 1.6 s, a call graph 108 ms without Jedi and 1.8 s with its first import. CI's
+  `engine-perf` job runs `pytest -m perf` on ubuntu-latest with 3.10 and 3.15
+  (`npm run test:engine:perf` locally).
+- **VS Code** (P1-131): `test/integration/layoutPerf.test.ts`, the label `perf` that runs only
+  when named, shows documents in the engine's shape (`webview/test/perf/documents.ts`,
+  `webview/test/graph/moduleGraphs.ts`) through `hearback._test.showDocument`, each in a new panel:
+  the three views at 300 nodes, the Node gate's hard cases and the module graph within its line
+  budget. In VS Code 1.151.0 the layouts took 115 to 1,332 ms (`elifChain150` the longest), the
+  longest main-thread task 160 ms (`classAnatomy300`) and the first view 295 to 1,537 ms; 200
+  modules just below the line budget, reported only, took 1,907 ms (first view 2,216 ms). The
+  gate measures the production bundles, as the VSIX ships them: the development bundles' React
+  checks made tasks of up to 395 ms on a busy machine. CI's `perf-vscode` job runs it on
+  ubuntu-latest with VS Code stable (`npm run test:perf:vscode`).
+- **The control flow at the cap** (D-M4-2): an if chain cut at 3,000 nodes laid out in 1.4 to 1.5
+  s with the production bundles and overflowed ELK's stack with the development bundles, as
+  [ADR 018](018-elk-layout-and-size-policy.md) found it in Chromium: how deep ELK gets depends on
+  how far the worker's code is optimized. The gate reports either outcome and checks that the
+  worker lays out the next document. A chain of 6,000 nodes, beyond the cap, overflowed after
+  about 1 s; the test reads the too-large state with the `hearback.graph.maxNodes` remedy through
+  the DevTools endpoint.
+- **Cold start** (P1-129): `src/engine/realEngine.test.ts` requires the handshake within 2 s from
+  spawning the engine, twice with an empty bytecode folder: 195 and 54 ms on 3.10, 803 and 65 ms
+  on 3.15 (the first start compiles the engine, as after installing the VSIX, which ships no
+  bytecode); the package job runs it from the unpacked VSIX. Neither the handshake nor a request
+  shows which modules the engine loaded, so the engine's tests keep checking that Jedi stays
+  unloaded until the first call graph that uses it (`test_e2e.py`, `test_handlers.py`).
+- **P1-159:** each gate failed with a lowered threshold (engine budget 50 ms, cold start 20 ms,
+  VS Code layout 100 ms and long task 10 ms, Node layout 10 ms, `python_analysis` coverage 100 %)
+  and passed again once restored.
+
+`workflows.test.ts` names both jobs and checks their setup and pins.
 
 ## Consequences
 
@@ -304,9 +331,9 @@ P1-130, P1-131 (its VS Code part) and P1-159 stay open, and P1-002 needs the per
   runners have passwordless sudo).
 - A tag that is not on `main`, a version mismatch, a CHANGELOG without the dated section or a
   missing extension icon stops the release before anything is built.
-- Every push now also runs actionlint, the commit-subject check, the layout performance gate, the
-  combined coverage gate, the accessibility check and Restricted Mode on macOS; the CI run of a
-  release takes about as long as a normal one.
+- Every push now also runs actionlint, the commit-subject check, the layout performance gates in
+  Node and in VS Code, the engine's analysis budget, the combined coverage gate, the accessibility
+  check and Restricted Mode on macOS; the CI run of a release takes about as long as a normal one.
 
 ## Alternatives considered
 

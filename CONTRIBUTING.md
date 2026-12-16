@@ -53,6 +53,8 @@ The everyday npm scripts; [`CLAUDE.md`](CLAUDE.md#commands) lists all of them.
 | `npm run test:untrusted`   | Restricted Mode tests (Linux and macOS).                                                 |
 | `npm run test:engine`      | The engine's pytest suite, in the interpreter of `HEARBACK_PYTHON` (see Engine tooling). |
 | `npm run test:perf`        | The layout performance gates (a gate on Linux, a report elsewhere).                      |
+| `npm run test:perf:vscode` | The layout gate in VS Code, with the production bundles (the label `perf`).              |
+| `npm run test:engine:perf` | The engine's analysis budget and a cold workspace report (pytest `-m perf`).             |
 | `npm run check:a11y`       | High Contrast, forced-colors and keyboard check of the webview in Chromium.              |
 | `npm run package`          | Builds the pre-release VSIX with the license gate. Publishing is the owner's step only.  |
 
@@ -64,6 +66,8 @@ The everyday npm scripts; [`CLAUDE.md`](CLAUDE.md#commands) lists all of them.
 | Webview         | `webview/**/*.test.{ts,tsx}` (Vitest, jsdom)            | `npm run test:unit`                     |
 | Repository      | `test/repo/` (manifest, l10n, versions, schemas, docs)  | `npm run test:unit`                     |
 | Layout gates    | `webview/test/perf/`                                    | `npm run test:perf`                     |
+| VS Code layout  | `test/integration/layoutPerf.test.ts`                   | `npm run test:perf:vscode`              |
+| Engine budget   | `engine/tests/perf/` (pytest, marked `perf`)            | `npm run test:engine:perf`              |
 | Engine          | `engine/tests/` (pytest, ruff, mypy)                    | `npm run test:engine` or the venv below |
 | Integration     | `test/integration/`, `test/changes/`, `test/multiroot/` | `npm run test:integration`              |
 | Restricted Mode | `test/untrusted/`                                       | `npm run test:untrusted`                |
@@ -79,6 +83,10 @@ Run one Vitest project with `npx vitest run --project repo` (or `extension`, `we
   `test/changes/scenario.test.ts` copies in and takes back (`test/changes/fixture.ts`);
 - `multiroot` opens a temporary `.code-workspace` file that the same script builds, with two
   repositories and a folder without Git (`test/multiroot/`).
+
+A fourth label, `perf`, runs only when named: `npm run test:perf:vscode` builds the production
+bundles and runs the layout gate in VS Code (`test/integration/layoutPerf.test.ts`), which the
+`integration` label leaves out. Its times depend on the machine; a busy one can fail it.
 
 Without `git` on `PATH` the `changes` and `multiroot` labels are skipped with a warning; requested
 by name (`npm run test:integration -- --label multiroot`), or on CI (`CI=true`), they fail instead.
