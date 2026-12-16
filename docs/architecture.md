@@ -245,11 +245,12 @@ The analysis requests are defined in the schema: `python/classAnatomy`, `python/
 engine implements, in the order of ADR 012. Each request carries its inputs: the host
 sends the file list and the texts of dirty documents (only the size of one above the engine's 1 MiB
 limit), and the engine reads every other file itself. Between requests the engine keeps caches
-(parsed files, the workspace index, Jedi's answers) and the comparisons of changed files. The kept
-comparisons and the files earlier requests took decide which changed files a compared module or
-call graph compares anew within its time budget, so a request after one that ran out of that time
-compares what it left out, and two equal requests can differ in their change information
-([ADR 016](adr/016-change-detection.md), which amends ADR 012's "stateless" (D04)).
+(parsed files, the workspace index, Jedi's answers), the comparisons of changed files and
+`diff/compare`'s modules and digests of base texts. The kept comparisons and the files earlier
+requests took decide which changed files a compared module or call graph compares anew within its
+time budget, so a request after one that ran out of that time compares what it left out, and two
+equal requests can differ in their change information ([ADR 016](adr/016-change-detection.md),
+which amends ADR 012's "stateless" (D04)).
 Analysis problems are diagnostics in the result, never JSON-RPC errors. The SQL requests come with
 Phase 2.
 
@@ -464,7 +465,8 @@ Results are capped at ten times `hearback.graph.maxNodes` (at most 10,000 nodes;
 call graphs at most 3,000) and four times as many edges, with `meta.truncated` and a
 `graph-truncated` diagnostic. Between requests the engine keeps a parse cache (64 sources), the
 workspace summaries, Jedi's answers (5,000), the comparisons of changed files and the modules and
-digests of base texts (32), never anything derived from an edited text.
+digests of base texts (32). What it keeps of an edited text, its parse and a compared view's
+comparison, is keyed by the text's SHA-256, so every edit misses it.
 
 ## Change detection
 

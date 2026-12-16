@@ -91,7 +91,9 @@ a request reaches, that request compares all that it needs.
 diff/compare also keeps the base version's module with its digests and own lines (BaseModules),
 keyed by the folder, the base path, the module name, the SHA-256 of the base text and the engine
 version: the base does not change while the user edits the working text, so a request with a new
-working text builds and digests only that text. Nothing derived from a working text is kept.
+working text builds and digests only that text. What the engine keeps of a working text (its
+parse in the parse cache, a compared view's FileRecord) is keyed by the text's SHA-256, so every
+edit misses it; BaseModules keeps only what it derives from base texts.
 """
 
 from __future__ import annotations
@@ -600,8 +602,12 @@ class Shapes:
 
 
 # The base versions whose modules and shapes an engine session keeps (BaseModules): the bases of
-# the files the user is editing, within half the parse cache's text. Each entry holds a syntax
-# tree, which takes about 30 times the memory of its text, and its symbols.
+# the files the user is editing, within half the parse cache's text. An entry holds the base's
+# parse and its module, digests and own lines, which tracemalloc puts at 20 to 75 bytes per code
+# point of the text on 3.10 and 3.15, the most for long files of dense code. So at its budget the
+# map holds up to about 105 MiB on 3.10 and 140 MiB on 3.15, beside the parse cache, which shares
+# an entry's parse while it keeps the same text, and holds a second parse of it once a request
+# loads the text again after the parse cache let it go.
 BASE_CAPACITY: Final = 32
 BASE_BUDGET: Final = 2 * 1024 * 1024
 

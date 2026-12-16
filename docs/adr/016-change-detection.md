@@ -104,11 +104,17 @@ While the user edits a file, its base does not change, so the engine keeps the m
 base text with the digests and own lines of its symbols between requests (`BaseModules`, an LRU
 map of at most 32 modules and 2 Mi code points of base text), keyed by everything they depend on:
 the folder, the base path, the module name, the SHA-256 of the base text and the engine version.
-A request with a new working text builds and digests only that text. Nothing derived from a
-working text is kept: the edited text misses the parse cache, which keys by its SHA-256, and is
-built and digested anew by every request. Only base texts with a syntax tree are kept, and an
-entry is stored only once its module is complete; its digests fill on demand, each once it is
-complete, so a cancelled request leaves no partial entry.
+A request with a new working text builds and digests only that text. What the engine keeps of a
+working text, its parse in the parse cache and a compared view's `FileRecord`, is keyed by the
+text's SHA-256, so every edit misses it and is parsed, built and digested anew; `BaseModules` keeps
+only what it derives from base texts. Only base texts with a syntax tree are kept, and an entry is
+stored only once its module is complete; its digests fill on demand, each once it is complete, so
+a cancelled request leaves no partial entry. An entry holds the base's parse with its module,
+digests and own lines, 20 to 75 bytes per code point of the text by `tracemalloc` on 3.10 and 3.15
+(the most for long files of dense code), so at its budget the map holds up to about 105 MiB on 3.10
+and 140 MiB on 3.15 beside the parse cache. The parse cache shares an entry's parse while it keeps
+the same text; once it has let the text go, the next request parses it again and both hold a parse
+of it.
 
 ### A base in every view
 
@@ -450,8 +456,9 @@ at a deleted one's place is added without one. The schema's text of `renamedFrom
   (`docstringOnly` for the docstring), because the trees differ.
 - A compared view builds both versions, so it costs about twice as much as the plain view on its
   first comparison; the workspace index keeps the working version's summaries, and the session
-  keeps the base version's summaries and the comparisons of changed files. A large change set
-  shows `changes-partial` on the first requests until the engine has compared every file.
+  keeps the base version's summaries, the comparisons of changed files and `diff/compare`'s
+  modules and digests of base texts (`BaseModules`). A large change set shows `changes-partial` on
+  the first requests until the engine has compared every file.
 - A call that moves to another line of the same function keeps its edge, which compares as
   unchanged; the move shows in the hunks and in the function's own status.
 - The Git extension's `show()` runs the repository's configured textconv drivers
