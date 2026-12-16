@@ -3,9 +3,10 @@
 // direction (or into and out of a package box), Home and End to the first and the last box, Enter
 // opens the selected node in the editor (Shift+Enter focuses the editor), Space selects, and
 // Escape leaves the focus mode. '+' and '=' zoom in, '-' zooms out and '0' fits the graph into the
-// view, as the zoom controls' buttons do, also where a short canvas leaves the buttons out (owner
-// decision of 2026-12-16, ADR 017). React Flow's own keyboard handling is off
-// (disableKeyboardA11y): it would select on Enter and unselect and blur on Escape.
+// view, by the zoom buttons' steps and keeping the focused box in view (ZoomKeys in
+// GraphCanvas.tsx), also where a short canvas leaves the buttons out (owner decision of 2026-12-16,
+// ADR 017). React Flow's own keyboard handling is off (disableKeyboardA11y): it would select on
+// Enter and unselect and blur on Escape.
 import type { Node } from '@xyflow/react';
 import { useCallback, type KeyboardEvent } from 'react';
 
