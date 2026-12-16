@@ -1,6 +1,7 @@
-// Documents in the shape of the engine's output for the layout gate (ADR 018, P1-131), which
-// layout.perf.test.ts lays out through the size policy and the real view builders. Each generator
-// is deterministic.
+// Documents in the shape of the engine's output for the layout gates (ADR 018, P1-131): the Node
+// gate (layout.perf.test.ts) lays them out through the size policy and the real view builders, and
+// the VS Code gate (test/integration/layoutPerf.test.ts) shows them in the graph panel through
+// hearback._test.showDocument. Each generator is deterministic.
 import type { Edge, GraphDocument, Node } from '../../../src/shared/generated/graph';
 
 /** A control flow in the engine's shape, with the flow edges of its props. */
@@ -310,5 +311,322 @@ export function callerStar(callers: number): GraphDocument {
     edges,
     diagnostics: [],
     meta: { engineVersion: '0.0.1', durationMs: 0 },
+  };
+}
+
+/** Mulberry32: a small deterministic generator of numbers in [0, 1). */
+function random(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const pick = (next: () => number, count: number): number => Math.floor(next() * count);
+
+/** A document of `view` with its nodes and edges, as the engine returns it. */
+function document(
+  view: GraphDocument['view'],
+  nodes: Node[],
+  edges: Edge[],
+  extra: Partial<GraphDocument> = {},
+): GraphDocument {
+  return {
+    schemaVersion: 2,
+    view,
+    nodes,
+    edges,
+    diagnostics: [],
+    meta: { engineVersion: '0.0.1', durationMs: 0 },
+    ...extra,
+  };
+}
+
+/** Adds edges by kind, source and target, each pair of a kind once, as the engine merges them. */
+class Edges {
+  readonly list: Edge[] = [];
+  private readonly seen = new Set<string>();
+
+  add(kind: Edge['kind'], source: string, target: string, props?: Edge['props']): boolean {
+    const id = `e:${kind}:${source}->${target}`;
+    if (source === target || this.seen.has(id)) {
+      return false;
+    }
+    this.seen.add(id);
+    this.list.push({
+      id,
+      kind,
+      source,
+      target,
+      confidence: 'certain',
+      ...(props === undefined ? {} : { props }),
+    });
+    return true;
+  }
+}
+
+const ATTRIBUTES = ['_cache', 'count', 'timeout', 'history', 'state', 'client'];
+const METHODS = ['__init__', 'load', 'save', 'validate', 'total', 'sync', 'render', 'archive'];
+
+/**
+ * A class anatomy of `classes` service classes with `members` members each (attributes and
+ * methods), as python/classAnatomy returns it for a large module: `__init__` writes every
+ * attribute, the other methods read and write some and call each other, about half the classes
+ * inherit from an earlier one and override its methods. At 30 classes of 9 members the document
+ * has 300 nodes, the default hearback.graph.maxNodes, so the size policy closes no card; the
+ * state edges stay within a card, as in the pinned corpus classAnatomy300.
+ */
+export function classAnatomyDocument(classes: number, members: number): GraphDocument {
+  const next = random(14);
+  const nodes: Node[] = [];
+  const edges = new Edges();
+  const attributeCount = Math.max(1, Math.round(members / 3));
+  const made: { readonly id: string; readonly methods: string[] }[] = [];
+  for (let index = 0; index < classes; index++) {
+    const id = `py:perf.Service${String(index)}`;
+    const base = index > 0 && next() < 0.5 ? made[pick(next, index)] : undefined;
+    const attributes = Array.from(
+      { length: attributeCount },
+      (_, k) => `${id}.${ATTRIBUTES[k % ATTRIBUTES.length] ?? 'value'}${k < 6 ? '' : String(k)}`,
+    );
+    const methods = Array.from(
+      { length: members - attributeCount },
+      (_, k) => `${id}.${METHODS[k % METHODS.length] ?? 'run'}${k < 8 ? '' : String(k)}`,
+    );
+    const access = new Map<string, Map<string, 'R' | 'W' | 'RW'>>();
+    const note = (method: string, attribute: string, kind: 'R' | 'W') => {
+      const row = access.get(method) ?? new Map<string, 'R' | 'W' | 'RW'>();
+      const before = row.get(attribute);
+      row.set(attribute, before === undefined || before === kind ? kind : 'RW');
+      access.set(method, row);
+    };
+    const [init, ...others] = methods;
+    for (const attribute of attributes) {
+      if (init !== undefined && edges.add('writes', init, attribute)) {
+        note(init, attribute, 'W');
+      }
+    }
+    for (const method of others) {
+      for (let read = 1 + pick(next, 2); read > 0; read--) {
+        const attribute = attributes[pick(next, attributes.length)] ?? '';
+        if (edges.add('reads', method, attribute)) {
+          note(method, attribute, 'R');
+        }
+      }
+      if (next() < 0.4) {
+        const attribute = attributes[pick(next, attributes.length)] ?? '';
+        if (edges.add('writes', method, attribute)) {
+          note(method, attribute, 'W');
+        }
+      }
+      for (let call = pick(next, 3); call > 0; call--) {
+        edges.add('calls', method, others[pick(next, others.length)] ?? method);
+      }
+    }
+    if (base !== undefined) {
+      edges.add('inherits', id, base.id);
+      for (const method of others.slice(0, 1 + pick(next, 2))) {
+        const name = method.slice(id.length);
+        const overridden = base.methods.find((candidate) => candidate.endsWith(name));
+        if (overridden !== undefined) {
+          edges.add('overrides', method, overridden);
+        }
+      }
+    }
+    nodes.push({
+      id,
+      kind: 'class',
+      label: `Service${String(index)}`,
+      props: {
+        bases: base === undefined ? [] : [base.id.slice('py:perf.'.length)],
+        decorators: [],
+        mro: [id, ...(base === undefined ? [] : [base.id]), 'py:builtins.object'],
+        components: [],
+        matrix: {
+          rows: methods,
+          columns: attributes,
+          cells: methods.flatMap((method) =>
+            [...(access.get(method) ?? new Map<string, 'R' | 'W' | 'RW'>())].map(
+              ([column, cell]) => ({ row: method, column, access: cell }),
+            ),
+          ),
+        },
+      },
+    });
+    for (const attribute of attributes) {
+      nodes.push({
+        id: attribute,
+        kind: 'attribute',
+        label: attribute.slice(id.length + 1),
+        parent: id,
+        props: { scope: 'instance', outsideInit: false, owner: id },
+      });
+    }
+    for (const method of methods) {
+      nodes.push({
+        id: method,
+        kind: 'method',
+        label: method.slice(id.length + 1),
+        parent: id,
+        props: methodProps(false),
+      });
+    }
+    made.push({ id, methods });
+  }
+  return document('classAnatomy', nodes, edges.list, { focus: made[0]?.id ?? '' });
+}
+
+/**
+ * A call graph of `functions` functions in 20 modules, as python/callGraph returns it around a
+ * focus: every function calls up to three of the next 40, so the graph has no cycle, as in the
+ * pinned corpus callDag300.
+ */
+export function callDagDocument(functions: number): GraphDocument {
+  const next = random(2);
+  const ids = Array.from(
+    { length: functions },
+    (_, index) => `py:perf.mod${String(index % 20)}.function_${String(index)}`,
+  );
+  const nodes: Node[] = ids.map((id) => ({
+    id,
+    kind: 'function',
+    label: id.slice(id.lastIndexOf('.', id.lastIndexOf('.') - 1) + 1),
+  }));
+  const edges = new Edges();
+  for (let index = 0; index < functions - 1; index++) {
+    for (let call = pick(next, 4); call > 0; call--) {
+      const target = Math.min(functions - 1, index + 1 + pick(next, 40));
+      edges.add('calls', ids[index] ?? '', ids[target] ?? '');
+    }
+  }
+  return document('callGraph', nodes, edges.list, { focus: ids[0] ?? '' });
+}
+
+/**
+ * The control flow of one long function with about `size` nodes, as python/controlFlow returns
+ * it: plain blocks, if/else, loops with back edges, try/except, early returns and raises, every
+ * return and raise a terminal of its own, as in the pinned corpus controlFlow300.
+ */
+export function controlFlowDocument(size: number): GraphDocument {
+  const next = random(3);
+  const flow = new FlowDocument('py:perf.long');
+  const entry = flow.node('entry', 'entry', 'def long(items, limit)');
+  const exit = flow.node('exit', 'exit', 'exit');
+  const exception = flow.node('exception', 'exit', 'exceptional exit');
+  // The open ends of the statement before, with the branch their edge to the next one takes.
+  let ends: { readonly id: string; readonly branch?: Record<string, unknown> }[] = [{ id: entry }];
+  const join = (target: string) => {
+    for (const end of ends) {
+      flow.flow(end.id, target, end.branch);
+    }
+  };
+  let statement = 0;
+  while (flow.nodes.length < size) {
+    const path = `body/${String(statement)}`;
+    const shape = pick(next, 6);
+    if (shape === 0) {
+      const block = flow.node(path, 'block', `total = step${String(statement)}(total)`, {
+        statements: 1 + pick(next, 3),
+      });
+      join(block);
+      ends = [{ id: block }];
+    } else if (shape === 1) {
+      const condition = flow.node(path, 'condition', `if check${String(statement)}(total)`);
+      join(condition);
+      const then = flow.node(`${path}/body/0`, 'block', `total += ${String(statement)}`);
+      const orElse = flow.node(`${path}/orelse/0`, 'block', `total -= ${String(statement)}`);
+      flow.flow(condition, then, { branch: 'true' });
+      flow.flow(condition, orElse, { branch: 'false' });
+      ends = [{ id: then }, { id: orElse }];
+    } else if (shape === 2) {
+      const loop = flow.node(path, 'loop', `for item in items[${String(statement)}:]`);
+      join(loop);
+      const body = flow.node(`${path}/body/0`, 'block', 'total = merge(total, item)');
+      flow.flow(loop, body, { branch: 'loopNext' });
+      flow.flow(body, loop, { branch: 'back', back: true });
+      ends = [{ id: loop, branch: { branch: 'loopDone' } }];
+    } else if (shape === 3) {
+      const tryNode = flow.node(path, 'try', 'try');
+      join(tryNode);
+      const body = flow.node(`${path}/body/0`, 'block', `total = fetch${String(statement)}(total)`);
+      const handler = flow.node(`${path}/handler0`, 'handler', 'except LookupError as error');
+      const log = flow.node(`${path}/handler0/0`, 'block', 'log(error)');
+      flow.flow(tryNode, body);
+      flow.flow(body, handler, EXCEPTION);
+      flow.flow(handler, log);
+      ends = [{ id: body }, { id: log }];
+    } else {
+      const condition = flow.node(path, 'condition', `if total > limit + ${String(statement)}`);
+      join(condition);
+      const leave =
+        shape === 4
+          ? flow.node(`${path}/body/0`, 'return', 'return total', { earlyExit: true })
+          : flow.node(`${path}/body/0`, 'raise', 'raise OverflowError(total)');
+      flow.flow(condition, leave, { branch: 'true' });
+      if (shape === 4) {
+        flow.flow(leave, exit);
+      } else {
+        flow.flow(leave, exception, { ...EXCEPTION, text: 'OverflowError' });
+      }
+      ends = [{ id: condition, branch: { branch: 'false' } }];
+    }
+    statement += 1;
+  }
+  const done = flow.node(`body/${String(statement)}`, 'return', 'return total');
+  join(done);
+  flow.flow(done, exit);
+  return flow.document();
+}
+
+/**
+ * `statements` if statements in a row, `if x == i: y += i`, as python/controlFlow returns them,
+ * cut as the engine cuts a control flow at its cap of `cap` nodes (graph.node_cap(), owner
+ * decision of 2026-12-04): the first nodes in document order, meta.truncated and a graph-truncated
+ * diagnostic. At the cap of 3,000 nodes such a chain overflows ELK's stack in a Chromium worker,
+ * and the page shows the too-large state (D-M4-2, ADR 018).
+ */
+export function ifChainFlow(statements: number, cap: number): GraphDocument {
+  const flow = new FlowDocument('py:perf.chain');
+  const entry = flow.node('entry', 'entry', 'def chain(x)');
+  let ends = [entry];
+  let branch: Record<string, unknown> = {};
+  for (let index = 0; index < statements; index++) {
+    const path = `body/${String(index)}`;
+    const condition = flow.node(path, 'condition', `if x == ${String(index)}`);
+    for (const end of ends) {
+      flow.flow(end, condition, end === ends[0] ? branch : {});
+    }
+    const then = flow.node(`${path}/body/0`, 'block', `y += ${String(index)}`, ONE_STATEMENT);
+    flow.flow(condition, then, { branch: 'true' });
+    ends = [condition, then];
+    branch = { branch: 'false' };
+  }
+  const done = flow.node(`body/${String(statements)}`, 'return', 'return y');
+  for (const end of ends) {
+    flow.flow(end, done, end === ends[0] ? branch : {});
+  }
+  flow.flow(done, flow.node('exit', 'exit', 'exit'));
+  const full = flow.document();
+  if (full.nodes.length <= cap) {
+    return full;
+  }
+  const kept = new Set(full.nodes.slice(0, cap).map((node) => node.id));
+  return {
+    ...full,
+    nodes: full.nodes.filter((node) => kept.has(node.id)),
+    edges: full.edges.filter((edge) => kept.has(edge.source) && kept.has(edge.target)),
+    diagnostics: [
+      {
+        severity: 'information',
+        code: 'graph-truncated',
+        message: `The graph was cut at ${String(cap)} nodes.`,
+        args: { limit: cap },
+      },
+    ],
+    meta: { ...full.meta, truncated: true },
   };
 }

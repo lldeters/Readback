@@ -70,8 +70,9 @@ without approval.
 | `npm test`                  | Unit tests, then integration tests.                                                                                                                                                         |
 | `npm run test:unit`         | Vitest projects `extension`, `webview` and `repo`; one project: `npx vitest run --project repo`.                                                                                            |
 | `npm run test:coverage`     | Unit tests with V8 coverage in `coverage/`.                                                                                                                                                 |
-| `npm run test:perf`         | Vitest project `perf`: the Node layout gates of ADR 018 (median in-worker ELK time of the pinned corpora, label placement), gates on Linux (other systems report); not part of `test:unit`. |
+| `npm run test:perf`         | Vitest project `perf`, not in `test:unit`: the Node layout gates of ADR 018 (pinned corpora and label placement), gating on Linux only. See also `test:engine:perf` and `test:perf:vscode`. |
 | `npm run test:integration`  | Bundles the tests into `out/test` and runs them in VS Code (`VSCODE_TEST_VERSION`, default `stable`; CI uses `1.105.1` too).                                                                |
+| `npm run test:perf:vscode`  | Production bundles and tests, then the label `perf`: the layout gate in VS Code (`test/integration/layoutPerf.test.ts`).                                                                    |
 | `npm run test:untrusted`    | Restricted Mode tests through `scripts/test-untrusted.mjs` (Linux and macOS; `xvfb-run -a` on headless Linux).                                                                              |
 | `npm run test:engine`       | `pytest` for the engine through `scripts/python.mjs` (`HEARBACK_PYTHON` selects the interpreter).                                                                                           |
 | `npm run test:engine:perf`  | The engine's `perf` tests (`scripts/python.mjs`): the analysis budget of a 1,000-line file, under 300 ms, and a cold 2,000-file workspace report.                                           |
@@ -119,6 +120,9 @@ work tree, which `test/changes/scenario.test.ts` copies in and takes back
 (`test/changes/fixture.ts`).
 Without `git` on PATH the `changes` and `multiroot` labels are skipped with a warning; requested by
 name (`npm run test:integration -- --label multiroot`), or on CI (`CI=true`), they fail instead.
+A fourth label, `perf`, runs only when named: `npm run test:perf:vscode` builds the production
+bundles and runs the layout gate in VS Code (`test/integration/layoutPerf.test.ts`, which the
+`integration` label leaves out) with a DevTools endpoint as well; a busy machine can fail it.
 
 `src/engine/realEngine.test.ts` (part of `npm run test:unit`) starts the real engine without
 VS Code and skips itself without a Python 3.10 or newer: `HEARBACK_TEST_PYTHON` selects the

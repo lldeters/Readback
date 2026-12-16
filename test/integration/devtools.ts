@@ -7,8 +7,9 @@
 // of the user does (the page cannot tell it from one, unlike a script's synthetic event, which
 // moves no focus), and Runtime.evaluate reads which element of the page has the focus. The
 // 'changes' label chooses a view in the page's view switcher with it (chooseView()), the one way
-// to open the state matrix. Hearback's product code has no part in it. Not a test file: esbuild
-// bundles it into the suite that imports it.
+// to open the state matrix, and the 'perf' label reads the page's too-large state (viewError()).
+// Hearback's product code has no part in it. Not a test file: esbuild bundles it into the suite
+// that imports it.
 import * as assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 
@@ -89,6 +90,25 @@ const READ_FOCUS = `(() => {
     pressed: element.getAttribute('aria-pressed'),
     hasFocus: inner.hasFocus(),
   };
+})()`;
+
+/**
+ * Reads the paragraphs of the view error that replaces the page's view (ViewError): null when a
+ * Hearback page shows none, undefined when this frame holds no Hearback page.
+ */
+const READ_VIEW_ERROR = `(() => {
+  const frame = document.querySelector('iframe#active-frame');
+  const inner = frame && frame.contentDocument;
+  if (!inner) {
+    return undefined;
+  }
+  const error = inner.querySelector('.view-error');
+  if (!error) {
+    return inner.querySelector('.search__field') ? null : undefined;
+  }
+  return Array.from(error.querySelectorAll('p')).map((paragraph) =>
+    (paragraph.textContent || '').trim(),
+  );
 })()`;
 
 /** Reads a toolbar button of the page by its text: its aria-pressed and whether it is disabled. */
@@ -233,6 +253,14 @@ export class DevTools {
   /** The focused element of the graph panel's page; undefined while no page is found. */
   async focused(): Promise<FocusedElement | null | undefined> {
     return this.inPage<FocusedElement | null>(READ_FOCUS);
+  }
+
+  /**
+   * The paragraphs of the view error the graph panel's page shows instead of its view; null when
+   * it shows none, undefined while no page is found.
+   */
+  async viewError(): Promise<readonly string[] | null | undefined> {
+    return this.inPage<readonly string[] | null>(READ_VIEW_ERROR);
   }
 
   /** A toolbar button of the page by its text. */
