@@ -385,7 +385,7 @@ of 0.5 to 3.6 and 1.5 to 3.8.
   digests and own lines of its symbols (`BaseModules`, [ADR 016](016-change-detection.md)), keyed by
   the folder, the base path, the module name, the SHA-256 of the base text and the engine version,
   at most 32 modules and 1 Mi code points of base text, each entry stored once its module is
-  complete. The map was written with 2 Mi and halved before it was merged, since a full map of 1 Mi
+  complete. The map was written with 2 Mi and then halved, since a full map of 1 Mi
   already holds about 52 MiB on 3.10 and 64 MiB on 3.15 of code like the perf fixture's and about
   106 and 145 MiB of dense arithmetic code (`tracemalloc`, ADR 016). The edited text misses every
   cache: each request parses, builds, digests and analyzes it anew, and whatever the engine keeps of
