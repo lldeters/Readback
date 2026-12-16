@@ -64,10 +64,11 @@ _NO_CODE: Final = frozenset(
 # 3.12 on, tokenize runs in C and splits f-strings into tokens of their own (PEP 701).
 _SCAN: Final = sys.version_info < (3, 12)
 _STRING_OR_COMMENT: Final = re.compile(r"[\"'#]")
-# A line that holds only a line continuation. CPython's parser joins it with the next line and
-# skips both when that one is blank or a comment; tokenize before 3.12 takes its blanks for an
-# indentation, so it can stop with an IndentationError on a text that parses, and code_lines()
-# then falls back to its line heuristic. The scan leaves such a text to tokenize.
+# A line that holds only a line continuation, in column 0 or after blanks (spaces, tabs or form
+# feeds). CPython's parser joins it with the next line and skips both when that one is blank or a
+# comment; tokenize before 3.12 takes the line's column for an indentation, so it can stop with an
+# IndentationError on a text that parses, and code_lines() then falls back to its line heuristic.
+# The scan leaves such a text to tokenize.
 _LONE_CONTINUATION: Final = re.compile(r"^[ \t\f]*\\$", re.MULTILINE)
 # The rest of a string after its opening quotes: tokenize's own patterns (Single, Double, Single3,
 # Double3), on the whole text, where a backslash escapes a line break as well.
