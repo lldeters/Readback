@@ -626,6 +626,12 @@ Before WP01, the owner approves this plan with its defaults, in particular D06, 
 - The module graph uses the file status plus the import edges.
 - diff/compare without a base returns the outline and covers python/analyzeFile. Hunks come from difflib.
 
+Amended after milestone 7 (owner decision of 2026-12-16, ADR 016, "A statement moved across the end
+of a block"): a CFG node whose statements all align with equal ones is modified when one of them
+comes from another block of the base and both blocks exist in both versions, so that a statement
+moved into or out of a `with` or `finally` block shows although it keeps its flows. Code wrapped in
+a new block or taken out of a removed one is shown by the added or deleted parts, as before.
+
 **Tests:**
 
 - each scenario on 3.10 and 3.15:
@@ -1634,9 +1640,10 @@ report the budget without gating it.
 - Amended after milestone 7: the owner confirmed the last open blocks on 2026-12-16 (the
   milestone 6 follow-ups of ADR 017 and ADR 019, and ADR 020's refinement 20). The engine's
   speed-up then added three blocks of 2026-12-16 (ADR 013, ADR 016 and ADR 020's performance
-  step), and the review of the change digests' fix a fourth (ADR 016, a statement moved across the
-  end of a block), which the index lists as open until the owner confirms them (docs/releasing.md,
-  "Before each release", step 5).
+  step), which the index lists as open until the owner confirms them (docs/releasing.md, "Before
+  each release", step 5). The review of the change digests' fix found a limit of the compared
+  control flow (ADR 016, a statement moved across the end of a block), which the owner decided on
+  2026-12-16.
 - architecture.md:
 - describes the Phase 1 components and the scheduler;
 - adds a quality-goals section that defines 'warm';

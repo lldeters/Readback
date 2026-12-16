@@ -162,14 +162,17 @@ Per view:
   draw (a block's statements, a compound statement's header, a handler, a case, a jump) align as
   position-free digests with difflib. A node is unchanged when all its pieces align with equal
   ones, added when none has a counterpart, and modified otherwise; the entry compares the
-  function's header. Deleted statements leave no node: the node after them gets `removedLines`,
-  the number of base lines they had (the exit when they ended the function). An edge is added
-  unless the base has a flow between the counterparts of its ends, and modified when that flow says
-  something else (its branch, its confidence), the quoted text aside. A flow of the base that no
-  working edge stands for comes back deleted when both its ends still exist: between the last
-  working node that corresponds to its source and the first that corresponds to its target, unless
-  the working version has a flow there (a removed `break` leaves its flow to the `return` after
-  the loop deleted). A flow from or to a node whose code was deleted leaves with that code. A ghost
+  function's header. A node whose pieces all align with equal ones is modified all the same when
+  one of them comes from a base node that another block holds and both blocks exist in both
+  versions (owner decision of 2026-12-16, "A statement moved across the end of a block" below).
+  Deleted statements leave no node: the node after them gets `removedLines`, the number of base
+  lines they had (the exit when they ended the function). An edge is added unless the base has a
+  flow between the counterparts of its ends, and modified when that flow says something else (its
+  branch, its confidence), the quoted text aside. A flow of the base that no working edge stands
+  for comes back deleted when both its ends still exist: between the last working node that
+  corresponds to its source and the first that corresponds to its target, unless the working
+  version has a flow there (a removed `break` leaves its flow to the `return` after the loop
+  deleted). A flow from or to a node whose code was deleted leaves with that code. A ghost
   function's flowchart is drawn from the base, deleted throughout; an added function's is added
   throughout.
 - **Module graph:** the module graph of both versions. A module node takes the status of its
@@ -482,40 +485,71 @@ both examples in `diff/compare` and in the control flow.
 
 ### A statement moved across the end of a block
 
-To be reported to the owner for confirmation:
+Decided by the owner on 2026-12-16, before the first release: the narrow form of option (a) below.
 
-- **A limit of the compared control flow.** Found on 2026-12-16 and there since WP10: the
-  control flow's rules above compare the pieces of code a node draws and the flows between
-  counterparts, not the block that holds a node. A statement moved across the end of a block can
-  then be drawn with every node and edge unchanged, while `diff/compare` marks the function
-  modified, in two ways:
-  - At the end of a `with` block, the moved statement keeps its pieces and its flows, as the
-    block's end leads on to it either way. That holds for a `return`, `raise` or `break`, a
-    compound statement (a nested `with` too) and a simple statement after a compound one: a
-    `return b()` moved into `with m:` now runs while the context manager is held, and a `return`
-    or `break` there is skipped when the manager swallows an exception. The flowchart draws a
-    `with` block's statements after its node, not inside it, so both versions also look alike.
+- **The limit.** From WP10 until then, the control flow's rules above compared the pieces of code
+  a node draws and the flows between counterparts, not the block that holds a node. A statement
+  moved across the end of a block could then be drawn with every node and edge unchanged, while
+  `diff/compare` marked the function modified:
+  - At the end of a `with` block (`async with` too), the moved statement keeps its pieces and its
+    flows, as the block's end leads on to it either way. That holds for a `return`, `raise`,
+    `break` or `continue`, a compound statement (a nested `with` too) and a simple statement after
+    a compound one, moved into the `with` block before it or out of it: a `return b()` moved into
+    `with m:` now runs while the context manager is held, and a `return` or `break` there is
+    skipped when the manager swallows an exception. The flowchart draws a `with` block's
+    statements after its node, not inside it, so both versions also look alike.
   - At the end of a `finally` block, a `return`, or a `break` or `continue` of the loop around
-    it, now discards an exception on its way through the block (from the `try` body, a handler
-    or the `else` block), whether the `try` has handlers or not. The base's flow from the block
-    to the exceptional exit is lost, but a deleted flow is drawn only between nodes that still
-    exist, and the exceptional exit appears only when an edge reaches it. So the move shows only
-    when something else in the function still reaches the exceptional exit.
-
-  Every other move into or out of a block that probes tried on Python 3.10 and 3.15, a statement
-  that joins or leaves a block of simple statements, and a manager that may swallow an exception
-  changed a flow and showed, or changed nothing a run does: a `return` moved into the `else`
-  block of a loop without a `break`, a `continue` moved into the `with` block that ends a loop
-  body. The options:
-  - (a) The node rule adds that an aligned node is modified when the block that holds it (the
-    counterpart of its compound statement, or the function, and the block's name) differs from
-    its base node's, for every node or only where both blocks exist in both versions, so that
-    code wrapped in a new block or taken out of a removed one stays unchanged beside the added or
-    deleted parts. A prototype marked the moved node modified in every case above.
-  - (b) The exceptional exit is drawn deleted when a deleted flow of the base reaches it and no
-    edge of the working version does. That alone shows the `finally` cases (a prototype drew the
-    lost flow deleted in each), not the `with` ones.
-  - (c) The rules stay with this limit, which the README lists among the known limits.
+    it, discards an exception on its way through the block (from the `try` body, a handler or the
+    `else` block), whether the `try` has handlers or not. The base's flow from the block to the
+    exceptional exit is lost, but a deleted flow is drawn only between nodes that still exist,
+    and the exceptional exit appears only when an edge reaches it, so the move showed only when
+    something else in the function still reached the exceptional exit.
+  - Found while implementing the rule: a simple statement moved into the block before it (an
+    `if`, a loop, a `with` or a `finally` block), where it joins the block's last run of simple
+    statements while the statements after it stay outside. The run's node takes the counterpart
+    of its first statement, and the flows join the same nodes as before.
+- **The options** were (a) to mark an aligned node modified when the block that holds it differs
+  from its base node's, for every node or only where both blocks exist in both versions; (b) to
+  draw the exceptional exit deleted when a deleted flow of the base reaches it and no edge of the
+  working version does, which shows the `finally` cases only; (c) to keep the limit.
+- **The rule** (`_Alignment.moved()` in `python_analysis/control_flow.py`): a node whose pieces
+  all align with equal ones is modified when one of its pieces comes from a base node that
+  another block holds, and both blocks exist in both versions. Every piece counts, not only the
+  node's first, for the run of simple statements above.
+- **The block that holds a node** is the statement list it sits in, named by the node that opens
+  the list and by the list's name (`_block()`): the function and `body` for the function's own
+  statements; a compound statement (`if`, `elif`, a loop, `with`, `try`) and `body` or `orelse`
+  (its `else` block) for the statements of those; a handler, a case or a `finally` node for the
+  statements of its own block. So `body/2/orelse/1` sits in the `orelse` of the statement
+  `body/2`, `body/3/handler1/0` in the block of the handler `body/3/handler1`, and
+  `body/2/elif1/body/0` in the `body` of the `elif` `body/2/elif1`. The entry, the exits, an
+  `elif` and the handler, case and `finally` nodes sit in no block; the other rules cover them.
+- **The same block** in both versions: a working block is the base block whose opener is the
+  counterpart of the working block's opener (the function's is the function), with the same name.
+  An opener's counterpart follows the alignment of its header, so a handler, case or `elif`
+  inserted before others shifts their indexes but not the blocks that hold their statements.
+- **Both blocks exist in both versions** when the working block's opener has a counterpart that
+  opens a block of that name in the base, and the base block's opener corresponds to a working
+  node that opens a block of that name. Code wrapped in a new block, or taken out of a removed
+  one, fails this test and stays drawn as before: unchanged, beside the added or deleted compound
+  node, its edges and the removed lines that show the change.
+- **What the rule may mark.** It looks at blocks, not at what a run does, so a move that changes
+  nothing a run does shows as well: a `continue` moved into the `with` block that ends a loop
+  body, a `return` moved into the `else` block of a loop without a `break`. A move between two
+  blocks of the same compound statement (from an `if` body to its `else` block) shows by the
+  moved node too. Where difflib pairs a statement with an equal one of another block (one of two
+  equal statements deleted in one block while the other stays in another), the one that stays
+  can show as modified; the edges compare by the same pairs.
+- **What stays as before:** code wrapped in a new block or taken out of a removed one, reformatted
+  code, every function compared with itself, and a statement moved into a `try` body past its
+  handlers, which changes the order of the pieces and is added there and deleted at its old place.
+  No snapshot or shared example changed, as no fixture moves a statement between blocks.
+  `engine/tests/test_changes.py` covers each case above on 3.10 and 3.15
+  (`test_a_statement_moved_across_the_end_of_a_block_is_modified`), wrapping and unwrapping
+  (`test_code_wrapped_in_a_new_block_or_taken_out_of_a_removed_one_stays_as_before`), shifted
+  handlers, cases and `elif`s
+  (`test_a_handler_case_or_elif_inserted_before_others_moves_no_statement`) and reformatted
+  blocks.
 
 ## Consequences
 
