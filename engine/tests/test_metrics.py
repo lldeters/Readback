@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import ast
+import io
 import sys
 import textwrap
+import tokenize
 from pathlib import Path
 from typing import Final, cast
 
@@ -261,6 +263,29 @@ _SCANNED: Final = [
     "x = '\\\\'\ny = \"\\\\\\\"\"\nz = '''\\''''\n",
     "x = '#'\ny = \"#\" # 'c'\n# '''\nz = 1\n",
 ]
+# Texts that parse although tokenize stops in them with an IndentationError before 3.12: a line
+# that holds only a line continuation, at blanks that match no block, before a comment line, a
+# blank line or another such line.
+_LONE_CONTINUATIONS: Final = [
+    (
+        "class Account:\n"
+        "    def deposit(self, amount):\n"
+        '        """Add money.\n'
+        "\n"
+        "        # not a comment\n"
+        '        """\n'
+        "        if amount > 0:\n"
+        "            # a comment that ends with a comma,\n"
+        "    \\\n"
+        "            # and goes on\n"
+        "            self.balance = amount\n"
+        "\n"
+        "        return self.balance\n"
+    ),
+    "if x:\n    a = 1\n  \\\n\n    b = 2\n",
+    "if x:\n    a = 1\n  \\\n      \n    b = 2\n",
+    "if x:\n    a = 1\n\x0c  \\\n        \\\n# c\n    b = 2\n",
+]
 
 
 @pytest.mark.skipif(sys.version_info >= (3, 12), reason="tokenize runs in C from Python 3.12 on")
@@ -268,10 +293,16 @@ def test_a_parsed_text_is_scanned_for_the_lines_that_tokenize_finds() -> None:
     """Before Python 3.12, code_lines() scans the strings and comments of a text that parses
     rather than tokenizing it: the same lines, on these cases, the fixtures and the engine's
     code (and on 3,139 files of Python 3.10's library and the packages beside it when it was
-    written). A string that does not end, which a text that parses never has, is tokenized."""
+    written). A string that does not end, which a text that parses never has, is tokenized, and
+    so is a text with a line that holds only a line continuation: tokenize may stop in it with
+    an IndentationError, and code_lines() then takes the lines of its heuristic, as before."""
     engine = Path(metrics.__file__).parents[1]
     paths = [*sorted(FIXTURES.rglob("*.py")), *sorted(engine.rglob("*.py"))]
-    texts = [*_SCANNED, *(path.read_bytes().decode("utf-8") for path in paths)]
+    texts = [
+        *_SCANNED,
+        *_LONE_CONTINUATIONS,
+        *(path.read_bytes().decode("utf-8") for path in paths),
+    ]
     scanned = 0
     for text in texts:
         try:
@@ -282,6 +313,11 @@ def test_a_parsed_text_is_scanned_for_the_lines_that_tokenize_finds() -> None:
         assert metrics.code_lines(lines, parsed=True) == metrics.code_lines(lines), text[:200]
         scanned += 1
     assert scanned > 100
+    for text in _LONE_CONTINUATIONS:
+        ast.parse(text)
+        with pytest.raises(IndentationError):
+            list(tokenize.generate_tokens(io.StringIO(text).readline))
+        assert metrics._scanned_code_lines(LineIndex(text)) is None
     broken = LineIndex('x = """a\n\n')
     assert metrics._scanned_code_lines(broken) is None
     assert metrics.code_lines(broken, parsed=True) == metrics.code_lines(broken)

@@ -64,6 +64,11 @@ _NO_CODE: Final = frozenset(
 # 3.12 on, tokenize runs in C and splits f-strings into tokens of their own (PEP 701).
 _SCAN: Final = sys.version_info < (3, 12)
 _STRING_OR_COMMENT: Final = re.compile(r"[\"'#]")
+# A line that holds only a line continuation. CPython's parser joins it with the next line and
+# skips both when that one is blank or a comment; tokenize before 3.12 takes its blanks for an
+# indentation, so it can stop with an IndentationError on a text that parses, and code_lines()
+# then falls back to its line heuristic. The scan leaves such a text to tokenize.
+_LONE_CONTINUATION: Final = re.compile(r"^[ \t\f]*\\$", re.MULTILINE)
 # The rest of a string after its opening quotes: tokenize's own patterns (Single, Double, Single3,
 # Double3), on the whole text, where a backslash escapes a line break as well.
 _STRING_ENDS: Final = {
@@ -189,10 +194,13 @@ def _scanned_code_lines(lines: LineIndex) -> frozenset[int] | None:
     """code_lines() of a text that parses, as tokenize finds them before Python 3.12, where only
     a string spans lines: every line from a string's first to its last, and every other line
     whose first character besides blanks starts no comment and no line continuation. The scan
-    skips comments and strings, which it ends as tokenize does; None when a string does not end,
-    which a text that parses never has."""
+    skips comments and strings, which it ends as tokenize does. None, for code_lines() to
+    tokenize the text, when a string does not end, which a text that parses never has, and when
+    a line holds only a line continuation, where tokenize may fail (_LONE_CONTINUATION)."""
     texts = [lines.line(index) for index in range(lines.line_count)]
     text = "\n".join(texts)
+    if _LONE_CONTINUATION.search(text) is not None:
+        return None
     found: set[int] = set()
     position = line = counted = 0
     while (match := _STRING_OR_COMMENT.search(text, position)) is not None:
