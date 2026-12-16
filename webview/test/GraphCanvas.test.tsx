@@ -219,6 +219,8 @@ describe('the canvas controls on a short canvas', CANVAS_TIMEOUT, () => {
   }
 
   let geometry: Geometry;
+  /** How often the compactable button's full label was measured (its client rects read). */
+  let fullLabelReads: number;
 
   /**
    * Mocks the layout: the canvas `geometry.width` × `geometry.height` px; the call graph's panel
@@ -227,6 +229,7 @@ describe('the canvas controls on a short canvas', CANVAS_TIMEOUT, () => {
    */
   function layOut(initial: Geometry): void {
     geometry = initial;
+    fullLabelReads = 0;
     const compact = (): boolean =>
       document.querySelector('.react-flow')?.classList.contains(COMPACT_PANELS_CLASS) === true;
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
@@ -255,8 +258,11 @@ describe('the canvas controls on a short canvas', CANVAS_TIMEOUT, () => {
     vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (
       this: HTMLElement,
     ) {
-      const lines =
-        this.classList.contains('graph-panel__label') && !compact() ? geometry.labelLines : 1;
+      const full = this.classList.contains('graph-panel__label') && !compact();
+      if (full) {
+        fullLabelReads += 1;
+      }
+      const lines = full ? geometry.labelLines : 1;
       return Array.from({ length: lines }, () => new DOMRect()) as unknown as DOMRectList;
     });
   }
@@ -414,6 +420,34 @@ describe('the canvas controls on a short canvas', CANVAS_TIMEOUT, () => {
     await waitFor(() => {
       expect(compactShown()).toBe(false);
     });
+    expect(controls()?.classList.contains('vertical')).toBe(true);
+  });
+
+  // A wrapping label makes the panel compact whatever the canvas's height, so a canvas that only
+  // gets wider has to measure the full label again too.
+  it('measures the full labels again once the canvas only gets wider', async () => {
+    layOut({ width: 230, height: 400, panel: 0, labelLines: 2 });
+    renderCallGraphPanel();
+    await waitFor(() => {
+      expect(compactShown()).toBe(true);
+    });
+    // Wider, but the label still wraps: compact again after measuring it.
+    fullLabelReads = 0;
+    resize(260, 400);
+    await waitFor(() => {
+      expect(fullLabelReads).toBeGreaterThan(0);
+    });
+    expect(compactShown()).toBe(true);
+    // Wider still, and the label fits on one line: the full labels stay.
+    geometry.labelLines = 1;
+    fullLabelReads = 0;
+    resize(300, 400);
+    await waitFor(() => {
+      expect(compactShown()).toBe(false);
+    });
+    expect(fullLabelReads).toBeGreaterThan(0);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(compactShown()).toBe(false);
     expect(controls()?.classList.contains('vertical')).toBe(true);
   });
 });
