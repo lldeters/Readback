@@ -1590,9 +1590,9 @@ Amended after milestone 7: the gates run in three CI jobs, `perf` (the Node layo
 ubuntu-latest and a report on windows-latest), `perf-vscode` (the layout in VS Code stable on
 ubuntu-latest, measured with the production bundles) and `engine-perf` (every engine test marked
 perf, on ubuntu-latest and windows-latest with 3.10 and 3.15); a gated case passes in the first of
-up to three rounds within its limits. P1-130's gate is in place, but whether its budget of 300 ms
-holds on Python 3.10 stays open in ADR 020 ("The performance step after milestone 6") until the
-work that makes the engine faster on 3.10 lands.
+up to three rounds within its limits. P1-130's gate is in place. Its budget of 300 ms proved tight
+on Python 3.10, so the engine was made faster (ADR 020, "The performance step after milestone 6",
+option (b)); whether the budget holds is measured after that work.
 
 **Tests:**
 

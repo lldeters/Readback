@@ -349,7 +349,7 @@ lanes ran their tests, at loads of 0.5 to 3.6 and 1.5 to 3.8.
   A profile on 3.10 puts 24 % of the time in `changes.own_digest`, which digests the symbols of both
   versions again with every `diff/compare`, 9 % in building both versions' modules again, and 37 %
   in the facts that the class anatomy collects for each method. `release.yml` calls `ci.yml` and its
-  publishing jobs need it, so a red 3.10 leg blocks a release. How to go on is the owner's decision:
+  publishing jobs need it, so a red 3.10 leg blocks a release. The step left four ways to go on:
 
   - (a) Leave the budget to CI's runners. That needs a measurement on ubuntu-latest and so a push,
     which is the owner's step.
@@ -366,32 +366,34 @@ lanes ran their tests, at loads of 0.5 to 3.6 and 1.5 to 3.8.
   - (d) Only report the budget on 3.10 until (a) or (b) settles it, a departure from the plan's
     "median under 300 ms on 3.10 and 3.15" that needs the owner's OK.
 
-  The lead chose (b) on 2026-12-16, without reusing the facts of methods whose text did not change:
-  those facts come from the edited text, which P1-130 has the engine analyze anew, and the gate
-  gives every request a comment of its own for exactly that. The budget and what the gate measures
-  stay as they were. Between requests the engine now also keeps what it derives from the base text,
-  which an edit of the working text does not change, as the parse cache already did for the base's
-  parse: `diff/compare` keeps the base module with the digests and own lines of its symbols
-  (`BaseModules`, [ADR 016](016-change-detection.md)), keyed by the folder, the base path, the
-  module name, the SHA-256 of the base text and the engine version, at most 32 modules and 2 Mi code
-  points of base text (up to about 105 MiB on 3.10 and 140 MiB on 3.15), each entry stored once its
-  module is complete. The edited text misses every cache: each request parses, builds, digests and
-  analyzes it anew, and whatever the engine keeps of it (its parse, its workspace summary, Jedi's
-  answers for its calls, a compared view's `FileRecord`) is keyed by or checked against its SHA-256,
-  which the next edit changes, so the gate measures what P1-130 names. The other changes make that
-  work itself cheaper, with the same results (the snapshots and shared examples are unchanged):
-  `own_digest` hashes its tokens joined, in one pass; a function's code is walked once per request
-  for its facts, calls, side effects and exceptions rather than four times, with one map of parents
-  rather than two (`Module.code()`, `Module.parents()`); complexity and nesting take one walk; only
-  the nodes that bind names are asked for them; a node's children come as a list
-  (`symbols.child_nodes()`); and before Python 3.12, whose `tokenize` is Python code, the code lines
-  of a text that parses come from a scan of its strings and comments, which found the same lines as
-  `tokenize` in 3,139 files of 3.10's library, the vendored packages and the engine. A text with a
-  line that holds only a line continuation is still tokenized: `tokenize` before 3.12 can stop in it
-  with an `IndentationError` although the text parses, and the code lines then come from a line
-  heuristic, which the scan does not reproduce. With that, a fuzz of 13,814 texts (3,488 of them
-  with lone continuations, comment lines and form feeds inserted at random) found the same lines as
-  e0d4ff1 in each.
+  The lead chose (b) on 2026-12-16, and the engine lane implemented it, without reusing the facts of
+  methods whose text did not change: those facts come from the edited text, which P1-130 has the
+  engine analyze anew, and the gate gives every request a comment of its own for exactly that. The
+  budget and what the gate measures stay as they were. Between requests the engine now also keeps
+  what it derives from the base text, which an edit of the working text does not change, as the
+  parse cache already did for the base's parse: `diff/compare` keeps the base module with the
+  digests and own lines of its symbols (`BaseModules`, [ADR 016](016-change-detection.md)), keyed by
+  the folder, the base path, the module name, the SHA-256 of the base text and the engine version,
+  at most 32 modules and 1 Mi code points of base text, each entry stored once its module is
+  complete. The lane's map took 2 Mi; the lead halved that at the join, since a full map of 1 Mi
+  already holds about 52 MiB on 3.10 and 64 MiB on 3.15 of code like the perf fixture's and about
+  106 and 145 MiB of dense arithmetic code (`tracemalloc`, ADR 016). The edited text misses every
+  cache: each request parses, builds, digests and analyzes it anew, and whatever the engine keeps of
+  it (its parse, its workspace summary, Jedi's answers for its calls, a compared view's
+  `FileRecord`) is keyed by or checked against its SHA-256, which the next edit changes, so the gate
+  measures what P1-130 names. The other changes make that work itself cheaper, with the same results
+  (the snapshots and shared examples are unchanged): `own_digest` hashes its tokens joined, in one
+  pass; a function's code is walked once per request for its facts, calls, side effects and
+  exceptions rather than four times, with one map of parents rather than two (`Module.code()`,
+  `Module.parents()`); complexity and nesting take one walk; only the nodes that bind names are
+  asked for them; a node's children come as a list (`symbols.child_nodes()`); and before Python
+  3.12, whose `tokenize` is Python code, the code lines of a text that parses come from a scan of
+  its strings and comments, which found the same lines as `tokenize` in 3,139 files of 3.10's
+  library, the vendored packages and the engine. A text with a line that holds only a line
+  continuation is still tokenized: `tokenize` before 3.12 can stop in it with an `IndentationError`
+  although the text parses, and the code lines then come from a line heuristic, which the scan does
+  not reproduce. With that, a fuzz of 13,814 texts (3,488 of them with lone continuations, comment
+  lines and form feeds inserted at random) found the same lines as e0d4ff1 in each.
 
   Measured against e0d4ff1 in the sandbox, the old and the new engine interleaved (old, new, old,
   ...), five pairs per Python version, the gate's runs started at a 1-minute load average of 0.88 to
@@ -418,14 +420,16 @@ lanes ran their tests, at loads of 0.5 to 3.6 and 1.5 to 3.8.
   Full collections of Python's garbage collector remain the largest part of the spread: on 3.10 a
   run of the gate's three requests takes 0.6 of them on average in-process, about 200 ms each,
   before and after. They go through the about 600,000 objects the engine holds, mostly the syntax
-  trees of the parse cache's entries (up to 64), which in the gate are the earlier edited texts.
+  trees of the parse cache's entries (up to 64), which in the gate are the earlier edited texts. The
+  lead decided on 2026-12-16 to leave the collector's settings as Python has them.
 
   Beside the gate the test reports the class anatomy compared with the base, as the host asks for it
   for an edited file in a Git repository: 375 to 603 ms on 3.10 and 278 to 377 ms on 3.15 in the
   runs of the step, its review and its fix round since the container restart, the P1-159 runs
   included (336 and 233 ms before it), as the base version's anatomy is built and compared again
-  with every request. Whether the budget should cover that request too is the owner's question as
-  well. `gen_module.py` writes the committed `perf_1000_lines.py` and the 2,000 modules of
+  with every request. The lead decided on 2026-12-16 that the budget covers what P1-130 names, the
+  class anatomy with its overlays plus `diff/compare`, and that this request stays a report.
+  `gen_module.py` writes the committed `perf_1000_lines.py` and the 2,000 modules of
   `test_workspace_cold.py`, which reports in two runs on 3.10 (one on 3.15): spawn to initialize 50
   and 64 ms (59 ms), the `indexFiles` batches of 250 files 6.7 and 7.3 s cold (4.3 s) and 60 ms
   cached (35 ms), the module graph 1.5 and 1.6 s (1.3 s), a call graph 156 and 113 ms without Jedi
