@@ -33,9 +33,12 @@ from .workspace import (
 K = TypeVar("K", bound=Hashable)
 V = TypeVar("V")
 
-# Parsed sources kept at most, and their total text in code points. An AST takes about 30 times
-# the memory of its text (measured on the vendored packages), so 4 Mi code points bound the cache
-# near 120 MiB even when every entry is a large file.
+# Parsed sources kept at most, and their total text in code points. An entry (the tree, the text
+# and its line index) takes about 39 bytes per code point of the text on 3.10 and 52 on 3.15 for
+# the perf fixture's code, 17 to 23 and 23 to 34 for standard library files, and 101 and 141 for
+# dense arithmetic code (tracemalloc). So 4 Mi code points bound the cache near 160 MiB on 3.10
+# and 210 MiB on 3.15 for code like the fixture's, and at about 400 and 560 MiB if every entry were
+# dense arithmetic code.
 SOURCE_CAPACITY: Final = 64
 SOURCE_BUDGET: Final = 4 * 1024 * 1024
 # Files whose (size, mtime_ns) the cache remembers: the 5,000 files of several folders.
