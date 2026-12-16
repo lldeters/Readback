@@ -526,7 +526,8 @@ def scope_names(node: ScopeNode | ast.Lambda) -> ScopeNames:
         elif isinstance(item, COMPREHENSION_TYPES):
             bound.update(_walrus_targets(item))  # its loop variables are its own
         elif not isinstance(item, ast.Lambda):
-            bound.update(_bound_by(item))
+            if isinstance(item, _BINDERS):
+                bound.update(_bound_by(item))
             stack.extend(ast.iter_child_nodes(item))
     return ScopeNames(
         frozenset(bound),
@@ -546,7 +547,8 @@ def bound_names(body: Iterable[ast.stmt]) -> Iterator[str]:
         if isinstance(item, COMPREHENSION_TYPES):
             yield from _walrus_targets(item)
         else:
-            yield from _bound_by(item)
+            if isinstance(item, _BINDERS):
+                yield from _bound_by(item)
             stack.extend(ast.iter_child_nodes(item))
 
 
@@ -568,6 +570,18 @@ def binds_before(node: ScopeNode, name: str, before: tuple[int, int]) -> bool:
         if name in names and start < before:
             return True
     return False
+
+
+# The only nodes that _bound_by() finds names in.
+_BINDERS: Final = (
+    ast.Name,
+    ast.Import,
+    ast.ImportFrom,
+    ast.ExceptHandler,
+    ast.MatchAs,
+    ast.MatchStar,
+    ast.MatchMapping,
+)
 
 
 def _bound_by(item: ast.AST) -> Iterator[str]:
@@ -881,6 +895,8 @@ class _Builder:
                 part.selection_range for part in symbol.parts if part.node is symbol.node
             )
         for symbols in groups.values():
+            if len(symbols) == 1:  # nothing defined twice
+                continue
             for enclosing in scopes:  # a property's accessors are separate functions
                 self._duplicates([s for s in symbols if s.enclosing is enclosing])
         for symbol in parent.children:

@@ -872,3 +872,19 @@ def test_deep_expressions_do_not_break_the_scope_walks() -> None:
     assert isinstance(statement, ast.Assign)
     expression_text = symbols.expression_text(statement.value, module.source.lines)
     assert expression_text.startswith("a + a")
+
+
+def test_only_the_binders_bind_names() -> None:
+    """scope_names() and bound_names() look for names only in the nodes of _BINDERS: no other
+    node of the fixtures, those of newer syntax included, binds a name for _bound_by()."""
+    looked = 0
+    for path in sorted(support.FIXTURES_DIR.rglob("*.py")):
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (SyntaxError, ValueError):
+            continue  # syntax newer than the running Python, or a fixture of bad input
+        for node in ast.walk(tree):
+            if not isinstance(node, symbols._BINDERS):
+                assert list(symbols._bound_by(node)) == [], ast.dump(node)
+                looked += 1
+    assert looked > 10_000
