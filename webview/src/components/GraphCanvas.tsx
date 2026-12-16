@@ -3,16 +3,18 @@
 // editor's cursor and the search matches that the page shares (views/interaction.ts), and it owns
 // the keyboard model (hooks/useKeyboardModel.ts): one box is in the tab order, the arrow keys move
 // between boxes, Enter opens a node, Escape leaves the focus mode, and '+', '-' and '0' zoom and
-// fit as the zoom controls do, with or without them. Edges are not focusable; the details pane
-// lists them as buttons. A new graph is fitted into the view, the first one of a page takes the
-// viewport the page saved instead, and a graph laid out again with the same view state (a new
-// analysis of the same target) keeps the viewport. Above 300 boxes only the visible part is
-// rendered; while the box in the tab order is outside the view, a stand-in keeps the graph in the
-// tab order and moves the focus to that box.
+// fit by the zoom controls' steps, with or without them, keeping the focused box in view
+// (ZoomKeys). Edges are not focusable; the details pane lists them as buttons. A new graph is
+// fitted into the view, the first one of a page takes the viewport the page saved instead, and a
+// graph laid out again with the same view state (a new analysis of the same target) keeps the
+// viewport. Above 300 boxes only the visible part is rendered; while the box in the tab order is
+// outside the view, a stand-in keeps the graph in the tab order and moves the focus to that box.
 import * as l10n from '@vscode/l10n';
 import {
   Background,
   Controls,
+  getNodesBounds,
+  getViewportForBounds,
   ReactFlow,
   useReactFlow,
   useStore,
@@ -21,11 +23,13 @@ import {
   type Edge,
   type EdgeTypes,
   type FitViewOptions,
+  type InternalNode,
   type Node,
   type NodeMouseHandler,
   type NodeTypes,
   type OnMoveEnd,
   type ReactFlowState,
+  type XYPosition,
 } from '@xyflow/react';
 import {
   useCallback,
@@ -97,6 +101,15 @@ export interface GraphCanvasProps<N extends Node = Node, E extends Edge = Edge> 
 const FIT_VIEW_OPTIONS: FitViewOptions = {
   padding: { top: '56px', right: '24px', bottom: '24px', left: '56px' },
 };
+
+/**
+ * How the Fit view button and '0' fit the graph into the view: with React Flow's default padding
+ * of fitView(), given here so that '0' can work out where the fit puts a box (ZoomKeys).
+ */
+const REFIT_OPTIONS = { padding: 0.1 } as const satisfies FitViewOptions;
+
+/** React Flow's step of zoomIn() and zoomOut(), which the zoom buttons take. */
+const ZOOM_STEP = 1.2;
 
 /** The member rows of class cards, by member id: the card that shows the row. */
 function rowOwners(nodes: readonly Node[]): Map<string, string> {
@@ -252,7 +265,7 @@ export function compactPanels(fit: PanelFit): boolean {
 /** The class with which the canvas shows its panels' compactable buttons as icons (theme.css). */
 export const COMPACT_PANELS_CLASS = 'graph-canvas--compact';
 
-/** The canvas's size when its panels became compact (CanvasControls). */
+/** A canvas's size, in px: for example when its panels became compact (CanvasControls). */
 interface Size {
   readonly width: number;
   readonly height: number;
@@ -365,36 +378,144 @@ function CanvasControls({
   // React Flow names the control panel but gives it no role; the group makes the name count.
   return (
     <div ref={group} role="group" aria-label={label}>
-      <Controls showInteractive={false} orientation={layout} />
+      <Controls showInteractive={false} orientation={layout} fitViewOptions={REFIT_OPTIONS} />
     </div>
   );
 }
 
+/** A rectangle: a box in the flow's coordinates, or the part of one in view in the canvas's px. */
+export interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Where React Flow places a box, in the flow's coordinates. */
+function boxRect(node: InternalNode): Rect {
+  const { x, y } = node.internals.positionAbsolute;
+  return {
+    x,
+    y,
+    width: node.measured.width ?? node.width ?? node.initialWidth ?? 0,
+    height: node.measured.height ?? node.height ?? node.initialHeight ?? 0,
+  };
+}
+
 /**
- * Hands the canvas's key handler, which sits outside React Flow's store, what the zoom controls'
- * buttons do (React Flow's Controls): zoomIn() and zoomOut() by React Flow's step, and fitView()
- * with React Flow's defaults, since the canvas gives the Fit view button no options either. It is
- * there whether or not zoomLayout() shows the buttons.
+ * The part of a box (in the flow's coordinates) that a viewport shows on a canvas, in the canvas's
+ * px; undefined when none of it is in view.
+ */
+export function shownPart(box: Rect, viewport: Viewport, canvas: Size): Rect | undefined {
+  const { x, y, zoom } = viewport;
+  const left = Math.max(0, box.x * zoom + x);
+  const top = Math.max(0, box.y * zoom + y);
+  const right = Math.min(canvas.width, (box.x + box.width) * zoom + x);
+  const bottom = Math.min(canvas.height, (box.y + box.height) * zoom + y);
+  return right > left && bottom > top
+    ? { x: left, y: top, width: right - left, height: bottom - top }
+    : undefined;
+}
+
+/** The viewport at another zoom that keeps a point of the canvas (px) on the same flow point. */
+export function zoomAround(viewport: Viewport, zoom: number, point: XYPosition): Viewport {
+  const scale = zoom / viewport.zoom;
+  return {
+    x: point.x - (point.x - viewport.x) * scale,
+    y: point.y - (point.y - viewport.y) * scale,
+    zoom,
+  };
+}
+
+/** Where fitView(REFIT_OPTIONS) puts the viewport (fitViewport() of @xyflow/system). */
+function fittedViewport(state: ReactFlowState): Viewport | undefined {
+  // fitView() fits the measured boxes that are not hidden.
+  const boxes = [...state.nodeLookup.values()].filter(
+    (node) =>
+      (node.measured.width ?? 0) > 0 && (node.measured.height ?? 0) > 0 && node.hidden !== true,
+  );
+  if (boxes.length === 0 || state.width <= 0 || state.height <= 0) {
+    return undefined;
+  }
+  return getViewportForBounds(
+    getNodesBounds(boxes, { nodeLookup: state.nodeLookup }),
+    state.width,
+    state.height,
+    state.minZoom,
+    state.maxZoom,
+    REFIT_OPTIONS.padding,
+  );
+}
+
+/** The box of this canvas that has the keyboard focus, or a control in it, if one does. */
+function focusedBox(state: ReactFlowState, target: EventTarget | null): InternalNode | undefined {
+  const element =
+    target instanceof Element ? target.closest<HTMLElement>('.react-flow__node') : null;
+  const id = element?.dataset.id;
+  if (element === null || id === undefined || state.domNode?.contains(element) !== true) {
+    return undefined;
+  }
+  return state.nodeLookup.get(id);
+}
+
+/**
+ * Hands the canvas's key handler, which sits outside React Flow's store, what the zoom keys do,
+ * whether or not zoomLayout() shows the zoom buttons. The keys take the buttons' steps (React
+ * Flow's zoomIn() and zoomOut() by ZOOM_STEP, fitView() with REFIT_OPTIONS), but keep the box that
+ * has the keyboard focus, or a control in it, in view: '+' and '-' zoom around the middle of the
+ * part of it in view, which keeps its place, where the buttons zoom around the canvas's middle;
+ * and where only the boxes in view are rendered (above RENDER_VISIBLE_ONLY_ABOVE boxes) and the
+ * fitted view leaves that box out, '0' zooms out as far as the fit does and centers the box.
+ * Otherwise React Flow would take the box's element off the page, and the keyboard focus with it
+ * (P1-115). With the focus elsewhere in the canvas (the stand-in tab stop, a button on it) the
+ * keys do what the buttons do.
  */
 function ZoomKeys({
   zoomRef,
+  onlyVisible,
 }: {
-  readonly zoomRef: RefObject<((action: ZoomAction) => void) | undefined>;
+  readonly zoomRef: RefObject<
+    ((action: ZoomAction, target: EventTarget | null) => void) | undefined
+  >;
+  readonly onlyVisible: boolean;
 }) {
-  const { zoomIn, zoomOut, fitView } = useReactFlow();
+  const store = useStoreApi();
+  const { zoomIn, zoomOut, fitView, setViewport, setCenter } = useReactFlow();
   useLayoutEffect(() => {
-    const actions: Readonly<Record<ZoomAction, () => Promise<boolean>>> = {
-      zoomIn: () => zoomIn(),
-      zoomOut: () => zoomOut(),
-      fitView: () => fitView(),
+    const zoomBy = (action: 'zoomIn' | 'zoomOut', box: InternalNode | undefined) => {
+      const { transform, width, height, minZoom, maxZoom } = store.getState();
+      const [x, y, zoom] = transform;
+      const part =
+        box === undefined ? undefined : shownPart(boxRect(box), { x, y, zoom }, { width, height });
+      if (part === undefined) {
+        return action === 'zoomIn' ? zoomIn() : zoomOut();
+      }
+      const step = action === 'zoomIn' ? zoom * ZOOM_STEP : zoom / ZOOM_STEP;
+      const next = Math.min(maxZoom, Math.max(minZoom, step));
+      const middle = { x: part.x + part.width / 2, y: part.y + part.height / 2 };
+      return setViewport(zoomAround({ x, y, zoom }, next, middle));
     };
-    zoomRef.current = (action) => {
-      void actions[action]();
+    const fit = (box: InternalNode | undefined) => {
+      const state = store.getState();
+      const fitted = onlyVisible && box !== undefined ? fittedViewport(state) : undefined;
+      if (box !== undefined && fitted !== undefined) {
+        const rect = boxRect(box);
+        if (shownPart(rect, fitted, state) === undefined) {
+          return setCenter(rect.x + rect.width / 2, rect.y + rect.height / 2, {
+            zoom: fitted.zoom,
+          });
+        }
+      }
+      return fitView(REFIT_OPTIONS);
+    };
+    zoomRef.current = (action, target) => {
+      const box = focusedBox(store.getState(), target);
+      void (action === 'fitView' ? fit(box) : zoomBy(action, box));
     };
     return () => {
       zoomRef.current = undefined;
     };
-  }, [zoomRef, zoomIn, zoomOut, fitView]);
+  }, [zoomRef, onlyVisible, store, zoomIn, zoomOut, fitView, setViewport, setCenter]);
   return null;
 }
 
@@ -540,15 +661,8 @@ function rendersBox(state: ReactFlowState, boxId: string, onlyVisible: boolean):
   if (node.internals.handleBounds === undefined) {
     return true;
   }
-  const [tx, ty, zoom] = state.transform;
-  const width = node.measured.width ?? node.width ?? node.initialWidth ?? 0;
-  const height = node.measured.height ?? node.height ?? node.initialHeight ?? 0;
-  const { x, y } = node.internals.positionAbsolute;
-  const left = -tx / zoom;
-  const top = -ty / zoom;
-  const overlapX = Math.min(left + state.width / zoom, x + width) - Math.max(left, x);
-  const overlapY = Math.min(top + state.height / zoom, y + height) - Math.max(top, y);
-  return overlapX > 0 && overlapY > 0;
+  const [x, y, zoom] = state.transform;
+  return shownPart(boxRect(node), { x, y, zoom }, state) !== undefined;
 }
 
 interface TabStopProps {
@@ -701,10 +815,12 @@ export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>({
       selected !== undefined && boxOf(selected) === boxId ? selected : undefined,
     [selected, boxOf],
   );
-  // What the zoom buttons do, from ZoomKeys inside React Flow's store.
-  const zoomRef = useRef<((action: ZoomAction) => void) | undefined>(undefined);
-  const zoom = useCallback((action: ZoomAction) => {
-    zoomRef.current?.(action);
+  // What the zoom keys do, from ZoomKeys inside React Flow's store.
+  const zoomRef = useRef<((action: ZoomAction, target: EventTarget | null) => void) | undefined>(
+    undefined,
+  );
+  const zoom = useCallback((action: ZoomAction, target: EventTarget | null) => {
+    zoomRef.current?.(action, target);
   }, []);
   const onKeyDown = useKeyboardModel({ boxes, selectedIn, moveTo, select, open, escape, zoom });
   // Like Tab onto a rendered box: the focus only, without selecting.
@@ -798,7 +914,7 @@ export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>({
         {ariaLabels['node.a11yDescription.default']}
       </div>
       <Background />
-      <ZoomKeys zoomRef={zoomRef} />
+      <ZoomKeys zoomRef={zoomRef} onlyVisible={onlyVisible} />
       <CanvasControls label={controlsLabel} onCompactChange={setCompactPanelsShown} />
       {children}
     </ReactFlow>

@@ -180,8 +180,9 @@ export type ZoomKeyPress = Pick<
 /**
  * The zoom action of a key press in the canvas, if any. With Ctrl, Cmd or Alt the key belongs to
  * VS Code (Ctrl+= and Ctrl+- zoom the window) or the keyboard layout; in a field (the call graph's
- * Call levels, the edge toggles) it is text or chooses an option; and while an input method
- * composes text, the key is part of that text. Shift is allowed: '+' needs it on many keyboards.
+ * Call levels) it is text or chooses an option; and while an input method composes text, the key
+ * is part of that text. On a button in the canvas (the edge toggles, Compare with language server,
+ * the zoom buttons) the key zooms. Shift is allowed: '+' needs it on many keyboards.
  */
 export function zoomAction(press: ZoomKeyPress): ZoomAction | undefined {
   if (
@@ -205,8 +206,11 @@ export interface KeyboardModelOptions {
   readonly select: (nodeId: string) => void;
   readonly open: (nodeId: string, focusEditor: boolean) => void;
   readonly escape: () => void;
-  /** Does what the zoom controls' button for the action does, whether or not it is shown. */
-  readonly zoom: (action: ZoomAction) => void;
+  /**
+   * Zooms or fits by the step of the zoom controls' button for the action, whether or not it is
+   * shown, keeping the box that has the focus (`target` or the box around it) in view.
+   */
+  readonly zoom: (action: ZoomAction, target: EventTarget | null) => void;
 }
 
 /**
@@ -229,7 +233,7 @@ export function useKeyboardModel({
       if (action !== undefined) {
         // No announcement: the buttons make none either, and the viewport is no text.
         event.preventDefault();
-        zoom(action);
+        zoom(action, event.target);
         return;
       }
       const target = event.target;

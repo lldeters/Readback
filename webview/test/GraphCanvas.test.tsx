@@ -1,7 +1,8 @@
 // The canvas on its own (WP23): React Flow's errors about the shown graph reach the page's report,
 // while those of the last layout's edges in the moment React Flow takes a new graph do not
-// (FilterMenu.test.tsx shows that moment); a canvas outside the page keeps its own selection; and
-// the zoom controls give way on a short canvas, where the zoom keys still work.
+// (FilterMenu.test.tsx shows that moment); a canvas outside the page keeps its own selection; the
+// zoom keys keep the focused box of a large graph rendered; and the zoom controls give way on a
+// short canvas, where the zoom keys still work.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Panel, type Edge, type Node } from '@xyflow/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -150,6 +151,118 @@ describe('GraphCanvas', CANVAS_TIMEOUT, () => {
     // Give the canvas the frames it would wait for the box.
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(document.activeElement).toBe(next);
+  });
+
+  /**
+   * A long row of boxes 400 px apart: above RENDER_VISIBLE_ONLY_ABOVE, so that React Flow renders
+   * only the boxes in view. Enters the graph through the stand-in, which centers the first box.
+   */
+  async function renderLargeRow(): Promise<{ readonly rendered: () => (string | undefined)[] }> {
+    const count = RENDER_VISIBLE_ONLY_ABOVE + 1;
+    const nodes: Node[] = Array.from({ length: count }, (_, index) => ({
+      id: `n${String(index)}`,
+      position: { x: index * 400, y: 0 },
+      width: 80,
+      height: 30,
+      measured: { width: 80, height: 30 },
+      data: { label: `n${String(index)}` },
+    }));
+    const { container } = render(
+      <GraphCanvas colorMode="dark" onFlowError={() => undefined} nodes={nodes} edges={[]} />,
+    );
+    await waitFor(() => {
+      expect(container.querySelector('.graph-canvas__tab-stop')).not.toBeNull();
+    }, CANVAS_WAIT);
+    container.querySelector<HTMLElement>('.graph-canvas__tab-stop')?.focus();
+    await waitFor(() => {
+      expect(focusedId()).toBe('n0');
+    }, CANVAS_WAIT);
+    return {
+      rendered: () =>
+        [...container.querySelectorAll<HTMLElement>('.react-flow__node')].map(
+          (node) => node.dataset.id,
+        ),
+    };
+  }
+
+  function focusedId(): string | undefined {
+    return (document.activeElement as HTMLElement | null)?.dataset.id;
+  }
+
+  /** Where the middle of a box of the row is on the canvas, in px. */
+  function shownMiddle(boxIndex: number): number {
+    const { x, zoom } = shownViewport(document);
+    return x + (boxIndex * 400 + 40) * zoom;
+  }
+
+  it("zooms around the focused box with '+' and '-', so that a large graph keeps rendering it", async () => {
+    const { rendered } = await renderLargeRow();
+    // The next box is in view, right of the centered first one, so the canvas does not move.
+    const before = shownViewport(document);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'ArrowRight' });
+    await waitFor(() => {
+      expect(focusedId()).toBe('n1');
+    }, CANVAS_WAIT);
+    expect(shownViewport(document)).toEqual(before);
+    const middle = shownMiddle(1);
+    // Zoomed around the middle of the canvas (100 px wide in jsdom), the box would leave the view
+    // at the second step, and its element the page, taking the keyboard focus with it. Around the
+    // box, the box stays where it is and grows; at the fifth step it still lies entirely in view.
+    const keepsTheBox = async (key: string, factor: number, zoom: number): Promise<number> => {
+      expect(fireEvent.keyDown(document.activeElement ?? document.body, { key })).toBe(false);
+      await waitFor(() => {
+        expect(shownViewport(document).zoom).toBeCloseTo(zoom * factor, 6);
+      });
+      expect(focusedId()).toBe('n1');
+      expect(rendered()).toContain('n1');
+      expect(shownMiddle(1)).toBeCloseTo(middle, 6);
+      return zoom * factor;
+    };
+    let zoom = before.zoom;
+    for (let step = 0; step < 5; step++) {
+      zoom = await keepsTheBox('+', 1.2, zoom);
+    }
+    for (let step = 0; step < 5; step++) {
+      zoom = await keepsTheBox('-', 1 / 1.2, zoom);
+    }
+    expect(shownViewport(document).x).toBeCloseTo(before.x, 6);
+  });
+
+  it("keeps the focused box in view with '0' where the fitted view of a large graph leaves it out", async () => {
+    const { rendered } = await renderLargeRow();
+    const centered = shownViewport(document);
+    expect(fireEvent.keyDown(document.activeElement ?? document.body, { key: '+' })).toBe(false);
+    await waitFor(() => {
+      expect(shownViewport(document).zoom).toBeCloseTo(centered.zoom * 1.2, 6);
+    });
+    // Fitted, the row is centered at the lowest zoom, far from the first box: '0' zooms out as
+    // far as the fit does and keeps the box at the center instead.
+    expect(fireEvent.keyDown(document.activeElement ?? document.body, { key: '0' })).toBe(false);
+    await waitFor(() => {
+      expect(shownViewport(document).zoom).toBeCloseTo(0.1, 6);
+    });
+    expect(shownViewport(document).x).toBeCloseTo(centered.x, 6);
+    expect(focusedId()).toBe('n0');
+    expect(rendered()).toContain('n0');
+    // Where the fitted view shows the focused box, '0' fits as the Fit view button does.
+    fireEvent.click(screen.getByRole('button', { name: 'Fit view' }));
+    await waitFor(() => {
+      expect(rendered()).not.toContain('n0');
+    });
+    const fitted = shownViewport(document);
+    const middle = [...document.querySelectorAll<HTMLElement>('.react-flow__node')].at(1);
+    middle?.focus();
+    const middleId = focusedId();
+    expect(middleId).toBeDefined();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: '+' });
+    await waitFor(() => {
+      expect(shownViewport(document).zoom).toBeCloseTo(fitted.zoom * 1.2, 6);
+    });
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: '0' });
+    await waitFor(() => {
+      expect(shownViewport(document)).toEqual(fitted);
+    });
+    expect(focusedId()).toBe(middleId);
   });
 });
 

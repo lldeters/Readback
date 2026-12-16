@@ -1,8 +1,9 @@
 // The keyboard model and the screen reader names of the canvas (WP23, P1-115, P1-116), on the
 // page with the real ELK: one node in the tab order, the arrow keys to the next box in their
 // direction, Enter and Shift+Enter open the node (openNode), a click and a double-click too,
-// Escape leaves the focus mode and the search, '+', '-' and '0' zoom and fit as the zoom buttons
-// do (owner decision of 2026-12-16), and the role names follow the display language.
+// Escape leaves the focus mode and the search, '+', '-' and '0' zoom and fit by the zoom buttons'
+// steps, also on a button in the canvas, '+' and '-' around the focused box (owner decision of
+// 2026-12-16), and the role names follow the display language.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -437,6 +438,60 @@ describe('the zoom keys of the canvas (owner decision of 2026-12-16)', () => {
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(shownViewport(page.container)).toEqual(before);
+  });
+
+  it('zooms with the keys on a button in the canvas, such as an edge toggle, which keeps the focus', async () => {
+    const page = await renderLaidOut(anatomyDocument());
+    const toggle = page.container.querySelector<HTMLElement>('.react-flow .edge-toggle');
+    expect(toggle?.tagName).toBe('BUTTON');
+    toggle?.focus();
+    expect(document.activeElement).toBe(toggle);
+    const zoom = shownViewport(page.container).zoom;
+    expect(press(toggle ?? page.container, { key: '+' })).toBe(true);
+    await waitFor(() => {
+      expect(shownViewport(page.container).zoom).toBeCloseTo(zoom * STEP, 6);
+    });
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle?.getAttribute('aria-pressed')).not.toBeNull();
+  });
+
+  it('zooms around the focused box, where the zoom buttons zoom around the middle', async () => {
+    const page = await renderLaidOut(callGraphSnapshot('retryingGet'));
+    const get = node(page.container, GET);
+    get.focus();
+    /** Where the box's top-left corner is on the canvas, in px. */
+    const corner = () => {
+      const { x, y, zoom } = shownViewport(page.container);
+      const element = node(page.container, GET);
+      const position = /translate\(([^,]+)px,\s*([^)]+)px\)/.exec(element.style.transform);
+      return {
+        x: x + Number(position?.[1]) * zoom,
+        y: y + Number(position?.[2]) * zoom,
+        zoom,
+      };
+    };
+    const start = corner();
+    expect(press(get, { key: '+' })).toBe(true);
+    await waitFor(() => {
+      expect(shownViewport(page.container).zoom).toBeCloseTo(start.zoom * STEP, 6);
+    });
+    const after = corner();
+    // A box that lies entirely in view keeps its middle where it was.
+    const width = get.offsetWidth;
+    const height = get.offsetHeight;
+    const middle = (at: typeof start) => ({
+      x: at.x + (width * at.zoom) / 2,
+      y: at.y + (height * at.zoom) / 2,
+    });
+    expect(middle(after).x).toBeCloseTo(middle(start).x, 3);
+    expect(middle(after).y).toBeCloseTo(middle(start).y, 3);
+    // The Zoom in button, around the canvas's middle, moves the box off its place.
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    await waitFor(() => {
+      expect(shownViewport(page.container).zoom).toBeCloseTo(after.zoom * STEP, 6);
+    });
+    const clicked = middle(corner());
+    expect(Math.hypot(clicked.x - middle(after).x, clicked.y - middle(after).y)).toBeGreaterThan(1);
   });
 
   it('reads no zoom key from a text area or a field of another kind', () => {
