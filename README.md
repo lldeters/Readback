@@ -361,6 +361,9 @@ Version 0.1.0 has these known limits.
   "Change information is missing for … files" on the first requests, until Hearback has compared
   the remaining files.
 - Calls of the form `obj.method()` that only the base version has stay unresolved.
+- In a compared control flow, a statement moved into or out of the end of a block can look
+  unchanged when its edges stay the same, for example a `return` moved into the `with` block
+  before it; the function itself shows as modified.
 - Git settings that Hearback does not detect: with `git.untrackedChanges` set to `hidden`,
   untracked files show no change; above `git.statusLimit` changes can be missing; with
   `diff.renames` set to `copies`, a file copied on the branch shows no change against the merge
