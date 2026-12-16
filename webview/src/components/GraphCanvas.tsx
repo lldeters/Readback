@@ -2,10 +2,11 @@
 // nothing can be moved, connected or deleted. The canvas draws the selection, the node at the
 // editor's cursor and the search matches that the page shares (views/interaction.ts), and it owns
 // the keyboard model (hooks/useKeyboardModel.ts): one box is in the tab order, the arrow keys move
-// between boxes, Enter opens a node, Escape leaves the focus mode. Edges are not focusable; the
-// details pane lists them as buttons. A new graph is fitted into the view, the first one of a page
-// takes the viewport the page saved instead, and a graph laid out again with the same view state
-// (a new analysis of the same target) keeps the viewport. Above 300 boxes only the visible part is
+// between boxes, Enter opens a node, Escape leaves the focus mode, and '+', '-' and '0' zoom and
+// fit as the zoom controls do, with or without them. Edges are not focusable; the details pane
+// lists them as buttons. A new graph is fitted into the view, the first one of a page takes the
+// viewport the page saved instead, and a graph laid out again with the same view state (a new
+// analysis of the same target) keeps the viewport. Above 300 boxes only the visible part is
 // rendered; while the box in the tab order is outside the view, a stand-in keeps the graph in the
 // tab order and moves the focus to that box.
 import * as l10n from '@vscode/l10n';
@@ -35,9 +36,15 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import type { FlowColorMode } from '../hooks/useThemeKind';
-import { placedBoxes, useKeyboardModel } from '../hooks/useKeyboardModel';
+import {
+  placedBoxes,
+  useKeyboardModel,
+  ZOOM_KEY_SHORTCUTS,
+  type ZoomAction,
+} from '../hooks/useKeyboardModel';
 import type { Viewport } from '../state/viewState';
 import {
   nextFocusRequest,
@@ -179,6 +186,13 @@ const ZOOM_BUTTONS = 3;
 /** The height of a zoom button in React Flow's stylesheet, until one is measured. */
 const ZOOM_BUTTON_HEIGHT = 26;
 
+/** React Flow's class of each zoom button (Controls). */
+const ZOOM_BUTTON_CLASSES: Readonly<Record<ZoomAction, string>> = {
+  zoomIn: 'react-flow__controls-zoomin',
+  zoomOut: 'react-flow__controls-zoomout',
+  fitView: 'react-flow__controls-fitview',
+};
+
 /** How the zoom controls sit in the canvas's bottom-left corner (zoomLayout). */
 export type ZoomLayout = 'vertical' | 'horizontal' | 'hidden';
 
@@ -186,8 +200,8 @@ export type ZoomLayout = 'vertical' | 'horizontal' | 'hidden';
  * How the zoom controls fit a canvas `height` px tall whose panels in the top corners (the call
  * graph's hop control and comparison, the edge toggles) end `panelBottom` px below its top, 0
  * without such panels: in a column as React Flow draws them, else in a row, else not at all, so
- * that they never cover a panel or leave the canvas (ADR 017). A canvas that is not measured yet
- * keeps the column.
+ * that they never cover a panel or leave the canvas (ADR 017); the zoom keys of the keyboard model
+ * work without them. A canvas that is not measured yet keeps the column.
  */
 export function zoomLayout(height: number, panelBottom: number, button: number): ZoomLayout {
   if (height <= 0) {
@@ -268,7 +282,8 @@ function compactableFit(panel: HTMLElement): { labelWraps: boolean; ownRow: bool
  * canvas is measured whenever its size changes (which also rewraps the panels in the top corners)
  * and whenever the canvas renders. Compact panels hide the full labels they would be measured by,
  * so they stay compact until the canvas grows beyond the size at which they became compact; then
- * the labels come back and are measured again before the browser paints.
+ * the labels come back and are measured again before the browser paints. The buttons name their
+ * keys (aria-keyshortcuts, ZOOM_KEY_SHORTCUTS).
  */
 function CanvasControls({
   label,
@@ -278,6 +293,7 @@ function CanvasControls({
   readonly onCompactChange: (compact: boolean) => void;
 }) {
   const domNode = useStore(selectDomNode);
+  const group = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState<ZoomLayout>('vertical');
   const button = useRef(ZOOM_BUTTON_HEIGHT);
   const compactAt = useRef<Size | undefined>(undefined);
@@ -324,6 +340,15 @@ function CanvasControls({
   useLayoutEffect(() => {
     measure();
   });
+  // React Flow's buttons take no aria-keyshortcuts. React leaves an attribute it does not render
+  // alone, and buttons that come back with the controls get it after the render that adds them.
+  useLayoutEffect(() => {
+    for (const [action, keys] of Object.entries(ZOOM_KEY_SHORTCUTS)) {
+      group.current
+        ?.querySelector(`.${ZOOM_BUTTON_CLASSES[action as ZoomAction]}`)
+        ?.setAttribute('aria-keyshortcuts', keys);
+    }
+  });
   useEffect(() => {
     if (domNode === null) {
       return undefined;
@@ -339,10 +364,38 @@ function CanvasControls({
   }
   // React Flow names the control panel but gives it no role; the group makes the name count.
   return (
-    <div role="group" aria-label={label}>
+    <div ref={group} role="group" aria-label={label}>
       <Controls showInteractive={false} orientation={layout} />
     </div>
   );
+}
+
+/**
+ * Hands the canvas's key handler, which sits outside React Flow's store, what the zoom controls'
+ * buttons do (React Flow's Controls): zoomIn() and zoomOut() by React Flow's step, and fitView()
+ * with React Flow's defaults, since the canvas gives the Fit view button no options either. It is
+ * there whether or not zoomLayout() shows the buttons.
+ */
+function ZoomKeys({
+  zoomRef,
+}: {
+  readonly zoomRef: RefObject<((action: ZoomAction) => void) | undefined>;
+}) {
+  const { zoomIn, zoomOut, fitView } = useReactFlow();
+  useLayoutEffect(() => {
+    const actions: Readonly<Record<ZoomAction, () => Promise<boolean>>> = {
+      zoomIn: () => zoomIn(),
+      zoomOut: () => zoomOut(),
+      fitView: () => fitView(),
+    };
+    zoomRef.current = (action) => {
+      void actions[action]();
+    };
+    return () => {
+      zoomRef.current = undefined;
+    };
+  }, [zoomRef, zoomIn, zoomOut, fitView]);
+  return null;
 }
 
 /** Reports every viewport the canvas shows (test mode, GraphInteraction.viewportShown). */
@@ -648,7 +701,12 @@ export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>({
       selected !== undefined && boxOf(selected) === boxId ? selected : undefined,
     [selected, boxOf],
   );
-  const onKeyDown = useKeyboardModel({ boxes, selectedIn, moveTo, select, open, escape });
+  // What the zoom buttons do, from ZoomKeys inside React Flow's store.
+  const zoomRef = useRef<((action: ZoomAction) => void) | undefined>(undefined);
+  const zoom = useCallback((action: ZoomAction) => {
+    zoomRef.current?.(action);
+  }, []);
+  const onKeyDown = useKeyboardModel({ boxes, selectedIn, moveTo, select, open, escape, zoom });
   // Like Tab onto a rendered box: the focus only, without selecting.
   const { focusBox } = interaction;
   const enterGraph = useCallback(() => {
@@ -740,6 +798,7 @@ export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>({
         {ariaLabels['node.a11yDescription.default']}
       </div>
       <Background />
+      <ZoomKeys zoomRef={zoomRef} />
       <CanvasControls label={controlsLabel} onCompactChange={setCompactPanelsShown} />
       {children}
     </ReactFlow>
@@ -751,7 +810,7 @@ function flowAriaLabels(): Partial<AriaLabelConfig> & {
   'node.a11yDescription.default': string;
 } {
   const keys = l10n.t(
-    'Arrow keys move between the nodes, Enter shows the selected node in the editor and Shift+Enter moves the focus there, Escape leaves the focus mode. The details pane lists the edges of the selected node.',
+    'Arrow keys move between the nodes, Enter shows the selected node in the editor and Shift+Enter moves the focus there, Escape leaves the focus mode. Plus and Minus zoom in and out, 0 fits the graph into the view. The details pane lists the edges of the selected node.',
   );
   return {
     'controls.ariaLabel': l10n.t('Graph controls'),
