@@ -27,7 +27,7 @@ import tokenize
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Final
 
-from hearback_engine.python_analysis.symbols import DEFINITION_TYPES, FunctionNode
+from hearback_engine.python_analysis.symbols import DEFINITION_TYPES, FunctionNode, child_nodes
 
 if TYPE_CHECKING:
     from hearback_engine.graph import Metrics, Range
@@ -122,7 +122,7 @@ def _complexity_and_nesting(node: FunctionNode) -> tuple[int, int]:
         if isinstance(item, _BLOCK_TYPES):
             inner = depth + 1
             deepest = max(deepest, inner)
-            for child in ast.iter_child_nodes(item):
+            for child in child_nodes(item):
                 # elif: an if that is the whole else block of an if, at its column
                 elif_ = (
                     isinstance(item, ast.If)
@@ -132,7 +132,7 @@ def _complexity_and_nesting(node: FunctionNode) -> tuple[int, int]:
                 )
                 stack.append((child, depth if elif_ else inner))
         else:
-            stack.extend((child, depth) for child in ast.iter_child_nodes(item))
+            stack.extend((child, depth) for child in child_nodes(item))
     return total, deepest
 
 

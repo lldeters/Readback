@@ -50,6 +50,7 @@ from hearback_engine.python_analysis.modules import COMPUTED_CLASS
 from hearback_engine.python_analysis.symbols import (
     FUNCTION_TYPES,
     TRY_TYPES,
+    child_nodes,
     dotted_id,
     expression_text,
 )
@@ -632,7 +633,7 @@ def _reraises(handler: ast.ExceptHandler) -> bool:
                 and item.exc.id == handler.name
             )
             continue
-        stack.extend(ast.iter_child_nodes(node))
+        stack.extend(child_nodes(node))
     return False
 
 

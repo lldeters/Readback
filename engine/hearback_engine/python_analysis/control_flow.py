@@ -142,6 +142,7 @@ from hearback_engine.python_analysis.symbols import (
     Symbol,
     SymbolTable,
     bound_names,
+    child_nodes,
     definition_start,
     dotted,
     edge_id,
@@ -1652,7 +1653,7 @@ def module_classes(body: list[ast.stmt]) -> dict[str, ast.ClassDef]:
         else:  # the blocks of a compound statement, its handlers and cases
             stack.extend(
                 child
-                for child in ast.iter_child_nodes(item)
+                for child in child_nodes(item)
                 if isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case))
             )
     rebound = set(bound_names(body))

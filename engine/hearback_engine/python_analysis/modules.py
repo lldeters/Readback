@@ -78,6 +78,7 @@ from hearback_engine.python_analysis.symbols import (
     attribute_owner,
     binds_before,
     blocks,
+    child_nodes,
     dotted,
     dotted_id,
     enter,
@@ -759,9 +760,7 @@ def _own_calls(statement: ast.stmt) -> Iterator[tuple[ast.Call, bool]]:
     """The calls in the expressions of ``statement`` itself, outside its nested blocks (the
     collector visits those on their own), with whether each sits inside a lambda. The walk keeps
     its own stack, as deeply nested expressions would exceed the recursion limit."""
-    stack: list[tuple[ast.AST, bool]] = [
-        (child, False) for child in ast.iter_child_nodes(statement)
-    ]
+    stack: list[tuple[ast.AST, bool]] = [(child, False) for child in child_nodes(statement)]
     while stack:
         node, in_lambda = stack.pop()
         if isinstance(node, ast.stmt):
@@ -769,7 +768,7 @@ def _own_calls(statement: ast.stmt) -> Iterator[tuple[ast.Call, bool]]:
         if isinstance(node, ast.Call):
             yield node, in_lambda
         inner = in_lambda or isinstance(node, ast.Lambda)
-        stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+        stack.extend((child, inner) for child in child_nodes(node))
 
 
 def _callee(table: ImportTable, scope: ScopeNode, tree: ast.Module, name: str) -> str | None:
