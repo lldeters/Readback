@@ -18,7 +18,7 @@ import support
 
 from hearback_engine import validation
 from hearback_engine.graph import Edge, GraphDocument, Node
-from hearback_engine.python_analysis import class_anatomy
+from hearback_engine.python_analysis import class_anatomy, modules, source, symbols
 from hearback_engine.rpc import CancelToken, RequestCancelledError
 from hearback_engine.workspace import MAX_FILE_BYTES
 
@@ -922,3 +922,42 @@ def test_stubs_keyword_markers_and_calls_off_the_card() -> None:
         (e["kind"], e["target"], lines(e)) for e in document["edges"] if "other" in e["source"]
     ]
     assert other == [("reads", "py:m.C.items", [19, 20])]
+
+
+def test_each_function_is_walked_once_per_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The facts, calls, side effects and exceptions of a function share one walk of its code
+    and one map of its parents, which the request's module keeps (Module.code(),
+    Module.parents()); the document is the same."""
+    expected = anatomy("retrying_client", position={"line": 17, "character": 8})
+    walked: dict[int, int] = {}
+    mapped: dict[int, int] = {}
+    scope_code, parent_map = symbols.scope_code, symbols.parent_map
+
+    def counted_code(node: Any) -> Any:
+        walked[id(node)] = walked.get(id(node), 0) + 1
+        return scope_code(node)
+
+    def counted_parents(node: Any) -> Any:
+        mapped[id(node)] = mapped.get(id(node), 0) + 1
+        return parent_map(node)
+
+    monkeypatch.setattr(modules, "scope_code", counted_code)
+    monkeypatch.setattr(modules, "parent_map", counted_parents)
+    found = anatomy("retrying_client", position={"line": 17, "character": 8})
+    found["meta"]["durationMs"] = expected["meta"]["durationMs"]
+    assert found == expected
+    assert walked, "the facts go through Module.code()"
+    assert mapped, "the facts go through Module.parents()"
+    assert set(walked.values()) == {1}
+    assert set(mapped.values()) == {1}
+    module = modules.Module(
+        modules.ModuleName("m"), source.parse("/w/m.py", "def f(a):\n    return [a]\n")
+    )
+    function = module.symbols.get("py:m.f")
+    assert function is not None
+    walked.clear()
+    assert list(module.code(function.node)) == list(scope_code(function.node))
+    assert list(module.code(function.node)) == list(scope_code(function.node))
+    assert walked == {id(function.node): 1}
+    assert module.parents(function.node) is module.parents(function.node)
+    assert module.parents(function.node) == parent_map(function.node)

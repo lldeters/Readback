@@ -6,6 +6,7 @@ import ast
 import random
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -872,3 +873,39 @@ def test_deep_expressions_do_not_break_the_scope_walks() -> None:
     assert isinstance(statement, ast.Assign)
     expression_text = symbols.expression_text(statement.value, module.source.lines)
     assert expression_text.startswith("a + a")
+
+
+def test_only_the_binders_bind_names() -> None:
+    """scope_names() and bound_names() look for names only in the nodes of _BINDERS: no other
+    node of the fixtures, those of newer syntax included, binds a name for _bound_by()."""
+    looked = 0
+    for path in sorted(support.FIXTURES_DIR.rglob("*.py")):
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (SyntaxError, ValueError):
+            continue  # syntax newer than the running Python, or a fixture of bad input
+        for node in ast.walk(tree):
+            if not isinstance(node, symbols._BINDERS):
+                assert list(symbols._bound_by(node)) == [], ast.dump(node)
+                looked += 1
+    assert looked > 10_000
+
+
+def test_child_nodes_are_those_of_ast() -> None:
+    """child_nodes() lists what ast.iter_child_nodes() yields, in its order, for every node of
+    the fixtures and of the engine's code, and for nodes that lack fields."""
+    engine = Path(symbols.__file__).parents[1]
+    paths = [*sorted(support.FIXTURES_DIR.rglob("*.py")), *sorted(engine.rglob("*.py"))]
+    compared = 0
+    for path in paths:
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (SyntaxError, ValueError):
+            continue  # syntax newer than the running Python, or a fixture of bad input
+        for node in ast.walk(tree):
+            assert symbols.child_nodes(node) == list(ast.iter_child_nodes(node))
+            compared += 1
+    assert compared > 50_000
+    partial = ast.Call(func=ast.Name(id="f", ctx=ast.Load()), args=[ast.Constant(1)], keywords=[])
+    del partial.func
+    assert symbols.child_nodes(partial) == list(ast.iter_child_nodes(partial)) == partial.args

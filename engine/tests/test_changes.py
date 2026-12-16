@@ -4,7 +4,9 @@ base (P1-045, P1-047)."""
 
 from __future__ import annotations
 
+import ast
 import difflib
+import hashlib
 import itertools
 import random
 import sys
@@ -16,8 +18,9 @@ from typing import Any, cast
 import pytest
 import support
 
+from hearback_engine import ENGINE_VERSION
 from hearback_engine.analysis import Session
-from hearback_engine.graph import GraphDocument, Node
+from hearback_engine.graph import ChangeSummary, GraphDocument, Node
 from hearback_engine.python_analysis import (
     call_graph,
     changes,
@@ -28,6 +31,8 @@ from hearback_engine.python_analysis import (
 )
 from hearback_engine.python_analysis.changes import FileChanges
 from hearback_engine.python_analysis.modules import Module, ModuleName
+from hearback_engine.python_analysis.symbols import DEFINITION_TYPES, Symbol
+from hearback_engine.rpc import CancelToken, RequestCancelledError
 
 FIXTURES = support.FIXTURES_DIR / "python"
 PAIRS = FIXTURES / "changes"
@@ -320,6 +325,110 @@ def test_deep_nesting_needs_no_recursion() -> None:
     chain = "y = " + " + ".join(["a"] * 5000) + "\n"
     _, nodes = compare(deep + chain, deep + chain.replace("a + a\n", "a + b\n"))
     assert nodes["py:m"]["change"] == "modified"
+
+
+def _token_digest(
+    symbol: Symbol, *, name: bool, docstring: bool, imports: bool, members: bool
+) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+    """own_digest() as it was written first: every token of the walk hashed on its own, each
+    followed by a NUL byte, the nodes expanded by changes._expand()."""
+    digest = hashlib.sha256()
+    found_imports: list[str] = []
+    found_members: list[str] = []
+    for root in symbol.nodes:
+        stack: list[ast.AST | str] = [root, "\x02part"]
+        while stack:
+            item = stack.pop()
+            if isinstance(item, str):
+                digest.update(item.encode("utf-8", "surrogatepass"))
+                digest.update(b"\x00")
+            elif item is not root and isinstance(item, DEFINITION_TYPES):
+                if members:
+                    found_members.append(item.name)
+                token = "\x01def" if members else f"\x01def:{item.name}"
+                digest.update(f"{token}\x00".encode("utf-8", "surrogatepass"))
+            elif imports and isinstance(item, ast.Import | ast.ImportFrom):
+                found_imports.append(changes._normalized_import(item))
+                digest.update(b"\x01import\x00")
+            else:
+                parts = changes._expand(item, root, name=name, docstring=docstring)
+                stack.extend(reversed(parts))
+    return digest.hexdigest(), tuple(sorted(found_imports)), tuple(sorted(found_members))
+
+
+# Fields that hold None in a list (kw_defaults, the keys of a ** in a dict), a docstring, lone
+# surrogates, overloads, property accessors, nested definitions, imports in another order, and
+# operators and contexts, which have no fields.
+_DIGESTED = """\
+'''The module.'''
+import b, a
+from typing import overload
+from c import (z as y, x)
+
+def f(a, *, b, c=1, **kw) -> int:
+    '''Doc.'''
+    d = {**kw, "k": -a}
+    s = "\\ud800 lone"
+    del d["k"]
+    return a if not b else [i async for i in c] or {j: j for j in d if j}
+
+class C(B, metaclass=M):
+    x: int = 1
+
+    @overload
+    def g(self, v: int) -> int: ...
+    @overload
+    def g(self, v: str) -> str: ...
+    def g(self, v):
+        def inner():
+            nonlocal v
+            v += 1
+        return lambda q=v: q @ v
+
+    @property
+    def p(self):
+        return self._p
+
+    @p.setter
+    def p(self, value):
+        self._p = value
+        global G
+        G = (yield value)
+
+    class Inner:
+        pass
+"""
+
+
+def test_own_digest_equals_the_token_by_token_digest() -> None:
+    """own_digest() joins tokens and hashes them at once; for every symbol and every walk it
+    gives what hashing each token on its own gave, on the fixtures and this engine's own code."""
+    texts = [_DIGESTED, *(read(path) for path in sorted(FIXTURES.rglob("*.py")))]
+    texts += [read(Path(changes.__file__)), read(Path(class_anatomy.__file__))]
+    # Shapes' walks: full, nameless, nodoc, imports, members; and all four options at once.
+    walks = [
+        {"name": True, "docstring": True, "imports": False, "members": False},
+        {"name": False, "docstring": True, "imports": False, "members": False},
+        {"name": True, "docstring": False, "imports": False, "members": False},
+        {"name": True, "docstring": True, "imports": True, "members": False},
+        {"name": True, "docstring": True, "imports": False, "members": True},
+        {"name": False, "docstring": False, "imports": True, "members": True},
+    ]
+    compared = 0
+    for text in texts:
+        found = module(text)
+        for symbol in found.symbols:
+            for walk in walks:
+                digest = changes.own_digest(symbol, **walk)
+                expected = _token_digest(symbol, **walk)
+                assert (digest.value, digest.imports, digest.members) == expected, symbol.id
+                compared += 1
+    assert compared > 4_000
+    lone = module(_DIGESTED).symbols.get("py:m.f")
+    assert lone is not None
+    other = module(_DIGESTED.replace("\\ud800", "\\udfff")).symbols.get("py:m.f")
+    assert other is not None
+    assert changes.own_digest(lone) != changes.own_digest(other)
 
 
 def test_own_lines_leave_nested_definitions_out() -> None:
@@ -1699,6 +1808,189 @@ def test_a_second_request_compares_from_the_session_cache() -> None:
     third = _session_graph(session, files, bases)
     assert _statuses(third)["py:m0"] == "modified"
     assert len(session.comparisons.records) == 6
+
+
+# --- Base versions kept between requests (BaseModules) ----------------------------------------
+
+
+def _diff(
+    session: Session,
+    working: str,
+    base: str,
+    *,
+    root: str = "/w",
+    base_file: str | None = None,
+    token: CancelToken | None = None,
+) -> ChangeSummary:
+    """diff/compare of /w/m.py (in ``root``) against ``base``, durationMs zeroed."""
+    based: dict[str, Any] = {"revision": REVISION, "text": base}
+    if base_file is not None:
+        based["file"] = base_file
+    params: Any = {
+        "language": "python",
+        "source": {"file": f"{root}/m.py", "text": working},
+        "base": based,
+        "workspace": {"root": root},
+    }
+    summary = changes.analyze(params, support.analysis_job("diff/compare", token, session=session))
+    summary["meta"]["durationMs"] = 0
+    return summary
+
+
+def _edits(count: int) -> list[str]:
+    """The working text of the scenario after ``count`` edits, each with a comment of its own."""
+    working = read(PAIRS / "scenario" / "working.py")
+    return [f"{working}# edit {index}\n" for index in range(count)]
+
+
+def test_diff_compare_keeps_the_base_module_and_digests_between_edits() -> None:
+    """The base text does not change while the user edits: the second edit builds and digests
+    only its own text, and its result equals that of an engine that never saw the base. The
+    working text misses every cache (P1-130), and only the base is kept."""
+    session = Session(support.AnalysisSettings())
+    base = read(RETRYING_CLIENT)
+    first, second = _edits(2)
+    _diff(session, first, base)
+    kept = session.bases.store
+    [(key, _)] = kept._entries.items()
+    assert key == ("/w", "/w/m.py", ModuleName("m"), source.text_digest(base), ENGINE_VERSION)
+    shapes = kept.get(key)
+    assert shapes is not None
+    digests = len(shapes._digests)
+    assert digests > 0, "the base's digests are kept with its module"
+    parses = session.sources.stats.parses
+    found = _diff(session, second, base)
+    assert session.sources.stats.parses == parses + 1, "only the new working text is parsed"
+    assert len(kept) == 1
+    assert (kept.stats.hits, kept.stats.misses) == (2, 1)  # the get() above is the first hit
+    assert kept.get(key) is shapes
+    assert len(shapes._digests) == digests, "no base symbol digested again"
+    assert found == _diff(Session(support.AnalysisSettings()), second, base)
+    assert any(node.get("change") == "modified" for node in found["symbols"])
+
+
+@pytest.mark.parametrize("change", ["text", "path", "folder"])
+def test_a_request_with_another_base_misses_the_kept_one(change: str) -> None:
+    """Another base text, a base path of a renamed file, or another folder (ids are unique only
+    within it, and the module name follows from it) is another entry, with its own result."""
+    session = Session(support.AnalysisSettings())
+    base = read(RETRYING_CLIENT)
+    first, second = _edits(2)
+    _diff(session, first, base)
+    other: dict[str, Any] = {"base": base}
+    if change == "text":
+        other["base"] = base.replace("retries", "attempts")
+    elif change == "path":
+        other["base_file"] = "/w/old_name.py"
+    else:
+        other["root"] = "/v"
+    found = _diff(session, second, **other)
+    kept = session.bases.store
+    assert (len(kept), kept.stats.hits, kept.stats.misses) == (2, 0, 2)
+    assert found == _diff(Session(support.AnalysisSettings()), second, **other)
+
+
+def test_every_input_of_a_kept_base_is_part_of_its_key() -> None:
+    """The folder, the base path, the module name, the text's SHA-256 and the engine version:
+    each one changed gives a new module, the same ones give the kept one."""
+    cache = changes.BaseModules()
+    text = "class A:\n    def f(self):\n        return 1\n"
+    parsed = source.parse("/w/m.py", text)
+    kept = cache.shapes(ModuleName("m"), parsed, root="/w")
+    assert cache.shapes(ModuleName("m"), source.parse("/w/m.py", text), root="/w") is kept
+    others = [
+        cache.shapes(ModuleName("m"), parsed, root="/v"),
+        cache.shapes(ModuleName("m"), source.parse("/w/n.py", text), root="/w"),
+        cache.shapes(ModuleName("m", is_package=True), parsed, root="/w"),
+        cache.shapes(ModuleName("m"), source.parse("/w/m.py", f"{text}\n"), root="/w"),
+    ]
+    assert all(shapes is not kept for shapes in others)
+    assert len(cache.store) == 5
+    newer = changes.BaseModules(engine_version="0.0.0-other")
+    newer.store = cache.store  # one map, as if the engine had been updated in place
+    assert newer.key("/w", ModuleName("m"), parsed) not in cache.store
+    assert newer.shapes(ModuleName("m"), parsed, root="/w") is not kept
+    assert len(cache.store) == 6
+
+
+def test_the_kept_bases_stay_within_their_bounds() -> None:
+    """At most BASE_CAPACITY modules and BASE_BUDGET code points of base text; a text without a
+    syntax tree is not kept, nor one larger than the whole budget."""
+    default = changes.BaseModules().store
+    assert (default.capacity, default.budget) == (changes.BASE_CAPACITY, changes.BASE_BUDGET)
+    cache = changes.BaseModules(2, budget=100)
+    texts = [f"x = {index}\n" for index in range(3)]
+    for text in texts:
+        cache.shapes(ModuleName("m"), source.parse("/w/m.py", text), root="/w")
+    assert len(cache.store) == 2
+    assert cache.store.stats.evictions == 1
+    assert cache.store.weight == sum(len(text) for text in texts[1:])
+    broken = cache.shapes(ModuleName("m"), source.parse("/w/m.py", "def (:\n"), root="/w")
+    assert broken.module.source.tree is None
+    assert cache.key("/w", ModuleName("m"), broken.module.source) not in cache.store
+    assert (cache.store.stats.evictions, cache.store.weight) == (1, sum(map(len, texts[1:])))
+    huge = cache.shapes(ModuleName("m"), source.parse("/w/m.py", "y = 1\n" * 20), root="/w")
+    assert huge.module.symbols.get("py:m") is not None  # usable, but not kept
+    assert len(cache.store) == 2
+    assert cache.store.weight <= 100
+
+
+def test_a_stopped_request_leaves_only_complete_bases(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A request cancelled after it built the base keeps a complete entry, which the next one
+    uses with the same result as a new engine; a module that fails while it is built is not
+    kept at all."""
+    base = read(RETRYING_CLIENT)
+    first, second = _edits(2)
+    session = Session(support.AnalysisSettings())
+    token = CancelToken()
+    token.cancel()
+    with pytest.raises(RequestCancelledError):
+        _diff(session, first, base, token=token)
+    assert len(session.bases.store) == 1
+    assert _diff(session, second, base) == _diff(Session(support.AnalysisSettings()), second, base)
+    assert session.bases.store.stats.hits == 1
+
+    failing = Session(support.AnalysisSettings())
+    built = Module
+
+    def interrupted(*args: Any, **kwargs: Any) -> Module:
+        if args[1].text == base:
+            raise RequestCancelledError
+        return built(*args, **kwargs)
+
+    monkeypatch.setattr(changes, "Module", interrupted)
+    with pytest.raises(RequestCancelledError):
+        _diff(failing, first, base)
+    assert len(failing.bases.store) == 0
+    monkeypatch.setattr(changes, "Module", built)
+    assert _diff(failing, second, base) == _diff(Session(support.AnalysisSettings()), second, base)
+    assert len(failing.bases.store) == 1
+
+
+def _change_in_place(value: object) -> None:
+    """Change every dict and list in ``value``, as a client that edits a result might."""
+    if isinstance(value, dict):
+        for item in list(value.values()):
+            _change_in_place(item)
+        value["changed"] = True
+    elif isinstance(value, list):
+        for item in value:
+            _change_in_place(item)
+        value.append("changed")
+
+
+def test_a_result_shares_no_object_with_the_kept_base() -> None:
+    """The ghosts' ranges get positions of their own: a result changed in place changes neither
+    the kept base module nor the next result, which equals that of a new engine."""
+    base, working = pair("modified_deleted")
+    session = Session(support.AnalysisSettings())
+    for index in range(3):
+        edited = f"{working}# edit {index}\n"
+        found = _diff(session, edited, base)
+        assert found == _diff(Session(support.AnalysisSettings()), edited, base)
+        assert [node["id"] for node in found["symbols"] if node.get("change") == "deleted"]
+        _change_in_place(found)
+    assert session.bases.store.stats.hits == 2
 
 
 def _partial(document: GraphDocument) -> list[object]:

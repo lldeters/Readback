@@ -31,7 +31,6 @@ from hearback_engine.python_analysis.symbols import (
     InnerScopes,
     Symbol,
     dotted,
-    scope_code,
 )
 
 if TYPE_CHECKING:
@@ -143,7 +142,7 @@ class Calls:
         if found is None:
             found = self._sites[key] = [
                 self.site(function, item, inner)
-                for item, inner in scope_code(function.node)
+                for item, inner in function.module.code(function.node)
                 if isinstance(item, ast.Call)
             ]
         return found

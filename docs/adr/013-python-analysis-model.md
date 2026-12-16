@@ -113,7 +113,11 @@ on FAT, 1 s on HFS+) would otherwise keep a stale parse; its parse is reused whe
 The signatures outlive the parses: `SourceCache.unchanged_digest()` gives the digest of an
 unchanged file from its signature alone, after only an `os.stat()`, also when its parse has left
 the map, and nothing when the cache knows no signature for the file or the file changed since.
-Nothing is persisted.
+Nothing is persisted. Beside it, `diff/compare` keeps the modules and digests of base texts
+(`BaseModules`, [ADR 016](016-change-detection.md)); a request builds its own working modules,
+and keeps the walk of each function's code (`Module.code()`) and its map of parents
+(`Module.parents()`) only for itself, so that the facts, calls, side effects and exceptions of a
+function share them.
 
 ### The analysis requests
 

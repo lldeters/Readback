@@ -475,7 +475,7 @@ def _receiver_writes(member: Symbol, function: FunctionNode) -> set[str]:
             and node.value.id == name
         ):
             found.add(node.attr)
-        stack.extend(ast.iter_child_nodes(node))
+        stack.extend(child_nodes(node))
     return found
 
 
@@ -526,8 +526,9 @@ def scope_names(node: ScopeNode | ast.Lambda) -> ScopeNames:
         elif isinstance(item, COMPREHENSION_TYPES):
             bound.update(_walrus_targets(item))  # its loop variables are its own
         elif not isinstance(item, ast.Lambda):
-            bound.update(_bound_by(item))
-            stack.extend(ast.iter_child_nodes(item))
+            if isinstance(item, _BINDERS):
+                bound.update(_bound_by(item))
+            stack.extend(child_nodes(item))
     return ScopeNames(
         frozenset(bound),
         frozenset(parameters),
@@ -546,8 +547,9 @@ def bound_names(body: Iterable[ast.stmt]) -> Iterator[str]:
         if isinstance(item, COMPREHENSION_TYPES):
             yield from _walrus_targets(item)
         else:
-            yield from _bound_by(item)
-            stack.extend(ast.iter_child_nodes(item))
+            if isinstance(item, _BINDERS):
+                yield from _bound_by(item)
+            stack.extend(child_nodes(item))
 
 
 def binds_before(node: ScopeNode, name: str, before: tuple[int, int]) -> bool:
@@ -563,11 +565,23 @@ def binds_before(node: ScopeNode, name: str, before: tuple[int, int]) -> bool:
             names = set(_walrus_targets(item))
         else:
             names = set(_bound_by(item))
-            stack.extend(ast.iter_child_nodes(item))
+            stack.extend(child_nodes(item))
         start = (getattr(item, "lineno", 0), getattr(item, "col_offset", 0))
         if name in names and start < before:
             return True
     return False
+
+
+# The only nodes that _bound_by() finds names in.
+_BINDERS: Final = (
+    ast.Name,
+    ast.Import,
+    ast.ImportFrom,
+    ast.ExceptHandler,
+    ast.MatchAs,
+    ast.MatchStar,
+    ast.MatchMapping,
+)
 
 
 def _bound_by(item: ast.AST) -> Iterator[str]:
@@ -591,9 +605,7 @@ def _walrus_targets(comprehension: ast.expr) -> Iterator[str]:
         node = stack.pop()
         if isinstance(node, ast.NamedExpr) and isinstance(node.target, ast.Name):
             yield node.target.id
-        stack.extend(
-            child for child in ast.iter_child_nodes(node) if not isinstance(child, ast.Lambda)
-        )
+        stack.extend(child for child in child_nodes(node) if not isinstance(child, ast.Lambda))
 
 
 def _type_parameters(node: ast.AST) -> Iterator[str]:
@@ -656,6 +668,33 @@ def scope_code(node: ScopeNode) -> Iterator[tuple[ast.AST, InnerScopes]]:
         stack.extend(reversed(_code_parts(item, inner)))
 
 
+def child_nodes(node: ast.AST) -> list[ast.AST]:
+    """The child nodes of ``node`` in field order: list(ast.iter_child_nodes(node)) without the two
+    generators behind it, for the walks that visit every node of a scope."""
+    found: list[ast.AST] = []
+    for key in node._fields:
+        value = getattr(node, key, None)
+        if isinstance(value, ast.AST):
+            found.append(value)
+        elif isinstance(value, list):
+            for item in value:
+                if isinstance(item, ast.AST):
+                    found.append(item)
+    return found
+
+
+def parent_map(root: ast.AST) -> dict[int, ast.AST]:
+    """The parent of every node below ``root``, by the node's id()."""
+    parents: dict[int, ast.AST] = {}
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        for child in child_nodes(node):
+            parents[id(child)] = node
+            stack.append(child)
+    return parents
+
+
 def _code_parts(item: ast.AST, inner: InnerScopes) -> list[tuple[ast.AST, InnerScopes]]:
     """The parts of ``item`` that run in the same scope, each with the inner scopes around it."""
     if isinstance(item, FUNCTION_TYPES):
@@ -684,7 +723,7 @@ def _code_parts(item: ast.AST, inner: InnerScopes) -> list[tuple[ast.AST, InnerS
         return parts
     if isinstance(item, ast.AnnAssign):
         return [(part, inner) for part in (item.target, item.value) if part is not None]
-    return [(child, inner) for child in ast.iter_child_nodes(item)]
+    return [(child, inner) for child in child_nodes(item)]
 
 
 def _defaults(arguments: ast.arguments) -> list[ast.expr]:
@@ -869,6 +908,8 @@ class _Builder:
                 part.selection_range for part in symbol.parts if part.node is symbol.node
             )
         for symbols in groups.values():
+            if len(symbols) == 1:  # nothing defined twice
+                continue
             for enclosing in scopes:  # a property's accessors are separate functions
                 self._duplicates([s for s in symbols if s.enclosing is enclosing])
         for symbol in parent.children:

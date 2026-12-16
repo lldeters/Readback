@@ -8,7 +8,8 @@ stubs, property accessors) with each nested definition replaced by a placeholder
 in order, so a container counts only its own statements. Line hunks and identical lines play no
 part in the verdict. The trees are compared through a digest of a walk over their fields, the
 attributes (positions) left out, which equals ``ast.dump(include_attributes=False)`` without its
-version-dependent spelling; digests are never kept across interpreters or requests.
+version-dependent spelling. Digests are never kept across interpreters, and between requests
+only those of base versions (BaseModules, below).
 
 **Change details** (ChangeDetail), for later phases that treat some changes as understood:
 
@@ -86,6 +87,14 @@ compared. So every request that reaches a file the session never took takes at l
 when the view's own work used up the budget; a file a request took without comparing it (a base
 module it only loaded) never starts the share again; and once the session has taken every file
 a request reaches, that request compares all that it needs.
+
+diff/compare also keeps the base version's module with its digests and own lines (BaseModules),
+keyed by the folder, the base path, the module name, the SHA-256 of the base text and the engine
+version: the base does not change while the user edits the working text, so a request with a new
+working text builds and digests only that text. Whatever the engine keeps of a working text (its
+parse in the parse cache, its summary in the workspace index, Jedi's answers for its calls, a
+compared view's FileRecord) is keyed by or checked against the text's SHA-256, so every edit misses
+it; BaseModules keeps only what it derives from base texts.
 """
 
 from __future__ import annotations
@@ -101,7 +110,7 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
 
-from hearback_engine import graph
+from hearback_engine import ENGINE_VERSION, graph
 from hearback_engine.cache import LruCache
 from hearback_engine.python_analysis.facts import class_assignments
 from hearback_engine.python_analysis.modules import (
@@ -340,34 +349,126 @@ def own_digest(
     ``members`` each nested definition is a placeholder without its name, which is collected.
 
     The walk is iterative, so deeply nested expressions cannot exhaust Python's recursion limit.
+    It collects the tokens of every root (_OwnWalk) and hashes them at once: the digest is the
+    SHA-256 of each token followed by a NUL byte.
     """
-    digest = hashlib.sha256()
-    found_imports: list[str] = []
-    found_members: list[str] = []
-    roots = symbol.nodes
-    for root in roots:
-        stack: list[ast.AST | str] = [_PART, root]
-        stack.reverse()
+    walk = _OwnWalk(name=name, docstring=docstring, imports=imports, members=members)
+    for root in symbol.nodes:
+        walk.tokens.append(_PART)
+        walk.run(root)
+    tokens = walk.tokens
+    data = "\x00".join(tokens) + "\x00" if tokens else ""
+    return _Digest(
+        hashlib.sha256(data.encode("utf-8", "surrogatepass")).hexdigest(),
+        tuple(sorted(walk.imports_found)),
+        tuple(sorted(walk.members_found)),
+    )
+
+
+# How own_digest() writes a node of a class: the tokens that open it, joined by NUL as the digest
+# joins all tokens, and its fields, each with the token that names it and that token followed by
+# the start of a list; for a class without fields (Load, Add, Eq, ...) all its tokens, joined,
+# and None.
+_Layout = tuple[str, tuple[tuple[str, str, str], ...] | None]
+_LAYOUTS: dict[type[ast.AST], _Layout] = {}
+_MISSING: Final = object()
+
+
+def _layout(cls: type[ast.AST]) -> _Layout:
+    found: _Layout = (f"{cls.__name__}\x00{_OPEN}\x00{_CLOSE}", None)
+    if cls._fields:
+        fields = tuple((key, f"\x02{key}=", f"\x02{key}=\x00{_LIST}") for key in cls._fields)
+        found = (f"{cls.__name__}\x00{_OPEN}", fields)
+    _LAYOUTS[cls] = found
+    return found
+
+
+@dataclass(slots=True)
+class _OwnWalk:
+    """The walk of own_digest() over the roots of one symbol: its options, the tokens of the
+    nodes in field order (those of _expand(), several of them joined by NUL where no node to walk
+    lies between them), and the import statements and member names it set aside."""
+
+    name: bool
+    docstring: bool
+    imports: bool
+    members: bool
+    tokens: list[str] = field(default_factory=list)
+    imports_found: list[str] = field(default_factory=list)
+    members_found: list[str] = field(default_factory=list)
+
+    def run(self, root: ast.AST) -> None:
+        """Add the tokens of ``root``. A node writes its tokens up to its first child with fields
+        of its own, which it leaves on the stack with everything after it; children without
+        fields are written in place."""
+        append = self.tokens.append
+        skipped = None if self.docstring else docstring_of(root)
+        stack: list[ast.AST | str] = [root]
         while stack:
             item = stack.pop()
             if isinstance(item, str):
-                digest.update(item.encode("utf-8", "surrogatepass"))
-                digest.update(b"\x00")
+                append(item)
+            elif item is root:
+                # A list of the root leaves out its docstring, and as _expand() does, every None.
+                stack.extend(reversed(self._write(item, skipped, name=self.name)))
+            elif not self._set_aside(item):
+                stack.extend(reversed(self._write(item, None, name=True)))
+
+    def _write(self, node: ast.AST, skip: object, *, name: bool) -> list[ast.AST | str]:
+        """Write the tokens of ``node`` up to its first child to walk, and return that child
+        with everything after it, in order. ``skip`` is left out of the node's lists, and
+        without ``name`` its field ``name`` is."""
+        append = self.tokens.append
+        later: list[ast.AST | str] = []
+        opening, fields = _LAYOUTS.get(type(node)) or _layout(type(node))
+        append(opening)
+        if fields is None:
+            return later
+        # Only strings go to the tokens: the first child to walk switches to ``later``.
+        sink = cast("Callable[[ast.AST | str], None]", append)
+        for key, token, list_token in fields:
+            value = getattr(node, key, _MISSING)
+            if value is _MISSING or (key == "name" and not name):
                 continue
-            if item is not root and isinstance(item, DEFINITION_TYPES):
-                if members:
-                    found_members.append(item.name)
-                    digest.update(b"\x01def\x00")
+            elements: list[object] | tuple[object]
+            if isinstance(value, list):
+                sink(list_token)
+                elements, dropped = value, skip
+            else:
+                sink(token)
+                elements, dropped = (value,), _MISSING
+            for element in elements:
+                if element is dropped:
+                    continue
+                if not isinstance(element, ast.AST):
+                    sink(repr(element))
+                    continue
+                whole, inner = _LAYOUTS.get(type(element)) or _layout(type(element))
+                if inner is None:
+                    sink(whole)
                 else:
-                    digest.update(f"\x01def:{item.name}".encode("utf-8", "surrogatepass"))
-                    digest.update(b"\x00")
-                continue
-            if imports and isinstance(item, ast.Import | ast.ImportFrom):
-                found_imports.append(_normalized_import(item))
-                digest.update(b"\x01import\x00")
-                continue
-            stack.extend(reversed(_expand(item, root, name=name, docstring=docstring)))
-    return _Digest(digest.hexdigest(), tuple(sorted(found_imports)), tuple(sorted(found_members)))
+                    sink = later.append
+                    sink(element)
+            if elements is value:
+                sink(_END_LIST)
+        sink(_CLOSE)
+        return later
+
+    def _set_aside(self, item: ast.AST) -> bool:
+        """Write the placeholder of a nested definition, or with ``imports`` of an import
+        statement, collecting what the options collect; False for any other node."""
+        if isinstance(item, DEFINITION_TYPES):
+            if self.members:
+                self.members_found.append(item.name)
+                self.tokens.append("\x01def")
+            else:
+                self.tokens.append(f"\x01def:{item.name}")
+            return True
+        if self.imports and isinstance(item, ast.Import | ast.ImportFrom):
+            self.imports_found.append(_normalized_import(item))
+            self.tokens.append("\x01import")
+            return True
+        return False
 
 
 def node_digest(node: ast.AST, *, skip: frozenset[str] = frozenset()) -> str:
@@ -470,12 +571,15 @@ def own_lines(symbol: Symbol, lines: LineIndex) -> list[str]:
     return found
 
 
-class _Shapes:
-    """The digests and own lines of one module's symbols, computed once and on demand."""
+class Shapes:
+    """The digests and own lines of one module's symbols, computed once and on demand. Each is
+    kept only once it is complete, so a request that stops between two of them leaves no partial
+    one behind (BaseModules keeps the shapes of base versions between requests)."""
 
     def __init__(self, module: Module) -> None:
         self.module = module
         self._digests: dict[tuple[str, str], _Digest] = {}
+        self._lines: dict[str, list[str]] = {}
 
     def digest(self, symbol: Symbol, variant: str = "full") -> _Digest:
         key = (symbol.id, variant)
@@ -491,7 +595,68 @@ class _Shapes:
         return found
 
     def lines(self, symbol: Symbol) -> list[str]:
-        return own_lines(symbol, self.module.source.lines)
+        """own_lines() of ``symbol``; the caller must not change the list."""
+        found = self._lines.get(symbol.id)
+        if found is None:
+            found = self._lines[symbol.id] = own_lines(symbol, self.module.source.lines)
+        return found
+
+
+# The base versions whose modules and shapes an engine session keeps (BaseModules): the bases of
+# the files the user is editing, within half the parse cache's text. An entry holds the base's
+# parse and its module, digests and own lines, which tracemalloc puts at 20 to 75 bytes per code
+# point of the text on 3.10 and 3.15, the most for long files of dense code. So at its budget the
+# map holds up to about 105 MiB on 3.10 and 140 MiB on 3.15, beside the parse cache, which shares
+# an entry's parse while it keeps the same text, and holds a second parse of it once a request
+# loads the text again after the parse cache let it go.
+BASE_CAPACITY: Final = 32
+BASE_BUDGET: Final = 2 * 1024 * 1024
+
+# (folder, base path, module name, SHA-256 of the base text, engine version)
+BaseKey = tuple[str | None, str, "ModuleName", str, str]
+
+
+class BaseModules:
+    """The modules of base versions with their Shapes, kept between the requests of an engine
+    session (analysis.Session.bases) in a bounded LRU map, like the parse cache.
+
+    A base text does not change while the user edits the working text, so diff/compare builds
+    the base module and digests its symbols once rather than with every edit. An entry is keyed
+    by everything its module and digests depend on: the folder (ids are unique only within it),
+    the base path, the module name (a package's ``__init__.py`` resolves relative imports from
+    itself), the SHA-256 of the base text, which the parse cache computed, and the engine
+    version. The interpreter is the engine process's own and never changes for the map. Only
+    base texts with a syntax tree are kept; the working text, which changes with every edit, is
+    built and digested anew by each request, as P1-130 measures it. An entry is stored only once
+    its module is complete; its Shapes fill on demand, each digest once it is complete.
+    """
+
+    def __init__(
+        self,
+        capacity: int = BASE_CAPACITY,
+        budget: int = BASE_BUDGET,
+        *,
+        engine_version: str = ENGINE_VERSION,
+    ) -> None:
+        self.store: LruCache[BaseKey, Shapes] = LruCache(
+            capacity, budget=budget, weigh=lambda shapes: len(shapes.module.source.text)
+        )
+        self.engine_version = engine_version
+
+    def key(self, root: str | None, name: ModuleName, source: ParsedSource) -> BaseKey:
+        return (root, source.file, name, source.digest, self.engine_version)
+
+    def shapes(self, name: ModuleName, source: ParsedSource, *, root: str | None) -> Shapes:
+        """The module ``name`` of a base version's parsed text ``source`` in the folder ``root``,
+        with its shapes: the kept ones, or new ones, kept when the text has a syntax tree."""
+        if source.tree is None:
+            return Shapes(Module(name, source, root=root))
+        key = self.key(root, name, source)
+        found = self.store.get(key)
+        if found is None:
+            found = Shapes(Module(name, source, root=root))
+            self.store.put(key, found)
+        return found
 
 
 # --- Comparing two versions of a file -------------------------------------------------------------
@@ -599,8 +764,11 @@ def prefix_remap(base_module: str, working_module: str) -> Callable[[str], str]:
     return remap
 
 
-def compare_modules(working: Module | None, base: Module | None) -> FileChanges:
-    """The changes from ``base`` to ``working``; None stands for a file missing on that side."""
+def compare_modules(
+    working: Module | None, base: Module | None, *, base_shapes: Shapes | None = None
+) -> FileChanges:
+    """The changes from ``base`` to ``working``; None stands for a file missing on that side.
+    ``base_shapes`` are the kept shapes of ``base`` (BaseModules), if any."""
     if working is not None and base is not None:
         remap = prefix_remap(base.name.name, working.name.name)
         unmap = prefix_remap(working.name.name, base.name.name)
@@ -624,7 +792,8 @@ def compare_modules(working: Module | None, base: Module | None) -> FileChanges:
     if working.source.tree is None or base.source.tree is None:
         changes.comparable = False
         return changes
-    _compare(changes, working, base)
+    old_shapes = base_shapes if base_shapes is not None and base_shapes.module is base else None
+    _compare(changes, working, base, old_shapes or Shapes(base))
     _count_descendants(changes, working)
     return changes
 
@@ -637,9 +806,9 @@ def _identity(symbol_id: str) -> str:
 IDENTICAL: Final = FileChanges(identical=True)
 
 
-def _compare(changes: FileChanges, working: Module, base: Module) -> None:
+def _compare(changes: FileChanges, working: Module, base: Module, old_shapes: Shapes) -> None:
     remap = changes.remap
-    new_shapes, old_shapes = _Shapes(working), _Shapes(base)
+    new_shapes = Shapes(working)
     old_by_id = {remap(symbol.id): symbol for symbol in base.symbols}
     added: list[Symbol] = []
     for symbol in working.symbols:
@@ -663,7 +832,7 @@ def _compare(changes: FileChanges, working: Module, base: Module) -> None:
         changes.ghosts.append(Ghost(symbol, mapped, parent))
 
 
-def _verdict(new: Symbol, old: Symbol, new_shapes: _Shapes, old_shapes: _Shapes) -> SymbolChange:
+def _verdict(new: Symbol, old: Symbol, new_shapes: Shapes, old_shapes: Shapes) -> SymbolChange:
     """D06 for a symbol of both versions."""
     if new_shapes.digest(new).value == old_shapes.digest(old).value:
         if new_shapes.lines(new) != old_shapes.lines(old):
@@ -700,8 +869,8 @@ def _renames(
     changes: FileChanges,
     added: list[Symbol],
     deleted: list[Symbol],
-    new_shapes: _Shapes,
-    old_shapes: _Shapes,
+    new_shapes: Shapes,
+    old_shapes: Shapes,
 ) -> None:
     """Pair each added symbol with a deleted one of the same kind and parent whose own part
     without the name is equal, parents first, in source order."""
@@ -770,10 +939,12 @@ def analyze(params: DiffCompareParams, job: Job) -> ChangeSummary:
     revision = None if base is None else base["revision"]
     old: Module | None = None
     old_source: ParsedSource | None = None
+    old_shapes: Shapes | None = None
     if base is not None and base["text"] is not None:
         base_file = base.get("file", path)
         old_source = job.sources.load(base_file, base["text"])
-        old = Module(roots.module_name(base_file), old_source, root=root)
+        old_shapes = job.session.bases.shapes(roots.module_name(base_file), old_source, root=root)
+        old = old_shapes.module
     job.checkpoint()
     diagnostics: list[Diagnostic] = []
     if working is not None:
@@ -794,7 +965,7 @@ def analyze(params: DiffCompareParams, job: Job) -> ChangeSummary:
         summary["symbols"] = list(outline(working, None, None))
         return summary
     summary["baseRevision"] = revision
-    changes = compare_modules(working, old)
+    changes = compare_modules(working, old, base_shapes=old_shapes)
     summary["symbols"] = list(outline(working, changes, revision))
     working_text = None if working is None else working.source.text
     summary["hunks"] = hunks(None if old is None else old.source.text, working_text, job.checkpoint)
@@ -869,8 +1040,11 @@ def ghost_node(ghost: Ghost, revision: str, detail: ChangeDetail | None = None) 
 
 
 def in_revision(where: Range, revision: str) -> Range:
-    """``where`` as a range of the base revision's text."""
-    return graph.text_range(where["file"], where["start"], where["end"], revision=revision)
+    """``where`` as a range of the base revision's text, with positions of its own: ``where``
+    may belong to a base module that the session keeps (BaseModules), which a result that a
+    caller changes in place must not change."""
+    start, end = where["start"].copy(), where["end"].copy()
+    return graph.text_range(where["file"], start, end, revision=revision)
 
 
 # --- The base version of a request ------------------------------------------------------------

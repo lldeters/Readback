@@ -21,12 +21,13 @@ alone without saying anything about cohesion.
 from __future__ import annotations
 
 import ast
+import re
 import sys
 import tokenize
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Final
 
-from hearback_engine.python_analysis.symbols import DEFINITION_TYPES, FunctionNode
+from hearback_engine.python_analysis.symbols import DEFINITION_TYPES, FunctionNode, child_nodes
 
 if TYPE_CHECKING:
     from hearback_engine.graph import Metrics, Range
@@ -58,6 +59,24 @@ _NO_CODE: Final = frozenset(
         tokenize.ENDMARKER,
     }
 )
+# Before 3.12, tokenize is Python code that takes a tenth of a class anatomy of a 1,000-line file
+# on 3.10, so code_lines() scans the strings and comments of a text that parses instead. From
+# 3.12 on, tokenize runs in C and splits f-strings into tokens of their own (PEP 701).
+_SCAN: Final = sys.version_info < (3, 12)
+_STRING_OR_COMMENT: Final = re.compile(r"[\"'#]")
+# A line that holds only a line continuation. CPython's parser joins it with the next line and
+# skips both when that one is blank or a comment; tokenize before 3.12 takes its blanks for an
+# indentation, so it can stop with an IndentationError on a text that parses, and code_lines()
+# then falls back to its line heuristic. The scan leaves such a text to tokenize.
+_LONE_CONTINUATION: Final = re.compile(r"^[ \t\f]*\\$", re.MULTILINE)
+# The rest of a string after its opening quotes: tokenize's own patterns (Single, Double, Single3,
+# Double3), on the whole text, where a backslash escapes a line break as well.
+_STRING_ENDS: Final = {
+    "'": re.compile(r"[^'\\]*(?:\\.[^'\\]*)*'", re.DOTALL),
+    '"': re.compile(r'[^"\\]*(?:\\.[^"\\]*)*"', re.DOTALL),
+    "'''": re.compile(r"[^'\\]*(?:(?:\\.|'(?!''))[^'\\]*)*'''", re.DOTALL),
+    '"""': re.compile(r'[^"\\]*(?:(?:\\.|"(?!""))[^"\\]*)*"""', re.DOTALL),
+}
 
 
 def function_metrics(
@@ -71,9 +90,10 @@ def function_metrics(
     count = len(arguments.posonlyargs) + len(arguments.args) + len(arguments.kwonlyargs)
     count += (arguments.vararg is not None) + (arguments.kwarg is not None)
     positional = len(arguments.posonlyargs) + len(arguments.args)
+    total, deepest = _complexity_and_nesting(node)
     return {
-        "complexity": complexity(node),
-        "nesting": nesting(node),
+        "complexity": total,
+        "nesting": deepest,
         "lines": last - first + 1,
         "sloc": max(1, sum(1 for line in range(first, last + 1) if line in code_lines)),
         "parameters": count - 1 if receiver and positional else count,
@@ -82,16 +102,43 @@ def function_metrics(
 
 def complexity(node: FunctionNode) -> int:
     """McCabe's cyclomatic complexity of the function's own code, as radon counts it."""
+    return _complexity_and_nesting(node)[0]
+
+
+def nesting(node: FunctionNode) -> int:
+    """The deepest nesting of blocks in the function's own code."""
+    return _complexity_and_nesting(node)[1]
+
+
+def _complexity_and_nesting(node: FunctionNode) -> tuple[int, int]:
+    """complexity() and nesting() of a function in one walk over its own code. The walk stops at
+    an assert, which radon counts as 1 and does not look into; that leaves the nesting as it is,
+    as an assert holds expressions only, never a block."""
     total = 1
-    stack: list[ast.AST] = [*node.body]
+    deepest = 0
+    stack: list[tuple[ast.AST, int]] = [(item, 0) for item in node.body]
     while stack:
-        item = stack.pop()
+        item, depth = stack.pop()
         if isinstance(item, DEFINITION_TYPES):
             continue
         total += _decisions(item)
-        if not isinstance(item, ast.Assert):  # radon counts an assert as 1 and stops there
-            stack.extend(ast.iter_child_nodes(item))
-    return total
+        if isinstance(item, ast.Assert):
+            continue
+        if isinstance(item, _BLOCK_TYPES):
+            inner = depth + 1
+            deepest = max(deepest, inner)
+            for child in child_nodes(item):
+                # elif: an if that is the whole else block of an if, at its column
+                elif_ = (
+                    isinstance(item, ast.If)
+                    and isinstance(child, ast.If)
+                    and item.orelse == [child]
+                    and child.col_offset == item.col_offset
+                )
+                stack.append((child, depth if elif_ else inner))
+        else:
+            stack.extend((child, depth) for child in child_nodes(item))
+    return total, deepest
 
 
 def _decisions(item: ast.AST) -> int:
@@ -119,33 +166,15 @@ def _wildcard(case: ast.match_case) -> bool:
     return isinstance(pattern, ast.MatchAs) and pattern.pattern is None and case.guard is None
 
 
-def nesting(node: FunctionNode) -> int:
-    """The deepest nesting of blocks in the function's own code."""
-    deepest = 0
-    stack: list[tuple[ast.AST, int]] = [(item, 0) for item in node.body]
-    while stack:
-        item, depth = stack.pop()
-        if isinstance(item, DEFINITION_TYPES):
-            continue
-        if isinstance(item, _BLOCK_TYPES):
-            inner = depth + 1
-            deepest = max(deepest, inner)
-            for child in ast.iter_child_nodes(item):
-                # elif: an if that is the whole else block of an if, at its column
-                elif_ = (
-                    isinstance(item, ast.If)
-                    and isinstance(child, ast.If)
-                    and item.orelse == [child]
-                    and child.col_offset == item.col_offset
-                )
-                stack.append((child, depth if elif_ else inner))
-        else:
-            stack.extend((child, depth) for child in ast.iter_child_nodes(item))
-    return deepest
-
-
-def code_lines(lines: LineIndex) -> frozenset[int]:
-    """The zero-based lines of a text that hold code, not only blanks and comments."""
+def code_lines(lines: LineIndex, *, parsed: bool = False) -> frozenset[int]:
+    """The zero-based lines of a text that hold code, not only blanks and comments: the lines of
+    its tokens other than comments, line breaks and indentation. ``parsed`` says that the text
+    has a syntax tree; before Python 3.12 such a text is scanned (_scanned_code_lines()) rather
+    than tokenized."""
+    if parsed and _SCAN:
+        scanned = _scanned_code_lines(lines)
+        if scanned is not None:
+            return scanned
     found: set[int] = set()
     physical = iter([*(f"{lines.line(i)}\n" for i in range(lines.line_count)), ""])
     try:
@@ -158,6 +187,43 @@ def code_lines(lines: LineIndex) -> frozenset[int]:
             for index in range(lines.line_count)
             if (text := lines.line(index).strip()) and not text.startswith("#")
         }
+    return frozenset(found)
+
+
+def _scanned_code_lines(lines: LineIndex) -> frozenset[int] | None:
+    """code_lines() of a text that parses, as tokenize finds them before Python 3.12, where only
+    a string spans lines: every line from a string's first to its last, and every other line
+    whose first character besides blanks starts no comment and no line continuation. The scan
+    skips comments and strings, which it ends as tokenize does. None, for code_lines() to
+    tokenize the text, when a string does not end, which a text that parses never has, and when
+    a line holds only a line continuation, where tokenize may fail (_LONE_CONTINUATION)."""
+    texts = [lines.line(index) for index in range(lines.line_count)]
+    text = "\n".join(texts)
+    if _LONE_CONTINUATION.search(text) is not None:
+        return None
+    found: set[int] = set()
+    position = line = counted = 0
+    while (match := _STRING_OR_COMMENT.search(text, position)) is not None:
+        start = match.start()
+        char = text[start]
+        if char == "#":
+            position = text.find("\n", start)
+            if position < 0:
+                break
+            continue
+        quote = char * 3 if text.startswith(char * 3, start) else char
+        rest = _STRING_ENDS[quote].match(text, start + len(quote))
+        if rest is None:
+            return None
+        position = rest.end()
+        line += text.count("\n", counted, start)
+        last = line + text.count("\n", start, position)
+        found.update(range(line + 1, last + 1))
+        counted, line = position, last
+    for index, physical in enumerate(texts):
+        content = physical.lstrip(" \t\f")
+        if content and content[0] not in "#\\":
+            found.add(index)
     return frozenset(found)
 
 

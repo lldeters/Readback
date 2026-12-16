@@ -38,10 +38,10 @@ from hearback_engine.python_analysis.symbols import (
     FunctionNode,
     InnerScope,
     Symbol,
+    child_nodes,
     dotted,
     expression_text,
     receiver,
-    scope_code,
     source_offsets,
 )
 
@@ -222,11 +222,11 @@ class _Collector:
         self.node = node
         self.receiver = receiver_name
         self.method = method
-        self.parents = _parents(node)
+        self.parents = context.module.parents(node)
         self.facts = FunctionFacts(symbol, node, receiver_name)
 
     def run(self) -> FunctionFacts:
-        for item, inner in scope_code(self.node):
+        for item, inner in self.module.code(self.node):
             visible = self._visible(inner)
             if isinstance(item, ast.Name):
                 if visible and item.id == self.receiver and isinstance(item.ctx, ast.Load):
@@ -404,17 +404,6 @@ def _literal_name(call: ast.Call) -> str | None:
     return name.value if isinstance(name, ast.Constant) and isinstance(name.value, str) else None
 
 
-def _parents(root: ast.AST) -> dict[int, ast.AST]:
-    parents: dict[int, ast.AST] = {}
-    stack = [root]
-    while stack:
-        node = stack.pop()
-        for child in ast.iter_child_nodes(node):
-            parents[id(child)] = node
-            stack.append(child)
-    return parents
-
-
 def _mutation(
     node: ast.Attribute, parents: dict[int, ast.AST]
 ) -> tuple[MutationKind, str | None, ast.expr] | None:
@@ -525,7 +514,7 @@ def receiver_calls(function: FunctionNode, name: str | None) -> Iterator[str]:
             and node.func.value.id == name
         ):
             yield node.func.attr
-        stack.extend(ast.iter_child_nodes(node))
+        stack.extend(child_nodes(node))
 
 
 def _parameter_names(arguments: ast.arguments) -> set[str]:
@@ -598,7 +587,7 @@ def _body_assignments(body: list[ast.stmt]) -> Iterator[tuple[str, Assignment]]:
             statement = item
         if isinstance(item, ast.Name) and isinstance(item.ctx, ast.Store) and statement:
             yield item.id, _assignment(item, statement)
-        children = list(ast.iter_child_nodes(item))
+        children = child_nodes(item)
         stack.extend((child, statement) for child in reversed(children))
 
 
@@ -634,7 +623,7 @@ def _receiver_assignments(
                     item, statement, member=member, function=owner, class_level=class_level
                 ),
             )
-        children = list(ast.iter_child_nodes(item))
+        children = child_nodes(item)
         stack.extend((child, statement, owner) for child in reversed(children))
 
 

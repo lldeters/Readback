@@ -69,6 +69,7 @@ from hearback_engine.python_analysis.symbols import (
     TRY_TYPES,
     Branch,
     InnerScope,
+    InnerScopes,
     ScopeNames,
     ScopeNode,
     Symbol,
@@ -77,6 +78,7 @@ from hearback_engine.python_analysis.symbols import (
     attribute_owner,
     binds_before,
     blocks,
+    child_nodes,
     dotted,
     dotted_id,
     enter,
@@ -84,6 +86,8 @@ from hearback_engine.python_analysis.symbols import (
     hides_class_scopes,
     inner_names,
     module_id,
+    parent_map,
+    scope_code,
     scope_names,
     unresolved_id,
 )
@@ -756,9 +760,7 @@ def _own_calls(statement: ast.stmt) -> Iterator[tuple[ast.Call, bool]]:
     """The calls in the expressions of ``statement`` itself, outside its nested blocks (the
     collector visits those on their own), with whether each sits inside a lambda. The walk keeps
     its own stack, as deeply nested expressions would exceed the recursion limit."""
-    stack: list[tuple[ast.AST, bool]] = [
-        (child, False) for child in ast.iter_child_nodes(statement)
-    ]
+    stack: list[tuple[ast.AST, bool]] = [(child, False) for child in child_nodes(statement)]
     while stack:
         node, in_lambda = stack.pop()
         if isinstance(node, ast.stmt):
@@ -766,7 +768,7 @@ def _own_calls(statement: ast.stmt) -> Iterator[tuple[ast.Call, bool]]:
         if isinstance(node, ast.Call):
             yield node, in_lambda
         inner = in_lambda or isinstance(node, ast.Lambda)
-        stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+        stack.extend((child, inner) for child in child_nodes(node))
 
 
 def _callee(table: ImportTable, scope: ScopeNode, tree: ast.Module, name: str) -> str | None:
@@ -848,6 +850,8 @@ class Module:
         self.symbols = SymbolTable.build(source, name.name, canonical=self.imports.canonical)
         self._names: dict[int, ScopeNames] = {}
         self._inner: dict[int, frozenset[str]] = {}
+        self._code: dict[int, tuple[list[ast.AST], list[InnerScopes]]] = {}
+        self._parents: dict[int, dict[int, ast.AST]] = {}
         self._exports: frozenset[str] | None = None
 
     @property
@@ -867,6 +871,30 @@ class Module:
         found = self._names.get(id(node))
         if found is None:
             found = self._names[id(node)] = scope_names(node)
+        return found
+
+    def code(self, node: ScopeNode) -> Iterator[tuple[ast.AST, InnerScopes]]:
+        """symbols.scope_code() of ``node``, one of this module's scopes, kept with the module:
+        the facts, calls, side effects and exceptions of a function each go through its code.
+        The module keeps the nodes and their inner scopes in two lists, whose inner scopes are
+        mostly one shared tuple, rather than a pair for each node, which the garbage collector
+        would have to look at until the request ends."""
+        found = self._code.get(id(node))
+        if found is None:
+            nodes: list[ast.AST] = []
+            inners: list[InnerScopes] = []
+            for item, inner in scope_code(node):
+                nodes.append(item)
+                inners.append(inner)
+            found = self._code[id(node)] = (nodes, inners)
+        return zip(*found, strict=True)
+
+    def parents(self, node: ast.AST) -> dict[int, ast.AST]:
+        """The parent of every node below ``node``, one of this module's nodes, by the node's
+        id() (symbols.parent_map()), kept with the module. Callers must not change it."""
+        found = self._parents.get(id(node))
+        if found is None:
+            found = self._parents[id(node)] = parent_map(node)
         return found
 
     def inner_names(self, scope: InnerScope) -> frozenset[str]:

@@ -34,7 +34,7 @@ if TYPE_CHECKING:
         SourceFile,
         WithheldFile,
     )
-    from .python_analysis.changes import ComparisonCache
+    from .python_analysis.changes import BaseModules, ComparisonCache
     from .python_analysis.jedi_support import JediState
     from .python_analysis.workspace_index import WorkspaceIndex
     from .rpc import MethodTable, RequestContext, RequestHandler
@@ -77,6 +77,7 @@ class Session:
         self._index: WorkspaceIndex | None = None
         self._jedi: JediState | None = None
         self._comparisons: ComparisonCache | None = None
+        self._bases: BaseModules | None = None
 
     @property
     def sources(self) -> SourceCache:
@@ -121,6 +122,18 @@ class Session:
 
             self._comparisons = ComparisonCache()
         return self._comparisons
+
+    @property
+    def bases(self) -> BaseModules:
+        """The base versions' modules and digests kept between requests (diff/compare); the
+        first request that compares with a base text creates them."""
+        if self._bases is None:
+            from .python_analysis.changes import (  # noqa: PLC0415 - loaded on first use
+                BaseModules,
+            )
+
+            self._bases = BaseModules()
+        return self._bases
 
 
 class Job:

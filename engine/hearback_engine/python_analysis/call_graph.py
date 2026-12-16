@@ -91,6 +91,7 @@ from hearback_engine.python_analysis.modules import (
 from hearback_engine.python_analysis.side_effects import Effects, rule_set
 from hearback_engine.python_analysis.symbols import (
     DEFINITION_TYPES,
+    child_nodes,
     edge_id,
     expression_text,
     unresolved_id,
@@ -262,14 +263,14 @@ class _ReplayJedi:
             return None
         text = expression_text(callee, module.source.lines)
         lines = working.source.lines
-        stack: list[ast.AST] = list(ast.iter_child_nodes(symbol.node))
+        stack: list[ast.AST] = child_nodes(symbol.node)
         while stack:
             node = stack.pop()
             if isinstance(node, DEFINITION_TYPES):
                 continue
             if isinstance(node, ast.Attribute) and expression_text(node, lines) == text:
                 return self.jedi.resolve(working, node)
-            stack.extend(ast.iter_child_nodes(node))
+            stack.extend(child_nodes(node))
         return None
 
 
@@ -938,7 +939,10 @@ class _CallGraph:
     def _lines_of(self, module: Module) -> frozenset[int]:
         found = self._code_lines.get(module.file)
         if found is None:
-            found = self._code_lines[module.file] = metrics.code_lines(module.source.lines)
+            source = module.source
+            found = self._code_lines[module.file] = metrics.code_lines(
+                source.lines, parsed=source.tree is not None
+            )
         return found
 
     def _builtin_calls(self, function: Function) -> list[str]:

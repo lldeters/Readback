@@ -52,7 +52,7 @@ from hearback_engine.python_analysis.facts import (
     mutation_confidence,
     written,
 )
-from hearback_engine.python_analysis.symbols import bound_names, scope_code
+from hearback_engine.python_analysis.symbols import bound_names
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -548,7 +548,7 @@ class _Finder:
 
     def run(self) -> list[SideEffect]:
         sites = {id(site.node): site for site in self.calls.of(self.function)}
-        for item, inner in scope_code(self.function.node):
+        for item, inner in self.function.module.code(self.function.node):
             if isinstance(item, ast.Call):
                 site = sites[id(item)]
                 if not self._call(site):
