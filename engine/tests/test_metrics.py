@@ -325,3 +325,34 @@ def test_a_parsed_text_is_scanned_for_the_lines_that_tokenize_finds() -> None:
     broken = LineIndex('x = """a\n\n')
     assert metrics._scanned_code_lines(broken) is None
     assert metrics.code_lines(broken, parsed=True) == metrics.code_lines(broken)
+
+
+@pytest.mark.skipif(sys.version_info >= (3, 12), reason="tokenize runs in C from Python 3.12 on")
+def test_a_parsed_text_is_not_tokenized_before_python_3_12(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The scan replaces tokenize for a text that parses, so code_lines() finds its lines with
+    tokenize refused; a text with a lone line continuation still goes to tokenize."""
+    texts = [text for text in _SCANNED if metrics._LONE_CONTINUATION.search(text) is None]
+    assert len(texts) == len(_SCANNED) - 1
+    expected = [metrics.code_lines(LineIndex(text)) for text in texts]
+
+    def refused(*_: object) -> None:
+        raise AssertionError("tokenized")
+
+    monkeypatch.setattr(tokenize, "generate_tokens", refused)
+    for text, lines in zip(texts, expected, strict=True):
+        assert metrics.code_lines(LineIndex(text), parsed=True) == lines, text
+    for text in [*_LONE_CONTINUATIONS, *(case for case in _SCANNED if case not in texts)]:
+        with pytest.raises(AssertionError, match="tokenized"):
+            metrics.code_lines(LineIndex(text), parsed=True)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="f-strings span lines from Python 3.12 on")
+def test_a_parsed_text_is_tokenized_from_python_3_12_on() -> None:
+    """From Python 3.12 on an f-string's replacement field may hold comments and line breaks
+    (PEP 701), which the scan would count as lines of a string: code_lines() tokenizes every
+    text there."""
+    text = 'x = f"{\n# only a comment\na}"\ny = 1\n'
+    ast.parse(text)
+    lines = LineIndex(text)
+    assert metrics._scanned_code_lines(lines) == frozenset({0, 1, 2, 3})
+    assert metrics.code_lines(lines, parsed=True) == metrics.code_lines(lines) == {0, 2, 3}
