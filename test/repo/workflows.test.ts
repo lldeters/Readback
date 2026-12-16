@@ -872,9 +872,10 @@ describe('the CI gates (WP27)', () => {
     const gate = readText('test/integration/layoutPerf.test.ts');
     expect(gate).toContain('const LAYOUT_LIMIT_MS = 2000;');
     expect(gate).toContain('const LONG_TASK_LIMIT_MS = 200;');
-    // Each gated benchmark is the best of up to three rounds, as in the Node gate, and the suite
-    // refuses to measure anything but the production bundles.
+    // Each gated benchmark is the best of up to three rounds, as in the Node gate, after an
+    // untimed warm-up, and the suite refuses to measure anything but the production bundles.
     expect(gate).toContain('const ROUNDS = 3;');
+    expect(gate).toContain('  for (const document of WARM_UPS) {');
     expect(gate).toContain('  assertProductionBundles();');
   });
 
