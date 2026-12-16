@@ -1859,6 +1859,8 @@ def test_diff_compare_keeps_the_base_module_and_digests_between_edits() -> None:
     assert shapes is not None
     digests = len(shapes._digests)
     assert digests > 0, "the base's digests are kept with its module"
+    own_lines = dict(shapes._lines)
+    assert own_lines, "and so are the own lines of its unchanged symbols"
     parses = session.sources.stats.parses
     found = _diff(session, second, base)
     assert session.sources.stats.parses == parses + 1, "only the new working text is parsed"
@@ -1866,6 +1868,8 @@ def test_diff_compare_keeps_the_base_module_and_digests_between_edits() -> None:
     assert (kept.stats.hits, kept.stats.misses) == (2, 1)  # the get() above is the first hit
     assert kept.get(key) is shapes
     assert len(shapes._digests) == digests, "no base symbol digested again"
+    assert shapes._lines.keys() == own_lines.keys()
+    assert all(shapes._lines[key] is lines for key, lines in own_lines.items())
     assert found == _diff(Session(support.AnalysisSettings()), second, base)
     assert any(node.get("change") == "modified" for node in found["symbols"])
 
