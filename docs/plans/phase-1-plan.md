@@ -1018,6 +1018,11 @@ Amended after milestone 6, files the implementation added or changed beyond this
 - Hidden _test commands return state. Acting ones (webviewAction, exportTo, showDocument, resetRestartPolicy, and Phase 0's restartEngine) are registered only in ExtensionMode.Test.
 - No WebviewPanelSerializer.
 
+Amended after milestone 7 (milestone 6 follow-ups, confirmed by the owner on 2026-12-16, ADR 017):
+a message VS Code does not deliver is not resent, since the page that follows reports ready and
+gets the state again; the first message a page loses is logged as a warning, the others it loses
+and those of a closed panel at debug level.
+
 **Tests:**
 
 - targets from a Uri, a position and a tree item; the multi-root key
@@ -1375,6 +1380,14 @@ Amended after milestone 6, files the implementation added or changed beyond this
 - A polite live region announces layout and filter results. Reduced motion is honored.
 - Identifiers are always rendered as text.
 
+Amended after milestone 7 (owner decisions of 2026-12-16, ADR 017): in a short or narrow canvas
+the call graph's 'Compare with language server' becomes an icon button, and the zoom controls lie
+in a column where one fits, else in a row, else are left out, so that they never cover a panel or
+leave the canvas (milestone 6 follow-ups, confirmed by the owner on 2026-12-16). Told the corrected
+scope of where they are left out (in every view once the details pane shares a short panel with
+the canvas), the owner decided on 2026-12-16 to add keyboard keys for zoom in, zoom out and fit
+view in the graph canvas, working at every panel size; the buttons keep their layout.
+
 **Tests:**
 
 - Tab reaches a node and Enter sends openNode
@@ -1458,6 +1471,11 @@ Amended after milestone 6, files the implementation added or changed beyond this
 - shows showSaveDialog with filters and the default <folder>/<label>.<ext>;
 - writes with workspace.fs.writeFile;
 - 'Copy as Mermaid' uses env.clipboard.
+
+Amended after milestone 7 (milestone 6 follow-ups, confirmed by the owner on 2026-12-16, ADR 019):
+an exportFile or copyText that the host's guard refuses writes nothing and is answered at once with
+a failed exportDone when it names a known format, so the page shows its failure status and a
+waiting hearback._test.exportTo of that format fails instead of timing out.
 
 **Tests:**
 
@@ -1565,6 +1583,14 @@ Amended after milestone 6, files the implementation added or changed beyond this
 - A commit-subject check against Conventional Commits.
 - actionlint 1.7.12 runs if approved. workflows.test.ts checks SHA pins, minimal permissions and the environment either way.
 
+Amended after milestone 7: the gates run in three CI jobs, `perf` (the Node layout gate, a gate on
+ubuntu-latest and a report on windows-latest), `perf-vscode` (the layout in VS Code stable on
+ubuntu-latest, measured with the production bundles) and `engine-perf` (every engine test marked
+perf, on ubuntu-latest and windows-latest with 3.10 and 3.15); a gated case passes in the first of
+up to three rounds within its limits. P1-130's gate is in place, but whether its budget of 300 ms
+holds on Python 3.10 stays open in ADR 020 ("The performance step after milestone 6") until the
+work that makes the engine faster on 3.10 lands.
+
 **Tests:**
 
 - the CI run itself
@@ -1597,6 +1623,9 @@ Amended after milestone 6, files the implementation added or changed beyond this
 - lists ADRs 012–020 as Accepted;
 - marks 003, 005, 006 and 008 'Accepted, amended by …';
 - an accepted record's Decision section changes only together with a marked block of refinements, as the README's rule requires (confirmed by the owner on 2026-12-04).
+- Amended after milestone 7: the owner confirmed the last open blocks on 2026-12-16 (the
+  milestone 6 follow-ups of ADR 017 and ADR 019, and ADR 020's refinement 20), so the index says
+  that no block marked "to be reported to the owner for confirmation" is open.
 - architecture.md:
 - describes the Phase 1 components and the scheduler;
 - adds a quality-goals section that defines 'warm';
@@ -2012,6 +2041,16 @@ Both registries use Trusted Publishing (OIDC): vsce 4.1.0 with --oidc, ovsx 1.3.
 
 A GitHub pre-release carries the VSIX and SHA256SUMS. Tags only on main. Owner decision 2026-11-04: Trusted Publishing.
 
+Amended after milestone 7 (owner decisions of 2026-12-15 and 2026-12-16, ADR 020 refinements 18
+and 20): each registry publishes from a job and environment of its own, `publish-marketplace` in
+'release' and `publish-openvsx` in 'release-openvsx', and `publish-openvsx` needs
+`publish-marketplace`, so a release takes two approvals. A job of its own, `environments`, runs
+scripts/check-environments.mjs beside `check`, and both publish jobs need it. It fails closed: a tag
+run stops before either publish job unless both environments exist, require a reviewer and admit
+deployments only through the tag rule v*, and any other deployment policy, an administrator bypass
+(`can_admins_bypass` true) or an API error stops it as well. On 2026-12-16 the owner kept the check
+as strict as built, in its own job.
+
 Alternatives:
 
 - VSCE_PAT and OVSX_PAT as the spec says (global Azure DevOps PATs end on 2026-12-01)
@@ -2242,7 +2281,9 @@ Alternatives:
   Changed (owner, 2026-12-15): a second environment 'release-openvsx' with the same settings for
   the Open VSX job (ADR 020 refinement 18), and both rulesets, for v* tags and for main, are
   required (refinement 16); docs/releasing.md has the setup, and the release workflow checks both
-  environments before either publish job (refinement 20).
+  environments before either publish job (refinement 20). Kept by the owner on 2026-12-16: the
+  check stops a tag run on any deployment rule besides the tag rule v* and on an administrator
+  bypass as well.
 - Before the release: enable private vulnerability reporting (Settings → Security).
 - Before the release: review and merge the Phase 1 branch into main, then push v0.1.0 yourself.
 - Before the release: check the German strings with the language pack, and provide or approve the
