@@ -460,16 +460,22 @@ To be reported to the owner for confirmation:
   request parses it again and both hold a parse of it. Unlike the comparisons kept between requests
   (refinements of the review of milestone 4), the map changes no result: a request's result equals
   that of an engine session that never saw the base (`test_changes.py`).
-- **A None in a list of the tree.** The digest of a symbol's own part has left out every None in a
-  list of the syntax tree since `diff/compare` was written: `kw_defaults` holds one for each
-  keyword-only parameter without a default, a dict's `keys` one for each `**`. An edit that only
-  moves such a None, as from `def f(*, a=1, b)` to `def f(*, a, b=1)` or from `{**a, 'k': b}` to
-  `{'k': a, **b}`, therefore compares as unchanged with `formattingOnly`, in `diff/compare` and in
-  every compared view, and the control flow's digests of headers and statements (`node_digest()`)
-  miss it as well, although D06 counts it as modified. Hashing a None like any other value closes
-  the gap and changes no snapshot or shared example, but it changes the result of such edits, so it
-  is left for a decision of its own rather than made with the speed-up, whose results are those of
-  the engine before it.
+
+### A None in a list of the tree
+
+A gap of the digests, closed on 2026-12-16 before the first release. From the first `diff/compare`
+(WP10) until then, the walks behind the digests of a symbol's own part (`own_digest()`) and of the
+control flow's headers and statements (`node_digest()`) took None for "no docstring to leave out"
+and so left out every None in a list of the syntax tree: `kw_defaults` holds one for each
+keyword-only parameter without a default, a dict's `keys` one for each `**`. An edit that only
+moved such a None, as from `def f(*, a=1, b)` to `def f(*, a, b=1)` or from `{**a, 'k': b}` to
+`{'k': a, **b}`, compared as unchanged with `formattingOnly` in `diff/compare` and every compared
+view, and the control flow drew its node unchanged, although D06 counts it as modified. The walks
+now mark "nothing to leave out" with a sentinel of their own and write a None in a list like any
+other value, as `ast.dump(include_attributes=False)` does; a None outside a list (a bare `return`,
+`except:`, a slice without a bound) was always written. No snapshot or shared example changed, as
+no fixture holds such a None. `test_a_none_in_a_list_of_the_tree_is_part_of_the_digest` in
+`engine/tests/test_changes.py` covers both examples in `diff/compare` and in the control flow.
 
 ## Consequences
 

@@ -40,8 +40,9 @@ and the refinements found while implementing them. ADR 020 (release and publishi
 D18) was written with the release preparation (WP29). Three blocks marked "to be reported to the
 owner for confirmation" are open, all of 2026-12-16: the decisions of ADR 020's performance step
 (making the engine faster, option (b), and what came with it), and in ADR 013 and ADR 016 "The
-engine's speed-up (milestone 7)", which records the base modules the engine keeps between requests
-and a gap of the change digests. The owner confirmed the earlier blocks on 2026-12-03, 2026-12-04,
+engine's speed-up (milestone 7)", which records the base modules the engine keeps between requests.
+ADR 016 also records a gap of the change digests that was closed before the first release (a None
+in a list of the syntax tree). The owner confirmed the earlier blocks on 2026-12-03, 2026-12-04,
 2026-12-06, 2026-12-15 and 2026-12-16, the last ones being the milestone 6 follow-ups of ADR 017 and
 ADR 019 and ADR 020's refinement 20 (how strict the check of the release environments is, and that
 it runs in a job of its own). ADR 017's block also records the owner's decision of 2026-12-16 to add
