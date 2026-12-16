@@ -198,19 +198,26 @@ async function get(context, path) {
 }
 
 /**
- * What an answer other than 200 means.
+ * What an answer other than 200 means, with a hint where the status and GitHub's message tell the
+ * cause: a token without actions: read, which a re-run cannot repair, a refused token or a rate
+ * limit, which a re-run can.
  * @param {string} name
  * @param {string} path
  * @param {number} status
  * @param {unknown} body
  */
 function statusProblem(name, path, status, body) {
-  const message = isRecord(body) && typeof body.message === 'string' ? `: ${body.message}` : '';
-  const hint =
-    status === 401 || status === 403
-      ? '; the job reads the environments with its token, which needs actions: read'
-      : '';
-  return `${name}: GET ${path} answered HTTP ${String(status)}${message}${hint}`;
+  const text = isRecord(body) && typeof body.message === 'string' ? body.message : '';
+  let hint = '';
+  if (status === 403 && /resource not accessible by integration/i.test(text)) {
+    hint =
+      "; the job's token lacks actions: read, which a re-run does not change: release.yml of the tagged commit grants it (docs/releasing.md, Fallbacks)";
+  } else if (status === 429 || (status === 403 && /rate limit/i.test(text))) {
+    hint = '; a rate limit of the API: wait a few minutes, then use "Re-run failed jobs"';
+  } else if (status === 401) {
+    hint = '; the API refused the job\'s token: "Re-run failed jobs" runs the job with a new one';
+  }
+  return `${name}: GET ${path} answered HTTP ${String(status)}${text === '' ? '' : `: ${text}`}${hint}`;
 }
 
 /**

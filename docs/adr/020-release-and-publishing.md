@@ -343,12 +343,12 @@ P1-130, P1-131 (its VS Code part) and P1-159 stay open, and P1-002 needs the per
 - GitHub creates an environment that a job names when it does not exist, without reviewers, tag rule
   or secrets, so a deleted or misspelt environment would let its publish job run unapproved. The
   `environments` job stops such a tag run before any publish job starts, and it fails closed: an API
-  error stops the run too, which "Re-run failed jobs" repairs (refinement 20). It reads the
-  environments when the run starts, so a change made while the CI runs escapes it, and it sees the
-  administrator bypass only if the answer carries the undocumented `can_admins_bypass`;
-  [docs/releasing.md](../releasing.md) therefore still has the owner check both environments before
-  every tag and cancel a run whose publish job does not wait. The job token can read the
-  repository's Actions data in that one job.
+  error stops the run too, which "Re-run failed jobs" repairs unless the token lacks `actions: read`
+  (refinement 20). It reads the environments when the run starts, so a change made while the CI runs
+  escapes it, and it sees the administrator bypass only if the answer carries the undocumented
+  `can_admins_bypass`; [docs/releasing.md](../releasing.md) therefore still has the owner check both
+  environments before every tag and cancel a run whose publish job does not wait. The job token can
+  read the repository's Actions data in that one job.
 - Re-running a failed publish with "Re-run failed jobs" is safe: `--skip-duplicate` skips a
   version that is already there. "Re-run all jobs" is never used on a release run: it runs
   `ci.yml` again and packages a new VSIX, so a registry that already has the version would keep

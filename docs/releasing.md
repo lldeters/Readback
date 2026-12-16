@@ -217,8 +217,13 @@ These settings live on GitHub and at the registries; no workflow or agent change
   administrators may bypass its protection rules. No publish job ran. Fix the environment (setup,
   steps 1 and 2), then use "Re-run failed jobs": it runs the check again and then the publish jobs
   with the VSIX the run already packaged. The check fails closed, so any other HTTP error or a
-  network failure stops the run too, and a re-run usually passes; an HTTP 403 means that the job's
-  token lacks `actions: read`, which needs a fixed `release.yml` on `main` and a new tag.
+  network failure stops the run too. Most of them pass on a re-run: a server error, a network
+  failure, an HTTP 401 (the API refused the job's token; a re-run gets a new one) and a rate limit
+  (an HTTP 429, or a 403 whose message names a rate limit; wait a few minutes first). An HTTP 403
+  "Resource not accessible by integration" does not: the job's token lacks `actions: read`, and a
+  tag run takes `release.yml` from the tagged commit. Fix it on `main`, then either release the
+  next patch version, or, since nothing was published, move the tag to the fixed commit, an update
+  that only your bypass of the tag ruleset allows (setup, step 3); the moved tag starts a new run.
 - **A publish failed:** fix the cause and use "Re-run failed jobs", which runs the failed job and
   the jobs after it again and asks for their approvals again; a publish job that succeeded keeps
   its result, so when only Open VSX failed, the Marketplace is not asked again. Never use "Re-run

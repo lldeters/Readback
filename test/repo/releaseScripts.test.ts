@@ -1219,7 +1219,28 @@ describe('scripts/check-environments.mjs (D-M7-b)', () => {
             body: { message: 'Resource not accessible by integration' },
           },
         },
-        `release: GET ${BASE}/release answered HTTP 403: Resource not accessible by integration; the job reads the environments with its token, which needs actions: read`,
+        `release: GET ${BASE}/release answered HTTP 403: Resource not accessible by integration; the job's token lacks actions: read, which a re-run does not change: release.yml of the tagged commit grants it (docs/releasing.md, Fallbacks)`,
+      ],
+      [
+        {
+          [`${BASE}/release`]: {
+            status: 403,
+            body: {
+              message:
+                'You have exceeded a secondary rate limit. Please wait a few minutes before you try again.',
+            },
+          },
+        },
+        `release: GET ${BASE}/release answered HTTP 403: You have exceeded a secondary rate limit. Please wait a few minutes before you try again.; a rate limit of the API: wait a few minutes, then use "Re-run failed jobs"`,
+      ],
+      [
+        { [`${BASE}/release`]: { status: 429 } },
+        `release: GET ${BASE}/release answered HTTP 429; a rate limit of the API: wait a few minutes, then use "Re-run failed jobs"`,
+      ],
+      // A 403 that names neither cause gets no hint.
+      [
+        { [`${BASE}/release`]: { status: 403, body: { message: 'Forbidden' } } },
+        `release: GET ${BASE}/release answered HTTP 403: Forbidden`,
       ],
       [{ [`${BASE}/release`]: { status: 502 } }, `release: GET ${BASE}/release answered HTTP 502`],
       [
@@ -1235,7 +1256,7 @@ describe('scripts/check-environments.mjs (D-M7-b)', () => {
           [`${BASE}/release`]: { status: 200, body: protectedEnvironment('release') },
           [policiesPath('release')]: { status: 401, body: { message: 'Bad credentials' } },
         },
-        `release: GET ${policiesPath('release')} answered HTTP 401: Bad credentials; the job reads the environments with its token, which needs actions: read`,
+        `release: GET ${policiesPath('release')} answered HTTP 401: Bad credentials; the API refused the job's token: "Re-run failed jobs" runs the job with a new one`,
       ],
       [
         {
