@@ -1388,7 +1388,8 @@ scope of where they are left out (in every view once the details pane shares a s
 the canvas), the owner decided on 2026-12-16 to add keyboard keys for zoom in, zoom out and fit
 view in the graph canvas, working at every panel size; the buttons keep their layout. '+' (or '=')
 zooms in, '-' zooms out and '0' fits the graph into the view, with the buttons' steps, with or
-without the buttons (ADR 017, "Keys for zoom and fit").
+without the buttons, keeping the focused box in view, also above 300 boxes, where only the boxes in
+view are rendered (ADR 017, "Keys for zoom and fit").
 
 **Tests:**
 
