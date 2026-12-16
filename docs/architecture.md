@@ -465,8 +465,9 @@ Results are capped at ten times `hearback.graph.maxNodes` (at most 10,000 nodes;
 call graphs at most 3,000) and four times as many edges, with `meta.truncated` and a
 `graph-truncated` diagnostic. Between requests the engine keeps a parse cache (64 sources), the
 workspace summaries, Jedi's answers (5,000), the comparisons of changed files and the modules and
-digests of base texts (32). What it keeps of an edited text, its parse and a compared view's
-comparison, is keyed by the text's SHA-256, so every edit misses it.
+digests of base texts (32). Whatever it keeps of an edited text (its parse, its workspace summary,
+Jedi's answers for its calls and a compared view's comparison) is keyed by or checked against the
+text's SHA-256, so every edit misses it.
 
 ## Change detection
 

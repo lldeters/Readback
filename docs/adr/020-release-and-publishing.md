@@ -310,21 +310,22 @@ lanes ran their tests, at loads of 0.5 to 3.6 and 1.5 to 3.8.
   module name, the SHA-256 of the base text and the engine version, at most 32 modules and 2 Mi code
   points of base text (up to about 105 MiB on 3.10 and 140 MiB on 3.15), each entry stored once its
   module is complete. The edited text misses every cache: each request parses, builds, digests and
-  analyzes it anew, and what the engine keeps of it (its parse, a compared view's `FileRecord`) is
-  keyed by its SHA-256, which the next edit changes, so the gate measures what P1-130 names. The
-  other changes make that work itself cheaper, with the same results (the snapshots and shared
-  examples are unchanged): `own_digest` hashes its tokens joined, in one pass; a function's code is
-  walked once per request for its facts, calls, side effects and exceptions rather than four times,
-  with one map of parents rather than two (`Module.code()`, `Module.parents()`); complexity and
-  nesting take one walk; only the nodes that bind names are asked for them; a node's children come
-  as a list (`symbols.child_nodes()`); and before Python 3.12, whose `tokenize` is Python code, the
-  code lines of a text that parses come from a scan of its strings and comments, which found the
-  same lines as `tokenize` in 3,139 files of 3.10's library, the vendored packages and the engine. A
-  text with a line that holds only a line continuation is still tokenized: `tokenize` before 3.12
-  can stop in it with an `IndentationError` although the text parses, and the code lines then come
-  from a line heuristic, which the scan does not reproduce. With that, a fuzz of 13,814 texts (3,488
-  of them with lone continuations, comment lines and form feeds inserted at random) found the same
-  lines as e0d4ff1 in each.
+  analyzes it anew, and whatever the engine keeps of it (its parse, its workspace summary, Jedi's
+  answers for its calls, a compared view's `FileRecord`) is keyed by or checked against its SHA-256,
+  which the next edit changes, so the gate measures what P1-130 names. The other changes make that
+  work itself cheaper, with the same results (the snapshots and shared examples are unchanged):
+  `own_digest` hashes its tokens joined, in one pass; a function's code is walked once per request
+  for its facts, calls, side effects and exceptions rather than four times, with one map of parents
+  rather than two (`Module.code()`, `Module.parents()`); complexity and nesting take one walk; only
+  the nodes that bind names are asked for them; a node's children come as a list
+  (`symbols.child_nodes()`); and before Python 3.12, whose `tokenize` is Python code, the code lines
+  of a text that parses come from a scan of its strings and comments, which found the same lines as
+  `tokenize` in 3,139 files of 3.10's library, the vendored packages and the engine. A text with a
+  line that holds only a line continuation is still tokenized: `tokenize` before 3.12 can stop in it
+  with an `IndentationError` although the text parses, and the code lines then come from a line
+  heuristic, which the scan does not reproduce. With that, a fuzz of 13,814 texts (3,488 of them
+  with lone continuations, comment lines and form feeds inserted at random) found the same lines as
+  e0d4ff1 in each.
 
   Measured against e0d4ff1 in the sandbox, the old and the new engine interleaved (old, new, old,
   ...), five pairs per Python version, the gate's runs started at a 1-minute load average of 0.88 to

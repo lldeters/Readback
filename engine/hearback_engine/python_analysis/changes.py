@@ -91,9 +91,10 @@ a request reaches, that request compares all that it needs.
 diff/compare also keeps the base version's module with its digests and own lines (BaseModules),
 keyed by the folder, the base path, the module name, the SHA-256 of the base text and the engine
 version: the base does not change while the user edits the working text, so a request with a new
-working text builds and digests only that text. What the engine keeps of a working text (its
-parse in the parse cache, a compared view's FileRecord) is keyed by the text's SHA-256, so every
-edit misses it; BaseModules keeps only what it derives from base texts.
+working text builds and digests only that text. Whatever the engine keeps of a working text (its
+parse in the parse cache, its summary in the workspace index, Jedi's answers for its calls, a
+compared view's FileRecord) is keyed by or checked against the text's SHA-256, so every edit misses
+it; BaseModules keeps only what it derives from base texts.
 """
 
 from __future__ import annotations
