@@ -149,7 +149,7 @@ These settings live on GitHub and at the registries; no workflow or agent change
    run of the release commit.
 7. **Merge** the release commit into `main` and wait for CI on `main`.
 8. **Dry run:** Actions → Release → Run workflow on `main`. It must be green through packaging, and
-   its **environments** job must end with
+   its **environments** job must print
    `each exists, requires a reviewer and admits deployments only through the tag rule v*`. Each
    warning names what would stop the tag run, except the one saying that the API's answer does not
    report the administrator bypass: a tag run shows it too, and it means that you check "Allow
