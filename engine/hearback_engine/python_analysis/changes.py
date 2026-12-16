@@ -8,7 +8,8 @@ stubs, property accessors) with each nested definition replaced by a placeholder
 in order, so a container counts only its own statements. Line hunks and identical lines play no
 part in the verdict. The trees are compared through a digest of a walk over their fields, the
 attributes (positions) left out, which equals ``ast.dump(include_attributes=False)`` without its
-version-dependent spelling; digests are never kept across interpreters or requests.
+version-dependent spelling. Digests are never kept across interpreters, and between requests
+only those of base versions (BaseModules, below).
 
 **Change details** (ChangeDetail), for later phases that treat some changes as understood:
 
@@ -86,6 +87,11 @@ compared. So every request that reaches a file the session never took takes at l
 when the view's own work used up the budget; a file a request took without comparing it (a base
 module it only loaded) never starts the share again; and once the session has taken every file
 a request reaches, that request compares all that it needs.
+
+diff/compare also keeps the base version's module with its digests and own lines (BaseModules),
+keyed by the folder, the base path, the module name, the SHA-256 of the base text and the engine
+version: the base does not change while the user edits the working text, so a request with a new
+working text builds and digests only that text. Nothing derived from a working text is kept.
 """
 
 from __future__ import annotations
@@ -101,7 +107,7 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Final, Literal, Protocol, cast
 
-from hearback_engine import graph
+from hearback_engine import ENGINE_VERSION, graph
 from hearback_engine.cache import LruCache
 from hearback_engine.python_analysis.facts import class_assignments
 from hearback_engine.python_analysis.modules import (
@@ -470,12 +476,15 @@ def own_lines(symbol: Symbol, lines: LineIndex) -> list[str]:
     return found
 
 
-class _Shapes:
-    """The digests and own lines of one module's symbols, computed once and on demand."""
+class Shapes:
+    """The digests and own lines of one module's symbols, computed once and on demand. Each is
+    kept only once it is complete, so a request that stops between two of them leaves no partial
+    one behind (BaseModules keeps the shapes of base versions between requests)."""
 
     def __init__(self, module: Module) -> None:
         self.module = module
         self._digests: dict[tuple[str, str], _Digest] = {}
+        self._lines: dict[str, list[str]] = {}
 
     def digest(self, symbol: Symbol, variant: str = "full") -> _Digest:
         key = (symbol.id, variant)
@@ -491,7 +500,64 @@ class _Shapes:
         return found
 
     def lines(self, symbol: Symbol) -> list[str]:
-        return own_lines(symbol, self.module.source.lines)
+        """own_lines() of ``symbol``; the caller must not change the list."""
+        found = self._lines.get(symbol.id)
+        if found is None:
+            found = self._lines[symbol.id] = own_lines(symbol, self.module.source.lines)
+        return found
+
+
+# The base versions whose modules and shapes an engine session keeps (BaseModules): the bases of
+# the files the user is editing, within half the parse cache's text. Each entry holds a syntax
+# tree, which takes about 30 times the memory of its text, and its symbols.
+BASE_CAPACITY: Final = 32
+BASE_BUDGET: Final = 2 * 1024 * 1024
+
+# (folder, base path, module name, SHA-256 of the base text, engine version)
+BaseKey = tuple[str | None, str, "ModuleName", str, str]
+
+
+class BaseModules:
+    """The modules of base versions with their Shapes, kept between the requests of an engine
+    session (analysis.Session.bases) in a bounded LRU map, like the parse cache.
+
+    A base text does not change while the user edits the working text, so diff/compare builds
+    the base module and digests its symbols once rather than with every edit. An entry is keyed
+    by everything its module and digests depend on: the folder (ids are unique only within it),
+    the base path, the module name (a package's ``__init__.py`` resolves relative imports from
+    itself), the SHA-256 of the base text, which the parse cache computed, and the engine
+    version. The interpreter is the engine process's own and never changes for the map. Only
+    base texts with a syntax tree are kept; the working text, which changes with every edit, is
+    built and digested anew by each request, as P1-130 measures it. An entry is stored only once
+    its module is complete; its Shapes fill on demand, each digest once it is complete.
+    """
+
+    def __init__(
+        self,
+        capacity: int = BASE_CAPACITY,
+        budget: int = BASE_BUDGET,
+        *,
+        engine_version: str = ENGINE_VERSION,
+    ) -> None:
+        self.store: LruCache[BaseKey, Shapes] = LruCache(
+            capacity, budget=budget, weigh=lambda shapes: len(shapes.module.source.text)
+        )
+        self.engine_version = engine_version
+
+    def key(self, root: str | None, name: ModuleName, source: ParsedSource) -> BaseKey:
+        return (root, source.file, name, source.digest, self.engine_version)
+
+    def shapes(self, name: ModuleName, source: ParsedSource, *, root: str | None) -> Shapes:
+        """The module ``name`` of a base version's parsed text ``source`` in the folder ``root``,
+        with its shapes: the kept ones, or new ones, kept when the text has a syntax tree."""
+        if source.tree is None:
+            return Shapes(Module(name, source, root=root))
+        key = self.key(root, name, source)
+        found = self.store.get(key)
+        if found is None:
+            found = Shapes(Module(name, source, root=root))
+            self.store.put(key, found)
+        return found
 
 
 # --- Comparing two versions of a file -------------------------------------------------------------
@@ -599,8 +665,11 @@ def prefix_remap(base_module: str, working_module: str) -> Callable[[str], str]:
     return remap
 
 
-def compare_modules(working: Module | None, base: Module | None) -> FileChanges:
-    """The changes from ``base`` to ``working``; None stands for a file missing on that side."""
+def compare_modules(
+    working: Module | None, base: Module | None, *, base_shapes: Shapes | None = None
+) -> FileChanges:
+    """The changes from ``base`` to ``working``; None stands for a file missing on that side.
+    ``base_shapes`` are the kept shapes of ``base`` (BaseModules), if any."""
     if working is not None and base is not None:
         remap = prefix_remap(base.name.name, working.name.name)
         unmap = prefix_remap(working.name.name, base.name.name)
@@ -624,7 +693,8 @@ def compare_modules(working: Module | None, base: Module | None) -> FileChanges:
     if working.source.tree is None or base.source.tree is None:
         changes.comparable = False
         return changes
-    _compare(changes, working, base)
+    old_shapes = base_shapes if base_shapes is not None and base_shapes.module is base else None
+    _compare(changes, working, base, old_shapes or Shapes(base))
     _count_descendants(changes, working)
     return changes
 
@@ -637,9 +707,9 @@ def _identity(symbol_id: str) -> str:
 IDENTICAL: Final = FileChanges(identical=True)
 
 
-def _compare(changes: FileChanges, working: Module, base: Module) -> None:
+def _compare(changes: FileChanges, working: Module, base: Module, old_shapes: Shapes) -> None:
     remap = changes.remap
-    new_shapes, old_shapes = _Shapes(working), _Shapes(base)
+    new_shapes = Shapes(working)
     old_by_id = {remap(symbol.id): symbol for symbol in base.symbols}
     added: list[Symbol] = []
     for symbol in working.symbols:
@@ -663,7 +733,7 @@ def _compare(changes: FileChanges, working: Module, base: Module) -> None:
         changes.ghosts.append(Ghost(symbol, mapped, parent))
 
 
-def _verdict(new: Symbol, old: Symbol, new_shapes: _Shapes, old_shapes: _Shapes) -> SymbolChange:
+def _verdict(new: Symbol, old: Symbol, new_shapes: Shapes, old_shapes: Shapes) -> SymbolChange:
     """D06 for a symbol of both versions."""
     if new_shapes.digest(new).value == old_shapes.digest(old).value:
         if new_shapes.lines(new) != old_shapes.lines(old):
@@ -700,8 +770,8 @@ def _renames(
     changes: FileChanges,
     added: list[Symbol],
     deleted: list[Symbol],
-    new_shapes: _Shapes,
-    old_shapes: _Shapes,
+    new_shapes: Shapes,
+    old_shapes: Shapes,
 ) -> None:
     """Pair each added symbol with a deleted one of the same kind and parent whose own part
     without the name is equal, parents first, in source order."""
@@ -770,10 +840,12 @@ def analyze(params: DiffCompareParams, job: Job) -> ChangeSummary:
     revision = None if base is None else base["revision"]
     old: Module | None = None
     old_source: ParsedSource | None = None
+    old_shapes: Shapes | None = None
     if base is not None and base["text"] is not None:
         base_file = base.get("file", path)
         old_source = job.sources.load(base_file, base["text"])
-        old = Module(roots.module_name(base_file), old_source, root=root)
+        old_shapes = job.session.bases.shapes(roots.module_name(base_file), old_source, root=root)
+        old = old_shapes.module
     job.checkpoint()
     diagnostics: list[Diagnostic] = []
     if working is not None:
@@ -794,7 +866,7 @@ def analyze(params: DiffCompareParams, job: Job) -> ChangeSummary:
         summary["symbols"] = list(outline(working, None, None))
         return summary
     summary["baseRevision"] = revision
-    changes = compare_modules(working, old)
+    changes = compare_modules(working, old, base_shapes=old_shapes)
     summary["symbols"] = list(outline(working, changes, revision))
     working_text = None if working is None else working.source.text
     summary["hunks"] = hunks(None if old is None else old.source.text, working_text, job.checkpoint)

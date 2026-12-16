@@ -16,8 +16,9 @@ from typing import Any, cast
 import pytest
 import support
 
+from hearback_engine import ENGINE_VERSION
 from hearback_engine.analysis import Session
-from hearback_engine.graph import GraphDocument, Node
+from hearback_engine.graph import ChangeSummary, GraphDocument, Node
 from hearback_engine.python_analysis import (
     call_graph,
     changes,
@@ -28,6 +29,7 @@ from hearback_engine.python_analysis import (
 )
 from hearback_engine.python_analysis.changes import FileChanges
 from hearback_engine.python_analysis.modules import Module, ModuleName
+from hearback_engine.rpc import CancelToken, RequestCancelledError
 
 FIXTURES = support.FIXTURES_DIR / "python"
 PAIRS = FIXTURES / "changes"
@@ -1699,6 +1701,161 @@ def test_a_second_request_compares_from_the_session_cache() -> None:
     third = _session_graph(session, files, bases)
     assert _statuses(third)["py:m0"] == "modified"
     assert len(session.comparisons.records) == 6
+
+
+# --- Base versions kept between requests (BaseModules) ----------------------------------------
+
+
+def _diff(
+    session: Session,
+    working: str,
+    base: str,
+    *,
+    root: str = "/w",
+    base_file: str | None = None,
+    token: CancelToken | None = None,
+) -> ChangeSummary:
+    """diff/compare of /w/m.py (in ``root``) against ``base``, durationMs zeroed."""
+    based: dict[str, Any] = {"revision": REVISION, "text": base}
+    if base_file is not None:
+        based["file"] = base_file
+    params: Any = {
+        "language": "python",
+        "source": {"file": f"{root}/m.py", "text": working},
+        "base": based,
+        "workspace": {"root": root},
+    }
+    summary = changes.analyze(params, support.analysis_job("diff/compare", token, session=session))
+    summary["meta"]["durationMs"] = 0
+    return summary
+
+
+def _edits(count: int) -> list[str]:
+    """The working text of the scenario after ``count`` edits, each with a comment of its own."""
+    working = read(PAIRS / "scenario" / "working.py")
+    return [f"{working}# edit {index}\n" for index in range(count)]
+
+
+def test_diff_compare_keeps_the_base_module_and_digests_between_edits() -> None:
+    """The base text does not change while the user edits: the second edit builds and digests
+    only its own text, and its result equals that of an engine that never saw the base. The
+    working text misses every cache (P1-130), and only the base is kept."""
+    session = Session(support.AnalysisSettings())
+    base = read(RETRYING_CLIENT)
+    first, second = _edits(2)
+    _diff(session, first, base)
+    kept = session.bases.store
+    [(key, _)] = kept._entries.items()
+    assert key == ("/w", "/w/m.py", ModuleName("m"), source.text_digest(base), ENGINE_VERSION)
+    shapes = kept.get(key)
+    assert shapes is not None
+    digests = len(shapes._digests)
+    assert digests > 0, "the base's digests are kept with its module"
+    parses = session.sources.stats.parses
+    found = _diff(session, second, base)
+    assert session.sources.stats.parses == parses + 1, "only the new working text is parsed"
+    assert len(kept) == 1
+    assert (kept.stats.hits, kept.stats.misses) == (2, 1)  # the get() above is the first hit
+    assert kept.get(key) is shapes
+    assert len(shapes._digests) == digests, "no base symbol digested again"
+    assert found == _diff(Session(support.AnalysisSettings()), second, base)
+    assert any(node.get("change") == "modified" for node in found["symbols"])
+
+
+@pytest.mark.parametrize("change", ["text", "path", "folder"])
+def test_a_request_with_another_base_misses_the_kept_one(change: str) -> None:
+    """Another base text, a base path of a renamed file, or another folder (ids are unique only
+    within it, and the module name follows from it) is another entry, with its own result."""
+    session = Session(support.AnalysisSettings())
+    base = read(RETRYING_CLIENT)
+    first, second = _edits(2)
+    _diff(session, first, base)
+    other: dict[str, Any] = {"base": base}
+    if change == "text":
+        other["base"] = base.replace("retries", "attempts")
+    elif change == "path":
+        other["base_file"] = "/w/old_name.py"
+    else:
+        other["root"] = "/v"
+    found = _diff(session, second, **other)
+    kept = session.bases.store
+    assert (len(kept), kept.stats.hits, kept.stats.misses) == (2, 0, 2)
+    assert found == _diff(Session(support.AnalysisSettings()), second, **other)
+
+
+def test_every_input_of_a_kept_base_is_part_of_its_key() -> None:
+    """The folder, the base path, the module name, the text's SHA-256 and the engine version:
+    each one changed gives a new module, the same ones give the kept one."""
+    cache = changes.BaseModules()
+    text = "class A:\n    def f(self):\n        return 1\n"
+    parsed = source.parse("/w/m.py", text)
+    kept = cache.shapes(ModuleName("m"), parsed, root="/w")
+    assert cache.shapes(ModuleName("m"), source.parse("/w/m.py", text), root="/w") is kept
+    others = [
+        cache.shapes(ModuleName("m"), parsed, root="/v"),
+        cache.shapes(ModuleName("m"), source.parse("/w/n.py", text), root="/w"),
+        cache.shapes(ModuleName("m", is_package=True), parsed, root="/w"),
+        cache.shapes(ModuleName("m"), source.parse("/w/m.py", f"{text}\n"), root="/w"),
+    ]
+    assert all(shapes is not kept for shapes in others)
+    assert len(cache.store) == 5
+    newer = changes.BaseModules(engine_version="0.0.0-other")
+    newer.store = cache.store  # one map, as if the engine had been updated in place
+    assert newer.key("/w", ModuleName("m"), parsed) not in cache.store
+    assert newer.shapes(ModuleName("m"), parsed, root="/w") is not kept
+    assert len(cache.store) == 6
+
+
+def test_the_kept_bases_stay_within_their_bounds() -> None:
+    """At most BASE_CAPACITY modules and BASE_BUDGET code points of base text; a text without a
+    syntax tree is not kept, nor one larger than the whole budget."""
+    default = changes.BaseModules().store
+    assert (default.capacity, default.budget) == (changes.BASE_CAPACITY, changes.BASE_BUDGET)
+    cache = changes.BaseModules(2, budget=100)
+    texts = [f"x = {index}\n" for index in range(3)]
+    for text in texts:
+        cache.shapes(ModuleName("m"), source.parse("/w/m.py", text), root="/w")
+    assert len(cache.store) == 2
+    assert cache.store.stats.evictions == 1
+    assert cache.store.weight == sum(len(text) for text in texts[1:])
+    broken = cache.shapes(ModuleName("m"), source.parse("/w/m.py", "def (:\n"), root="/w")
+    assert broken.module.source.tree is None
+    huge = cache.shapes(ModuleName("m"), source.parse("/w/m.py", "y = 1\n" * 20), root="/w")
+    assert huge.module.symbols.get("py:m") is not None  # usable, but not kept
+    assert len(cache.store) == 2
+    assert cache.store.weight <= 100
+
+
+def test_a_stopped_request_leaves_only_complete_bases(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A request cancelled after it built the base keeps a complete entry, which the next one
+    uses with the same result as a new engine; a module that fails while it is built is not
+    kept at all."""
+    base = read(RETRYING_CLIENT)
+    first, second = _edits(2)
+    session = Session(support.AnalysisSettings())
+    token = CancelToken()
+    token.cancel()
+    with pytest.raises(RequestCancelledError):
+        _diff(session, first, base, token=token)
+    assert len(session.bases.store) == 1
+    assert _diff(session, second, base) == _diff(Session(support.AnalysisSettings()), second, base)
+    assert session.bases.store.stats.hits == 1
+
+    failing = Session(support.AnalysisSettings())
+    built = Module
+
+    def interrupted(*args: Any, **kwargs: Any) -> Module:
+        if args[1].text == base:
+            raise RequestCancelledError
+        return built(*args, **kwargs)
+
+    monkeypatch.setattr(changes, "Module", interrupted)
+    with pytest.raises(RequestCancelledError):
+        _diff(failing, first, base)
+    assert len(failing.bases.store) == 0
+    monkeypatch.setattr(changes, "Module", built)
+    assert _diff(failing, second, base) == _diff(Session(support.AnalysisSettings()), second, base)
+    assert len(failing.bases.store) == 1
 
 
 def _partial(document: GraphDocument) -> list[object]:
