@@ -101,18 +101,19 @@ the return deleted). A node whose pieces all align with equal ones is still modi
 them comes from a base node that another block holds and both blocks exist in both versions (owner
 decision of 2026-12-16, ADR 016). A block is the statement list that holds a node, named by the
 node that opens it (the function for its body, a compound statement for its body and else block, a
-handler, case or finally node for its own) and compared through that node's counterpart (_block()).
-So a statement moved across the end of a block shows although it keeps its pieces and its flows,
-such as a return moved into the ``with`` block before it or to the end of a finally block, and so
-can a move that changes nothing a run does; code wrapped in a new block or taken out of a removed
-one is drawn by the added or deleted parts alone. A function that only the base has (a ghost, named
-by params.symbol) is drawn from the base version with every node and edge deleted and ranges in the
-base revision; one that only the working version has is added throughout. A renamed function
-(ADR 016: the change detection paired it with a base function of another name, the parent's rename
-followed) is compared with its old version, and its entry carries ChangeDetail.renamedFrom, the
-base id of the function, as the function's node does in the call graph and the class anatomy (owner
-decision D-M5-1), whatever the entry's own status: modified when its header names the new name,
-unchanged for a method that only its class's rename moved.
+handler, case or finally node for its own; an elif is the only statement of the else block of the
+link before it) and compared through that node's counterpart (_block()). So a statement moved
+across the end of a block shows although it keeps its pieces and its flows, such as a return moved
+into the ``with`` block before it or to the end of a finally block, and so can a move that changes
+nothing a run does; code wrapped in a new block or taken out of a removed one is drawn by the added
+or deleted parts alone. A function that only the base has (a ghost, named by params.symbol) is
+drawn from the base version with every node and edge deleted and ranges in the base revision; one
+that only the working version has is added throughout. A renamed function (ADR 016: the change
+detection paired it with a base function of another name, the parent's rename followed) is
+compared with its old version, and its entry carries ChangeDetail.renamedFrom, the base id of the
+function, as the function's node does in the call graph and the class anatomy (owner decision
+D-M5-1), whatever the entry's own status: modified when its header names the new name, unchanged
+for a method that only its class's rename moved.
 """
 
 from __future__ import annotations
@@ -507,11 +508,15 @@ class _Alignment:
 
 
 def _block(path: str) -> tuple[str, str] | None:
-    """The block that holds the node at ``path``: the path of the node that opens it and the
-    block's name. That is the compound statement with ``body`` or ``orelse`` (the function, '',
-    for its own body), or the handler, case or finally node with ''. None for a node that no
-    block holds: the entry, the exits, an elif and a handler, case or finally node."""
+    """The statement list that holds the node at ``path``: the path of the node that opens it
+    and the list's name. That is the compound statement with ``body`` or ``orelse`` (the
+    function, '', for its own body), or the handler, case or finally node with ''. An elif is the
+    only statement of the else block of the link before it. None for a node that no statement
+    list holds: the entry, the exits and a handler, case or finally node."""
     head, _, index = path.rpartition("/")
+    if index.startswith("elif") and index[4:].isdigit():
+        link = int(index[4:])
+        return (head if link == 1 else f"{head}/elif{link - 1}", "orelse")
     if not index.isdigit():
         return None
     opener, _, name = head.rpartition("/")

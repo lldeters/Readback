@@ -1425,6 +1425,10 @@ _LOOP_FINALLY = (
     "        finally:",
 )
 _LOOP_ELSE = ("def f(y):", "    for x in y:", "        a()", "    else:", "        g()")
+_ELIF = ("def f(a, b, c):", "    if a:", "        return 1", "    elif b:", "        y()")
+_ELSE_IF = ("def f(a, b, c):", "    if a:", "        return 1", "    else:", "        if b:")
+_SECOND_ELIF = (*_ELIF[:-1], "        return 2", "    elif c:", "        y()")
+_SECOND_ELSE_IF = (*_ELIF[:-1], "        return 2", "    else:", "        if c:")
 _EARLY_RETURN = ("def f(c):", "    try:", "        if c:", "            return 1", "        a()")
 _EARLY_BREAK = ("def f(y, c):", "    for x in y:", "        try:", "            if c:")
 _EARLY_BREAK_REST = (
@@ -1560,6 +1564,27 @@ _MOVES: dict[str, tuple[str, str, str]] = {
         _code("def f(c):", "    if c:", "        a()", "    else:", "        b()", "        g()"),
         "body/0/orelse/0",
     ),
+    # An else block that holds an if alone draws it as an elif, which that else block holds.
+    "statement out of an else block that turns into an elif": (
+        _code(*_ELSE_IF, "            y()", "        z()"),
+        _code(*_ELIF, "    z()"),
+        "body/1",
+    ),
+    "statement into the else block of an elif": (
+        _code(*_ELIF, "    z()"),
+        _code(*_ELSE_IF, "            y()", "        z()"),
+        "body/0/orelse/1",
+    ),
+    "statement out of an else block that turns into a second elif": (
+        _code(*_SECOND_ELSE_IF, "            y()", "        z()"),
+        _code(*_SECOND_ELIF, "    z()"),
+        "body/1",
+    ),
+    "statement into the else block of a second elif": (
+        _code(*_SECOND_ELIF, "    z()"),
+        _code(*_SECOND_ELSE_IF, "            y()", "        z()"),
+        "body/0/elif1/orelse/1",
+    ),
     # Moves that change nothing a run does show as well (ADR 016): the loop has no break, and
     # the continue ends the loop body either way.
     "return into the else block of a loop without a break": (
@@ -1643,6 +1668,26 @@ def test_code_wrapped_in_a_new_block_or_taken_out_of_a_removed_one_stays_as_befo
         "def f(m):", "    with m:", "        if c:", "            a()", "            return b()"
     )
     assert _changed_nodes(_flow(nested, held, "py:m.f")) == {"body/0/body/0"}
+
+
+def test_an_elif_split_into_an_if_or_joined_from_one_keeps_its_blocks() -> None:
+    """An elif sits in the else block of the link before it. Split into a separate if, its
+    statements stay where they were and the flowchart shows the split by its edges alone; so does
+    an if joined into an elif."""
+    joined = _code("def f(a, b):", "    if a:", "        x()", "    elif b:", "        y()")
+    split = _code("def f(a, b):", "    if a:", "        x()", "    if b:", "        y()")
+    document = _flow(split, joined, "py:m.f")
+    assert _changed_nodes(document) == set()
+    assert _changed_flows(document) == {
+        ("body/0/body/0", "body/1"): "added",
+        ("body/0/body/0", "exit"): "deleted",
+    }
+    document = _flow(joined, split, "py:m.f")
+    assert _changed_nodes(document) == set()
+    assert _changed_flows(document) == {
+        ("body/0/body/0", "body/0/elif1"): "deleted",
+        ("body/0/body/0", "exit"): "added",
+    }
 
 
 def test_a_handler_case_or_elif_inserted_before_others_moves_no_statement() -> None:
