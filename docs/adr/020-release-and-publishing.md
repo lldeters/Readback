@@ -318,8 +318,8 @@ gate passes locally on 3.10 and 3.15; its evidence on CI's runners, and P1-002, 
 jobs green as well. The step measured on the 4-vCPU development sandbox after a container restart,
 with no other agent running: its measuring runs started at a 1-minute load average under 0.4 and its
 P1-159 demonstrations under 0.7, and VS Code itself raised the load to 1.5 to 3.4 during its runs.
-The review of the step and its fix round measured again while the other lanes ran their tests, at
-loads of 0.5 to 3.6 and 1.5 to 3.8.
+The review of the step and its fix round measured again while other agents ran their tests, at loads
+of 0.5 to 3.6 and 1.5 to 3.8.
 
 - **Engine** (P1-130): `engine/tests/perf/test_analysis_budget.py` sends the real engine process,
   started as the extension starts it, the class anatomy with its overlays and the edited text as the
@@ -367,16 +367,25 @@ loads of 0.5 to 3.6 and 1.5 to 3.8.
   - (d) Only report the budget on 3.10 until (a) or (b) settles it, a departure from the plan's
     "median under 300 ms on 3.10 and 3.15" that needs the owner's OK.
 
-  The lead chose (b) on 2026-12-16, and the engine lane implemented it, without reusing the facts of
-  methods whose text did not change: those facts come from the edited text, which P1-130 has the
-  engine analyze anew, and the gate gives every request a comment of its own for exactly that. The
-  budget and what the gate measures stay as they were. Between requests the engine now also keeps
+  Decided on 2026-12-16, to be reported to the owner for confirmation:
+
+  - Option (b): the engine is made faster, and the budget and what the gate measures stay as they
+    were.
+  - `BaseModules` (below) holds at most 1 Mi code points of base text, half of the 2 Mi it was
+    written with.
+  - Python's garbage collector keeps the settings Python gives it (below).
+  - The budget covers what P1-130 names, the class anatomy with its overlays plus `diff/compare`;
+    the class anatomy compared with a base stays a report (below).
+
+  Option (b) is implemented without reusing the facts of methods whose text did not change: those
+  facts come from the edited text, which P1-130 has the engine analyze anew, and the gate gives
+  every request a comment of its own for exactly that. Between requests the engine now also keeps
   what it derives from the base text, which an edit of the working text does not change, as the
   parse cache already did for the base's parse: `diff/compare` keeps the base module with the
   digests and own lines of its symbols (`BaseModules`, [ADR 016](016-change-detection.md)), keyed by
   the folder, the base path, the module name, the SHA-256 of the base text and the engine version,
   at most 32 modules and 1 Mi code points of base text, each entry stored once its module is
-  complete. The lane's map took 2 Mi; the lead halved that at the join, since a full map of 1 Mi
+  complete. The map was written with 2 Mi and halved before it was merged, since a full map of 1 Mi
   already holds about 52 MiB on 3.10 and 64 MiB on 3.15 of code like the perf fixture's and about
   106 and 145 MiB of dense arithmetic code (`tracemalloc`, ADR 016). The edited text misses every
   cache: each request parses, builds, digests and analyzes it anew, and whatever the engine keeps of
@@ -422,7 +431,7 @@ loads of 0.5 to 3.6 and 1.5 to 3.8.
   points), so a `diff/compare` while the user edits builds and digests only the working text. Each
   request also does less for the same results: `own_digest` in one pass, one walk per function and
   one for complexity and nesting, names asked only of nodes that bind them, children as lists, and
-  code lines without `tokenize` before 3.12. The engine lane's A/B numbers are the table above. A
+  code lines without `tokenize` before 3.12. The A/B numbers before the merge are the table above. A
   quiet run after the integration (71e7411, 2026-12-16, no other agent running, each run started at
   a 1-minute load average under 0.5) ran `npm run test:engine:perf` three times per version, and
   every run passed in its first round, with medians of 198.1, 189.1 and 158.0 ms on 3.10 (load 0.19,
@@ -440,28 +449,27 @@ loads of 0.5 to 3.6 and 1.5 to 3.8.
   run of the gate's three requests takes 0.6 of them on average in-process, about 200 ms each,
   before and after. They go through the about 600,000 objects the engine holds, mostly the syntax
   trees of the parse cache's entries (up to 64), which in the gate are the earlier edited texts. The
-  lead decided on 2026-12-16 to leave the collector's settings as Python has them.
+  collector keeps the settings Python gives it (decided above).
 
   Beside the gate the test reports the class anatomy compared with the base, as the host asks for it
   for an edited file in a Git repository: 375 to 603 ms on 3.10 and 278 to 377 ms on 3.15 in the
   runs of the step, its review and its fix round since the container restart, the P1-159 runs
   included (336 and 233 ms before it), and 254 to 332 and 191 to 201 ms in the quiet runs after the
   integration, as the base version's anatomy is built and compared again with every request. The
-  lead decided on 2026-12-16 that the budget covers what P1-130 names, the class anatomy with its
-  overlays plus `diff/compare`, and that this request stays a report. `gen_module.py` writes the
-  committed `perf_1000_lines.py` and the 2,000 modules of `test_workspace_cold.py`, which reports in
-  two runs on 3.10 (one on 3.15): spawn to initialize 50 and 64 ms (59 ms), the `indexFiles` batches
-  of 250 files 6.7 and 7.3 s cold (4.3 s) and 60 ms cached (35 ms), the module graph 1.5 and 1.6 s
-  (1.3 s), a call graph 156 and 113 ms without Jedi (89 ms) and 2.1 and 1.9 s with its first import
-  (2.0 s), which ran out of Jedi's time budget (`jedi-budget-exceeded`). The quiet runs after the
-  integration, three per version, measured on 3.10 (3.15): spawn to initialize 58 to 73 ms (58 to
-  65 ms), the batches 6.5 to 7.4 s cold (3.9 to 4.5 s) and 55 to 62 ms cached (34 to 37 ms), the
-  module graph 1.5 to 1.7 s (1.2 to 1.7 s), a call graph 106 to 168 ms without Jedi (79 to 127 ms)
-  and 1.7 to 1.9 s with its first import, again out of Jedi's time budget (1.2 to 1.6 s, within it);
-  the marker scan passed in every run. CI's `engine-perf` job runs every test marked `perf`, the
-  budget, the cold workspace report and the linear marker scan of a large broken file in
-  `test_syntax.py`, on ubuntu-latest and windows-latest with 3.10 and 3.15
-  (`npm run test:engine:perf` locally).
+  budget covers what P1-130 names, the class anatomy with its overlays plus `diff/compare`, and this
+  request stays a report (decided above). `gen_module.py` writes the committed `perf_1000_lines.py`
+  and the 2,000 modules of `test_workspace_cold.py`, which reports in two runs on 3.10 (one on
+  3.15): spawn to initialize 50 and 64 ms (59 ms), the `indexFiles` batches of 250 files 6.7 and
+  7.3 s cold (4.3 s) and 60 ms cached (35 ms), the module graph 1.5 and 1.6 s (1.3 s), a call graph
+  156 and 113 ms without Jedi (89 ms) and 2.1 and 1.9 s with its first import (2.0 s), which ran out
+  of Jedi's time budget (`jedi-budget-exceeded`). The quiet runs after the integration, three per
+  version, measured on 3.10 (3.15): spawn to initialize 58 to 73 ms (58 to 65 ms), the batches 6.5
+  to 7.4 s cold (3.9 to 4.5 s) and 55 to 62 ms cached (34 to 37 ms), the module graph 1.5 to 1.7 s
+  (1.2 to 1.7 s), a call graph 106 to 168 ms without Jedi (79 to 127 ms) and 1.7 to 1.9 s with its
+  first import, again out of Jedi's time budget (1.2 to 1.6 s, within it); the marker scan passed in
+  every run. CI's `engine-perf` job runs every test marked `perf`, the budget, the cold workspace
+  report and the linear marker scan of a large broken file in `test_syntax.py`, on ubuntu-latest and
+  windows-latest with 3.10 and 3.15 (`npm run test:engine:perf` locally).
 
 - **VS Code** (P1-131): `test/integration/layoutPerf.test.ts`, the label `perf` that runs only when
   named, shows documents in the engine's shape (`webview/test/perf/documents.ts`,
