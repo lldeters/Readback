@@ -236,6 +236,7 @@ shared/              JSON Schemas for the graph, the engine protocol and the sid
 scripts/             build, schema, vendoring, license, test launcher and check scripts
 test/                integration, Git, Restricted Mode and repository tests, fixtures, vscode stub
 media/               icons
-docs/                architecture, decision records, plans
-.github/workflows/   continuous integration
+docs/                architecture, decision records, plans, the release process and the manual
+                     test checklist, README pictures (images/)
+.github/workflows/   continuous integration and the release workflow
 ```
