@@ -248,34 +248,71 @@ pull request against Conventional Commits.
 WP27's performance gates that needed the finished views ran in the performance step of milestone 7
 (2026-12-16). P1-129, the VS Code part of P1-131 and P1-159 are covered; P1-130's gate is in place,
 but whether its budget holds on Python 3.10 is open (below); P1-002 needs the two new jobs green as
-well. The numbers below were measured on the 4-vCPU development sandbox with no other agent running,
-each run started at a 1-minute load average under 0.4; VS Code itself raised it to at most 1.9
-during its runs.
+well. The step measured on the 4-vCPU development sandbox after a container restart, with no other
+agent running: its measuring runs started at a 1-minute load average under 0.4 and its P1-159
+demonstrations under 0.7, and VS Code itself raised the load to 1.5 to 3.4 during its runs. The
+review of the step and its fix round measured again while the other lanes ran their tests, at loads
+of 0.5 to 3.6 and 1.5 to 3.8.
 
 - **Engine** (P1-130): `engine/tests/perf/test_analysis_budget.py` sends the real engine process,
   started as the extension starts it, the class anatomy with its overlays and the edited text as the
   dirty document's overlay, plus `diff/compare` against the base, each request with a comment of its
-  own and Jedi off. After 3 warm-ups it takes the median of 15 runs, in one round, against the
-  budget of 300 ms. On Python 3.15 three runs measured 182 to 247 ms (class anatomy 125 to 168 ms,
-  `diff/compare` 57 to 83 ms). On 3.10 five runs measured 248, 326, 327, 288 and 290 ms (176 to 233
-  and 69 to 97 ms), so the gate failed twice, and the P1-159 run below measured 343 ms; an earlier
-  measurement of the step, with other agents running at a load of 0.9 to 1.5, had 238 ms. The engine
-  code did not change between these runs, and a plain Python loop took 358 to 631 ms from one call
-  to the next, so the sandbox's single-thread speed varies more than its load average shows. A
-  profile on 3.10 puts 24 % of the time in `changes.own_digest`, which digests the symbols of both
-  versions again with every `diff/compare`, and 37 % in the facts that the class anatomy collects
-  for each method. Whether the budget is left to CI's runners, the engine gets faster or the gate
-  samples otherwise is the owner's decision. Beside the gate the test reports the class anatomy
-  compared with the base, as the host asks for it for an edited file in a Git repository: 399 to
-  603 ms on 3.10 and 278 to 374 ms on 3.15, since the base version's anatomy is built and compared
-  again with every request. Whether the budget should cover that request too is the owner's question
-  as well. `gen_module.py` writes the committed `perf_1000_lines.py` and the 2,000 modules of
-  `test_workspace_cold.py`, which reports in two runs on 3.10 (one on 3.15): spawn to initialize 50
-  and 64 ms (59 ms), the `indexFiles` batches of 250 files 6.7 and 7.3 s cold (4.3 s) and 60 ms
-  cached (35 ms), the module graph 1.5 and 1.6 s (1.3 s), a call graph 156 and 113 ms without Jedi
-  (89 ms) and 2.1 and 1.9 s with its first import (2.0 s), which ran out of Jedi's time budget
-  (`jedi-budget-exceeded`). CI's `engine-perf` job runs `pytest -m perf` on ubuntu-latest with 3.10
-  and 3.15 (`npm run test:engine:perf` locally).
+  own and Jedi off, and checks that the methods carry their metrics, side effects and exceptions.
+  After 3 warm-ups it takes the median of 15 runs against the budget of 300 ms, in up to three
+  rounds, the first within the budget ending them; the budget gates on Linux and is only reported
+  elsewhere. That is the method of the plan's perf job (a gate on ubuntu-latest, a report on
+  windows-latest, up to 3 rounds). The step's first version took one round, on Ubuntu only, without
+  recording that as a departure from the plan; its fix round brought the gate in line with the plan.
+  The runs before the fix round took one round each.
+
+  On Python 3.15 the step's three runs measured 182 to 247 ms (class anatomy 125 to 168 ms,
+  `diff/compare` 57 to 83 ms), the review's two 234 ms at a load of 0.75 and 197 ms at 2.9, and the
+  fix round's one 193 ms. On 3.10 the step's five runs measured 248, 326, 327, 288 and 290 ms (176
+  to 233 and 69 to 97 ms), so the gate failed twice, and its P1-159 run measured 343 ms. The
+  review's eight runs measured 301, 328, 321, 319, 316 and 320 ms, which failed, and 264 and 266 ms,
+  which passed; three of them in a row measured 319, 316 and 320 ms, so the plan's three rounds
+  alone would not have passed there. Without the report-only request below, three runs measured 350,
+  297 and 304 ms, so that request does not slow the gated ones. In the fix round, with the rounds
+  and at loads of 1.9 to 3.4, four runs passed in their first round (246, 256, 262 and 287 ms) and
+  one failed all three (329, 324 and 307 ms). Before the container restart, with other agents
+  running, the step had measured 208 ms on 3.10 at a load of 1.4 (and 238 ms in a run whose log is
+  gone) and 150 ms on 3.15. The engine code did not change between these runs, and a plain Python
+  loop took 358 to 631 ms from one call to the next, so the sandbox's single-thread speed varies
+  more than its load average shows.
+
+  A profile on 3.10 puts 24 % of the time in `changes.own_digest`, which digests the symbols of both
+  versions again with every `diff/compare`, 9 % in building both versions' modules again, and 37 %
+  in the facts that the class anatomy collects for each method. `release.yml` calls `ci.yml` and its
+  publishing jobs need it, so a red 3.10 leg blocks a release. How to go on is the owner's decision:
+
+  - (a) Leave the budget to CI's runners. That needs a measurement on ubuntu-latest and so a push,
+    which is the owner's step.
+
+  - (b) Make the engine faster: cache the base version's module and its `own_digest` results by the
+    SHA-256 of the base text, which does not change between requests (about a sixth of the time by
+    the profile), and reuse the facts of methods whose text did not change. By the profile's
+    estimate, only this option would have passed the review's and the fix round's failing runs here.
+
+  - (c) Sample otherwise. The plan's up to three rounds are implemented since the fix round, and on
+    their own they would not have passed those runs: the review's three runs in a row and the fix
+    round's three rounds were all over 300 ms.
+
+  - (d) Only report the budget on 3.10 until (a) or (b) settles it, a departure from the plan's
+    "median under 300 ms on 3.10 and 3.15" that needs the owner's OK.
+
+  Beside the gate the test reports the class anatomy compared with the base, as the host asks for it
+  for an edited file in a Git repository: 399 to 603 ms on 3.10 and 278 to 377 ms on 3.15, since the
+  base version's anatomy is built and compared again with every request. Whether the budget should
+  cover that request too is the owner's question as well. `gen_module.py` writes the committed
+  `perf_1000_lines.py` and the 2,000 modules of `test_workspace_cold.py`, which reports in two runs
+  on 3.10 (one on 3.15): spawn to initialize 50 and 64 ms (59 ms), the `indexFiles` batches of 250
+  files 6.7 and 7.3 s cold (4.3 s) and 60 ms cached (35 ms), the module graph 1.5 and 1.6 s (1.3 s),
+  a call graph 156 and 113 ms without Jedi (89 ms) and 2.1 and 1.9 s with its first import (2.0 s),
+  which ran out of Jedi's time budget (`jedi-budget-exceeded`). CI's `engine-perf` job runs every
+  test marked `perf`, the budget, the cold workspace report and the linear marker scan of a large
+  broken file in `test_syntax.py`, on ubuntu-latest and windows-latest with 3.10 and 3.15
+  (`npm run test:engine:perf` locally).
+
 - **VS Code** (P1-131): `test/integration/layoutPerf.test.ts`, the label `perf` that runs only when
   named, shows documents in the engine's shape (`webview/test/perf/documents.ts`,
   `webview/test/graph/moduleGraphs.ts`) through `hearback._test.showDocument`, each in a new panel:
@@ -283,22 +320,35 @@ during its runs.
   budget. A gated document passes in the first of up to three rounds within both limits, each in a
   new panel, as in the Node gate; a failure lists every round. The suite measures the production
   bundles only, as the VSIX ships them, and refuses any other build in its setup: the development
-  bundles' React checks made tasks of up to 395 ms on a busy machine. All four runs passed, three in
-  VS Code 1.151.0 and one in 1.105.1. In the passing rounds the layouts took 124 to 1,717 ms
-  (`elifChain150` the longest in every run), the longest main-thread task 182 ms and the first view
-  328 to 2,040 ms. Three first rounds were taken again: one with a task of 1,373 ms, the first
-  document after VS Code's start while the log reported the extension host unresponsive, and two
-  with 217 and 224 ms. 200 modules just below the line budget, reported only, took 2,059 to 2,536 ms
-  (first view 2,436 to 2,948 ms). CI's `perf-vscode` job runs the gate on ubuntu-latest with VS Code
-  stable (`npm run test:perf:vscode`).
-- **The control flow at the cap** (D-M4-2): an if chain cut at 3,000 nodes laid out in 1,671 to
-  1,773 ms in the three runs in VS Code 1.151.0 (shown after 2.4 to 2.6 s) and overflowed ELK's
-  stack in the run in 1.105.1, both with the production bundles; an earlier measurement of the step
-  overflowed with the development bundles. As [ADR 018](018-elk-layout-and-size-policy.md) found it
-  in Chromium, how deep ELK gets varies with how far the worker's code is optimized. The gate
-  reports either outcome and checks that the worker lays out the next document. A chain of 6,000
-  nodes, beyond the cap, overflowed after 1.0 to 1.2 s in every run; the test reads the too-large
-  state with the `hearback.graph.maxNodes` remedy through the DevTools endpoint.
+  bundles' React checks made tasks of up to 395 ms on a busy machine. All four runs of the step
+  passed, three in VS Code 1.151.0 and one in 1.105.1. In the passing rounds the layouts took 124 to
+  1,717 ms (`elifChain150` the longest in every run), the longest main-thread task 182 ms and the
+  first view 328 to 2,040 ms. Three first rounds were taken again: one with a task of 1,373 ms, the
+  first document after VS Code's start while the log reported the extension host unresponsive, and
+  two with 217 and 224 ms. 200 modules just below the line budget, reported only, took 2,059 to
+  2,536 ms (first view 2,436 to 2,948 ms). CI's `perf-vscode` job runs the gate on ubuntu-latest
+  with VS Code stable (`npm run test:perf:vscode`).
+
+  The step's gate had no warm-up, so `classAnatomy300`, the first document after VS Code's start,
+  paid for loading the page's code: in 6 of the 10 runs of the step and its review with the normal
+  limits its first round had a long task over 200 ms (203 to 1,373 ms), while its later rounds
+  stayed at 95 to 146 ms. Otherwise only `callerStar600` needed a second round, once (a task of
+  217 ms), and `elifChain150` missed the layout limit in all three rounds once, at a load of 2.7 to
+  3.6. Since the fix round the suite setup shows a small document of each view untimed and closes
+  the panel. Both runs with the warm-up passed in VS Code 1.151.0 at loads of 1.5 to 3.8,
+  `classAnatomy300` in its first round (longest tasks 133 and 179 ms); `elifChain150` needed three
+  rounds in one of them (2,946, 2,361 and 1,809 ms).
+
+- **The control flow at the cap** (D-M4-2): an if chain cut at 3,000 nodes laid out in some runs and
+  overflowed ELK's stack in others, in either VS Code version, all with the production bundles: in
+  10 of the 14 runs in VS Code 1.151.0 of the step, its review and its fix round it laid out in
+  1,627 to 2,373 ms (shown after 2.2 to 3.3 s), in the other 4 and in the one run in 1.105.1 it
+  overflowed. As [ADR 018](018-elk-layout-and-size-policy.md) found it in Chromium, how deep ELK
+  gets varies with how far the worker's code is optimized. The gate reports either outcome and
+  checks that the worker lays out the next document. A chain of 6,000 nodes, beyond the cap,
+  overflowed after 1.0 to 1.6 s in every run; the test reads the too-large state with the
+  `hearback.graph.maxNodes` remedy through the DevTools endpoint.
+
 - **Cold start** (P1-129): `src/engine/realEngine.test.ts` requires the handshake within 2 s from
   spawning the engine, twice: first with an empty bytecode folder, so that the engine compiles
   itself as after installing the VSIX, which ships no bytecode, then with the bytecode that the
@@ -306,17 +356,20 @@ during its runs.
   it from the unpacked VSIX. Neither the handshake nor a request shows which modules the engine
   loaded, so the engine's tests keep checking that Jedi stays unloaded until the first call graph
   that uses it (`test_e2e.py`, `test_handlers.py`).
+
 - **P1-159:** each gate failed with a lowered threshold; with the thresholds restored, the runs
   above passed, apart from the engine budget on 3.10. With the rounds, the VS Code gate with a
   layout limit of 100 ms failed each of its 12 gated documents after three rounds, every message
   listing all three, and passed the 3 cases without a layout limit; the engine budget at 50 ms
-  failed with a median of 343 ms, and the cold start at 20 ms with 260 ms. The earlier measurement
-  of the step lowered the long task limit to 10 ms, the Node layout limit to 10 ms and the
-  `python_analysis` coverage to 100 %, each with the same result. Started after `npm run build`, the
-  label `perf` fails in its suite setup on the development bundles.
+  failed after three rounds with medians of 256, 256 and 271 ms, its message listing all three (one
+  round of 343 ms before the fix round), and the cold start at 20 ms with 260 ms. The earlier
+  measurement of the step lowered the long task limit to 10 ms, the Node layout limit to 10 ms and
+  the `python_analysis` coverage to 100 %, each with the same result. Started after `npm run build`,
+  the label `perf` fails in its suite setup on the development bundles.
 
 `workflows.test.ts` names both jobs, checks their setup and pins, and requires the VS Code gate's
-three rounds and its check of the bundles.
+three rounds, warm-up and check of the bundles, and the engine budget's rounds, Linux gate and
+Windows report.
 
 ## Consequences
 
