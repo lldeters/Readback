@@ -670,7 +670,7 @@ The goals of spec section 8, as Phase 1 measures them:
 | Goal                                                        | Target                                                                                       | Checked by                                                                                                                                          |
 | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Engine cold start (spawn to the `engine/initialize` answer) | under 2 s on every system                                                                    | `engine/tests/test_e2e.py` in the `engine` job; `src/engine/realEngine.test.ts`, also without bytecode, from the unpacked VSIX in `package`         |
-| Warm analysis of a 1,000-line file                          | median under 300 ms (class anatomy plus `diff/compare`)                                      | `engine/tests/perf/test_analysis_budget.py` in the `engine-perf` job on Python 3.10 and 3.15 (`npm run test:engine:perf`)                           |
+| Warm analysis of a 1,000-line file                          | median under 300 ms (class anatomy plus `diff/compare`)                                      | `engine/tests/perf/test_analysis_budget.py` in the `engine-perf` job on Python 3.10 and 3.15, a gate on ubuntu-latest (`npm run test:engine:perf`)  |
 | Cold engine on a 2,000-file workspace                       | reported                                                                                     | `engine/tests/perf/test_workspace_cold.py` in the `engine-perf` job                                                                                 |
 | Layout of the pinned corpora in the worker                  | median at or under 1.3 s                                                                     | `npm run test:perf` in the `perf` job (a gate on ubuntu-latest, a report on windows-latest)                                                         |
 | Layout of benchmark documents in VS Code                    | under 2,000 ms, no long task over 200 ms; the first view reported                            | `test/integration/layoutPerf.test.ts` in the `perf-vscode` job: ubuntu-latest, VS Code stable, production bundles                                   |
@@ -683,11 +683,13 @@ each measured request changes the file (a unique comment), so the parse cache mi
 parsed and analyzed again. Jedi is not involved (it is only loaded by a call graph that needs it,
 and its first use costs about a second). **Cold** means the engine process has just been started.
 Layout times are the time ELK spends in the worker (`layoutMs`); the first view of a page also
-includes starting the worker, which the VS Code gate reports separately. Both layout gates take each
-corpus or document as the best of up to three rounds, so that one noisy sample does not fail them,
-and the VS Code gate measures only the production bundles that the VSIX ships. The engine's budget
-is the median of 15 runs after three warm-ups, in one round. The measurements of the performance
-step are in [ADR 020](adr/020-release-and-publishing.md).
+includes starting the worker, which the VS Code gate reports separately. All three gates take each
+corpus, document or budget as the best of up to three rounds after warm-ups, so that one noisy
+sample does not fail them: the engine's budget is the median of 15 runs per round after three
+warm-up runs, and the VS Code gate shows a small document of each view first. The VS Code gate
+measures only the production bundles that the VSIX ships; the Node gate and the engine's budget
+gate on Linux and report on Windows. The measurements of the performance step are in
+[ADR 020](adr/020-release-and-publishing.md).
 
 ## Testing
 
@@ -738,19 +740,22 @@ step are in [ADR 020](adr/020-release-and-publishing.md).
 - **Layout gate in VS Code:** `npm run test:perf:vscode` builds the production bundles and runs the
   label `perf`, which the other labels leave out: `test/integration/layoutPerf.test.ts` shows
   documents in the engine's shape through `hearback._test.showDocument`, each in a new panel, and
-  requires `layoutDone`'s `layoutMs` under 2,000 ms and no main-thread long task over 200 ms
-  (the page's Long Tasks API) in one of up to three rounds, and reports the first view; a failure
-  lists every round. The documents are the three views at 300 nodes, the Node gate's hard cases
-  and the module graph within its line budget; a control flow at the engine's cap of 3,000 nodes
-  lays out or shows the too-large state (reported), one beyond it shows the state with the
-  `hearback.graph.maxNodes` remedy, which the test reads through the DevTools endpoint
-  ([ADR 020](adr/020-release-and-publishing.md)). The suite refuses to measure the development
-  bundles that `npm run build` and `npm run test:integration` leave in `dist/`.
-- **Engine performance:** `npm run test:engine:perf` runs the engine's tests marked `perf`, which
-  `pytest` leaves out by default, against the real engine process: after three warm-ups, the
-  median of 15 runs of the class anatomy plus `diff/compare` of the committed 1,000-line
-  `engine/tests/fixtures/python/perf/perf_1000_lines.py` must stay under 300 ms, in one round, and
-  a cold engine on 2,000 generated modules is reported (`gen_module.py` writes both).
+  requires `layoutDone`'s `layoutMs` under 2,000 ms and no main-thread long task over 200 ms (the
+  page's Long Tasks API) in one of up to three rounds, and reports the first view; a failure lists
+  every round. A small document of each view, shown untimed first, warms up the page's code. The
+  documents are the three views at 300 nodes, the Node gate's hard cases and the module graph within
+  its line budget; a control flow at the engine's cap of 3,000 nodes lays out or shows the too-large
+  state (reported), one beyond it shows the state with the `hearback.graph.maxNodes` remedy, which
+  the test reads through the DevTools endpoint ([ADR 020](adr/020-release-and-publishing.md)). The
+  suite refuses to measure the development bundles that `npm run build` and
+  `npm run test:integration` leave in `dist/`.
+- **Engine performance:** `npm run test:engine:perf` runs every engine test marked `perf`, which
+  `pytest` leaves out by default. The analysis budget runs against the real engine process: after
+  three warm-ups, the median of 15 runs of the class anatomy plus `diff/compare` of the committed
+  1,000-line `engine/tests/fixtures/python/perf/perf_1000_lines.py` must stay under 300 ms in one
+  of up to three rounds, a gate on Linux and a report elsewhere. A cold engine on 2,000 generated
+  modules is reported (`gen_module.py` writes both files), and `test_syntax.py` checks that the
+  syntax-error marker scan of a large broken file stays linear.
 - **Accessibility check:** `npm run check:a11y` serves the built webview with its Content Security
   Policy and a stub host and shows four views in Chromium in five modes: VS Code's Dark and Light
   High Contrast themes, and forced colors over both of them and over a normal dark theme. It checks
@@ -780,7 +785,7 @@ step are in [ADR 020](adr/020-release-and-publishing.md).
   | perf        | Ubuntu, Windows                                  | the layout gate (`npm run test:perf`): a gate on Ubuntu, a report on Windows, each corpus the best of up to three rounds                                                                                                                                                                                                                                                                                                                                         |
   | perf-vscode | Ubuntu, VS Code stable                           | the layout gate in VS Code with the production bundles (`npm run test:perf:vscode`, under `xvfb-run`), each document the best of up to three rounds                                                                                                                                                                                                                                                                                                              |
   | engine      | Ubuntu, Windows, macOS × Python 3.10, 3.15       | vendoring and its check, ruff, ruff format, mypy (on 3.15 also with `--python-version 3.15`), pytest with coverage of at least 85 % per run                                                                                                                                                                                                                                                                                                                      |
-  | engine-perf | Ubuntu × Python 3.10, 3.15                       | the engine's analysis budget, the median of 15 runs in one round, and the cold workspace report (`pytest -m perf`)                                                                                                                                                                                                                                                                                                                                               |
+  | engine-perf | Ubuntu, Windows × Python 3.10, 3.15              | every test marked `perf`: the analysis budget (a gate on Ubuntu, a report on Windows; the median of 15 runs, up to three rounds), the cold workspace report and the linear marker scan (`pytest -m perf`)                                                                                                                                                                                                                                                        |
   | coverage    | Ubuntu, Python 3.10 and 3.15                     | the engine tests under both versions, combined: at least 85 % for `python_analysis/`                                                                                                                                                                                                                                                                                                                                                                             |
   | integration | Ubuntu, Windows, macOS × VS Code 1.105.1, stable | build and integration tests (Linux under `xvfb-run`)                                                                                                                                                                                                                                                                                                                                                                                                             |
   | untrusted   | Ubuntu, macOS, VS Code stable                    | the Restricted Mode launcher (Linux under `xvfb-run`)                                                                                                                                                                                                                                                                                                                                                                                                            |
