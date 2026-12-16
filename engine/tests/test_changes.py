@@ -1967,6 +1967,32 @@ def test_a_stopped_request_leaves_only_complete_bases(monkeypatch: pytest.Monkey
     assert len(failing.bases.store) == 1
 
 
+def _change_in_place(value: object) -> None:
+    """Change every dict and list in ``value``, as a client that edits a result might."""
+    if isinstance(value, dict):
+        for item in list(value.values()):
+            _change_in_place(item)
+        value["changed"] = True
+    elif isinstance(value, list):
+        for item in value:
+            _change_in_place(item)
+        value.append("changed")
+
+
+def test_a_result_shares_no_object_with_the_kept_base() -> None:
+    """The ghosts' ranges get positions of their own: a result changed in place changes neither
+    the kept base module nor the next result, which equals that of a new engine."""
+    base, working = pair("modified_deleted")
+    session = Session(support.AnalysisSettings())
+    for index in range(3):
+        edited = f"{working}# edit {index}\n"
+        found = _diff(session, edited, base)
+        assert found == _diff(Session(support.AnalysisSettings()), edited, base)
+        assert [node["id"] for node in found["symbols"] if node.get("change") == "deleted"]
+        _change_in_place(found)
+    assert session.bases.store.stats.hits == 2
+
+
 def _partial(document: GraphDocument) -> list[object]:
     return [d["args"] for d in document["diagnostics"] if d["code"] == "changes-partial"]
 

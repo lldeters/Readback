@@ -1033,8 +1033,11 @@ def ghost_node(ghost: Ghost, revision: str, detail: ChangeDetail | None = None) 
 
 
 def in_revision(where: Range, revision: str) -> Range:
-    """``where`` as a range of the base revision's text."""
-    return graph.text_range(where["file"], where["start"], where["end"], revision=revision)
+    """``where`` as a range of the base revision's text, with positions of its own: ``where``
+    may belong to a base module that the session keeps (BaseModules), which a result that a
+    caller changes in place must not change."""
+    start, end = where["start"].copy(), where["end"].copy()
+    return graph.text_range(where["file"], start, end, revision=revision)
 
 
 # --- The base version of a request ------------------------------------------------------------
