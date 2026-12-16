@@ -76,9 +76,9 @@ without approval.
 | `npm run test:untrusted`    | Restricted Mode tests through `scripts/test-untrusted.mjs` (Linux and macOS; `xvfb-run -a` on headless Linux).                                                                              |
 | `npm run test:engine`       | `pytest` for the engine through `scripts/python.mjs` (`HEARBACK_PYTHON` selects the interpreter).                                                                                           |
 | `npm run test:engine:perf`  | Every engine test marked `perf` (`scripts/python.mjs`): the analysis budget of a 1,000-line file (median of 15 runs under 300 ms, up to three rounds), a cold workspace, the marker scan.   |
-| `npm run snapshots:update`  | Rewrites the engine's JSON snapshots and the shared examples that are fixture results (`pytest --snapshot-update`), then formats `shared/examples/` with Prettier.                          |
 | `npm run check:a11y`        | High Contrast, forced-colors and real-Tab check in Chromium after `npm run build` (`HEARBACK_CHROMIUM`; screenshots: `-- --shots <dir>`).                                                   |
 | `npm run screenshots`       | README pictures in `docs/images/` from engine results in Chromium, after `npm run build`; `-- --vscode` adds the VS Code picture (needs a screen of 2400×1500, see CONTRIBUTING.md).        |
+| `npm run snapshots:update`  | Rewrites the engine's JSON snapshots and the shared examples that are fixture results (`pytest --snapshot-update`), then formats `shared/examples/` with Prettier.                          |
 | `npm run vendor`            | Downloads and unpacks the pinned engine dependencies into `engine/vendor/`.                                                                                                                 |
 | `npm run vendor:check`      | Verifies `engine/vendor/` against the pins.                                                                                                                                                 |
 | `npm run schema:generate`   | Regenerates `src/shared/generated/*.ts` from `shared/*.json`.                                                                                                                               |
@@ -207,13 +207,13 @@ Debugging:
 - **Audit hooks cannot be removed.** Never call `sandbox.install()` in the pytest process: it would
   refuse every later subprocess. Tests install it in a subprocess, and the bootstrap tests pass
   stand-in modules to `run_engine.start()`.
-- **Hidden commands do not activate the extension.** `hearback._test.*` commands are not contributed,
-  so tests must activate the extension first (the root-level hook in
+- **Hidden commands do not activate the extension.** `hearback._test.*` commands are not
+  contributed, so tests must activate the extension first (the root-level hook in
   `test/integration/activation.test.ts` does it for the integration suites).
 - **Mocha loads the integration test files in no fixed order.** Never rely on one suite running
   before another; use root-level hooks for global setup.
-- **vsce includes a file as soon as any `!` pattern in `.vscodeignore` matches it.** Exclusions after
-  an allow pattern have no effect; `scripts/clean.mjs` removes source maps and bytecode before
+- **vsce includes a file as soon as any `!` pattern in `.vscodeignore` matches it.** Exclusions
+  after an allow pattern have no effect; `scripts/clean.mjs` removes source maps and bytecode before
   packaging, and CI rejects a VSIX that contains them.
 - **Integration tests in the cloud sandbox** run with `xvfb-run -a` when the network allows
   `update.code.visualstudio.com` and `vscode.download.prss.microsoft.com`; otherwise CI covers
