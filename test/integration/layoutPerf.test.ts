@@ -186,7 +186,7 @@ suite('Layout in VS Code (P1-131)', () => {
       if (benchmark.gate) {
         assert.ok(
           layoutMs < LAYOUT_LIMIT_MS,
-          `${benchmark.name}: layout ${String(layoutMs)} ms, limit ${String(LAYOUT_LIMIT_MS)} ms`,
+          `${benchmark.name}: layout ${layoutMs.toFixed(0)} ms, limit ${String(LAYOUT_LIMIT_MS)} ms`,
         );
         assert.ok(
           longest <= LONG_TASK_LIMIT_MS,
