@@ -8,12 +8,11 @@ stubs, property accessors) with each nested definition replaced by a placeholder
 in order, so a container counts only its own statements. Line hunks and identical lines play no
 part in the verdict. The trees are compared through a digest of a walk over their fields, the
 attributes (positions) left out, as ``ast.dump(include_attributes=False)`` writes them but
-without its version-dependent spelling, and with one known difference: the walk leaves out every
-None in a list (``kw_defaults`` holds one for each keyword-only parameter without a default, a
-dict's ``keys`` one for each ``**``), so an edit that only moves such a None, as from
-``def f(*, a=1, b)`` to ``def f(*, a, b=1)``, compares as unchanged with formattingOnly (ADR
-016). Digests are never kept across interpreters, and between requests only those of base
-versions (BaseModules, below).
+without its version-dependent spelling. A None is a value like any other, also in a list
+(``kw_defaults`` holds one for each keyword-only parameter without a default, a dict's ``keys``
+one for each ``**``), so an edit that only moves such a None, as from ``def f(*, a=1, b)`` to
+``def f(*, a, b=1)``, is modified (ADR 016). Digests are never kept across interpreters, and
+between requests only those of base versions (BaseModules, below).
 
 **Change details** (ChangeDetail), for later phases that treat some changes as understood:
 
@@ -406,22 +405,23 @@ class _OwnWalk:
         of its own, which it leaves on the stack with everything after it; children without
         fields are written in place."""
         append = self.tokens.append
-        skipped = None if self.docstring else docstring_of(root)
+        skipped = _MISSING if self.docstring else _docstring_or_missing(root)
         stack: list[ast.AST | str] = [root]
         while stack:
             item = stack.pop()
             if isinstance(item, str):
                 append(item)
             elif item is root:
-                # A list of the root leaves out its docstring, and as _expand() does, every None.
+                # A list of the root leaves out its docstring, as _expand() does.
                 stack.extend(reversed(self._write(item, skipped, name=self.name)))
             elif not self._set_aside(item):
-                stack.extend(reversed(self._write(item, None, name=True)))
+                stack.extend(reversed(self._write(item, _MISSING, name=True)))
 
     def _write(self, node: ast.AST, skip: object, *, name: bool) -> list[ast.AST | str]:
         """Write the tokens of ``node`` up to its first child to walk, and return that child
-        with everything after it, in order. ``skip`` is left out of the node's lists, and
-        without ``name`` its field ``name`` is."""
+        with everything after it, in order. ``skip`` is left out of the node's lists (_MISSING
+        for nothing; a None in a list is written as any other value), and without ``name`` its
+        field ``name`` is."""
         append = self.tokens.append
         later: list[ast.AST | str] = []
         opening, fields = _LAYOUTS.get(type(node)) or _layout(type(node))
@@ -519,7 +519,7 @@ def _without_fields(parts: list[ast.AST | str], skip: frozenset[str]) -> list[as
 def _expand(node: ast.AST, root: ast.AST, *, name: bool, docstring: bool) -> list[ast.AST | str]:
     """The tokens and child nodes of ``node`` in field order."""
     items: list[ast.AST | str] = [type(node).__name__, _OPEN]
-    skipped = None if docstring or node is not root else docstring_of(node)
+    skipped = _MISSING if docstring or node is not root else _docstring_or_missing(node)
     for key, value in ast.iter_fields(node):
         if key == "name" and node is root and not name:
             continue
@@ -537,6 +537,13 @@ def _expand(node: ast.AST, root: ast.AST, *, name: bool, docstring: bool) -> lis
             items.append(repr(value))
     items.append(_CLOSE)
     return items
+
+
+def _docstring_or_missing(node: ast.AST) -> object:
+    """docstring_of(), or _MISSING for a node without a docstring: None is a value that a list of
+    a syntax tree holds (``kw_defaults``, the keys of a dict with ``**``), never one to skip."""
+    found = docstring_of(node)
+    return _MISSING if found is None else found
 
 
 def _normalized_import(statement: ast.Import | ast.ImportFrom) -> str:
