@@ -1,6 +1,7 @@
 // The page side of the export (WP25, D13, D14, ADR 019): builds SVG, PNG, Mermaid or JSON from the
-// shown graph, checks the size limits of the protocol before it posts anything (the host drops an
-// oversized message without a reply), and sends exportFile or, for "Copy as Mermaid", copyText.
+// shown graph, checks the size limits of the protocol before it posts anything (the host refuses
+// an oversized message and can only answer that it failed), and sends exportFile or, for "Copy as
+// Mermaid", copyText.
 // The host saves the file through its save dialog and workspace.fs, or writes the clipboard, and
 // answers with exportDone. The exporter keeps the last outcome as a short status text, which the
 // export menu shows and announces until the next document; a warning about an export (a Mermaid

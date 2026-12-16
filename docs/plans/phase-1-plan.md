@@ -954,7 +954,11 @@ Before WP01, the owner approves this plan with its defaults, in particular D06, 
 
 **Depends on:** WP11, WP12, WP13, WP14, WP15
 
-**Requirements:** P1-012, P1-013, P1-015, P1-018, P1-024, P1-050, P1-090, P1-091, P1-092, P1-101, P1-117
+**Requirements:** P1-012, P1-013, P1-015, P1-018, P1-023 (host part), P1-024, P1-025, P1-050, P1-090, P1-091, P1-092, P1-101, P1-117
+
+Amended after milestone 6: WP16 implements and tests P1-025 (an unsaved edit that breaks the file
+shows the syntax-error banner over the last graph) and the host part of P1-023 (the panel's
+banner for a timed-out request), which this list did not name.
 
 **Files:**
 
@@ -978,6 +982,22 @@ Before WP01, the owner approves this plan with its defaults, in particular D06, 
 - test/repo/fixtures.test.ts (byte-identical copy)
 - test/integration/views.test.ts
 - docs/adr/017-host-integration.md
+
+Amended after milestone 6, files the implementation added or changed beyond this list:
+
+- src/views/hostDiagnostics.ts and src/views/hostDiagnostics.test.ts (the host's diagnostics)
+- src/views/commands.test.ts
+- src/changes/baseUnavailableArgs.ts (vscode-free split of src/changes/changeText.ts)
+- src/shared/webviewProtocol.ts and its test (the test-mode banners message)
+- src/views/graphPanel.test.ts and src/views/graphPanelState.test.ts
+- src/testing/testCommands.test.ts (P1-015)
+- src/engine/commands.ts, test/integration/helpers.ts and test/stubs/vscode.ts
+- webview/src/App.tsx, webview/src/testHooks.ts, webview/src/diagnostics.ts and their tests
+- test/fixtures/workspace/pkg/ (P1-092) and test/changes/unsaved.test.ts (P1-050, host part)
+- from the review fixes of milestone 5, no workspace name as a link in a notification:
+  src/shared/text.ts and its test, src/engine/failureUi.ts, src/engine/selectInterpreter.ts and
+  src/engine/analysis/editorAdapters.ts and its test
+- docs/architecture.md and docs/adr/README.md
 
 **Details:**
 
@@ -1018,6 +1038,11 @@ Before WP01, the owner approves this plan with its defaults, in particular D06, 
 
 **Requirements:** P1-043, P1-095, P1-102, P1-103, P1-158
 
+Amended after milestone 6: P1-043 and P1-095 are only partly WP17's. WP17 covers their navigation
+part (a ghost opens its base version read-only, test/changes/navigation.test.ts); their acceptance
+rows are proven by the Changes tree (WP19, P1-095), the class card and the changes scenario (WP21
+and WP26, P1-043).
+
 **Files:**
 
 - src/views/editorSync.ts
@@ -1030,6 +1055,20 @@ Before WP01, the owner approves this plan with its defaults, in particular D06, 
 - src/shared/pathKey.test.ts
 - test/fixtures/workspace/non_ascii.py
 - test/integration/navigation.test.ts
+
+Amended after milestone 6, files the implementation added or changed beyond this list:
+
+- src/views/graphController.ts, src/views/graphPanel.ts, src/views/graphPanelState.ts and their
+  tests
+- src/shared/webviewProtocol.ts and its test (openDiff)
+- webview/src/App.tsx, webview/src/components/DetailsPanel.tsx and their tests
+- test/integration/helpers.ts and test/integration/views.test.ts
+- test/repo/fixtures.test.ts (pins non_ascii.py)
+- test/changes/navigation.test.ts (ghost navigation in a real repository)
+- src/engine/analysis/fileSet.ts and its test, src/engine/analysis/workspaceIndexer.ts,
+  src/changes/changeTracker.ts, src/changes/changeSet.ts and src/views/targets.ts (pathKey
+  imports)
+- l10n/*.json, docs/architecture.md and docs/adr/017-host-integration.md
 
 **Details:**
 
@@ -1073,6 +1112,12 @@ Before WP01, the owner approves this plan with its defaults, in particular D06, 
 - test/repo/manifest.test.ts
 - test/integration/activation.test.ts (root-level suiteSetup)
 - test/integration/codeLens.test.ts
+
+Amended after milestone 6, files the implementation added or changed beyond this list:
+
+- src/engine/settings.ts and its test (the setting's constants)
+- src/views/commands.ts and src/extension.ts
+- l10n/*.json, docs/adr/017-host-integration.md and docs/architecture.md
 
 **Details:**
 
@@ -1118,6 +1163,12 @@ Before WP01, the owner approves this plan with its defaults, in particular D06, 
 - .vscodeignore (!media/hearback-activitybar.svg)
 - test/integration/activation.test.ts (root hook also focuses the container)
 - test/changes/changesTree.test.ts
+
+Amended after milestone 6, files the implementation added or changed beyond this list:
+
+- src/extension.ts, src/testing/testCommands.ts and src/views/commands.ts
+- test/repo/manifest.test.ts
+- l10n/*.json, docs/adr/017-host-integration.md, docs/adr/README.md and docs/architecture.md
 
 **Details:**
 
@@ -1436,6 +1487,16 @@ Before WP01, the owner approves this plan with its defaults, in particular D06, 
 - test/integration/engineRecovery.test.ts
 - test/untrusted/restricted.test.ts
 - scripts/test-untrusted.mjs
+
+Amended after milestone 6, files the implementation added or changed beyond this list:
+
+- test/untrusted/views.test.ts (the Restricted Mode cases; restricted.test.ts keeps Phase 0's),
+  test/untrusted/zz_noWrites.test.ts and test/untrusted/index.ts
+- test/changes/fixture.ts (the scenario repository's helpers)
+- test/integration/devtools.ts and test/integration/keyboard.test.ts (real key presses, P1-115)
+- test/integration/nestedLens.test.ts and test/fixtures/workspace/nested.py
+- test/repo/fixtures.test.ts and CLAUDE.md
+- docs/adr/016-change-detection.md and docs/adr/017-host-integration.md
 
 **Details:**
 
@@ -2015,6 +2076,10 @@ Alternatives:
 
 Lenses on every class, function and method, nested functions included (spec 6.1 'über Klassen und Funktionen', P1-089). A module-level or nested function opens Control Flow, a method opens Class Anatomy focused on its row, and a class opens Class Anatomy.
 
+Amended after milestone 6: properties, which the host scanner finds as well (getter, setter and
+deleter as one definition), get lenses too and open Class Anatomy focused on their row, like
+methods (ADR 017, refinements of WP18).
+
 Alternatives:
 
 - Skip nested functions (the draft; an unrecorded deviation)
@@ -2193,7 +2258,7 @@ Alternatives:
 | P1-014      | Normalized snapshots in engine/tests/snapshots (WP02, WP11) are identical on 3.10 and 3.15. Webview tests (WP20–WP25) cover filters, search, legend, matrix, banners and export.                                                                                                                                                                                                                                                             |
 | P1-015      | WP16 testCommands.ts. manifest.test.ts finds no contributed hearback._test.* command. Acting test commands exist only in ExtensionMode.Test.                                                                                                                                                                                                                                                                                                 |
 | P1-016      | WP18 manifest.test.ts: activationEvents deep-equals ['onLanguage:python'].                                                                                                                                                                                                                                                                                                                                                                   |
-| P1-017      | The root-level suiteSetup in test/integration/activation.test.ts (WP18, WP19) opens retrying_client.py and the Hearback container, waits 3 s and collects the CodeLenses; engineState is still 'idle' before any suite starts the engine. views.test.ts then sees 'running' after Show Class Anatomy.                                                                                                                                        |
+| P1-017      | The root-level suiteSetup in test/integration/activation.test.ts (WP18, WP19) opens retrying_client.py and the Hearback container, waits 3 s and collects the CodeLenses; engineState is still 'idle' before any suite starts the engine. views.test.ts then sees 'running' after Show Class Anatomy. The Changes view's welcome state in the hook depends on the VS Code version (amended after milestone 6, see P1-096).                   |
 | P1-018      | WP12 and WP16 unit tests: background failures cause 0 show*Message calls; a failed user action causes exactly one notification with its actions.                                                                                                                                                                                                                                                                                             |
 | P1-019      | test_handlers.py validates every method's result against the schema. test_protocol_sync, test_server.ENGINE_METHODS and initialize-result.json change with each method. python/analyzeFile is folded into diff/compare (ADR 012).                                                                                                                                                                                                            |
 | P1-020      | schema:check, test_schema_conformance, versions.test.ts at 2/2, and examples valid in Ajv and jsonschema (WP01, WP11).                                                                                                                                                                                                                                                                                                                       |
@@ -2265,14 +2330,14 @@ Alternatives:
 | P1-086      | Broken JSON gives rules-file-invalid and the built-in rules still apply; manifest.test checks the jsonValidation entry (WP05).                                                                                                                                                                                                                                                                                                               |
 | P1-087      | test_exceptions: get may raise RuntimeError (inferred via _request_with_retry).                                                                                                                                                                                                                                                                                                                                                              |
 | P1-088      | test_metrics values: get 2, _request_with_retry 3 with nesting 2. theme.test: the badge CSS uses no warning or error colors.                                                                                                                                                                                                                                                                                                                 |
-| P1-089      | pythonDefinitions.test.ts against the pytest-pinned expectations: the anchor is the range.start line including decorators, the name is the selectionRange, and nested functions are included. codeLens.test.ts toggles the setting. The root hook shows the engine idle while lenses render.                                                                                                                                                 |
+| P1-089      | pythonDefinitions.test.ts against the pytest-pinned expectations: the anchor is the range.start line including decorators, the name is the selectionRange, and nested functions are included. codeLens.test.ts toggles the setting. The root hook shows the engine idle while lenses render. Properties get lenses too and open the class anatomy at their row (amended after milestone 6, D23).                                             |
 | P1-090      | codeLens.test.ts (integration): the lens command sets the panel's view and focused node id (hearback._test.graphPanelState).                                                                                                                                                                                                                                                                                                                 |
 | P1-091      | manifest.test.ts checks the commands and their nls titles; views.test.ts runs each command on the fixture.                                                                                                                                                                                                                                                                                                                                   |
 | P1-092      | manifest.test.ts checks the editor/context and explorer/context when clauses. views.test.ts calls the commands with Uri arguments; a folder scopes the module graph.                                                                                                                                                                                                                                                                         |
 | P1-093      | manifest.test.ts checks viewsContainers and views; the CI VSIX check finds media/hearback-activitybar.svg.                                                                                                                                                                                                                                                                                                                                   |
 | P1-094      | changesTreeModel.test.ts, and test/changes/changesTree.test.ts with the modified fixture repository.                                                                                                                                                                                                                                                                                                                                         |
 | P1-095      | test/changes/changesTree.test.ts: clicking items, ghosts included, sets the panel's view and focused node id.                                                                                                                                                                                                                                                                                                                                |
-| P1-096      | changesTree.test.ts (unit): visibility changes and getChildren never call ensureStarted. The integration label, where the parent repository is not opened, shows the welcome content.                                                                                                                                                                                                                                                        |
+| P1-096      | changesTree.test.ts (unit): visibility changes and getChildren never call ensureStarted. In the integration label the Changes view depends on the VS Code version (amended after milestone 6): 1.105 does not open the parent repository and shows the welcome content of notOpened, newer versions open it and list the checkout's changes or show noChanges.                                                                               |
 | P1-097      | graphView.test.ts (WP14) on 1.105.1 and stable: layoutDone arrives through the real blob worker with zero CSP violations. workerBundle.test.ts scans the worker bundle and the concatenated blob.                                                                                                                                                                                                                                            |
 | P1-098      | theme.test.ts covers the new classes; both High Contrast themes are checked manually.                                                                                                                                                                                                                                                                                                                                                        |
 | P1-099      | webviewHtml.test.ts asserts the exact, unchanged CSP. The views and export integration tests see zero securitypolicyviolation events.                                                                                                                                                                                                                                                                                                        |

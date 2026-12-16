@@ -16,8 +16,12 @@
 //   - the banners are framed with 3:1;
 //   - forced colors: edges and frames take CanvasText, arrowheads CanvasText, shapes Canvas, the
 //     pressed toolbar button Highlight;
-//   - at a panel width of 320 px no control on the canvas (the call graph's Call levels and Compare
-//     with language server, the zoom controls) covers another or leaves the page.
+//   - at a panel width of 320 px, and in panels of 240, 260 and 300 × about 400 px whose canvas is
+//     short (the call graph shows three banners, "Show 1 more message" and the details pane), no
+//     control on the canvas (the call graph's Call levels and Compare with language server, the
+//     zoom controls) covers another or leaves the page or the canvas, and the zoom controls are
+//     there wherever a row of them fits below the panels in the top corners, a column wherever
+//     one fits.
 // The modes are VS Code's Dark and Light High Contrast themes (their body classes and a subset of
 // their color variables) and forced colors (Windows High Contrast) over both of them and over a
 // normal dark theme. It does not replace the manual check in VS Code's own High Contrast themes.
@@ -196,6 +200,23 @@ const DOCS = [
       'py:builtins.TimeoutError': { change: 'deleted' },
     },
     edgeChanges: ['added', 'modified', 'deleted'],
+    // Three banners and "Show 1 more message" make the canvas short in a small panel.
+    diagnostics: [
+      { severity: 'warning', code: 'graph-truncated', message: 'cut', args: { limit: 3000 } },
+      {
+        severity: 'information',
+        code: 'git-unavailable',
+        message: 'no repository',
+        args: { reason: 'notOpened' },
+      },
+      {
+        severity: 'warning',
+        code: 'jedi-unavailable',
+        message: 'no Jedi',
+        args: { detail: 'No module named jedi' },
+      },
+      { severity: 'warning', code: 'changes-partial', message: 'partial', args: { files: 2 } },
+    ],
     search: 'retry',
   },
   {
@@ -927,43 +948,106 @@ async function checkSearchAndToolbar(tab, mode, doc, problems, counts) {
 }
 
 /**
- * The controls on the canvas at a narrow panel width (320 px, a panel beside the editor and a
- * sidebar): none covers another or leaves the page, so that each stays reachable with the pointer.
+ * The small panels of checkNarrowControls: beside the editor and a sidebar, and short ones in
+ * which the call graph's wrapped Call levels and Compare with language server need more room than
+ * the canvas has (260 and 300 px) or are about to (240 px).
+ */
+const NARROW_PANELS = [
+  { width: 320, height: 700 },
+  { width: 240, height: 420 },
+  { width: 260, height: 400 },
+  { width: 300, height: 400 },
+];
+
+/** React Flow's zoom buttons are 26 px tall; the check allows 2 px for borders. */
+const ZOOM_ROW = 28;
+
+/**
+ * The controls on the canvas in small panels (NARROW_PANELS: 320 px wide, a panel beside the
+ * editor and a sidebar; about 400 px high, where the call graph's banners and the details pane
+ * leave a short canvas): none covers another or leaves the page or the canvas, so that each stays
+ * reachable with the pointer, and the zoom controls are there, the only way to zoom and fit with
+ * the keyboard, wherever a row of them fits below the panels in the top corners (React Flow's
+ * 15 px margins and 4 px below the panels), and a column wherever one fits.
  * @param {import('playwright-core').Page} tab
  * @param {string[]} problems
  * @param {Record<string, number>} counts
  */
 async function checkNarrowControls(tab, problems, counts) {
-  await tab.setViewportSize({ width: 320, height: 700 });
-  await tab.waitForTimeout(300);
-  const found = await tab.evaluate(() => {
-    const controls = [
-      ...document.querySelectorAll('.react-flow__panel button, .react-flow__panel select'),
-    ].filter((element) => element.getClientRects().length > 0);
-    const width = document.documentElement.clientWidth;
-    const rects = controls.map((element) => {
-      const rect = element.getBoundingClientRect();
-      const name = (element.textContent ?? '').trim().slice(0, 30) || element.tagName;
-      return { name, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
-    });
-    const failures = [];
-    for (const [index, a] of rects.entries()) {
-      if (a.left < 0 || a.right > width) {
-        failures.push(`"${a.name}" leaves the page at ${String(width)} px`);
-      }
-      for (const b of rects.slice(index + 1)) {
-        const overlap =
-          Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
-          Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
-        if (overlap) {
-          failures.push(`"${a.name}" and "${b.name}" overlap at ${String(width)} px`);
+  for (const size of NARROW_PANELS) {
+    await tab.setViewportSize(size);
+    await tab.waitForTimeout(300);
+    const found = await tab.evaluate((zoomRow) => {
+      const controls = [
+        ...document.querySelectorAll('.react-flow__panel button, .react-flow__panel select'),
+      ].filter((element) => element.getClientRects().length > 0);
+      const width = document.documentElement.clientWidth;
+      const canvas = document.querySelector('.react-flow')?.getBoundingClientRect();
+      const rects = controls.map((element) => {
+        const rect = element.getBoundingClientRect();
+        const name =
+          (element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 30) ||
+          element.tagName;
+        return { name, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+      });
+      const failures = [];
+      for (const [index, a] of rects.entries()) {
+        if (a.left < 0 || a.right > width) {
+          failures.push(`"${a.name}" leaves the page`);
+        }
+        if (
+          canvas !== undefined &&
+          (a.left < canvas.left - 1 ||
+            a.right > canvas.right + 1 ||
+            a.top < canvas.top - 1 ||
+            a.bottom > canvas.bottom + 1)
+        ) {
+          failures.push(`"${a.name}" leaves the canvas`);
+        }
+        for (const b of rects.slice(index + 1)) {
+          const overlap =
+            Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+            Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+          if (overlap) {
+            failures.push(`"${a.name}" and "${b.name}" overlap`);
+          }
         }
       }
+      let zoom = 0;
+      if (canvas !== undefined) {
+        const panelBottom = Math.max(
+          0,
+          ...[...document.querySelectorAll('.react-flow__panel.top')].map(
+            (panel) => panel.getBoundingClientRect().bottom - canvas.top,
+          ),
+        );
+        const room = canvas.height - (panelBottom > 0 ? panelBottom + 4 : 15) - 15;
+        zoom = document.querySelectorAll('.react-flow__controls-button').length;
+        if (room >= zoomRow && zoom < 3) {
+          failures.push(
+            `the zoom controls are missing although a row fits (${String(Math.round(room))} px)`,
+          );
+        }
+        if (
+          room >= 3 * zoomRow &&
+          document.querySelector('.react-flow__controls.vertical') === null
+        ) {
+          failures.push(
+            `the zoom controls are no column although one fits (${String(Math.round(room))} px)`,
+          );
+        }
+      }
+      const compact = document.querySelector('.graph-canvas--compact') === null ? 0 : 1;
+      return { failures, controls: rects.length, zoom, compact };
+    }, ZOOM_ROW);
+    const where = `${String(size.width)} × ${String(size.height)} px`;
+    problems.push(...found.failures.map((failure) => `small panel ${where}: ${failure}`));
+    counts[`controls at ${where}`] = found.controls;
+    counts[`zoom buttons at ${where}`] = found.zoom;
+    if (found.compact > 0) {
+      counts[`compact panels at ${where}`] = found.compact;
     }
-    return { failures, controls: rects.length };
-  });
-  problems.push(...found.failures.map((failure) => `narrow panel: ${failure}`));
-  counts['controls at 320 px'] = found.controls;
+  }
   await tab.setViewportSize({ width: 1400, height: 900 });
 }
 

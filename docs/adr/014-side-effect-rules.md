@@ -221,6 +221,9 @@ a rules file whose setting is a relative path, or whose path lies inside a works
   diagnostic; `test/untrusted/restricted.test.ts` a relative path and an absolute path inside the
   folder in the user's own setting, in a real untrusted workspace.
 
+The way the host carries it out (links resolved on both sides, the host problem `restricted` and
+its notice) was confirmed by the owner on 2026-12-15.
+
 ## Consequences
 
 - One rules format serves the engine, the editor's validation and the UI; adding a built-in rule

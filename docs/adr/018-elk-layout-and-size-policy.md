@@ -171,6 +171,15 @@ the layout timeout), and neither can the lines between collapsed packages (40 pa
 50 densely connected modules still draw 1,680 lines, 4 s in Node); a package the user expands can
 bring the lines above the budget again.
 
+Confirmed by the owner on 2026-12-15: the way the budget is carried out (among the innermost open
+packages the one that brings the most drawn lines, ties in document order, `GraphSize.lines` and the
+size banner), and the budget itself, which stays at about 800 lines (D-M4-3 unchanged) rather than
+going down to about 650. Graphs just under the budget (a flat graph of about 200 modules) take 1.6
+to 2.0 s to lay out against the 1.3 s of P1-131, 700 lines 0.7 to 1.2 s and 600 lines 0.6 to 0.7 s,
+while the rule's results for the dense corpora take 0.12 to 0.79 s. So graphs near the budget are
+only reported (`moduleLines800`), the layout gate checks the rule's results, and flat graphs without
+packages, which the budget cannot fold, stay a known limit.
+
 **Graph model (`webview/src/graph/`, WP20).** Pure functions from the document and the UI state
 to the laid-out React Flow graph. `documentIndex.ts` checks and indexes the engine's output and is
 the only place that reads `props` (`propsOf()`, typed by kind; an ESLint rule bans `.props`
@@ -315,11 +324,12 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   otherwise it is ignored.
 - The focus mode starts from the focused node and its descendants, so a focused class keeps its
   members.
-- Collapsing: a group is a visible node with visible children or inherited rows. Groups collapse
-  by depth (deepest first), then by the number of visible nodes and inherited rows below them
-  (largest first), then in document order, until at most maxNodes nodes and rows are drawn. The user's choices win: a group the user collapsed stays
-  collapsed below the limit, one the user expanded never collapses automatically. The warning shows
-  whenever more than maxNodes nodes are visible, also when collapsing cannot get below the limit.
+- Collapsing: a group is a visible node with visible children or inherited rows. Groups collapse by
+  depth (deepest first), then by the number of visible nodes and inherited rows below them (largest
+  first), then in document order, until at most maxNodes nodes and rows are drawn. The user's
+  choices win: a group the user collapsed stays collapsed below the limit, one the user expanded
+  never collapses automatically. The warning shows whenever more than maxNodes nodes are visible,
+  also when collapsing cannot get below the limit.
 - An edge into a collapsed group ends at the group, an edge inside one disappears (a genuine
   self-loop stays), and edges of one kind between the same two drawn nodes merge into one with the
   surest confidence, the change status they share (else `modified`) and an id that starts with `#`.
@@ -418,8 +428,8 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
 - The MRO marks the class itself, classes of other files, classes outside the workspace and
   unresolved bases, and explains `mroError` with the localized `mro-conflict` text. The plan's
   self-unused marker of the state matrix is the `self` badge in the method's row header.
-- `test/integration/views.test.ts` shows the engine's snapshots through `hearback._test.showDocument`;
-  Hearback: Show Class Anatomy comes with WP16.
+- `test/integration/views.test.ts` shows the engine's snapshots through
+  `hearback._test.showDocument`; Hearback: Show Class Anatomy comes with WP16.
 
 **Refinements of the integration of milestone 3**, confirmed by the owner on 2026-12-04:
 
@@ -467,9 +477,10 @@ so an empty panel starts no worker; the boot data gains `elkUri` and `testMode`;
   a builtin says "outside the workspace, or left out of the cut-off graph"; the engine keeps the
   classes of the focused class's MRO, so its own list is exact.
 - The engine also cuts every document at 4 × its node cap in edges, keeping the edges at the focus
-  first, and lists at most 100 classes in `ClassProps.mro` ([ADR 012](012-contract-v2-and-analysis-requests.md),
-  "The edge budget"): documents below the node cap held up to 59,200 edges and 55 MiB, which made
-  messages of many MiB, main-thread stalls in the page and layouts that ran into the timeout.
+  first, and lists at most 100 classes in `ClassProps.mro`
+  ([ADR 012](012-contract-v2-and-analysis-requests.md), "The edge budget"): documents below the node
+  cap held up to 59,200 edges and 55 MiB, which made messages of many MiB, main-thread stalls in the
+  page and layouts that ran into the timeout.
 - Bidirectional control characters (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069)
   in a string literal or a comment reordered how a label reads (Trojan Source, CVE-2021-42574): a
   condition could look like a comparison followed by a comment. `DocumentIndex` hands every text
@@ -934,7 +945,7 @@ second round corrected the first bullet and added to the tab order and the arrow
   the owner on 2026-12-06: the dot `•` with "N hidden changes", as implemented, rather than a `~`
   with another frame or a plain `~`.
 
-**Refinements of the CI fixes of milestone 6**, to be reported to the owner for confirmation:
+**Refinements of the CI fixes of milestone 6**, confirmed by the owner on 2026-12-15:
 
 - **The search's focus request.** `hearback.focusGraphSearch` reveals the panel with the focus and
   posts `focusSearch` at once; the two travel separately, so the page can focus its field before

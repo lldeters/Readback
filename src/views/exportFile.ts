@@ -194,6 +194,19 @@ export class ExportFiles {
   }
 
   /**
+   * Answers an exportFile or copyText message that the protocol's guard refused (a page that
+   * skipped its own checks): nothing is written, the page gets a failed exportDone for the format
+   * at once, and a test export that waits for a file of that format fails with it. The guard's
+   * warning is in the log already.
+   */
+  refused(type: 'exportFile' | 'copyText', format: ExportFormat): ExportDoneMessage {
+    if (type === 'exportFile' && this.expected?.format === format) {
+      this.settle({ outcome: 'failed', reason: 'an invalid message' });
+    }
+    return { type: 'exportDone', format, outcome: 'failed' };
+  }
+
+  /**
    * Test mode (hearback._test.exportTo): the next export of the format is written to `uri`
    * without a save dialog. Resolves with its outcome, or as failed after `timeoutMs` without one;
    * a new expectation ends the one before it as failed.

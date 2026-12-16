@@ -33,6 +33,9 @@ function entryFor(target: Element): ResizeObserverEntry {
   };
 }
 
+/** The observers that watch at least one element (resizeObservedElements). */
+const liveObservers = new Set<ResizeObserverStub>();
+
 class ResizeObserverStub implements ResizeObserver {
   readonly #callback: ResizeObserverCallback;
   readonly #targets = new Set<Element>();
@@ -43,6 +46,7 @@ class ResizeObserverStub implements ResizeObserver {
 
   observe(target: Element): void {
     this.#targets.add(target);
+    liveObservers.add(this);
     // Like the real observer, report the initial size asynchronously.
     setTimeout(() => {
       if (this.#targets.has(target)) {
@@ -53,10 +57,31 @@ class ResizeObserverStub implements ResizeObserver {
 
   unobserve(target: Element): void {
     this.#targets.delete(target);
+    if (this.#targets.size === 0) {
+      liveObservers.delete(this);
+    }
   }
 
   disconnect(): void {
     this.#targets.clear();
+    liveObservers.delete(this);
+  }
+
+  /** Reports every observed element again, as after a resize. */
+  notify(): void {
+    if (this.#targets.size > 0) {
+      this.#callback([...this.#targets].map(entryFor), this);
+    }
+  }
+}
+
+/**
+ * Has every live resize observer report its elements, as the browser does after they were
+ * resized: a test changes the sizes it mocks (getBoundingClientRect), then calls this.
+ */
+export function resizeObservedElements(): void {
+  for (const observer of [...liveObservers]) {
+    observer.notify();
   }
 }
 

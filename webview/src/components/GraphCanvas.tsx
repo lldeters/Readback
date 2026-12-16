@@ -168,6 +168,182 @@ function onControl(event: { readonly target: EventTarget | null }): boolean {
 
 const selectPanZoom = (state: ReactFlowState): ReactFlowState['panZoom'] => state.panZoom;
 const selectTransform = (state: ReactFlowState): ReactFlowState['transform'] => state.transform;
+const selectDomNode = (state: ReactFlowState): ReactFlowState['domNode'] => state.domNode;
+
+/** React Flow's margin around a panel (.react-flow__panel in its stylesheet). */
+const PANEL_MARGIN = 15;
+/** The room kept between the panels in the top corners and the zoom controls below them. */
+const PANEL_GAP = 4;
+/** Zoom in, zoom out and fit view. */
+const ZOOM_BUTTONS = 3;
+/** The height of a zoom button in React Flow's stylesheet, until one is measured. */
+const ZOOM_BUTTON_HEIGHT = 26;
+
+/** How the zoom controls sit in the canvas's bottom-left corner (zoomLayout). */
+export type ZoomLayout = 'vertical' | 'horizontal' | 'hidden';
+
+/**
+ * How the zoom controls fit a canvas `height` px tall whose panels in the top corners (the call
+ * graph's hop control and comparison, the edge toggles) end `panelBottom` px below its top, 0
+ * without such panels: in a column as React Flow draws them, else in a row, else not at all, so
+ * that they never cover a panel or leave the canvas (ADR 017). A canvas that is not measured yet
+ * keeps the column.
+ */
+export function zoomLayout(height: number, panelBottom: number, button: number): ZoomLayout {
+  if (height <= 0) {
+    return 'vertical';
+  }
+  const top = panelBottom > 0 ? panelBottom + PANEL_GAP : PANEL_MARGIN;
+  const room = height - top - PANEL_MARGIN;
+  if (room >= ZOOM_BUTTONS * button) {
+    return 'vertical';
+  }
+  return room >= button ? 'horizontal' : 'hidden';
+}
+
+/**
+ * What compactPanels() reads from a canvas whose panels in the top corners show their buttons'
+ * full labels.
+ */
+export interface PanelFit {
+  /** The canvas's height. */
+  readonly height: number;
+  /** How far below the canvas's top the panels in the top corners end. */
+  readonly panelBottom: number;
+  /** The label of a compactable button wraps inside the button. */
+  readonly labelWraps: boolean;
+  /** A compactable button starts a row of its own below another control of its panel. */
+  readonly ownRow: boolean;
+  /** The height of a zoom button. */
+  readonly button: number;
+}
+
+/**
+ * Whether the compactable buttons of the panels in the top corners (the call graph's "Compare
+ * with language server") show their icons in place of their labels (ADR 017): where a label would
+ * wrap inside its button, and where a button on a row of its own leaves no room below the panels
+ * for even a row of zoom controls, or leaves the canvas. A canvas that is not measured yet keeps
+ * the labels.
+ */
+export function compactPanels(fit: PanelFit): boolean {
+  if (fit.height <= 0) {
+    return false;
+  }
+  return (
+    fit.labelWraps ||
+    (fit.ownRow && zoomLayout(fit.height, fit.panelBottom, fit.button) === 'hidden')
+  );
+}
+
+/** The class with which the canvas shows its panels' compactable buttons as icons (theme.css). */
+export const COMPACT_PANELS_CLASS = 'graph-canvas--compact';
+
+/** The canvas's size when its panels became compact (CanvasControls). */
+interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Reads a PanelFit's labelWraps and ownRow from the compactable buttons of one top panel. */
+function compactableFit(panel: HTMLElement): { labelWraps: boolean; ownRow: boolean } {
+  let labelWraps = false;
+  let ownRow = false;
+  for (const button of panel.querySelectorAll<HTMLElement>('.graph-panel__button--compactable')) {
+    // An inline label has one client rect per line.
+    const lines = button.querySelector('.graph-panel__label')?.getClientRects().length ?? 0;
+    labelWraps ||= lines > 1;
+    const top = button.getBoundingClientRect().top;
+    ownRow ||= [...panel.children].some(
+      (other) =>
+        other !== button &&
+        !other.contains(button) &&
+        top >= other.getBoundingClientRect().bottom - 1,
+    );
+  }
+  return { labelWraps, ownRow };
+}
+
+/**
+ * The zoom controls, laid out by zoomLayout(), and the compact panels of compactPanels(): the
+ * canvas is measured whenever its size changes (which also rewraps the panels in the top corners)
+ * and whenever the canvas renders. Compact panels hide the full labels they would be measured by,
+ * so they stay compact until the canvas grows beyond the size at which they became compact; then
+ * the labels come back and are measured again before the browser paints.
+ */
+function CanvasControls({
+  label,
+  onCompactChange,
+}: {
+  readonly label: string;
+  readonly onCompactChange: (compact: boolean) => void;
+}) {
+  const domNode = useStore(selectDomNode);
+  const [layout, setLayout] = useState<ZoomLayout>('vertical');
+  const button = useRef(ZOOM_BUTTON_HEIGHT);
+  const compactAt = useRef<Size | undefined>(undefined);
+  const measure = useCallback(() => {
+    if (domNode === null) {
+      return;
+    }
+    const canvas = domNode.getBoundingClientRect();
+    let panelBottom = 0;
+    let labelWraps = false;
+    let ownRow = false;
+    for (const panel of domNode.querySelectorAll<HTMLElement>('.react-flow__panel.top')) {
+      panelBottom = Math.max(panelBottom, panel.getBoundingClientRect().bottom - canvas.top);
+      const fit = compactableFit(panel);
+      labelWraps ||= fit.labelWraps;
+      ownRow ||= fit.ownRow;
+    }
+    const measured = domNode
+      .querySelector<HTMLElement>('.react-flow__controls-button')
+      ?.getBoundingClientRect().height;
+    if (measured !== undefined && measured > 0) {
+      button.current = measured;
+    }
+    if (domNode.classList.contains(COMPACT_PANELS_CLASS)) {
+      const at = compactAt.current;
+      if (at === undefined || canvas.width > at.width + 0.5 || canvas.height > at.height + 0.5) {
+        compactAt.current = undefined;
+        onCompactChange(false);
+      }
+    } else if (
+      compactPanels({
+        height: canvas.height,
+        panelBottom,
+        labelWraps,
+        ownRow,
+        button: button.current,
+      })
+    ) {
+      compactAt.current = { width: canvas.width, height: canvas.height };
+      onCompactChange(true);
+    }
+    setLayout(zoomLayout(canvas.height, panelBottom, button.current));
+  }, [domNode, onCompactChange]);
+  useLayoutEffect(() => {
+    measure();
+  });
+  useEffect(() => {
+    if (domNode === null) {
+      return undefined;
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(domNode);
+    return () => {
+      observer.disconnect();
+    };
+  }, [domNode, measure]);
+  if (layout === 'hidden') {
+    return null;
+  }
+  // React Flow names the control panel but gives it no role; the group makes the name count.
+  return (
+    <div role="group" aria-label={label}>
+      <Controls showInteractive={false} orientation={layout} />
+    </div>
+  );
+}
 
 /** Reports every viewport the canvas shows (test mode, GraphInteraction.viewportShown). */
 function ViewportReporter({ onChange }: { readonly onChange: (viewport: Viewport) => void }) {
@@ -406,6 +582,7 @@ export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>({
   // Read after l10n.config() has run, so these must not be module constants.
   const ariaLabels = useMemo(() => flowAriaLabels(), []);
   const controlsLabel = ariaLabels['controls.ariaLabel'];
+  const [compactPanelsShown, setCompactPanelsShown] = useState(false);
   const hintId = useId();
   // The ids of the edges shown now; set before React Flow's store takes the new graph.
   const shownEdgeIds = useRef<ReadonlySet<string>>(new Set());
@@ -536,6 +713,7 @@ export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>({
       deleteKeyCode={null}
       zoomOnDoubleClick={false}
       onlyRenderVisibleElements={onlyVisible}
+      className={compactPanelsShown ? COMPACT_PANELS_CLASS : ''}
       aria-label={l10n.t('Graph canvas')}
       ariaLabelConfig={ariaLabels}
       onError={handleError}
@@ -562,10 +740,7 @@ export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>({
         {ariaLabels['node.a11yDescription.default']}
       </div>
       <Background />
-      {/* React Flow names the control panel but gives it no role; the group makes the name count. */}
-      <div role="group" aria-label={controlsLabel}>
-        <Controls showInteractive={false} />
-      </div>
+      <CanvasControls label={controlsLabel} onCompactChange={setCompactPanelsShown} />
       {children}
     </ReactFlow>
   );

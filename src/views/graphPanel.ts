@@ -174,6 +174,8 @@ class GraphPanel implements vscode.Disposable, PagePort {
   private recorded: GraphPanelState = CLOSED_PANEL_STATE;
   /** The search was asked for while the page was loading: focus it once the page is ready. */
   private focusSearchWhenReady = false;
+  /** A message to the panel's page was lost and logged as a warning, until a page is ready. */
+  private lostPageWarned = false;
   /** The status bar message of the last explanation (explainExternal). */
   private explanation: vscode.Disposable | undefined;
   readonly controller: GraphController;
@@ -272,16 +274,35 @@ class GraphPanel implements vscode.Disposable, PagePort {
     return this.current?.panel.visible === true;
   }
 
-  /** Posts to a page that is ready; a page that loads later asks with 'ready'. */
+  /**
+   * Posts to a page that is ready; a page that loads later asks with 'ready'. VS Code drops a
+   * message (false) only when the page it was posted to is gone: hidden without
+   * retainContextWhenHidden, moved to another group, or replaced while it loaded, or when the
+   * panel was closed. The page that follows reports 'ready' and gets the panel's state again from
+   * the controller (ADR 017), so nothing is resent here. The first message a page loses is a
+   * warning, so that a lost page shows in the log; the others it loses, and those of a closed
+   * panel, are debug lines.
+   */
   post(message: HostToWebviewMessage): void {
     if (!this.current || !this.recorded.ready) {
       return;
     }
     const type = message.type;
-    void this.current.panel.webview.postMessage(message).then(
+    const webview = this.current.panel.webview;
+    void webview.postMessage(message).then(
       (delivered) => {
-        if (!delivered) {
-          this.log.debug(`Graph view: '${type}' was not delivered (page not loaded).`);
+        if (delivered) {
+          return;
+        }
+        if (this.current?.panel.webview !== webview) {
+          this.log.debug(`Graph view: '${type}' was not delivered (the panel was closed).`);
+        } else if (this.lostPageWarned) {
+          this.log.debug(`Graph view: '${type}' was not delivered either (the page is gone).`);
+        } else {
+          this.lostPageWarned = true;
+          this.log.warn(
+            `Graph view: '${type}' was not delivered (the page is gone); its next page gets the panel's state when it reports ready.`,
+          );
         }
       },
       (error: unknown) => {
@@ -353,7 +374,7 @@ class GraphPanel implements vscode.Disposable, PagePort {
       timeoutMs <= 0 ||
       timeoutMs > MAX_EXPORT_TEST_TIMEOUT_MS
     ) {
-      throw new Error('hearback._test.exportTo needs a timeout between 0 and 300,000 ms.');
+      throw new Error('hearback._test.exportTo needs a timeout above 0 and at most 300,000 ms.');
     }
     if (!this.current || !this.recorded.ready) {
       return Promise.resolve({ outcome: 'failed', reason: 'no page is ready to export' });
@@ -379,11 +400,16 @@ class GraphPanel implements vscode.Disposable, PagePort {
     this.recorded = outcome.state;
     write(this.log, outcome.log);
     if (outcome.loaded === true) {
+      this.lostPageWarned = false;
       this.controller.pageReady();
       if (this.focusSearchWhenReady) {
         this.focusSearchWhenReady = false;
         this.post({ type: 'focusSearch' });
       }
+    }
+    if (outcome.refusedExport !== undefined) {
+      const { type, format } = outcome.refusedExport;
+      this.post(this.exports.refused(type, format));
     }
     const { request } = outcome;
     if (request?.type === 'exportFile' || request?.type === 'copyText') {
@@ -448,6 +474,7 @@ class GraphPanel implements vscode.Disposable, PagePort {
     this.current = undefined;
     this.recorded = CLOSED_PANEL_STATE;
     this.focusSearchWhenReady = false;
+    this.lostPageWarned = false;
     this.exports.abandon('the panel was closed');
     this.controller.closed();
     this.log.info('Graph view closed.');

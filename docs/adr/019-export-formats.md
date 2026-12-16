@@ -1,7 +1,8 @@
 # ADR 019: Export formats: SVG, PNG, Mermaid and JSON
 
 - Status: Accepted (plan decisions D13 and D14, approved by the owner on 2026-11-08); the
-  refinements below are to be reported to the owner for confirmation
+  refinements below were confirmed by the owner on 2026-12-15, but for one of the milestone 6
+  follow-ups, which is still to be reported
 - Date: 2026-12-12
 
 ## Context
@@ -152,17 +153,17 @@ Mermaid. JSON is available whenever a document is shown, the others once its lay
 not for the state matrix. The exporter suggests `<symbol>-<view>.<ext>` (the anchor's label; for a
 control flow the function's name; for the state matrix its class), checks the protocol's limits
 before it posts (text up to 32 Mi UTF-16 code units, PNG up to 64 MiB, Copy as Mermaid up to 1 Mi
-code units), since the host's guard drops a larger message without a reply, and posts `exportFile`
-or `copyText`. Its status beside the button (a `role="status"` element) shows the host's
-`exportDone` (saved, copied, failed; nothing for cancelled) and the page's own errors (a PNG the
-canvas cannot encode, a size above the limit), until the next document is shown (`setGraph`), so
-that it never stands beside a graph it does not belong to. A warning about a posted export (the Mermaid warning,
-the note on a scaled-down PNG) shows when the page posts it and again after the host's `saved` or
-`copied`, after the outcome. The page keeps the warning with each export the host has not answered
-yet. Since the host answers an export posted while a save dialog is open at once (`cancelled`), an
-answer belongs to the oldest such later file export of its format, and to the one in the dialog
-only when there is none; a failed Mermaid answer belongs to a copy while one waits, as the
-clipboard answers at once. So a second export of the same format can neither take the waiting
+code units), since the host's guard refuses a larger message and can only answer that it failed, and
+posts `exportFile` or `copyText`. Its status beside the button (a `role="status"` element) shows the
+host's `exportDone` (saved, copied, failed; nothing for cancelled) and the page's own errors (a PNG
+the canvas cannot encode, a size above the limit), until the next document is shown (`setGraph`), so
+that it never stands beside a graph it does not belong to. A warning about a posted export (the
+Mermaid warning, the note on a scaled-down PNG) shows when the page posts it and again after the
+host's `saved` or `copied`, after the outcome. The page keeps the warning with each export the host
+has not answered yet. Since the host answers an export posted while a save dialog is open at once
+(`cancelled`), an answer belongs to the oldest such later file export of its format, and to the one
+in the dialog only when there is none; a failed Mermaid answer belongs to a copy while one waits, as
+the clipboard answers at once. So a second export of the same format can neither take the waiting
 export's warning nor hand it its own. An unexpected exception also goes to the host's log as an
 `error` message.
 
@@ -194,12 +195,17 @@ The graph panel's VS Code adapter (`src/views/graphPanel.ts`) owns one `ExportFi
 page's `exportFile` and `copyText` to it; the other requests go to the panel controller
 ([ADR 017](017-host-integration.md)), which stays free of `vscode`. The `exportDone` answer goes
 only to the page of the panel that asked: a panel the user closed while its save dialog was open
-gets none, and a new panel does not get the old one's.
+gets none, and a new panel does not get the old one's. An `exportFile` or `copyText` that the
+protocol's guard refuses (a page that skipped its own checks) writes nothing and is answered at once
+with a failed `exportDone` when it names a known format (a copy is always `mermaid`), which also
+ends a waiting `hearback._test.exportTo` for a file of that format (a refused copy does not) instead
+of letting it time out; without a format no answer could reach the export that waits, so it only
+gets the guard's warning in the log (milestone 6 follow-ups, to be reported).
 
 `hearback._test.exportTo(format, path, timeoutMs?)` is registered in ExtensionMode.Test only (D19,
 `src/testing/testCommands.ts`). It takes `svg`, `png`, `mermaid` or `json`, an absolute path and a
-timeout of at most 300,000 ms (30,000 by default), and throws on anything else. With a page that
-is ready it expects the export, sends the page the test action and resolves with
+timeout above 0 and at most 300,000 ms (30,000 by default), and throws on anything else. With a page
+that is ready it expects the export, sends the page the test action and resolves with
 `{outcome, bytes?, reason?}`: `saved` with the bytes written to exactly that path (no extension
 appended, no dialog), else `failed` with the reason (no page ready, nothing within the timeout,
 data the policy refused, a failed write, the panel closed). `test/integration/export.test.ts`
@@ -208,7 +214,7 @@ into a folder of `os.tmpdir()` as SVG, PNG, Mermaid and JSON, and checks the SVG
 escaped), the PNG (signature, an IHDR of twice the SVG's size), the class diagram, the JSON (the
 shown document) and that the page reported no CSP violation and no error.
 
-### Refinements of the approved plan (to be reported to the owner for confirmation)
+### Refinements of the approved plan (confirmed by the owner on 2026-12-15)
 
 1. The state matrix exports its table (heading, independent parts, table, legend) for the class
    the details pane shows, not the class cards of the canvas; it has no Mermaid.
@@ -268,13 +274,22 @@ shown document) and that the page reported no CSP violation and no error.
 19. The exports' texts follow the display language (titles, section titles, the state matrix's
     texts, Mermaid's edge kinds, branch labels, hidden-members counts, kind annotations and
     notes); ids and texts from analyzed code are never translated.
-20. Mermaid carries the language-server comparison's flags (integration review of milestone 6):
-    the exporter did not read WP24's edge props, so a call only the language server reports read
-    like an inferred engine call and a call it does not report like a confirmed one. The flagged call edges now carry the page's flag as their label
-    (`-.->|"language server only"|`, `-->|"not in language server"|`); confirmed and resolved calls
-    and Jedi's calls carry none, as on the page. SVG and PNG drew the flags already.
+20. Mermaid carries the language-server comparison's flags (integration review of milestone 6): the
+    exporter did not read WP24's edge props, so a call only the language server reports read like an
+    inferred engine call and a call it does not report like a confirmed one. The flagged call edges
+    now carry the page's flag as their label (`-.->|"language server only"|`,
+    `-->|"not in language server"|`); confirmed and resolved calls and Jedi's calls carry none, as
+    on the page. SVG and PNG drew the flags already.
 21. The status beside the Export button goes when the next document is shown (integration review
     of milestone 6): it stood beside every later graph until the next export.
+
+### Refinements of the milestone 6 follow-ups (to be reported to the owner for confirmation)
+
+1. A refused export is answered: the host's guard dropped an `exportFile` or `copyText` it refused
+   without a reply, so the page's status and a waiting `hearback._test.exportTo` waited until their
+   timeout. Now the host answers it at once with a failed `exportDone` when the message names a
+   known format, and the page shows its usual failure status; a waiting test export of a file of
+   that format fails with "an invalid message" (see "The host" above).
 
 ## Consequences
 

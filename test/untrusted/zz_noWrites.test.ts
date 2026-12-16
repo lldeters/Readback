@@ -43,7 +43,7 @@ function snapshot(root: string): Map<string, string> {
 
 let before: Map<string, string> | undefined;
 
-// A root hook: it runs before the first suite of every file.
+// A root hook: it runs once, before the first suite of the run.
 suiteSetup(() => {
   before = snapshot(workspaceFolder);
 });

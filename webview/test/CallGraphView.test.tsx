@@ -243,13 +243,26 @@ describe('CallGraphView', () => {
     );
   });
 
+  // Where the canvas makes its panels compact (GraphCanvas.test.tsx), the stylesheet shows the
+  // button as an icon (ADR 017): the label stays its accessible name, and the title names it for
+  // the pointer.
+  it('names the comparison button by its label also where it shows only its icon', async () => {
+    renderCallGraph(await laidOut(callGraphSnapshot('placeOrder')));
+    const button = screen.getByRole('button', { name: 'Compare with language server' });
+    expect(button.title).toBe('Compare with language server');
+    expect(button.querySelector('svg.graph-panel__icon')?.getAttribute('aria-hidden')).toBe('true');
+    expect(button.querySelector('.graph-panel__label')?.textContent).toBe(
+      'Compare with language server',
+    );
+  });
+
   it('labels its controls in German', async () => {
     l10n.config({ contents: german });
     renderCallGraph(await laidOut(callGraphSnapshot('placeOrder')));
     expect(screen.getByRole('combobox', { name: german['Call levels'] })).toBeDefined();
-    expect(
-      screen.getByRole('button', { name: german['Compare with language server'] }),
-    ).toBeDefined();
+    expect(screen.getByRole('button', { name: german['Compare with language server'] }).title).toBe(
+      german['Compare with language server'],
+    );
   });
 
   it('expands a collapsed group from its summary box', async () => {

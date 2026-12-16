@@ -126,6 +126,13 @@ the editor) runs the analysis of a target and tells the page what it shows.
   `setBusy` while a run works; `setBanner` with `failureBanner()` when it fails and `null` when it
   succeeds; `settings` when `hearback.graph.maxNodes` or `defaultHops` change. A page that loads
   (`ready`) gets the shown document, a newer unparsed one, the banner and the busy state again.
+  VS Code drops a posted message only when the page it went to is gone (hidden without
+  `retainContextWhenHidden`, moved to another group, or replaced while it loaded) or the panel
+  was closed, and the page that follows reports `ready`, so the panel resends nothing. The first
+  message a page loses is logged as a warning, the others it loses and those of a closed panel at
+  debug level (milestone 6 follow-ups, to be reported: checked in VS Code 1.105.1's webview code
+  after one keyboard run under load ended with a ready page that never got its class anatomy,
+  which this path does not explain).
 - **A file that does not parse (P1-025).** A newer document of the shown history entry without
   nodes and with `syntax-error` or `newer-syntax` goes to the page with the shown target, so the
   page keeps the last graph and shows the error over it; `openDiagnostic` indexes into that
@@ -457,7 +464,7 @@ does not list) after each change.
 
 ### Refinements of the approved plan
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-15:
 
 - **Acting test commands.** Besides the plan's list (webviewAction, exportTo, showDocument,
   resetRestartPolicy, restartEngine), `hearback._test.engineStatus` (which starts the engine) and
@@ -502,7 +509,7 @@ To be reported to the owner for confirmation:
 
 ### Refinements of the approved plan (WP17)
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-15:
 
 - **pathKey from the file system path.** The plan defines the key as `Uri.file(path).toString()`,
   compared case-insensitively on Windows and macOS. `toString()` percent-encodes and does not
@@ -541,7 +548,7 @@ To be reported to the owner for confirmation:
 
 ### Refinements of the approved plan (WP18)
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-15:
 
 - **Properties open the class anatomy.** The plan maps classes, methods and functions; the scanner
   also yields properties (a getter folded with its setter and deleter, as the engine does). A
@@ -563,7 +570,7 @@ To be reported to the owner for confirmation:
 
 ### Refinements of the approved plan (WP19)
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-15:
 
 - **Welcome states.** The plan names untrusted, gitDisabled, gitMissing, noRepository, notOpened and
   baseNotFound. The tree adds `extensionDisabled` (the built-in Git extension is disabled, a reason
@@ -604,7 +611,7 @@ To be reported to the owner for confirmation:
 
 ### Refinements of the approved plan (WP24)
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-15:
 
 - **A host-to-page message for the result.** "Without a provider, a banner explains why" had no
   message: `setBanner` carries analysis failures only, and no `DiagnosticCode` fits. The new message
@@ -645,7 +652,7 @@ To be reported to the owner for confirmation:
 
 ### Refinements of the review of milestone 5
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-15:
 
 - **A user action outlives its re-analysis.** D10 makes re-analysis quiet. An edit, a save or a
   page that loads while a user action's run has not answered yet would cancel that run and leave
@@ -691,13 +698,13 @@ other function it takes at the lost one's position with a visible, localized not
 never a popup; with nothing at the position the ghost or `symbol-not-found` stays (History, above).
 So the control flow's entry names `renamedFrom` like the call graph's and the class anatomy's
 nodes ([ADR 016](016-change-detection.md), "The entry of a renamed function"), the host has a
-code for the notice, `symbol-replaced` (its contract details are to be reported to the owner,
-[ADR 012](012-contract-v2-and-analysis-requests.md)), and the rules that only decided a silent
-takeover (added, modified, the same own name, no change statuses, the base id inherited from a
-followed function) are gone, as is the special case that kept the entry's symbol only while its
-warning showed: an entry keeps its symbol whenever the position alone decided.
+code for the notice, `symbol-replaced` (its contract details, confirmed by the owner on
+2026-12-15, are in [ADR 012](012-contract-v2-and-analysis-requests.md)), and the rules that only
+decided a silent takeover (added, modified, the same own name, no change statuses, the base id
+inherited from a followed function) are gone, as is the special case that kept the entry's symbol
+only while its warning showed: an entry keeps its symbol whenever the position alone decided.
 
-How the host carries it out, to be reported to the owner for confirmation:
+How the host carries it out, confirmed by the owner on 2026-12-15:
 
 - **The remembered base id confirms a rename typed in steps.** Renaming `helper` key by key gives
   `h`, `he`, …, each paired with the base's `helper`; the lost id is then the previous step's, so
@@ -742,7 +749,7 @@ not replace it until the user shows it.
 
 ### Refinements of the approved plan (WP26)
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-15:
 
 - **The Restricted Mode cases have a file of their own.** The plan lists
   `test/untrusted/restricted.test.ts`; it keeps the Phase 0 checks, and WP26's end-to-end cases
@@ -760,8 +767,8 @@ To be reported to the owner for confirmation:
 
 ### Refinements of the integration review of milestone 6
 
-To be reported to the owner for confirmation (the D-M5-1 refinements of this review are in the
-block above):
+Confirmed by the owner on 2026-12-15 (the D-M5-1 refinements of this review are in the block
+above):
 
 - **The call graph's controls share one corner.** "Compare with language server" (WP24) sat in
   the canvas's top-right corner and covered most of the Call levels select at a panel width of
@@ -775,6 +782,34 @@ block above):
   labels and would otherwise stay green without the end-to-end tests of P1-010, P1-039, P1-046,
   P1-048, P1-050, P1-095 and P1-157.
 
+### Refinements of the milestone 6 follow-ups
+
+To be reported to the owner for confirmation:
+
+- **Short canvases keep their controls apart.** In a small panel the banners, "Show 1 more message"
+  and the details pane leave the canvas short. Below about 360 px the call graph's "Compare with
+  language server" wraps below Call levels; at about 220 px wide it covered the zoom controls, and
+  at 260 × 400 px it ended 13 px below the canvas, cut off by the details pane. In every view the
+  zoom controls' column could reach the panels in the top corners. The canvas now measures its
+  panels with their full labels (`compactPanels()` in `GraphCanvas.tsx`): where the button's label
+  would wrap inside it, or where the button on a row of its own leaves no room below the panels for
+  even a row of zoom controls, it shows an icon of two opposite arrows (its label stays its
+  accessible name, a title names it for the pointer). In a tall canvas the panel keeps its two rows.
+  The zoom controls keep React Flow's column where it fits, lie in a row where only that fits, and
+  are left out where not even a row fits (`zoomLayout()`), so that they never cover a panel or leave
+  the canvas. Left out, Zoom in, Zoom out and Fit view also leave the Tab order, and the keyboard
+  model has no other way to zoom or fit. Every view leaves them out once the details pane shares a
+  short panel with the canvas, until the panel grows: the class anatomy, without banners but with
+  three rows of edge toggles in a narrow panel, up to about 280 × 400 px in the High Contrast
+  themes; the call graph with three banners up to about 360 × 400 px (its canvas is 56 px tall at
+  260 × 400 px); the control flow and the module graph at about 260 × 380 px. `npm run check:a11y`
+  checks panels of 320 × 700, 240 × 420, 260 × 400 and 300 × 400 px: no control covers another or
+  leaves the page or the canvas, and the zoom controls are there wherever a row of them fits below
+  the panels and a column wherever one fits.
+- **A lost page is a warning, once.** What VS Code does not deliver is not resent (see "What the
+  page gets"); the first message a page loses is logged as a warning, so that a lost page shows in
+  CI logs, the others it loses and those of a panel the user closed at debug level.
+
 ## Consequences
 
 - The Show commands, the view switcher, Back and Forward and Retry run the engine; the panel
@@ -783,15 +818,15 @@ block above):
 - The integration suite `Show commands` (`test/integration/views.test.ts`) runs every Show command
   through the real engine on the workspace's copy of the fixture, with a Uri, the workspace folder
   and a folder inside it (`test/fixtures/workspace/pkg/`) that scopes the module graph (P1-092),
-  sees the syntax error of an unsaved edit over the last graph (P1-025), follows a renamed
-  function silently where the workspace has a base and with the `symbol-replaced` notice where it
-  has none (VS Code stable opens the checkout's repository; 1.105 does not), shows the function
-  that moves up to a deleted one's place with the notice in the control flow and the call graph,
-  and brings the deleted function back on revert (D-M5-1); each time it waits until the page
-  reports the notice among the banners it shows, or no longer shows it.
-  `test/changes/scenario.test.ts` does both in the scenario repository, which has a base in both
-  VS Code versions: the confirmed rename is followed silently with `renamedFrom` on the entry, the
-  deleted function's place shows `_send` with the notice on the page. `test/changes/unsaved.test.ts` shows that an unsaved edit makes a node
+  sees the syntax error of an unsaved edit over the last graph (P1-025), follows a renamed function
+  silently where the workspace has a base and with the `symbol-replaced` notice where it has none
+  (VS Code stable opens the checkout's repository; 1.105 does not), shows the function that moves up
+  to a deleted one's place with the notice in the control flow and the call graph, and brings the
+  deleted function back on revert (D-M5-1); each time it waits until the page reports the notice
+  among the banners it shows, or no longer shows it. `test/changes/scenario.test.ts` does both in
+  the scenario repository, which has a base in both VS Code versions: the confirmed rename is
+  followed silently with `renamedFrom` on the entry, the deleted function's place shows `_send` with
+  the notice on the page. `test/changes/unsaved.test.ts` shows that an unsaved edit makes a node
   modified and its revert unchanged again (the host part of P1-050; committing the edit is WP26's
   scenario).
 - Unit tests: `graphController.test.ts` (runs, cancellation, bases, host diagnostics, re-analysis,

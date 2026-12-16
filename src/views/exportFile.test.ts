@@ -163,6 +163,56 @@ describe('ExportFiles.copy', () => {
   });
 });
 
+/** 'pending' while `promise` has not settled once the current task's microtasks have run. */
+async function pendingOrSettled(promise: Promise<unknown>): Promise<unknown> {
+  return Promise.race([
+    promise,
+    new Promise((resolve) => {
+      setTimeout(resolve, 0, 'pending');
+    }),
+  ]);
+}
+
+describe('ExportFiles.refused', () => {
+  it('answers an export the guard refused as failed, writing nothing', () => {
+    const ports = fakePorts();
+    const files = new ExportFiles(ports, fakeLog());
+    expect(files.refused('exportFile', 'svg')).toEqual({
+      type: 'exportDone',
+      format: 'svg',
+      outcome: 'failed',
+    });
+    expect(files.refused('copyText', 'mermaid')).toEqual({
+      type: 'exportDone',
+      format: 'mermaid',
+      outcome: 'failed',
+    });
+    expect(ports.dialogs).toEqual([]);
+    expect(ports.writes).toEqual([]);
+    expect(ports.clipboard).toEqual([]);
+  });
+
+  it("ends a test export of the refused file's format at once", async () => {
+    const files = new ExportFiles(fakePorts(), fakeLog());
+    const result = files.expect('svg', vscode.Uri.file('/tmp/a.svg'), 10_000);
+    // A copy or a file of another format is not the export the test waits for.
+    files.refused('copyText', 'mermaid');
+    files.refused('exportFile', 'json');
+    expect(await pendingOrSettled(result)).toBe('pending');
+    files.refused('exportFile', 'svg');
+    expect(await result).toEqual({ outcome: 'failed', reason: 'an invalid message' });
+  });
+
+  it('leaves a test export of a Mermaid file waiting when a copy is refused', async () => {
+    const files = new ExportFiles(fakePorts(), fakeLog());
+    const result = files.expect('mermaid', vscode.Uri.file('/tmp/a.mmd'), 10_000);
+    files.refused('copyText', 'mermaid');
+    expect(await pendingOrSettled(result)).toBe('pending');
+    files.refused('exportFile', 'mermaid');
+    expect(await result).toEqual({ outcome: 'failed', reason: 'an invalid message' });
+  });
+});
+
 describe('ExportFiles.expect (hearback._test.exportTo)', () => {
   it('writes the next export of the format to the path without a dialog', async () => {
     const ports = fakePorts();
