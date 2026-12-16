@@ -331,11 +331,12 @@ of 0.5 to 3.6 and 1.5 to 3.8.
   with VS Code stable (`npm run test:perf:vscode`).
 
   The step's gate had no warm-up, so `classAnatomy300`, the first document after VS Code's start,
-  paid for loading the page's code: in 6 of the 10 runs of the step and its review with the normal
-  limits its first round had a long task over 200 ms (203 to 1,373 ms), while its later rounds
-  stayed at 95 to 146 ms. Otherwise only `callerStar600` needed a second round, once (a task of
-  217 ms), and `elifChain150` missed the layout limit in all three rounds once, at a load of 2.7 to
-  3.6. Since the fix round the suite setup shows a small document of each view untimed and closes
+  paid for loading the page's code: in 6 of the 11 runs of the step and its review that kept the
+  limit of 200 ms for long tasks, two of them with a lowered layout limit, its first round had a
+  long task over 200 ms (203 to 1,373 ms), while its later rounds stayed at 95 to 146 ms. In the 9
+  runs with the normal limits, only `callerStar600` otherwise needed a second round, once (a task
+  of 217 ms), and `elifChain150` missed the layout limit in all three rounds once, at a load of 2.7
+  to 3.6. Since the fix round the suite setup shows a small document of each view untimed and closes
   the panel. Both runs with the warm-up passed in VS Code 1.151.0 at loads of 1.5 to 3.8,
   `classAnatomy300` in its first round (longest tasks 133 and 179 ms); `elifChain150` needed three
   rounds in one of them (2,946, 2,361 and 1,809 ms).
