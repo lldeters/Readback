@@ -6,8 +6,9 @@
 //     carry the same version; with --tag, the tag is v<version>; CHANGELOG.md has a dated section
 //     for the version (newest first, Keep a Changelog subsections with entries), a link reference
 //     for it, and only links that resolve, and its [Unreleased] section holds no entries;
-//     package.json names an icon, a PNG of at least 128 by 128 pixels in the repository. On success it prints name, version, tag, vsix and
-//     pre-release as key=value lines for $GITHUB_OUTPUT (versions 0.x are pre-releases).
+//     package.json names an icon, a PNG of at least 128 by 128 pixels in the repository. On
+//     success it prints name, version, tag, vsix and pre-release as key=value lines for
+//     $GITHUB_OUTPUT (versions 0.x are pre-releases).
 //   node scripts/release-check.mjs --vsix-manifest <dir>/extension.vsixmanifest [--pre-release]
 //     The manifest of a packaged and unpacked VSIX: its Identity (publisher, name, version), engine
 //     and extension kind match package.json, the PreRelease property is present exactly with

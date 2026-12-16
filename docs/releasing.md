@@ -13,9 +13,10 @@ tag, never approve a deployment and never publish (CLAUDE.md, rule 8).
 1. The owner pushes a tag `v<version>` on a commit of `main`.
 2. **check** runs `scripts/release-check.mjs --tag v<version>`: the tag matches `package.json`'s
    version, `package.json`, `ENGINE_VERSION` in `engine/hearback_engine/__init__.py` and
-   `engine/pyproject.toml` agree, `CHANGELOG.md` has the version's dated section, and `package.json`
-   names the extension icon, a PNG of at least 128 by 128 pixels. It writes the release notes, the
-   version's CHANGELOG section, to its job summary, and checks that the tagged commit is on `main`.
+   `engine/pyproject.toml` agree, `CHANGELOG.md` has the version's dated section and
+   `## [Unreleased]` holds no entries, and `package.json` names the extension icon, a PNG of at
+   least 128 by 128 pixels. It writes the release notes, the version's CHANGELOG section, to its job
+   summary, and checks that the tagged commit is on `main`.
 3. **environments** runs beside **check** and reads both environments, `release` and
    `release-openvsx`, through GitHub's REST API with the run's own token
    (`scripts/check-environments.mjs`). Both publish jobs need it: a tag run stops here, before
