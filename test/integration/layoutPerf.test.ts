@@ -17,9 +17,11 @@
 // It runs as the label 'perf' only when asked for by name (npm run test:perf:vscode; CI's
 // perf-vscode job on ubuntu-latest), so that the other labels stay fast. The script builds the
 // production bundles first, as the VSIX ships them: the development build's React checks make the
-// page's tasks longer than any user sees them. The measurements depend on the machine; a busy one
-// can fail the gate.
+// page's tasks longer than any user sees them, so the suite refuses to measure any other build.
+// The measurements depend on the machine; a busy one can fail the gate.
 import * as assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import type { GraphDocument } from '../../src/shared/generated/graph';
 import { denseModuleGraph } from '../../webview/test/graph/moduleGraphs';
 import {
@@ -155,8 +157,33 @@ function report(line: string): void {
   console.log(`    layout perf: ${line}`);
 }
 
+/**
+ * Fails unless the extension under test runs the production bundles that the VSIX ships: no linked
+ * source maps, and React's production build in the page (esbuild names it in the bundle's license
+ * comments). A development build, which npm run build and npm run test:integration leave in dist/,
+ * would measure React's development checks.
+ */
+function assertProductionBundles(): void {
+  const webview = path.join(extension().extensionPath, 'dist', 'webview');
+  const page = readFileSync(path.join(webview, 'main.js'), 'utf8');
+  const worker = readFileSync(path.join(webview, 'layout.worker.js'), 'utf8');
+  const hint = 'the layout gate measures the production bundles; run npm run test:perf:vscode';
+  assert.ok(page.includes('react-dom-client.production.js'), `React's production build: ${hint}`);
+  assert.ok(
+    !page.includes('react-dom-client.development.js'),
+    `no React development build: ${hint}`,
+  );
+  for (const [name, bundle] of [
+    ['main.js', page],
+    ['layout.worker.js', worker],
+  ] as const) {
+    assert.ok(!bundle.includes('//# sourceMappingURL='), `${name} without a source map: ${hint}`);
+  }
+}
+
 suiteSetup(async function () {
   this.timeout(60_000);
+  assertProductionBundles();
   // The hidden test commands are not contributed and do not activate the extension.
   await extension().activate();
 });
