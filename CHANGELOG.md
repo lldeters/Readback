@@ -109,6 +109,9 @@ cannot be analyzed.
   engine starts only when you ask for a view.
 - **Hearback: Open Graph View** shows the Hearback panel beside the editor without taking the
   keyboard focus; the panel stays empty until a view is shown.
+- The engine answers the Changes view and the views compared with a base faster while you edit: it
+  keeps the base version's parsed module between requests and does less work per request, with
+  the same results.
 
 ### Security
 
