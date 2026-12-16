@@ -1067,6 +1067,27 @@ describe('scripts/check-environments.mjs (D-M7-b)', () => {
       'check-environments: error: release: no deployment tag rule v*; add the tag rule v*',
       `check-environments: warning: ${unreported('no can_admins_bypass')}`,
     ]);
+
+    // So does a problem in the environment's own answer, which ends its check before the policies.
+    answers[`${BASE}/release`] = { status: 200, body: { ...withoutField, protection_rules: [] } };
+    const noReviewer =
+      'release: no required reviewer, so its publish job would run without approval; add the owner under "Required reviewers"';
+    const unapproved = check(answers);
+    const stopped = await unapproved.result;
+    expect(stopped.code).toBe(1);
+    expect(stopped.err).toEqual([
+      `check-environments: error: ${noReviewer}`,
+      `check-environments: warning: ${unreported('no can_admins_bypass')}`,
+    ]);
+    expect(unapproved.requests.map(({ url }) => url)).not.toContain(
+      `${API}${policiesPath('release')}`,
+    );
+    const reported = await check(answers, ['--report-only', 'release', 'release-openvsx']).result;
+    expect(reported.code).toBe(0);
+    expect(reported.err).toEqual([
+      `check-environments: warning: ${noReviewer}`,
+      `check-environments: warning: ${unreported('no can_admins_bypass')}`,
+    ]);
   });
 
   it('wants a required_reviewers rule with at least one reviewer', () => {
@@ -1259,6 +1280,15 @@ describe('scripts/check-environments.mjs (D-M7-b)', () => {
       ],
       [
         { [`${BASE}/release`]: { status: 200, body: 'not json' } },
+        "release: the API's answer is not an environment",
+      ],
+      // Objects to typeof, but no environment: neither gets a warning about the bypass either.
+      [
+        { [`${BASE}/release`]: { status: 200, body: null } },
+        "release: the API's answer is not an environment",
+      ],
+      [
+        { [`${BASE}/release`]: { status: 200, body: [] } },
         "release: the API's answer is not an environment",
       ],
       [
