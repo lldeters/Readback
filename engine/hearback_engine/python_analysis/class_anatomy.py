@@ -689,7 +689,10 @@ class _Anatomy:
     def _lines_of(self, module: Module) -> frozenset[int]:
         found = self._code_lines.get(module.file)
         if found is None:
-            found = self._code_lines[module.file] = metrics.code_lines(module.source.lines)
+            source = module.source
+            found = self._code_lines[module.file] = metrics.code_lines(
+                source.lines, parsed=source.tree is not None
+            )
         return found
 
     def _attribute_node(

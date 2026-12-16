@@ -21,6 +21,7 @@ alone without saying anything about cohesion.
 from __future__ import annotations
 
 import ast
+import re
 import sys
 import tokenize
 from collections.abc import Iterable, Mapping, Sequence
@@ -58,6 +59,19 @@ _NO_CODE: Final = frozenset(
         tokenize.ENDMARKER,
     }
 )
+# Before 3.12, tokenize is Python code that takes a tenth of a class anatomy of a 1,000-line file
+# on 3.10, so code_lines() scans the strings and comments of a text that parses instead. From
+# 3.12 on, tokenize runs in C and splits f-strings into tokens of their own (PEP 701).
+_SCAN: Final = sys.version_info < (3, 12)
+_STRING_OR_COMMENT: Final = re.compile(r"[\"'#]")
+# The rest of a string after its opening quotes: tokenize's own patterns (Single, Double, Single3,
+# Double3), on the whole text, where a backslash escapes a line break as well.
+_STRING_ENDS: Final = {
+    "'": re.compile(r"[^'\\]*(?:\\.[^'\\]*)*'", re.DOTALL),
+    '"': re.compile(r'[^"\\]*(?:\\.[^"\\]*)*"', re.DOTALL),
+    "'''": re.compile(r"[^'\\]*(?:(?:\\.|'(?!''))[^'\\]*)*'''", re.DOTALL),
+    '"""': re.compile(r'[^"\\]*(?:(?:\\.|"(?!""))[^"\\]*)*"""', re.DOTALL),
+}
 
 
 def function_metrics(
@@ -147,8 +161,15 @@ def _wildcard(case: ast.match_case) -> bool:
     return isinstance(pattern, ast.MatchAs) and pattern.pattern is None and case.guard is None
 
 
-def code_lines(lines: LineIndex) -> frozenset[int]:
-    """The zero-based lines of a text that hold code, not only blanks and comments."""
+def code_lines(lines: LineIndex, *, parsed: bool = False) -> frozenset[int]:
+    """The zero-based lines of a text that hold code, not only blanks and comments: the lines of
+    its tokens other than comments, line breaks and indentation. ``parsed`` says that the text
+    has a syntax tree; before Python 3.12 such a text is scanned (_scanned_code_lines()) rather
+    than tokenized."""
+    if parsed and _SCAN:
+        scanned = _scanned_code_lines(lines)
+        if scanned is not None:
+            return scanned
     found: set[int] = set()
     physical = iter([*(f"{lines.line(i)}\n" for i in range(lines.line_count)), ""])
     try:
@@ -161,6 +182,40 @@ def code_lines(lines: LineIndex) -> frozenset[int]:
             for index in range(lines.line_count)
             if (text := lines.line(index).strip()) and not text.startswith("#")
         }
+    return frozenset(found)
+
+
+def _scanned_code_lines(lines: LineIndex) -> frozenset[int] | None:
+    """code_lines() of a text that parses, as tokenize finds them before Python 3.12, where only
+    a string spans lines: every line from a string's first to its last, and every other line
+    whose first character besides blanks starts no comment and no line continuation. The scan
+    skips comments and strings, which it ends as tokenize does; None when a string does not end,
+    which a text that parses never has."""
+    texts = [lines.line(index) for index in range(lines.line_count)]
+    text = "\n".join(texts)
+    found: set[int] = set()
+    position = line = counted = 0
+    while (match := _STRING_OR_COMMENT.search(text, position)) is not None:
+        start = match.start()
+        char = text[start]
+        if char == "#":
+            position = text.find("\n", start)
+            if position < 0:
+                break
+            continue
+        quote = char * 3 if text.startswith(char * 3, start) else char
+        rest = _STRING_ENDS[quote].match(text, start + len(quote))
+        if rest is None:
+            return None
+        position = rest.end()
+        line += text.count("\n", counted, start)
+        last = line + text.count("\n", start, position)
+        found.update(range(line + 1, last + 1))
+        counted, line = position, last
+    for index, physical in enumerate(texts):
+        content = physical.lstrip(" \t\f")
+        if content and content[0] not in "#\\":
+            found.add(index)
     return frozenset(found)
 
 
