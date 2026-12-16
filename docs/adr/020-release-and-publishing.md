@@ -301,17 +301,18 @@ of 0.5 to 3.6 and 1.5 to 3.8.
     "median under 300 ms on 3.10 and 3.15" that needs the owner's OK.
 
   Beside the gate the test reports the class anatomy compared with the base, as the host asks for it
-  for an edited file in a Git repository: 399 to 603 ms on 3.10 and 278 to 377 ms on 3.15, since the
-  base version's anatomy is built and compared again with every request. Whether the budget should
-  cover that request too is the owner's question as well. `gen_module.py` writes the committed
-  `perf_1000_lines.py` and the 2,000 modules of `test_workspace_cold.py`, which reports in two runs
-  on 3.10 (one on 3.15): spawn to initialize 50 and 64 ms (59 ms), the `indexFiles` batches of 250
-  files 6.7 and 7.3 s cold (4.3 s) and 60 ms cached (35 ms), the module graph 1.5 and 1.6 s (1.3 s),
-  a call graph 156 and 113 ms without Jedi (89 ms) and 2.1 and 1.9 s with its first import (2.0 s),
-  which ran out of Jedi's time budget (`jedi-budget-exceeded`). CI's `engine-perf` job runs every
-  test marked `perf`, the budget, the cold workspace report and the linear marker scan of a large
-  broken file in `test_syntax.py`, on ubuntu-latest and windows-latest with 3.10 and 3.15
-  (`npm run test:engine:perf` locally).
+  for an edited file in a Git repository: 375 to 603 ms on 3.10 and 278 to 377 ms on 3.15 in the
+  runs of the step, its review and its fix round since the container restart, the P1-159 runs
+  included (336 and 233 ms before it), as the base version's anatomy is built and compared again
+  with every request. Whether the budget should cover that request too is the owner's question as
+  well. `gen_module.py` writes the committed `perf_1000_lines.py` and the 2,000 modules of
+  `test_workspace_cold.py`, which reports in two runs on 3.10 (one on 3.15): spawn to initialize 50
+  and 64 ms (59 ms), the `indexFiles` batches of 250 files 6.7 and 7.3 s cold (4.3 s) and 60 ms
+  cached (35 ms), the module graph 1.5 and 1.6 s (1.3 s), a call graph 156 and 113 ms without Jedi
+  (89 ms) and 2.1 and 1.9 s with its first import (2.0 s), which ran out of Jedi's time budget
+  (`jedi-budget-exceeded`). CI's `engine-perf` job runs every test marked `perf`, the budget, the
+  cold workspace report and the linear marker scan of a large broken file in `test_syntax.py`, on
+  ubuntu-latest and windows-latest with 3.10 and 3.15 (`npm run test:engine:perf` locally).
 
 - **VS Code** (P1-131): `test/integration/layoutPerf.test.ts`, the label `perf` that runs only when
   named, shows documents in the engine's shape (`webview/test/perf/documents.ts`,
