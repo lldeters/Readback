@@ -1395,7 +1395,9 @@ the canvas), the owner decided on 2026-12-16 to add keyboard keys for zoom in, z
 view in the graph canvas, working at every panel size; the buttons keep their layout. '+' (or '=')
 zooms in, '-' zooms out and '0' fits the graph into the view, with the buttons' steps, with or
 without the buttons, keeping the focused box in view, also above 300 boxes, where only the boxes in
-view are rendered (ADR 017, "Keys for zoom and fit").
+view are rendered (ADR 017, "Keys for zoom and fit"). '0' and the Fit view button fit with React
+Flow's default padding, a new graph with room for the panels in the top corners; the owner decided
+on 2026-12-16 to keep that for 0.1.0 and to fit the same way everywhere after 0.1.0.
 
 **Tests:**
 

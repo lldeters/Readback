@@ -839,8 +839,12 @@ Confirmed by the owner on 2026-12-16:
   the view, by the buttons' steps (React Flow's `zoomIn()` and `zoomOut()` by a factor of 1.2,
   `fitView()` with React Flow's default padding, which the Fit view button uses too; only a new
   graph is fitted with room kept for the panels in the top corners), whether or not the buttons are
-  shown. The keys act wherever the focus is in the canvas (a node or a control in it, the stand-in
-  tab stop, a button on the canvas such as the edge toggles or Compare with language server), but
+  shown. Told that '0' and the Fit view button fit with React Flow's default padding (a tenth of the
+  view, `REFIT_OPTIONS` in `GraphCanvas.tsx`) while a new graph opens with `FIT_VIEW_OPTIONS` (56 px
+  at the top and on the left, 24 px elsewhere), the owner decided on 2026-12-16 to keep both as
+  they are for 0.1.0 and to fit the same way everywhere after 0.1.0. The keys act wherever the
+  focus is in the canvas (a node or a control in it, the stand-in tab stop, a button on the canvas
+  such as the edge toggles or Compare with language server), but
   not in a field (Call levels; the search lies outside the canvas anyway), not with Ctrl, Cmd or Alt
   held (VS Code zooms the window with Ctrl+= and Ctrl+-, Cmd on macOS), and not while an input
   method composes text; the keypad's plus, minus and 0 report the same keys. With the focus on a

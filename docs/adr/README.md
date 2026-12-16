@@ -48,8 +48,8 @@ speed-up (milestone 7)", which records the base modules the engine keeps between
 also records a gap of the change digests that was closed before the first release (a None in a
 list of the syntax tree), and the owner's decision of 2026-12-16 on a limit of the compared control
 flow that its review found ("A statement moved across the end of a block"). ADR 017's block also
-records the owner's decision of 2026-12-16 to add keys that zoom in, zoom out and fit the graph
-into the view at every panel size.
+records the owner's decisions of 2026-12-16 to add keys that zoom in, zoom out and fit the graph
+into the view at every panel size, and to keep for 0.1.0 the padding with which they fit.
 
 New records use the next number and this outline:
 
