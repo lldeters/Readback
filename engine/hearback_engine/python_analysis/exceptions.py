@@ -52,7 +52,6 @@ from hearback_engine.python_analysis.symbols import (
     TRY_TYPES,
     dotted_id,
     expression_text,
-    scope_code,
 )
 
 if TYPE_CHECKING:
@@ -374,7 +373,7 @@ class Exceptions:
             if self.job is not None:
                 self.job.checkpoint()
             sites = self.calls.of(function)
-            found = _Facts(function, _parents(function.node), sites)
+            found = _Facts(function, function.module.parents(function.node), sites)
             found.unknown = any(site.kind == "unknown" for site in sites)
             self._facts[_key(function)] = found
             self._collect(found)
@@ -383,7 +382,7 @@ class Exceptions:
     def _collect(self, found: _Facts) -> None:
         function = found.function
         lines, file = function.module.source.lines, function.module.file
-        for item, inner in scope_code(function.node):
+        for item, inner in function.module.code(function.node):
             if isinstance(item, ast.ExceptHandler):
                 for cls, expression in self._handler_classes(function, item):
                     where = (
@@ -635,17 +634,6 @@ def _reraises(handler: ast.ExceptHandler) -> bool:
             continue
         stack.extend(ast.iter_child_nodes(node))
     return False
-
-
-def _parents(root: ast.AST) -> dict[int, ast.AST]:
-    parents: dict[int, ast.AST] = {}
-    stack = [root]
-    while stack:
-        node = stack.pop()
-        for child in ast.iter_child_nodes(node):
-            parents[id(child)] = node
-            stack.append(child)
-    return parents
 
 
 def _keyword_range(lines: LineIndex, file: str, handler: ast.ExceptHandler) -> Range:

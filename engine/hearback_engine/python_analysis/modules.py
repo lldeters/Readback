@@ -69,6 +69,7 @@ from hearback_engine.python_analysis.symbols import (
     TRY_TYPES,
     Branch,
     InnerScope,
+    InnerScopes,
     ScopeNames,
     ScopeNode,
     Symbol,
@@ -84,6 +85,8 @@ from hearback_engine.python_analysis.symbols import (
     hides_class_scopes,
     inner_names,
     module_id,
+    parent_map,
+    scope_code,
     scope_names,
     unresolved_id,
 )
@@ -848,6 +851,8 @@ class Module:
         self.symbols = SymbolTable.build(source, name.name, canonical=self.imports.canonical)
         self._names: dict[int, ScopeNames] = {}
         self._inner: dict[int, frozenset[str]] = {}
+        self._code: dict[int, list[tuple[ast.AST, InnerScopes]]] = {}
+        self._parents: dict[int, dict[int, ast.AST]] = {}
         self._exports: frozenset[str] | None = None
 
     @property
@@ -867,6 +872,23 @@ class Module:
         found = self._names.get(id(node))
         if found is None:
             found = self._names[id(node)] = scope_names(node)
+        return found
+
+    def code(self, node: ScopeNode) -> list[tuple[ast.AST, InnerScopes]]:
+        """symbols.scope_code() of ``node``, one of this module's scopes, kept with the module:
+        the facts, calls, side effects and exceptions of a function each go through its code.
+        Callers must not change the list."""
+        found = self._code.get(id(node))
+        if found is None:
+            found = self._code[id(node)] = list(scope_code(node))
+        return found
+
+    def parents(self, node: ast.AST) -> dict[int, ast.AST]:
+        """The parent of every node below ``node``, one of this module's nodes, by the node's
+        id() (symbols.parent_map()), kept with the module. Callers must not change it."""
+        found = self._parents.get(id(node))
+        if found is None:
+            found = self._parents[id(node)] = parent_map(node)
         return found
 
     def inner_names(self, scope: InnerScope) -> frozenset[str]:

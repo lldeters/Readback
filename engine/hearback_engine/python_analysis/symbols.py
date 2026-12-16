@@ -656,6 +656,18 @@ def scope_code(node: ScopeNode) -> Iterator[tuple[ast.AST, InnerScopes]]:
         stack.extend(reversed(_code_parts(item, inner)))
 
 
+def parent_map(root: ast.AST) -> dict[int, ast.AST]:
+    """The parent of every node below ``root``, by the node's id()."""
+    parents: dict[int, ast.AST] = {}
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        for child in ast.iter_child_nodes(node):
+            parents[id(child)] = node
+            stack.append(child)
+    return parents
+
+
 def _code_parts(item: ast.AST, inner: InnerScopes) -> list[tuple[ast.AST, InnerScopes]]:
     """The parts of ``item`` that run in the same scope, each with the inner scopes around it."""
     if isinstance(item, FUNCTION_TYPES):
