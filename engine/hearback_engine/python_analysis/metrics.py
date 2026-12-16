@@ -71,9 +71,10 @@ def function_metrics(
     count = len(arguments.posonlyargs) + len(arguments.args) + len(arguments.kwonlyargs)
     count += (arguments.vararg is not None) + (arguments.kwarg is not None)
     positional = len(arguments.posonlyargs) + len(arguments.args)
+    total, deepest = _complexity_and_nesting(node)
     return {
-        "complexity": complexity(node),
-        "nesting": nesting(node),
+        "complexity": total,
+        "nesting": deepest,
         "lines": last - first + 1,
         "sloc": max(1, sum(1 for line in range(first, last + 1) if line in code_lines)),
         "parameters": count - 1 if receiver and positional else count,
@@ -82,16 +83,43 @@ def function_metrics(
 
 def complexity(node: FunctionNode) -> int:
     """McCabe's cyclomatic complexity of the function's own code, as radon counts it."""
+    return _complexity_and_nesting(node)[0]
+
+
+def nesting(node: FunctionNode) -> int:
+    """The deepest nesting of blocks in the function's own code."""
+    return _complexity_and_nesting(node)[1]
+
+
+def _complexity_and_nesting(node: FunctionNode) -> tuple[int, int]:
+    """complexity() and nesting() of a function in one walk over its own code. The walk stops at
+    an assert, which radon counts as 1 and does not look into; that leaves the nesting as it is,
+    as an assert holds expressions only, never a block."""
     total = 1
-    stack: list[ast.AST] = [*node.body]
+    deepest = 0
+    stack: list[tuple[ast.AST, int]] = [(item, 0) for item in node.body]
     while stack:
-        item = stack.pop()
+        item, depth = stack.pop()
         if isinstance(item, DEFINITION_TYPES):
             continue
         total += _decisions(item)
-        if not isinstance(item, ast.Assert):  # radon counts an assert as 1 and stops there
-            stack.extend(ast.iter_child_nodes(item))
-    return total
+        if isinstance(item, ast.Assert):
+            continue
+        if isinstance(item, _BLOCK_TYPES):
+            inner = depth + 1
+            deepest = max(deepest, inner)
+            for child in ast.iter_child_nodes(item):
+                # elif: an if that is the whole else block of an if, at its column
+                elif_ = (
+                    isinstance(item, ast.If)
+                    and isinstance(child, ast.If)
+                    and item.orelse == [child]
+                    and child.col_offset == item.col_offset
+                )
+                stack.append((child, depth if elif_ else inner))
+        else:
+            stack.extend((child, depth) for child in ast.iter_child_nodes(item))
+    return total, deepest
 
 
 def _decisions(item: ast.AST) -> int:
@@ -117,31 +145,6 @@ def _wildcard(case: ast.match_case) -> bool:
     """``case _:`` without a guard, which matches whatever the earlier cases leave."""
     pattern = case.pattern
     return isinstance(pattern, ast.MatchAs) and pattern.pattern is None and case.guard is None
-
-
-def nesting(node: FunctionNode) -> int:
-    """The deepest nesting of blocks in the function's own code."""
-    deepest = 0
-    stack: list[tuple[ast.AST, int]] = [(item, 0) for item in node.body]
-    while stack:
-        item, depth = stack.pop()
-        if isinstance(item, DEFINITION_TYPES):
-            continue
-        if isinstance(item, _BLOCK_TYPES):
-            inner = depth + 1
-            deepest = max(deepest, inner)
-            for child in ast.iter_child_nodes(item):
-                # elif: an if that is the whole else block of an if, at its column
-                elif_ = (
-                    isinstance(item, ast.If)
-                    and isinstance(child, ast.If)
-                    and item.orelse == [child]
-                    and child.col_offset == item.col_offset
-                )
-                stack.append((child, depth if elif_ else inner))
-        else:
-            stack.extend((child, depth) for child in ast.iter_child_nodes(item))
-    return deepest
 
 
 def code_lines(lines: LineIndex) -> frozenset[int]:

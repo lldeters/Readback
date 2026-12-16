@@ -5,14 +5,18 @@ from __future__ import annotations
 import ast
 import sys
 import textwrap
+from pathlib import Path
 from typing import cast
 
 import pytest
+import support
 
 from hearback_engine.graph import position, text_range
 from hearback_engine.python_analysis import metrics
 from hearback_engine.python_analysis.positions import LineIndex
 from hearback_engine.python_analysis.symbols import FunctionNode
+
+FIXTURES = support.FIXTURES_DIR / "python"
 
 
 def function(code: str) -> FunctionNode:
@@ -182,3 +186,56 @@ def test_components_join_members_through_attributes_and_calls() -> None:
         ["c", "d", "z"],
     ]
     assert metrics.components([], {}, {}) == []
+
+
+def _two_walks(node: FunctionNode) -> tuple[int, int]:
+    """complexity() and nesting() as two walks computed them before they shared one."""
+    total = 1
+    stack: list[ast.AST] = [*node.body]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        total += metrics._decisions(item)
+        if not isinstance(item, ast.Assert):
+            stack.extend(ast.iter_child_nodes(item))
+    deepest = 0
+    pending: list[tuple[ast.AST, int]] = [(item, 0) for item in node.body]
+    while pending:
+        item, depth = pending.pop()
+        if isinstance(item, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if isinstance(item, metrics._BLOCK_TYPES):
+            deepest = max(deepest, depth + 1)
+            for child in ast.iter_child_nodes(item):
+                elif_ = (
+                    isinstance(item, ast.If)
+                    and isinstance(child, ast.If)
+                    and item.orelse == [child]
+                    and child.col_offset == item.col_offset
+                )
+                pending.append((child, depth if elif_ else depth + 1))
+        else:
+            pending.extend((child, depth) for child in ast.iter_child_nodes(item))
+    return total, deepest
+
+
+def test_one_walk_measures_what_two_walks_did() -> None:
+    """function_metrics() takes the complexity and the nesting from one walk; for every function
+    of the fixtures and of the engine's code they are those of the two walks it replaces, asserts
+    holding blocks of lambdas and comprehensions included."""
+    paths = [*sorted(FIXTURES.rglob("*.py")), *sorted(Path(metrics.__file__).parent.glob("*.py"))]
+    texts = [path.read_text(encoding="utf-8") for path in paths]
+    texts.append("def f(a):\n    assert all(x for x in a if x), [y for y in a if y]\n")
+    measured = 0
+    for text in texts:
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            continue  # syntax newer than the running Python
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                expected = _two_walks(node)
+                assert (metrics.complexity(node), metrics.nesting(node)) == expected
+                measured += 1
+    assert measured > 1_000
