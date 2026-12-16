@@ -328,6 +328,34 @@ def test_deep_nesting_needs_no_recursion() -> None:
     assert nodes["py:m"]["change"] == "modified"
 
 
+@pytest.mark.parametrize(
+    ("base", "working", "drawn_by"),
+    [
+        ("def f(*, a=1, b):\n    pass\n", "def f(*, a, b=1):\n    pass\n", "entry"),
+        (
+            "def f(a, b):\n    return {**a, 'k': b}\n",
+            "def f(a, b):\n    return {'k': a, **b}\n",
+            "body/0",
+        ),
+    ],
+)
+def test_a_none_in_a_list_of_the_tree_is_part_of_the_digest(
+    base: str, working: str, drawn_by: str
+) -> None:
+    """A list of a syntax tree can hold None: ``kw_defaults`` for a keyword-only parameter
+    without a default, a dict's keys for each ``**``. Moving one changes the tree, so the
+    function is modified in diff/compare (own_digest()), and in the control flow (node_digest())
+    the node that draws it is: the entry for the header, the return's node for the dict."""
+    _, nodes = compare(base, working)
+    assert nodes["py:m.f"]["change"] == "modified"
+    assert "changeDetail" not in nodes["py:m.f"]
+    trees = [ast.parse(text).body[0] for text in (base, working)]
+    assert ast.dump(trees[0]) != ast.dump(trees[1])
+    assert changes.node_digest(trees[0]) != changes.node_digest(trees[1])
+    flow = _paths(_flow(working, base, "py:m.f"))
+    assert {path for path, (change, _) in flow.items() if change != "unchanged"} == {drawn_by}
+
+
 def _token_digest(
     symbol: Symbol, *, name: bool, docstring: bool, imports: bool, members: bool
 ) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
