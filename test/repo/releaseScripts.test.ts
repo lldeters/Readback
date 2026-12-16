@@ -1113,6 +1113,10 @@ describe('scripts/check-environments.mjs (D-M7-b)', () => {
       { protected_branches: true, custom_branch_policies: false },
       { protected_branches: false },
       { protected_branches: false, custom_branch_policies: 'true' },
+      // The API description has the two as opposites; protected branches might deploy as well.
+      { protected_branches: true, custom_branch_policies: true },
+      { custom_branch_policies: true },
+      { protected_branches: 'false', custom_branch_policies: true },
     ]) {
       expect(
         environments.environmentProblems(

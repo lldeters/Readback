@@ -8,7 +8,8 @@
 //   - exist: GET /repos/{owner}/{repo}/environments/{name} answers 200;
 //   - have a required_reviewers protection rule with at least one reviewer;
 //   - admit deployments only through custom policies (deployment_branch_policy with
-//     custom_branch_policies true), and of those only through the tag policy v*
+//     custom_branch_policies true and protected_branches false, the two booleans the API
+//     description has as opposites), and of those only through the tag policy v*
 //     (GET /repos/{owner}/{repo}/environments/{name}/deployment-branch-policies, type tag): any
 //     other branch or tag policy would let other refs deploy to the environment;
 //   - not let administrators bypass its protection rules: can_admins_bypass true is a problem. The
@@ -90,7 +91,12 @@ export function environmentProblems(name, environment) {
     );
   }
   const policy = environment.deployment_branch_policy;
-  if (!isRecord(policy) || policy.custom_branch_policies !== true) {
+  // The API description has exactly one of the two true; any other shape fails.
+  if (
+    !isRecord(policy) ||
+    policy.custom_branch_policies !== true ||
+    policy.protected_branches !== false
+  ) {
     problems.push(
       `${name}: deployments are not limited to selected branches and tags (deployment_branch_policy ${JSON.stringify(policy ?? null)}); select "Selected branches and tags" with only the tag rule ${TAG_POLICY}`,
     );

@@ -83,8 +83,9 @@ Every option the release workflow uses was checked against the tool itself (CLAU
   - `GET /repos/{owner}/{repo}/environments/{environment_name}`, the name URL-encoded, answers an
     `environment`. Its `protection_rules` hold `wait_timer`, `branch_policy` and
     `required_reviewers` rules; the last has `reviewers`, each a `type` (`User` or `Team`) and a
-    `reviewer`. Its `deployment_branch_policy` is `{protected_branches, custom_branch_policies}`, or
-    null when every branch may deploy. The description documents no field for the administrator
+    `reviewer`. Its `deployment_branch_policy` is `{protected_branches, custom_branch_policies}`,
+    two required booleans of which exactly one is true (the description says so of each), or null
+    when every branch may deploy. The description documents no field for the administrator
     bypass, but client libraries read `can_admins_bypass` from this answer: google/go-github's
     `Environment` has it, and its test of `GetEnvironment` answers `"can_admins_bypass": false`;
     GitHub's Terraform provider sets its `can_admins_bypass` from that call (both read on
@@ -288,17 +289,17 @@ pull request against Conventional Commits.
     whole CI. `scripts/check-environments.mjs` reads `release` and `release-openvsx` through the
     REST API with the job's token and wants each to exist (a 404 fails), to have a
     `required_reviewers` rule with at least one reviewer, and to admit deployments only through
-    custom policies (`custom_branch_policies` true), and of those only through the policy `v*` of
-    the type `tag`: any other branch or tag policy fails too, since it would let other refs request
-    an environment whose OIDC token a registry's trusted publishing accepts. Every other answer
-    fails as well: another HTTP status, a network error or timeout, an answer of another shape, a
-    missing token. A tag run fails on a problem, so no publish job starts; the dry run reports the
-    problems as warnings and passes, and the step's first line says which run it checks; any event
-    but `workflow_dispatch` counts as a tag run. Both endpoints need `actions: read`, which this job
-    alone has, next to `contents: read` for its checkout; it uses only `actions/checkout` and
-    `actions/setup-node`, reads no secret and runs no third-party action. `workflows.test.ts` checks
-    the job, its needs, the scoped permission and both modes of the step, and
-    `releaseScripts.test.ts` drives the script through a fake API. It also reads
+    custom policies (`custom_branch_policies` true and `protected_branches` false), and of those
+    only through the policy `v*` of the type `tag`: any other branch or tag policy fails too, since
+    it would let other refs request an environment whose OIDC token a registry's trusted publishing
+    accepts. Every other answer fails as well: another HTTP status, a network error or timeout, an
+    answer of another shape, a missing token. A tag run fails on a problem, so no publish job
+    starts; the dry run reports the problems as warnings and passes, and the step's first line says
+    which run it checks; any event but `workflow_dispatch` counts as a tag run. Both endpoints need
+    `actions: read`, which this job alone has, next to `contents: read` for its checkout; it uses
+    only `actions/checkout` and `actions/setup-node`, reads no secret and runs no third-party
+    action. `workflows.test.ts` checks the job, its needs, the scoped permission and both modes of
+    the step, and `releaseScripts.test.ts` drives the script through a fake API. It also reads
     `can_admins_bypass`: `true` is a problem, since the setup turns the administrator bypass off,
     and an answer without a boolean there gets a warning on every run, which never fails a run and
     leaves the setting to the owner; the first dry run shows which answer GitHub gives. The owner's
