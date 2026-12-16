@@ -486,22 +486,36 @@ To be reported to the owner for confirmation:
 
 - **A limit of the compared control flow.** Found on 2026-12-16 and there since WP10: the
   control flow's rules above compare the pieces of code a node draws and the flows between
-  counterparts, not the block that holds a node. A statement moved across the end of a block
-  whose end leads on to it unchanged keeps its pieces and its flows, so the compared flowchart
-  draws every node and edge unchanged, while `diff/compare` marks the function modified. That is
-  the end of a `with` block, for a `return` or `raise`, a compound statement (a nested `with`
-  too) and a simple statement after a compound one: a `return b()` moved into `with m:` now runs
-  while the context manager is held. It is also a `return` moved to the end of a `finally` block
-  of a `try` without handlers, where it now discards an exception of the `try` body. The
-  flowchart draws a `with` block's statements after its node, not inside it, so both versions
-  also look alike. Every other move into or out of a block that probes tried on Python 3.10 and
-  3.15, a statement that joins or leaves a block of simple statements, and a manager that may
-  swallow an exception changed a flow and showed. Either the node rule adds that an aligned node
-  is modified when the block that holds it (the counterpart of its compound statement, or the
-  function, and the block's name) differs from its base node's, for every node or only where both
-  blocks exist in both versions, so that code wrapped in a new block or taken out of a removed one
-  stays unchanged beside the added or deleted parts; or the rule stays with this limit, which the
-  README lists among the known limits.
+  counterparts, not the block that holds a node. A statement moved across the end of a block can
+  then be drawn with every node and edge unchanged, while `diff/compare` marks the function
+  modified, in two ways:
+  - At the end of a `with` block, the moved statement keeps its pieces and its flows, as the
+    block's end leads on to it either way. That holds for a `return`, `raise` or `break`, a
+    compound statement (a nested `with` too) and a simple statement after a compound one: a
+    `return b()` moved into `with m:` now runs while the context manager is held, and a `return`
+    or `break` there is skipped when the manager swallows an exception. The flowchart draws a
+    `with` block's statements after its node, not inside it, so both versions also look alike.
+  - At the end of a `finally` block, a `return`, or a `break` or `continue` of the loop around
+    it, now discards an exception on its way through the block (from the `try` body, a handler
+    or the `else` block), whether the `try` has handlers or not. The base's flow from the block
+    to the exceptional exit is lost, but a deleted flow is drawn only between nodes that still
+    exist, and the exceptional exit appears only when an edge reaches it. So the move shows only
+    when something else in the function still reaches the exceptional exit.
+
+  Every other move into or out of a block that probes tried on Python 3.10 and 3.15, a statement
+  that joins or leaves a block of simple statements, and a manager that may swallow an exception
+  changed a flow and showed, or changed nothing a run does: a `return` moved into the `else`
+  block of a loop without a `break`, a `continue` moved into the `with` block that ends a loop
+  body. The options:
+  - (a) The node rule adds that an aligned node is modified when the block that holds it (the
+    counterpart of its compound statement, or the function, and the block's name) differs from
+    its base node's, for every node or only where both blocks exist in both versions, so that
+    code wrapped in a new block or taken out of a removed one stays unchanged beside the added or
+    deleted parts. A prototype marked the moved node modified in every case above.
+  - (b) The exceptional exit is drawn deleted when a deleted flow of the base reaches it and no
+    edge of the working version does. That alone shows the `finally` cases (a prototype drew the
+    lost flow deleted in each), not the `with` ones.
+  - (c) The rules stay with this limit, which the README lists among the known limits.
 
 ## Consequences
 

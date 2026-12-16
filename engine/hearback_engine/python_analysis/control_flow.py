@@ -99,14 +99,16 @@ counterparts of its ends; a flow of the base that no edge stands for comes back 
 the nodes that correspond to its ends, when both still exist (a removed break leaves its flow to
 the return deleted). Neither rule looks at the block that holds a node, so a statement moved
 across the end of a block that keeps its flows, such as a return moved into the ``with`` block
-before it, is drawn unchanged (a known limit, ADR 016). A function that only the base has (a
-ghost, named by params.symbol) is drawn from the base version with every node and edge deleted
-and ranges in the base revision; one that only the working version has is added throughout. A
-renamed function (ADR 016: the change detection paired it with a base function of another name,
-the parent's rename followed) is compared with its old version, and its entry carries
-ChangeDetail.renamedFrom, the base id of the function, as the function's node does in the call
-graph and the class anatomy (owner decision D-M5-1), whatever the entry's own status: modified
-when its header names the new name, unchanged for a method that only its class's rename moved.
+before it, is drawn unchanged; so is a return, break or continue moved to the end of a finally
+block, whose lost flow to the exceptional exit is not drawn when no other edge reaches that exit
+(a known limit, ADR 016). A function that only the base has (a ghost, named by params.symbol) is
+drawn from the base version with every node and edge deleted and ranges in the base revision;
+one that only the working version has is added throughout. A renamed function (ADR 016: the
+change detection paired it with a base function of another name, the parent's rename followed)
+is compared with its old version, and its entry carries ChangeDetail.renamedFrom, the base id of
+the function, as the function's node does in the call graph and the class anatomy (owner
+decision D-M5-1), whatever the entry's own status: modified when its header names the new name,
+unchanged for a method that only its class's rename moved.
 """
 
 from __future__ import annotations
