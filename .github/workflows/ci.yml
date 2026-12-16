@@ -197,9 +197,9 @@ jobs:
     name: Layout performance in VS Code (ubuntu-latest, VS Code stable)
     # The layout gate in VS Code (P1-131, WP27): benchmark documents shown through
     # hearback._test.showDocument lay out in the real worker in under 2,000 ms with no main-thread
-    # long task over 200 ms, in the production bundles; the first view is reported, and a control
-    # flow beyond the engine's cap shows the too-large state (npm run test:perf:vscode, the label
-    # perf of .vscode-test.mjs).
+    # long task over 200 ms, in the production bundles, each the best of up to three rounds in a
+    # new panel; the first view is reported, and a control flow beyond the engine's cap shows the
+    # too-large state (npm run test:perf:vscode, the label perf of .vscode-test.mjs).
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
