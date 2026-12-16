@@ -121,11 +121,7 @@ tick (2 s on FAT, 1 s on HFS+) would otherwise keep a stale parse; its parse is 
 matches. The signatures outlive the parses: `SourceCache.unchanged_digest()` gives the digest of an
 unchanged file from its signature alone, after only an `os.stat()`, also when its parse has left the
 map, and nothing when the cache knows no signature for the file or the file changed since. Nothing
-is persisted. Beside it, `diff/compare` keeps the modules and digests of base texts (`BaseModules`,
-[ADR 016](016-change-detection.md), at most 1 Mi code points of base text: about 52 MiB on 3.10 and
-64 MiB on 3.15 when full of code like the fixture's); a request builds its own working modules, and
-keeps the walk of each function's code (`Module.code()`) and its map of parents (`Module.parents()`)
-only for itself, so that the facts, calls, side effects and exceptions of a function share them.
+is persisted.
 
 ### The analysis requests
 
@@ -754,6 +750,15 @@ Integration of milestone 4, confirmed by the owner on 2026-12-06:
   own problem, as the control flow already did. Before, both added `symbol-not-found`, so the page,
   which keeps the last graph over a broken file (P1-025), showed "The symbol … was not found" over
   the graph of that very symbol.
+
+The engine's speed-up (milestone 7), to be reported to the owner for confirmation:
+
+- Beside the parse cache, `diff/compare` keeps the modules and digests of base texts between
+  requests (`BaseModules`, [ADR 016](016-change-detection.md), "The engine's speed-up": at most 32
+  modules and 1 Mi code points of base text, about 52 MiB on 3.10 and 64 MiB on 3.15 when full of
+  code like the perf fixture's). A request builds its own working modules, and keeps the walk of
+  each function's code (`Module.code()`) and its map of parents (`Module.parents()`) only for
+  itself, so that the facts, calls, side effects and exceptions of a function share them.
 
 ## Consequences
 
