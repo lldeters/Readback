@@ -321,6 +321,14 @@ Version 0.1.0 has these known limits.
   placeholder with a reason. Builtin functions are not drawn as call targets, while builtin
   exception classes appear as the targets of raises and catches. Calls into the standard library
   and third-party packages end in one node per package.
+- Side effects and exceptions come from the analyzed code itself: what functions of the standard
+  library and of packages raise is not modeled, and calls whose target is unknown can add
+  exceptions and side effects that the analysis cannot see, which the details pane notes as "May
+  raise more".
+- Module names start at the workspace folder or at its top-level `src` folder only, so a monorepo
+  with several `src` folders needs one workspace folder per project. A workspace folder that is
+  itself a package (it has an `__init__.py`) puts its own name and those of the folders above it
+  that have one too in front of its module names.
 - Jedi reads the other modules from disk, so their unsaved changes do not reach it; it does not see
   a workspace module that shadows a standard library module, and it has 1.5 s per call graph. It
   does not resolve a call through an attribute that holds a function (such as `box.handler()`,
@@ -337,7 +345,8 @@ Version 0.1.0 has these known limits.
   to see a smaller part of it.
 - A module graph where nothing is left to collapse (many modules without packages, or many densely
   connected packages), or a package you expand, can draw more lines than its budget of about 800,
-  lay out slowly or hit the layout timeout.
+  lay out slowly or hit the layout timeout. Even within the budget, a flat module graph of about
+  200 modules takes about 2 s to lay out.
 - In graphs with more than 100 boxes, the order of the boxes within a layer need not follow the
   order of the code. Three or more parallel short edges can overlap their labels.
 
@@ -388,7 +397,8 @@ Version 0.1.0 has these known limits.
   and suggests SVG.
 - Mermaid renderers refuse diagrams longer than 50,000 characters or flowcharts with more than 500
   edges; Hearback saves them anyway and warns. Copy as Mermaid is limited to about one million
-  characters.
+  characters, the other text exports to about 33 million, and PNG files to 64 MiB; a larger export
+  is refused with a message.
 - Mermaid exports leave out a collapsed method's number of hidden functions and the badges of
   member rows, and they show inferred and unresolved edges alike as dotted lines.
 - Selections and search highlights are not exported.
