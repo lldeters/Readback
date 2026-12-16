@@ -955,6 +955,9 @@ def test_each_function_is_walked_once_per_request(monkeypatch: pytest.MonkeyPatc
     )
     function = module.symbols.get("py:m.f")
     assert function is not None
-    assert module.code(function.node) is module.code(function.node)
-    assert module.code(function.node) == list(scope_code(function.node))
+    walked.clear()
+    assert list(module.code(function.node)) == list(scope_code(function.node))
+    assert list(module.code(function.node)) == list(scope_code(function.node))
+    assert walked == {id(function.node): 1}
+    assert module.parents(function.node) is module.parents(function.node)
     assert module.parents(function.node) == parent_map(function.node)

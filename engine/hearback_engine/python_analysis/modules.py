@@ -850,7 +850,7 @@ class Module:
         self.symbols = SymbolTable.build(source, name.name, canonical=self.imports.canonical)
         self._names: dict[int, ScopeNames] = {}
         self._inner: dict[int, frozenset[str]] = {}
-        self._code: dict[int, list[tuple[ast.AST, InnerScopes]]] = {}
+        self._code: dict[int, tuple[list[ast.AST], list[InnerScopes]]] = {}
         self._parents: dict[int, dict[int, ast.AST]] = {}
         self._exports: frozenset[str] | None = None
 
@@ -873,14 +873,21 @@ class Module:
             found = self._names[id(node)] = scope_names(node)
         return found
 
-    def code(self, node: ScopeNode) -> list[tuple[ast.AST, InnerScopes]]:
+    def code(self, node: ScopeNode) -> Iterator[tuple[ast.AST, InnerScopes]]:
         """symbols.scope_code() of ``node``, one of this module's scopes, kept with the module:
         the facts, calls, side effects and exceptions of a function each go through its code.
-        Callers must not change the list."""
+        The module keeps the nodes and their inner scopes in two lists, whose inner scopes are
+        mostly one shared tuple, rather than a pair for each node, which the garbage collector
+        would have to look at until the request ends."""
         found = self._code.get(id(node))
         if found is None:
-            found = self._code[id(node)] = list(scope_code(node))
-        return found
+            nodes: list[ast.AST] = []
+            inners: list[InnerScopes] = []
+            for item, inner in scope_code(node):
+                nodes.append(item)
+                inners.append(inner)
+            found = self._code[id(node)] = (nodes, inners)
+        return zip(*found, strict=True)
 
     def parents(self, node: ast.AST) -> dict[int, ast.AST]:
         """The parent of every node below ``node``, one of this module's nodes, by the node's
