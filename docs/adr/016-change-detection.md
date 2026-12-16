@@ -100,6 +100,16 @@ properties in source order, each ghost after the definitions of its parent. With
 the outline alone (the spec's `python/analyzeFile`); with one, every node has its status and
 details, and the summary has the hunks and `baseRevision`.
 
+While the user edits a file, its base does not change, so the engine keeps the module of each
+base text with the digests and own lines of its symbols between requests (`BaseModules`, an LRU
+map of at most 32 modules and 2 Mi code points of base text), keyed by everything they depend on:
+the folder, the base path, the module name, the SHA-256 of the base text and the engine version.
+A request with a new working text builds and digests only that text. Nothing derived from a
+working text is kept: the edited text misses the parse cache, which keys by its SHA-256, and is
+built and digested anew by every request. Only base texts with a syntax tree are kept, and an
+entry is stored only once its module is complete; its digests fill on demand, each once it is
+complete, so a cancelled request leaves no partial entry.
+
 ### A base in every view
 
 `params.base` gives the base version of the request's file, `WorkspaceFiles.baseRevision`,

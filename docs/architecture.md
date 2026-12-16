@@ -463,7 +463,8 @@ nothing; `changeDetail` flags docstring-only edits, reordered imports or members
 Results are capped at ten times `hearback.graph.maxNodes` (at most 10,000 nodes; control flows and
 call graphs at most 3,000) and four times as many edges, with `meta.truncated` and a
 `graph-truncated` diagnostic. Between requests the engine keeps a parse cache (64 sources), the
-workspace summaries, Jedi's answers (5,000) and the comparisons of changed files.
+workspace summaries, Jedi's answers (5,000), the comparisons of changed files and the modules and
+digests of base texts (32), never anything derived from an edited text.
 
 ## Change detection
 
@@ -680,16 +681,17 @@ The goals of spec section 8, as Phase 1 measures them:
 **Warm** means a running engine that has answered at least one request of the same kind, so its
 process, its modules and the analysis code are loaded, while the analyzed text itself is new to it:
 each measured request changes the file (a unique comment), so the parse cache misses and the file is
-parsed and analyzed again. Jedi is not involved (it is only loaded by a call graph that needs it,
-and its first use costs about a second). **Cold** means the engine process has just been started.
-Layout times are the time ELK spends in the worker (`layoutMs`); the first view of a page also
-includes starting the worker, which the VS Code gate reports separately. All three gates take each
-corpus, document or budget as the best of up to three rounds after warm-ups, so that one noisy
-sample does not fail them: the engine's budget is the median of 15 runs per round after three
-warm-up runs, and the VS Code gate shows a small document of each view first. The VS Code gate
-measures only the production bundles that the VSIX ships; the Node gate and the engine's budget
-gate on Linux and report on Windows. The measurements of the performance step are in
-[ADR 020](adr/020-release-and-publishing.md).
+parsed and analyzed again; only the base text that `diff/compare` compares with is the same in every
+request, so its module and digests are kept, as while a user edits a file. Jedi is not involved (it
+is only loaded by a call graph that needs it, and its first use costs about a second). **Cold**
+means the engine process has just been started. Layout times are the time ELK spends in the worker
+(`layoutMs`); the first view of a page also includes starting the worker, which the VS Code gate
+reports separately. All three gates take each corpus, document or budget as the best of up to three
+rounds after warm-ups, so that one noisy sample does not fail them: the engine's budget is the
+median of 15 runs per round after three warm-up runs, and the VS Code gate shows a small document of
+each view first. The VS Code gate measures only the production bundles that the VSIX ships; the Node
+gate and the engine's budget gate on Linux and report on Windows. The measurements of the
+performance step are in [ADR 020](adr/020-release-and-publishing.md).
 
 ## Testing
 
