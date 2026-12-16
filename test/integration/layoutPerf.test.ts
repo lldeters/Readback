@@ -8,7 +8,10 @@
 // A gated benchmark is the best of up to three rounds, as in the Node gate (ADR 018): each round
 // shows the document in a new panel, the first round within both limits passes it, and a failure
 // lists every round. One noisy sample does not fail the gate; a benchmark that misses a limit in
-// three rounds in a row does. Report-only cases are shown once.
+// three rounds in a row does. Report-only cases are shown once. Before the first benchmark, the
+// suite shows a small document of each view, untimed, as the engine's budget warms up: the first
+// graph after VS Code's start pays for loading the page's code, which a first round of the first
+// benchmark would otherwise measure.
 //
 // The documents are in the shape of the engine's output (webview/test/perf/documents.ts and
 // webview/test/graph/moduleGraphs.ts), as the size policy of ADR 018 leaves them at the default
@@ -59,6 +62,13 @@ const LONG_TASK_LIMIT_MS = 200;
 const ROUNDS = 3;
 /** The engine's cap on a control flow's nodes (graph.MAX_CHAIN_VIEW_NODES). */
 const CHAIN_CAP = 3000;
+/** Small documents of the four views, shown untimed in one panel before the benchmarks. */
+const WARM_UPS: readonly (() => GraphDocument)[] = [
+  () => classAnatomyDocument(3, 3),
+  () => callDagDocument(30),
+  () => controlFlowDocument(30),
+  () => denseModuleGraph({ packages: 1, modules: 10, imports: 2 }),
+];
 
 interface Benchmark {
   readonly name: string;
@@ -227,10 +237,17 @@ function assertProductionBundles(): void {
 }
 
 suiteSetup(async function () {
-  this.timeout(60_000);
+  this.timeout(120_000);
   assertProductionBundles();
   // The hidden test commands are not contributed and do not activate the extension.
   await extension().activate();
+  // The warm-up: untimed, and closed again, so that each benchmark still gets a new page.
+  await closePanel();
+  for (const document of WARM_UPS) {
+    const shown = await showGraph(document());
+    assert.deepStrictEqual(shown.errors, []);
+  }
+  await closePanel();
 });
 
 suiteTeardown(async () => {
