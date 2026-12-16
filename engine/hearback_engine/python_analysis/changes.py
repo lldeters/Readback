@@ -602,15 +602,17 @@ class Shapes:
         return found
 
 
-# The base versions whose modules and shapes an engine session keeps (BaseModules): the bases of
-# the files the user is editing, within half the parse cache's text. An entry holds the base's
-# parse and its module, digests and own lines, which tracemalloc puts at 20 to 75 bytes per code
-# point of the text on 3.10 and 3.15, the most for long files of dense code. So at its budget the
-# map holds up to about 105 MiB on 3.10 and 140 MiB on 3.15, beside the parse cache, which shares
-# an entry's parse while it keeps the same text, and holds a second parse of it once a request
-# loads the text again after the parse cache let it go.
+# The base versions whose modules and shapes an engine session keeps (BaseModules): the bases of the
+# files the user is editing, within a quarter of the parse cache's text. An entry holds the base's
+# parse and its module, digests and own lines, which tracemalloc puts at 52 bytes per code point of
+# the text on 3.10 and 64 on 3.15 for the perf fixture's code, 20 to 39 for standard library files,
+# and 106 and 145 for dense arithmetic code. So at its budget of 1 Mi code points the map holds
+# about 52 MiB on 3.10 and 64 MiB on 3.15 of code like the fixture's, and about 106 and 145 MiB of
+# dense code; 2 Mi, the budget it started with, would double that. The parse cache shares an entry's
+# parse while it keeps the same text, and holds a second parse of it once a request loads the text
+# again after the parse cache let it go.
 BASE_CAPACITY: Final = 32
-BASE_BUDGET: Final = 2 * 1024 * 1024
+BASE_BUDGET: Final = 1024 * 1024
 
 # (folder, base path, module name, SHA-256 of the base text, engine version)
 BaseKey = tuple[str | None, str, "ModuleName", str, str]

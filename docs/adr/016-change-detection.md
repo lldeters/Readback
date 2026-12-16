@@ -100,21 +100,26 @@ properties in source order, each ghost after the definitions of its parent. With
 the outline alone (the spec's `python/analyzeFile`); with one, every node has its status and
 details, and the summary has the hunks and `baseRevision`.
 
-While the user edits a file, its base does not change, so the engine keeps the module of each
-base text with the digests and own lines of its symbols between requests (`BaseModules`, an LRU
-map of at most 32 modules and 2 Mi code points of base text), keyed by everything they depend on:
-the folder, the base path, the module name, the SHA-256 of the base text and the engine version.
-A request with a new working text builds and digests only that text. Whatever the engine keeps of a
-working text (its parse in the parse cache, its summary in the workspace index, Jedi's answers for
-its calls, a compared view's `FileRecord`) is keyed by or checked against the text's SHA-256, so
-every edit misses it and is parsed, built and digested anew; `BaseModules` keeps only what it
-derives from base texts. Only base texts with a syntax tree are kept, and an entry is stored only
-once its module is complete; its digests fill on demand, each once it is complete, so a cancelled
-request leaves no partial entry. An entry holds the base's parse with its module, digests and own
-lines, 20 to 75 bytes per code point of the text by `tracemalloc` on 3.10 and 3.15 (the most for
-long files of dense code), so at its budget the map holds up to about 105 MiB on 3.10 and 140 MiB on
-3.15 beside the parse cache. The parse cache shares an entry's parse while it keeps the same text;
-once it has let the text go, the next request parses it again and both hold a parse of it.
+While the user edits a file, its base does not change, so the engine keeps the module of each base
+text with the digests and own lines of its symbols between requests (`BaseModules`, an LRU map of at
+most 32 modules and 1 Mi code points of base text), keyed by everything they depend on: the folder,
+the base path, the module name, the SHA-256 of the base text and the engine version. A request with
+a new working text builds and digests only that text. Whatever the engine keeps of a working text
+(its parse in the parse cache, its summary in the workspace index, Jedi's answers for its calls, a
+compared view's `FileRecord`) is keyed by or checked against the text's SHA-256, so every edit
+misses it and is parsed, built and digested anew; `BaseModules` keeps only what it derives from base
+texts. Only base texts with a syntax tree are kept, and an entry is stored only once its module is
+complete; its digests fill on demand, each once it is complete, so a cancelled request leaves no
+partial entry. An entry holds the base's parse with its module, digests and own lines. Measured with
+`tracemalloc` after `diff/compare` requests, that is 52 bytes per code point of the text on 3.10 and
+64 on 3.15 for the 1,000-line perf fixture, 20 to 32 and 26 to 39 for standard library files, and
+106 and 145 for 1,000 lines of dense arithmetic code; the module, digests and lines add 3 to 13
+bytes to the parse. A full map thus holds about 52 MiB on 3.10 and 64 MiB on 3.15 of code like the
+fixture's, and about 106 and 145 MiB of dense arithmetic code, beside the parse cache. The budget is
+1 Mi code points rather than the 2 Mi it started with, at which a full map of code like the
+fixture's would take more than 100 MiB, and of dense code about 210 to 290 MiB. The parse cache
+shares an entry's parse while it keeps the same text; once it has let the text go, the next request
+parses it again and both hold a parse of it.
 
 ### A base in every view
 

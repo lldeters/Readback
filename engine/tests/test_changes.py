@@ -20,6 +20,7 @@ import support
 
 from hearback_engine import ENGINE_VERSION
 from hearback_engine.analysis import Session
+from hearback_engine.cache import SOURCE_BUDGET
 from hearback_engine.graph import ChangeSummary, GraphDocument, Node
 from hearback_engine.python_analysis import (
     call_graph,
@@ -1914,10 +1915,13 @@ def test_every_input_of_a_kept_base_is_part_of_its_key() -> None:
 
 
 def test_the_kept_bases_stay_within_their_bounds() -> None:
-    """At most BASE_CAPACITY modules and BASE_BUDGET code points of base text; a text without a
-    syntax tree is not kept, nor one larger than the whole budget."""
+    """At most BASE_CAPACITY modules and BASE_BUDGET code points of base text, 32 and 1 Mi as
+    ADR 016 has them, a quarter of the parse cache's text; a text without a syntax tree is not
+    kept, nor one larger than the whole budget."""
     default = changes.BaseModules().store
     assert (default.capacity, default.budget) == (changes.BASE_CAPACITY, changes.BASE_BUDGET)
+    assert (changes.BASE_CAPACITY, changes.BASE_BUDGET) == (32, 1024 * 1024)
+    assert changes.BASE_BUDGET * 4 == SOURCE_BUDGET
     cache = changes.BaseModules(2, budget=100)
     texts = [f"x = {index}\n" for index in range(3)]
     for text in texts:
