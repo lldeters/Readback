@@ -346,34 +346,126 @@ def own_digest(
     ``members`` each nested definition is a placeholder without its name, which is collected.
 
     The walk is iterative, so deeply nested expressions cannot exhaust Python's recursion limit.
+    It collects the tokens of every root (_OwnWalk) and hashes them at once: the digest is the
+    SHA-256 of each token followed by a NUL byte.
     """
-    digest = hashlib.sha256()
-    found_imports: list[str] = []
-    found_members: list[str] = []
-    roots = symbol.nodes
-    for root in roots:
-        stack: list[ast.AST | str] = [_PART, root]
-        stack.reverse()
+    walk = _OwnWalk(name=name, docstring=docstring, imports=imports, members=members)
+    for root in symbol.nodes:
+        walk.tokens.append(_PART)
+        walk.run(root)
+    tokens = walk.tokens
+    data = "\x00".join(tokens) + "\x00" if tokens else ""
+    return _Digest(
+        hashlib.sha256(data.encode("utf-8", "surrogatepass")).hexdigest(),
+        tuple(sorted(walk.imports_found)),
+        tuple(sorted(walk.members_found)),
+    )
+
+
+# How own_digest() writes a node of a class: the tokens that open it, joined by NUL as the digest
+# joins all tokens, and its fields, each with the token that names it and that token followed by
+# the start of a list; for a class without fields (Load, Add, Eq, ...) all its tokens, joined,
+# and None.
+_Layout = tuple[str, tuple[tuple[str, str, str], ...] | None]
+_LAYOUTS: dict[type[ast.AST], _Layout] = {}
+_MISSING: Final = object()
+
+
+def _layout(cls: type[ast.AST]) -> _Layout:
+    found: _Layout = (f"{cls.__name__}\x00{_OPEN}\x00{_CLOSE}", None)
+    if cls._fields:
+        fields = tuple((key, f"\x02{key}=", f"\x02{key}=\x00{_LIST}") for key in cls._fields)
+        found = (f"{cls.__name__}\x00{_OPEN}", fields)
+    _LAYOUTS[cls] = found
+    return found
+
+
+@dataclass(slots=True)
+class _OwnWalk:
+    """The walk of own_digest() over the roots of one symbol: its options, the tokens of the
+    nodes in field order (those of _expand(), several of them joined by NUL where no node to walk
+    lies between them), and the import statements and member names it set aside."""
+
+    name: bool
+    docstring: bool
+    imports: bool
+    members: bool
+    tokens: list[str] = field(default_factory=list)
+    imports_found: list[str] = field(default_factory=list)
+    members_found: list[str] = field(default_factory=list)
+
+    def run(self, root: ast.AST) -> None:
+        """Add the tokens of ``root``. A node writes its tokens up to its first child with fields
+        of its own, which it leaves on the stack with everything after it; children without
+        fields are written in place."""
+        append = self.tokens.append
+        skipped = None if self.docstring else docstring_of(root)
+        stack: list[ast.AST | str] = [root]
         while stack:
             item = stack.pop()
             if isinstance(item, str):
-                digest.update(item.encode("utf-8", "surrogatepass"))
-                digest.update(b"\x00")
+                append(item)
+            elif item is root:
+                # A list of the root leaves out its docstring, and as _expand() does, every None.
+                stack.extend(reversed(self._write(item, skipped, name=self.name)))
+            elif not self._set_aside(item):
+                stack.extend(reversed(self._write(item, None, name=True)))
+
+    def _write(self, node: ast.AST, skip: object, *, name: bool) -> list[ast.AST | str]:
+        """Write the tokens of ``node`` up to its first child to walk, and return that child
+        with everything after it, in order. ``skip`` is left out of the node's lists, and
+        without ``name`` its field ``name`` is."""
+        append = self.tokens.append
+        later: list[ast.AST | str] = []
+        opening, fields = _LAYOUTS.get(type(node)) or _layout(type(node))
+        append(opening)
+        if fields is None:
+            return later
+        # Only strings go to the tokens: the first child to walk switches to ``later``.
+        sink = cast("Callable[[ast.AST | str], None]", append)
+        for key, token, list_token in fields:
+            value = getattr(node, key, _MISSING)
+            if value is _MISSING or (key == "name" and not name):
                 continue
-            if item is not root and isinstance(item, DEFINITION_TYPES):
-                if members:
-                    found_members.append(item.name)
-                    digest.update(b"\x01def\x00")
+            elements: list[object] | tuple[object]
+            if isinstance(value, list):
+                sink(list_token)
+                elements, dropped = value, skip
+            else:
+                sink(token)
+                elements, dropped = (value,), _MISSING
+            for element in elements:
+                if element is dropped:
+                    continue
+                if not isinstance(element, ast.AST):
+                    sink(repr(element))
+                    continue
+                whole, inner = _LAYOUTS.get(type(element)) or _layout(type(element))
+                if inner is None:
+                    sink(whole)
                 else:
-                    digest.update(f"\x01def:{item.name}".encode("utf-8", "surrogatepass"))
-                    digest.update(b"\x00")
-                continue
-            if imports and isinstance(item, ast.Import | ast.ImportFrom):
-                found_imports.append(_normalized_import(item))
-                digest.update(b"\x01import\x00")
-                continue
-            stack.extend(reversed(_expand(item, root, name=name, docstring=docstring)))
-    return _Digest(digest.hexdigest(), tuple(sorted(found_imports)), tuple(sorted(found_members)))
+                    sink = later.append
+                    sink(element)
+            if elements is value:
+                sink(_END_LIST)
+        sink(_CLOSE)
+        return later
+
+    def _set_aside(self, item: ast.AST) -> bool:
+        """Write the placeholder of a nested definition, or with ``imports`` of an import
+        statement, collecting what the options collect; False for any other node."""
+        if isinstance(item, DEFINITION_TYPES):
+            if self.members:
+                self.members_found.append(item.name)
+                self.tokens.append("\x01def")
+            else:
+                self.tokens.append(f"\x01def:{item.name}")
+            return True
+        if self.imports and isinstance(item, ast.Import | ast.ImportFrom):
+            self.imports_found.append(_normalized_import(item))
+            self.tokens.append("\x01import")
+            return True
+        return False
 
 
 def node_digest(node: ast.AST, *, skip: frozenset[str] = frozenset()) -> str:

@@ -4,7 +4,9 @@ base (P1-045, P1-047)."""
 
 from __future__ import annotations
 
+import ast
 import difflib
+import hashlib
 import itertools
 import random
 import sys
@@ -29,6 +31,7 @@ from hearback_engine.python_analysis import (
 )
 from hearback_engine.python_analysis.changes import FileChanges
 from hearback_engine.python_analysis.modules import Module, ModuleName
+from hearback_engine.python_analysis.symbols import DEFINITION_TYPES, Symbol
 from hearback_engine.rpc import CancelToken, RequestCancelledError
 
 FIXTURES = support.FIXTURES_DIR / "python"
@@ -322,6 +325,110 @@ def test_deep_nesting_needs_no_recursion() -> None:
     chain = "y = " + " + ".join(["a"] * 5000) + "\n"
     _, nodes = compare(deep + chain, deep + chain.replace("a + a\n", "a + b\n"))
     assert nodes["py:m"]["change"] == "modified"
+
+
+def _token_digest(
+    symbol: Symbol, *, name: bool, docstring: bool, imports: bool, members: bool
+) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+    """own_digest() as it was written first: every token of the walk hashed on its own, each
+    followed by a NUL byte, the nodes expanded by changes._expand()."""
+    digest = hashlib.sha256()
+    found_imports: list[str] = []
+    found_members: list[str] = []
+    for root in symbol.nodes:
+        stack: list[ast.AST | str] = [root, "\x02part"]
+        while stack:
+            item = stack.pop()
+            if isinstance(item, str):
+                digest.update(item.encode("utf-8", "surrogatepass"))
+                digest.update(b"\x00")
+            elif item is not root and isinstance(item, DEFINITION_TYPES):
+                if members:
+                    found_members.append(item.name)
+                token = "\x01def" if members else f"\x01def:{item.name}"
+                digest.update(f"{token}\x00".encode("utf-8", "surrogatepass"))
+            elif imports and isinstance(item, ast.Import | ast.ImportFrom):
+                found_imports.append(changes._normalized_import(item))
+                digest.update(b"\x01import\x00")
+            else:
+                parts = changes._expand(item, root, name=name, docstring=docstring)
+                stack.extend(reversed(parts))
+    return digest.hexdigest(), tuple(sorted(found_imports)), tuple(sorted(found_members))
+
+
+# Fields that hold None in a list (kw_defaults, the keys of a ** in a dict), a docstring, lone
+# surrogates, overloads, property accessors, nested definitions, imports in another order, and
+# operators and contexts, which have no fields.
+_DIGESTED = """\
+'''The module.'''
+import b, a
+from typing import overload
+from c import (z as y, x)
+
+def f(a, *, b, c=1, **kw) -> int:
+    '''Doc.'''
+    d = {**kw, "k": -a}
+    s = "\\ud800 lone"
+    del d["k"]
+    return a if not b else [i async for i in c] or {j: j for j in d if j}
+
+class C(B, metaclass=M):
+    x: int = 1
+
+    @overload
+    def g(self, v: int) -> int: ...
+    @overload
+    def g(self, v: str) -> str: ...
+    def g(self, v):
+        def inner():
+            nonlocal v
+            v += 1
+        return lambda q=v: q @ v
+
+    @property
+    def p(self):
+        return self._p
+
+    @p.setter
+    def p(self, value):
+        self._p = value
+        global G
+        G = (yield value)
+
+    class Inner:
+        pass
+"""
+
+
+def test_own_digest_equals_the_token_by_token_digest() -> None:
+    """own_digest() joins tokens and hashes them at once; for every symbol and every walk it
+    gives what hashing each token on its own gave, on the fixtures and this engine's own code."""
+    texts = [_DIGESTED, *(read(path) for path in sorted(FIXTURES.rglob("*.py")))]
+    texts += [read(Path(changes.__file__)), read(Path(class_anatomy.__file__))]
+    # Shapes' walks: full, nameless, nodoc, imports, members; and all four options at once.
+    walks = [
+        {"name": True, "docstring": True, "imports": False, "members": False},
+        {"name": False, "docstring": True, "imports": False, "members": False},
+        {"name": True, "docstring": False, "imports": False, "members": False},
+        {"name": True, "docstring": True, "imports": True, "members": False},
+        {"name": True, "docstring": True, "imports": False, "members": True},
+        {"name": False, "docstring": False, "imports": True, "members": True},
+    ]
+    compared = 0
+    for text in texts:
+        found = module(text)
+        for symbol in found.symbols:
+            for walk in walks:
+                digest = changes.own_digest(symbol, **walk)
+                expected = _token_digest(symbol, **walk)
+                assert (digest.value, digest.imports, digest.members) == expected, symbol.id
+                compared += 1
+    assert compared > 4_000
+    lone = module(_DIGESTED).symbols.get("py:m.f")
+    assert lone is not None
+    other = module(_DIGESTED.replace("\\ud800", "\\udfff")).symbols.get("py:m.f")
+    assert other is not None
+    assert changes.own_digest(lone) != changes.own_digest(other)
 
 
 def test_own_lines_leave_nested_definitions_out() -> None:
