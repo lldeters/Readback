@@ -787,7 +787,7 @@ above):
 To be reported to the owner for confirmation:
 
 - **Short canvases keep their controls apart.** In a small panel the banners, "Show 1 more message"
-  and the details pane leave the canvas short. Below about 345 px the call graph's "Compare with
+  and the details pane leave the canvas short. Below about 360 px the call graph's "Compare with
   language server" wraps below Call levels; at about 220 px wide it covered the zoom controls, and
   at 260 × 400 px it ended 13 px below the canvas, cut off by the details pane. In every view the
   zoom controls' column could reach the panels in the top corners. The canvas now measures its
@@ -798,12 +798,14 @@ To be reported to the owner for confirmation:
   The zoom controls keep React Flow's column where it fits, lie in a row where only that fits, and
   are left out where not even a row fits (`zoomLayout()`), so that they never cover a panel or leave
   the canvas. Left out, Zoom in, Zoom out and Fit view also leave the Tab order, and the keyboard
-  model has no other way to zoom or fit: with three banners and the details pane, the call graph of
-  a panel 240 to 300 px wide and about 400 px high shows no zoom controls until the panel grows (its
-  canvas is 56 px tall at 260 × 400 px). `npm run check:a11y` checks panels of 320 × 700,
-  240 × 420, 260 × 400 and 300 × 400 px: no control covers another or leaves the page or the
-  canvas, and the zoom controls are there wherever a row of them fits below the panels and a column
-  wherever one fits.
+  model has no other way to zoom or fit. Every view leaves them out once the details pane shares a
+  short panel with the canvas, until the panel grows: the class anatomy, without banners but with
+  three rows of edge toggles in a narrow panel, up to about 280 × 400 px in the High Contrast
+  themes; the call graph with three banners up to about 360 × 400 px (its canvas is 56 px tall at
+  260 × 400 px); the control flow and the module graph at about 260 × 380 px. `npm run check:a11y`
+  checks panels of 320 × 700, 240 × 420, 260 × 400 and 300 × 400 px: no control covers another or
+  leaves the page or the canvas, and the zoom controls are there wherever a row of them fits below
+  the panels and a column wherever one fits.
 - **A lost page is a warning, once.** What VS Code does not deliver is not resent (see "What the
   page gets"); the first message a page loses is logged as a warning, so that a lost page shows in
   CI logs, the others it loses and those of a panel the user closed at debug level.
