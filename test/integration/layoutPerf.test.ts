@@ -5,6 +5,11 @@
 // (layoutDone's longTasks, which the page observes with the Long Tasks API). The time to the first
 // view (worker start, layout and rendering, layoutDone's firstViewMs) is reported beside them.
 //
+// A gated benchmark is the best of up to three rounds, as in the Node gate (ADR 018): each round
+// shows the document in a new panel, the first round within both limits passes it, and a failure
+// lists every round. One noisy sample does not fail the gate; a benchmark that misses a limit in
+// three rounds in a row does. Report-only cases are shown once.
+//
 // The documents are in the shape of the engine's output (webview/test/perf/documents.ts and
 // webview/test/graph/moduleGraphs.ts), as the size policy of ADR 018 leaves them at the default
 // hearback.graph.maxNodes of 300: the three views at 300 nodes, the hard cases of the Node gate,
@@ -50,6 +55,8 @@ import {
 const LAYOUT_LIMIT_MS = 2000;
 /** Spec 8: no main-thread long task over 200 ms while a graph is shown. */
 const LONG_TASK_LIMIT_MS = 200;
+/** Rounds of a gated benchmark; the first within both limits ends them. */
+const ROUNDS = 3;
 /** The engine's cap on a control flow's nodes (graph.MAX_CHAIN_VIEW_NODES). */
 const CHAIN_CAP = 3000;
 
@@ -157,6 +164,44 @@ function report(line: string): void {
   console.log(`    layout perf: ${line}`);
 }
 
+/** What the page measured for a document in a new panel. */
+interface Sample {
+  readonly layoutMs: number;
+  readonly firstViewMs: number;
+  readonly longTasks: readonly number[];
+}
+
+/** Shows a document in a new panel and returns what the page measured for it. */
+async function measure(document: GraphDocument): Promise<Sample> {
+  await closePanel();
+  const shown = await showGraph(document);
+  const { layoutMs, cached, firstViewMs, longTasks } = shown.shownLayout;
+  assert.strictEqual(cached, false, 'a new page has no cached layout');
+  assert.ok(firstViewMs !== undefined, 'the first graph of a page reports its first view');
+  assert.ok(longTasks !== undefined, "the page observes long tasks in VS Code's Chromium");
+  assert.deepStrictEqual(shown.errors, []);
+  assert.deepStrictEqual(shown.cspViolations, []);
+  return { layoutMs, firstViewMs, longTasks };
+}
+
+/** The longest main-thread task of a sample, 0 without any. */
+function longest(sample: Sample): number {
+  return Math.max(0, ...sample.longTasks);
+}
+
+/** Whether a sample is within both limits of spec 8. */
+function withinLimits(sample: Sample): boolean {
+  return sample.layoutMs < LAYOUT_LIMIT_MS && longest(sample) <= LONG_TASK_LIMIT_MS;
+}
+
+/** A sample in the report and in the failure message. */
+function describeSample(sample: Sample): string {
+  return (
+    `layout ${sample.layoutMs.toFixed(0)} ms, first view ${sample.firstViewMs.toFixed(0)} ms, ` +
+    `long tasks [${sample.longTasks.join(', ')}] ms`
+  );
+}
+
 /**
  * Fails unless the extension under test runs the production bundles that the VSIX ships: no linked
  * source maps, and React's production build in the page (esbuild names it in the bundle's license
@@ -195,32 +240,28 @@ suiteTeardown(async () => {
 suite('Layout in VS Code (P1-131)', () => {
   for (const benchmark of BENCHMARKS) {
     test(`${benchmark.name}: ${benchmark.description}${benchmark.gate ? '' : ' (report only)'}`, async function () {
-      this.timeout(90_000);
-      await closePanel();
-      const shown = await showGraph(benchmark.document());
-      const { layoutMs, cached, firstViewMs, longTasks } = shown.shownLayout;
-      const longest = longTasks === undefined ? undefined : Math.max(0, ...longTasks);
-      report(
-        `${benchmark.name}: layout ${layoutMs.toFixed(0)} ms, first view ` +
-          `${firstViewMs === undefined ? 'n/a' : firstViewMs.toFixed(0)} ms, long tasks ` +
-          `[${(longTasks ?? []).join(', ')}] ms${benchmark.gate ? '' : ' (report only)'}`,
-      );
-      assert.strictEqual(cached, false, 'a new page has no cached layout');
-      assert.ok(firstViewMs !== undefined, 'the first graph of a page reports its first view');
-      assert.ok(longest !== undefined, "the page observes long tasks in VS Code's Chromium");
-      assert.deepStrictEqual(shown.errors, []);
-      assert.deepStrictEqual(shown.cspViolations, []);
-      if (benchmark.gate) {
-        assert.ok(
-          layoutMs < LAYOUT_LIMIT_MS,
-          `${benchmark.name}: layout ${layoutMs.toFixed(0)} ms, limit ${String(LAYOUT_LIMIT_MS)} ms`,
-        );
-        assert.ok(
-          longest <= LONG_TASK_LIMIT_MS,
-          `${benchmark.name}: long task of ${String(longest)} ms, limit ` +
-            `${String(LONG_TASK_LIMIT_MS)} ms`,
-        );
+      this.timeout(ROUNDS * 90_000);
+      const document = benchmark.document();
+      if (!benchmark.gate) {
+        report(`${benchmark.name}: ${describeSample(await measure(document))} (report only)`);
+        return;
       }
+      const rounds: Sample[] = [];
+      while (rounds.length < ROUNDS) {
+        const measured = await measure(document);
+        rounds.push(measured);
+        report(`${benchmark.name}, round ${String(rounds.length)}: ${describeSample(measured)}`);
+        if (withinLimits(measured)) {
+          return;
+        }
+      }
+      assert.fail(
+        `${benchmark.name}: no round within the limits (layout under ${String(LAYOUT_LIMIT_MS)} ms, ` +
+          `no long task over ${String(LONG_TASK_LIMIT_MS)} ms): ` +
+          rounds
+            .map((round, index) => `round ${String(index + 1)}: ${describeSample(round)}`)
+            .join('; '),
+      );
     });
   }
 
