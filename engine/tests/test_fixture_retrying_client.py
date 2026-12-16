@@ -130,10 +130,20 @@ def _requests() -> dict[str, tuple[str, JsonObject]]:
 
 
 SNAPSHOTS: Final = list(_requests())
-# Further results for the facts, without snapshots: the call graphs of __init__ and call_by_name.
+# Further results for the facts, without snapshots: the call graphs of __init__ and call_by_name,
+# and the class anatomy of the hand-written version that the fixture is a reformat of (P1-033).
 FACT_REQUESTS: Final = {
     "call_graph-__init__": _call_graph("__init__"),
     "call_graph-call_by_name": _call_graph("call_by_name"),
+    "class_anatomy-reformat-base": (
+        "python/classAnatomy",
+        {
+            "source": {"file": str(FIXTURE), "text": _read(PAIRS / "reformat" / "base.py")},
+            "symbol": f"{CLIENT}.get",
+            "workspace": _workspace(),
+            "options": OPTIONS,
+        },
+    ),
 }
 
 # The shared examples that are results of this module, and the snapshot each one equals.
@@ -288,6 +298,33 @@ def test_the_shared_examples_are_results(
     assert snapshot_of(support.load_json(path)) == support.normalize_snapshot(results[name]), (
         f"{example} differs from the result; run npm run snapshots:update"
     )
+
+
+# --- Edges (P1-033) ------------------------------------------------------------------------------
+
+
+def test_p1_033_every_code_derived_edge_has_evidence(results: dict[str, Any]) -> None:
+    """Every edge of every view comes with the places in the code it was derived from; only the
+    control flow's edges between its blocks have none, since the blocks themselves are code."""
+    checked = 0
+    for name, result in results.items():
+        for item in result.get("edges", []):
+            if item["kind"] != "flow":
+                assert item.get("evidence"), (name, item["id"])
+                checked += 1
+    assert checked > 0
+
+
+def test_p1_033_edge_ids_stay_equal_after_a_reformat(results: dict[str, Any]) -> None:
+    """The fixture is a black-style reformat of a hand-written version (P1-042): the class anatomy
+    of both has the same edges, by id, while the evidence moved to other lines."""
+    reformatted = cast("GraphDocument", results["class_anatomy"])
+    hand_written = cast("GraphDocument", results["class_anatomy-reformat-base"])
+    ids = sorted(item["id"] for item in reformatted["edges"])
+    assert ids == sorted(item["id"] for item in hand_written["edges"])
+    assert len(ids) == len(set(ids)) > 0
+    moved = {item["id"]: lines(item) for item in hand_written["edges"]}
+    assert any(lines(item) != moved[item["id"]] for item in reformatted["edges"])
 
 
 # --- Inheritance and calls (P1-134 to P1-140) ----------------------------------------------------
