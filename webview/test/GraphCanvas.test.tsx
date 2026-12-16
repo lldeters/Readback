@@ -1,16 +1,27 @@
 // The canvas on its own (WP23): React Flow's errors about the shown graph reach the page's report,
 // while those of the last layout's edges in the moment React Flow takes a new graph do not
 // (FilterMenu.test.tsx shows that moment); a canvas outside the page keeps its own selection; the
-// zoom keys keep the focused box of a large graph rendered; and the zoom controls give way on a
-// short canvas, where the zoom keys still work.
+// zoom keys keep the focused box of a large graph rendered, also where it sticks out of the canvas,
+// and stay within the zoom limits; and the zoom controls give way on a short canvas, where the zoom
+// keys still work.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { Panel, type Edge, type Node } from '@xyflow/react';
+import {
+  Panel,
+  useReactFlow,
+  type Edge,
+  type Node,
+  type ReactFlowInstance,
+  type Viewport,
+} from '@xyflow/react';
+import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   COMPACT_PANELS_CLASS,
   compactPanels,
   GraphCanvas,
   RENDER_VISIBLE_ONLY_ABOVE,
+  shownPart,
+  zoomAround,
   zoomLayout,
 } from '../src/components/GraphCanvas';
 import { shownViewport } from './app';
@@ -153,11 +164,24 @@ describe('GraphCanvas', CANVAS_TIMEOUT, () => {
     expect(document.activeElement).toBe(next);
   });
 
+  /** Hands the test React Flow's instance of the canvas, to set a viewport as a wheel would. */
+  function FlowHandle({ flow }: { readonly flow: { current?: ReactFlowInstance } }) {
+    const instance = useReactFlow();
+    useEffect(() => {
+      flow.current = instance;
+    }, [flow, instance]);
+    return null;
+  }
+
   /**
    * A long row of boxes 400 px apart: above RENDER_VISIBLE_ONLY_ABOVE, so that React Flow renders
-   * only the boxes in view. Enters the graph through the stand-in, which centers the first box.
+   * only the boxes in view. Enters the graph through the stand-in, which centers the first box at
+   * the lowest zoom, 0.1, in the canvas of 100 x 100 px that jsdom gives it.
    */
-  async function renderLargeRow(): Promise<{ readonly rendered: () => (string | undefined)[] }> {
+  async function renderLargeRow(): Promise<{
+    readonly rendered: () => (string | undefined)[];
+    readonly setViewport: (viewport: Viewport) => Promise<void>;
+  }> {
     const count = RENDER_VISIBLE_ONLY_ABOVE + 1;
     const nodes: Node[] = Array.from({ length: count }, (_, index) => ({
       id: `n${String(index)}`,
@@ -167,8 +191,11 @@ describe('GraphCanvas', CANVAS_TIMEOUT, () => {
       measured: { width: 80, height: 30 },
       data: { label: `n${String(index)}` },
     }));
+    const flow: { current?: ReactFlowInstance } = {};
     const { container } = render(
-      <GraphCanvas colorMode="dark" onFlowError={() => undefined} nodes={nodes} edges={[]} />,
+      <GraphCanvas colorMode="dark" onFlowError={() => undefined} nodes={nodes} edges={[]}>
+        <FlowHandle flow={flow} />
+      </GraphCanvas>,
     );
     await waitFor(() => {
       expect(container.querySelector('.graph-canvas__tab-stop')).not.toBeNull();
@@ -182,6 +209,12 @@ describe('GraphCanvas', CANVAS_TIMEOUT, () => {
         [...container.querySelectorAll<HTMLElement>('.react-flow__node')].map(
           (node) => node.dataset.id,
         ),
+      setViewport: async (viewport) => {
+        await act(async () => {
+          await flow.current?.setViewport(viewport);
+        });
+        expect(shownViewport(document)).toEqual(viewport);
+      },
     };
   }
 
@@ -193,6 +226,20 @@ describe('GraphCanvas', CANVAS_TIMEOUT, () => {
   function shownMiddle(boxIndex: number): number {
     const { x, zoom } = shownViewport(document);
     return x + (boxIndex * 400 + 40) * zoom;
+  }
+
+  /** Where the left edge of a box of the row is on the canvas, in px. */
+  function shownLeft(boxIndex: number): number {
+    const { x, zoom } = shownViewport(document);
+    return x + boxIndex * 400 * zoom;
+  }
+
+  /** Presses a key on the focused element and waits for the canvas to show the zoom. */
+  async function pressForZoom(key: string, zoom: number): Promise<void> {
+    expect(fireEvent.keyDown(document.activeElement ?? document.body, { key })).toBe(false);
+    await waitFor(() => {
+      expect(shownViewport(document).zoom).toBeCloseTo(zoom, 6);
+    });
   }
 
   it("zooms around the focused box with '+' and '-', so that a large graph keeps rendering it", async () => {
@@ -226,6 +273,50 @@ describe('GraphCanvas', CANVAS_TIMEOUT, () => {
       zoom = await keepsTheBox('-', 1 / 1.2, zoom);
     }
     expect(shownViewport(document).x).toBeCloseTo(before.x, 6);
+  });
+
+  it('zooms around the part of the focused box in view where the box sticks out of the canvas', async () => {
+    const { rendered, setViewport } = await renderLargeRow();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'ArrowRight' });
+    await waitFor(() => {
+      expect(focusedId()).toBe('n1');
+    }, CANVAS_WAIT);
+    // Zoomed with the wheel, the box (20 px wide) sticks out past the canvas's right edge: its
+    // left edge is 2 px inside, its middle 8 px outside. React Flow still renders it.
+    const { y } = shownViewport(document);
+    await setViewport({ x: -2, y, zoom: 0.25 });
+    expect(shownLeft(1)).toBe(98);
+    expect(shownMiddle(1)).toBe(108);
+    expect(focusedId()).toBe('n1');
+    // Zoomed out around the middle of the whole box, the box would shrink towards a point outside
+    // the canvas and leave it at the second step, and its element the page with the keyboard
+    // focus. Around the middle of the part in view, its left edge stays inside.
+    let zoom = 0.25;
+    for (let step = 0; step < 4; step++) {
+      zoom /= 1.2;
+      await pressForZoom('-', zoom);
+      expect(focusedId()).toBe('n1');
+      expect(rendered()).toContain('n1');
+      expect(shownLeft(1)).toBeGreaterThan(98);
+      expect(shownLeft(1)).toBeLessThan(100);
+    }
+  });
+
+  it('keeps the zoom keys within the zoom limits', async () => {
+    const { rendered, setViewport } = await renderLargeRow();
+    // React Flow's setViewport(), which the keys zoom with, does not clamp the zoom to its limits
+    // as its zoomIn() and zoomOut() do. At the lowest zoom, '-' leaves the zoom at 0.1, so that
+    // '+' then takes it one step up.
+    expect(shownViewport(document).zoom).toBeCloseTo(0.1, 6);
+    await pressForZoom('-', 0.1);
+    await pressForZoom('+', 0.12);
+    // Near the highest zoom, '+' stops at 2, and '+' again leaves it there.
+    await setViewport({ x: 50 - 40 * 1.9, y: 50 - 15 * 1.9, zoom: 1.9 });
+    await pressForZoom('+', 2);
+    await pressForZoom('+', 2);
+    await pressForZoom('-', 2 / 1.2);
+    expect(focusedId()).toBe('n0');
+    expect(rendered()).toContain('n0');
   });
 
   it("keeps the focused box in view with '0' where the fitted view of a large graph leaves it out", async () => {
@@ -263,6 +354,67 @@ describe('GraphCanvas', CANVAS_TIMEOUT, () => {
       expect(shownViewport(document)).toEqual(fitted);
     });
     expect(focusedId()).toBe(middleId);
+  });
+});
+
+// Where the zoom keys zoom around: the middle of the part of the focused box in view (ZoomKeys).
+describe('shownPart', () => {
+  const CANVAS = { width: 100, height: 100 };
+  const BOX = { x: 400, y: 0, width: 80, height: 30 };
+
+  it('gives the box in the canvas px where it lies entirely in view', () => {
+    expect(shownPart(BOX, { x: -60, y: 10, zoom: 0.25 }, CANVAS)).toEqual({
+      x: 40,
+      y: 10,
+      width: 20,
+      height: 7.5,
+    });
+  });
+
+  it('gives only the part in view where the box sticks out of the canvas', () => {
+    // Past the right edge: 98 to 118 px across, 2 px of it in view.
+    expect(shownPart(BOX, { x: -2, y: 10, zoom: 0.25 }, CANVAS)).toEqual({
+      x: 98,
+      y: 10,
+      width: 2,
+      height: 7.5,
+    });
+    // Past the left and the top edge: -10 to 40 px across, -12.5 to 6.25 px down.
+    expect(shownPart(BOX, { x: -260, y: -12.5, zoom: 0.625 }, CANVAS)).toEqual({
+      x: 0,
+      y: 0,
+      width: 40,
+      height: 6.25,
+    });
+    // Past every edge: -50 to 150 px across, -20 to 55 px down.
+    expect(shownPart(BOX, { x: -1050, y: -20, zoom: 2.5 }, CANVAS)).toEqual({
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 55,
+    });
+  });
+
+  it('gives nothing where no part of the box is in view', () => {
+    expect(shownPart(BOX, { x: 0, y: 10, zoom: 0.25 }, CANVAS)).toBeUndefined();
+    expect(shownPart(BOX, { x: -120, y: 10, zoom: 0.25 }, CANVAS)).toBeUndefined();
+    expect(shownPart(BOX, { x: -60, y: 100, zoom: 0.25 }, CANVAS)).toBeUndefined();
+    expect(shownPart(BOX, { x: -60, y: -7.5, zoom: 0.25 }, CANVAS)).toBeUndefined();
+  });
+});
+
+describe('zoomAround', () => {
+  it('keeps the point of the canvas on the same point of the flow', () => {
+    const viewport = { x: -2, y: 10, zoom: 0.25 };
+    const point = { x: 99, y: 13.75 };
+    // The flow point under (99, 13.75) px is (404, 15).
+    for (const zoom of [0.5, 0.25 / 1.2, 2]) {
+      const zoomed = zoomAround(viewport, zoom, point);
+      expect(zoomed.zoom).toBe(zoom);
+      expect(404 * zoom + zoomed.x).toBeCloseTo(99, 9);
+      expect(15 * zoom + zoomed.y).toBeCloseTo(13.75, 9);
+    }
+    expect(zoomAround(viewport, 0.5, point)).toEqual({ x: -103, y: 6.25, zoom: 0.5 });
   });
 });
 
