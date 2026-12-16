@@ -878,11 +878,12 @@ describe('the CI gates (WP27)', () => {
     expect(gate).toContain('  assertProductionBundles();');
   });
 
-  it("runs the engine's analysis budget on ubuntu-latest with Python 3.10 and 3.15 (P1-130)", () => {
+  it("gates the engine's analysis budget on Linux and reports it on Windows, with Python 3.10 and 3.15 (P1-130)", () => {
     const job = ci.jobs['engine-perf'] ?? {};
-    expect(job['runs-on']).toBe('ubuntu-latest');
+    expect(job['runs-on']).toBe('${{ matrix.os }}');
     const strategy = job.strategy;
     const matrix = isMapping(strategy) ? strategy.matrix : undefined;
+    expect(isMapping(matrix) ? matrix.os : undefined).toEqual(['ubuntu-latest', 'windows-latest']);
     expect(isMapping(matrix) ? matrix.python : undefined).toEqual(['3.10', '3.15']);
     // The engine job's setup: the same actions at the same pins, the same install and vendoring.
     const uses = (id: string) =>
@@ -904,9 +905,12 @@ describe('the CI gates (WP27)', () => {
     expect(pytest.run).toBe('python -m pytest -m perf');
     // The tests the job runs, and the script that runs them locally.
     expect(readText('engine/pyproject.toml')).toContain('"-m", "not perf"');
-    expect(readText('engine/tests/perf/test_analysis_budget.py')).toContain(
-      'BUDGET_MS: Final = 300.0',
-    );
+    // The budget, its rounds (the plan's perf job: up to three) and the systems it gates on; the
+    // test gates on sys.platform itself, like the Node layout gate.
+    const budget = readText('engine/tests/perf/test_analysis_budget.py');
+    expect(budget).toContain('BUDGET_MS: Final = 300.0');
+    expect(budget).toContain('ROUNDS: Final = 3');
+    expect(budget).toContain('ENFORCED: Final = sys.platform == "linux"');
     expect(readText('package.json')).toContain(
       '"test:engine:perf": "node scripts/python.mjs -m pytest engine -m perf"',
     );

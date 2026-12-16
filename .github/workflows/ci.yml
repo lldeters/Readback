@@ -275,16 +275,19 @@ jobs:
         run: python -m pytest --cov --cov-report=term-missing
 
   engine-perf:
-    name: Engine performance (ubuntu-latest, Python ${{ matrix.python }})
-    # The engine's budget of spec 8 (P1-130, WP27): the class anatomy with its overlays plus
-    # diff/compare of the committed 1,000-line file, a median under 300 ms of 15 runs after three
-    # warm-ups, through the real engine process; and a report of a cold engine on a generated
-    # 2,000-file workspace (engine/tests/perf/, npm run test:engine:perf).
+    name: Engine performance (${{ matrix.os }}, Python ${{ matrix.python }})
+    # Every engine test marked perf (P1-130, WP27): the budget of spec 8, the class anatomy with its
+    # overlays plus diff/compare of the committed 1,000-line file through the real engine process,
+    # a median under 300 ms of 15 runs after three warm-ups in one of up to three rounds; the report
+    # of a cold engine on a generated 2,000-file workspace; and the linear marker scan of a large
+    # broken file (engine/tests/perf/, test_syntax.py, npm run test:engine:perf). The budget gates
+    # on Linux and only reports on Windows.
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         python: ['3.10', '3.15']
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
