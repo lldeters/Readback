@@ -581,6 +581,12 @@ describe('scripts/release-check.mjs: CHANGELOG (P1-003)', () => {
     ]) {
       expect(changelogProblems(unreleased(body)), body).toEqual([]);
     }
+    // The label is matched without regard to case, as Markdown matches link labels.
+    expect(
+      changelogProblems(
+        CHANGELOG.replace('## [Unreleased]\n', '## [unreleased]\n\n### Added\n\n- Later.\n'),
+      ),
+    ).toEqual([left]);
     expect(release.hasEntries('\n### Added\n')).toBe(false);
     expect(release.hasEntries('<!-- open comment\n- x')).toBe(false);
     expect(release.hasEntries('#### Details')).toBe(true);
@@ -1262,6 +1268,16 @@ describe('scripts/check-environments.mjs (D-M7-b)', () => {
         {
           [`${BASE}/release`]: { status: 200, body: protectedEnvironment('release') },
           [policiesPath('release')]: { status: 200, body: { branch_policies: [] } },
+        },
+        "release: the API's answer is not a list of policies",
+      ],
+      [
+        {
+          [`${BASE}/release`]: { status: 200, body: protectedEnvironment('release') },
+          [policiesPath('release')]: {
+            status: 200,
+            body: { total_count: 1, branch_policies: null },
+          },
         },
         "release: the API's answer is not a list of policies",
       ],
