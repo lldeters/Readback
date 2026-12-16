@@ -1,10 +1,8 @@
 // The agent guidelines name every npm script, and nothing else (P1-005, WP28), and the documents
 // keep no TODO marker past the work it waits for: README.md and CHANGELOG.md ship in the VSIX and
 // in the release notes, where an HTML comment is invisible but still there.
-import { existsSync } from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { asRecord, readJson, readText, repoRoot } from './helpers';
+import { asRecord, readJson, readText } from './helpers';
 
 /** The documents whose TODO markers are checked. */
 const DOCUMENTS = [
@@ -17,16 +15,11 @@ const DOCUMENTS = [
 ];
 
 /**
- * Markers that wait for work merged after them, each allowed only while that work is missing.
- * Milestone 6 (D-M5-1 and WP26) brings the multiroot test label, so its merge must resolve its
- * markers. Remove an entry once its markers are gone.
+ * Markers that wait for work merged after them, each allowed only while that work is missing:
+ * a prefix such as 'TODO(milestone 6' and a test of whether the work is still missing. None waits
+ * now; add an entry with its marker and remove it once its markers are gone.
  */
-const PENDING: readonly { readonly prefix: string; readonly pending: () => boolean }[] = [
-  {
-    prefix: 'TODO(milestone 6',
-    pending: () => !existsSync(path.join(repoRoot, 'test', 'multiroot')),
-  },
-];
+const PENDING: readonly { readonly prefix: string; readonly pending: () => boolean }[] = [];
 
 /** The TODO markers of a text, as `line: marker`. */
 function todoMarkers(text: string): string[] {
