@@ -359,7 +359,8 @@ describe('GraphCanvas', CANVAS_TIMEOUT, () => {
 
 // Where the zoom keys zoom around: the middle of the part of the focused box in view (ZoomKeys).
 describe('shownPart', () => {
-  const CANVAS = { width: 100, height: 100 };
+  // Wider than high, so that a mix-up of the width and the height shows.
+  const CANVAS = { width: 100, height: 60 };
   const BOX = { x: 400, y: 0, width: 80, height: 30 };
 
   it('gives the box in the canvas px where it lies entirely in view', () => {
@@ -386,19 +387,19 @@ describe('shownPart', () => {
       width: 40,
       height: 6.25,
     });
-    // Past every edge: -50 to 150 px across, -20 to 55 px down.
-    expect(shownPart(BOX, { x: -1050, y: -20, zoom: 2.5 }, CANVAS)).toEqual({
+    // Past every edge: -50 to 190 px across, -15 to 75 px down.
+    expect(shownPart(BOX, { x: -1250, y: -15, zoom: 3 }, CANVAS)).toEqual({
       x: 0,
       y: 0,
       width: 100,
-      height: 55,
+      height: 60,
     });
   });
 
   it('gives nothing where no part of the box is in view', () => {
     expect(shownPart(BOX, { x: 0, y: 10, zoom: 0.25 }, CANVAS)).toBeUndefined();
     expect(shownPart(BOX, { x: -120, y: 10, zoom: 0.25 }, CANVAS)).toBeUndefined();
-    expect(shownPart(BOX, { x: -60, y: 100, zoom: 0.25 }, CANVAS)).toBeUndefined();
+    expect(shownPart(BOX, { x: -60, y: 60, zoom: 0.25 }, CANVAS)).toBeUndefined();
     expect(shownPart(BOX, { x: -60, y: -7.5, zoom: 0.25 }, CANVAS)).toBeUndefined();
   });
 });
