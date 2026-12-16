@@ -247,12 +247,12 @@ pull request against Conventional Commits.
 
 WP27's performance gates that needed the finished views ran in the performance step of milestone 7
 (2026-12-16). P1-129, the VS Code part of P1-131 and P1-159 are covered; P1-130's gate is in place,
-but whether its budget holds on Python 3.10 is open (below); P1-002 needs the two new jobs green as
-well. The step measured on the 4-vCPU development sandbox after a container restart, with no other
-agent running: its measuring runs started at a 1-minute load average under 0.4 and its P1-159
-demonstrations under 0.7, and VS Code itself raised the load to 1.5 to 3.4 during its runs. The
-review of the step and its fix round measured again while the other lanes ran their tests, at loads
-of 0.5 to 3.6 and 1.5 to 3.8.
+and after its budget proved tight on Python 3.10, the engine was made faster (below); P1-002 needs
+the two new jobs green as well. The step measured on the 4-vCPU development sandbox after a
+container restart, with no other agent running: its measuring runs started at a 1-minute load
+average under 0.4 and its P1-159 demonstrations under 0.7, and VS Code itself raised the load to 1.5
+to 3.4 during its runs. The review of the step and its fix round measured again while the other
+lanes ran their tests, at loads of 0.5 to 3.6 and 1.5 to 3.8.
 
 - **Engine** (P1-130): `engine/tests/perf/test_analysis_budget.py` sends the real engine process,
   started as the extension starts it, the class anatomy with its overlays and the edited text as the
@@ -299,6 +299,52 @@ of 0.5 to 3.6 and 1.5 to 3.8.
 
   - (d) Only report the budget on 3.10 until (a) or (b) settles it, a departure from the plan's
     "median under 300 ms on 3.10 and 3.15" that needs the owner's OK.
+
+  The lead chose (b) on 2026-12-16, without reusing the facts of methods whose text did not
+  change: those facts come from the edited text, which P1-130 has the engine analyze anew, and the
+  gate gives every request a comment of its own for exactly that. The budget and what the gate
+  measures stay as they were. Between requests the engine keeps only what it derives from the base
+  text, which an edit of the working text does not change, as the parse cache already did for the
+  base's parse: `diff/compare` keeps the base module with the digests and own lines of its symbols
+  (`BaseModules`, [ADR 016](016-change-detection.md)), keyed by the folder, the base path, the
+  module name, the SHA-256 of the base text and the engine version, at most 32 modules and 2 Mi
+  code points of base text, each entry stored once its module is complete. The edited text misses
+  every cache: each request parses, builds, digests and analyzes it anew, and nothing derived from
+  it outlives the request, so the gate measures what P1-130 names. The other changes make that
+  work itself cheaper, with the same results (the snapshots and shared examples are unchanged):
+  `own_digest` hashes its tokens joined, in one pass; a function's code is walked once per request
+  for its facts, calls, side effects and exceptions rather than four times, with one map of parents
+  rather than two (`Module.code()`, `Module.parents()`); complexity and nesting take one walk; only
+  the nodes that bind names are asked for them; a node's children come as a list
+  (`symbols.child_nodes()`); and before Python 3.12, whose `tokenize` is Python code, the code
+  lines of a text that parses come from a scan of its strings and comments, which found the same
+  lines as `tokenize` in 3,139 files of 3.10's library, the vendored packages and the engine.
+
+  Measured against e0d4ff1 in the sandbox, the old and the new engine interleaved (old, new, old,
+  ...), five pairs per Python version, each run started at a 1-minute load average of 0.88 to 1.08,
+  about one CPU busy with the measured runs themselves. The gate's first round, the median of its
+  15 runs of the two gated requests, and each request's median in that round, in ms:
+
+  | Python | Gated, e0d4ff1 → now                              | Ratio per pair (median)             | Class anatomy | `diff/compare` | With a base (report only) |
+  | ------ | ------------------------------------------------- | ----------------------------------- | ------------- | -------------- | ------------------------- |
+  | 3.10   | 269, 274, 304, 301, 405 → 187, 210, 208, 212, 198 | 0.69, 0.77, 0.68, 0.70, 0.49 (0.69) | 210 → 155     | 88 → 45        | 515 → 332                 |
+  | 3.15   | 231, 216, 224, 222, 209 → 153, 141, 152, 135, 125 | 0.67, 0.65, 0.68, 0.61, 0.60 (0.65) | 148 → 107     | 75 → 34        | 342 → 245                 |
+
+  The last three columns give the medians of the five pairs. On 3.10, e0d4ff1 passed in its first
+  round twice, needed a second round once and a third once, and failed all three rounds once (405,
+  319 and 322 ms); the new engine passed every run in its first round, at 187 to 212 ms. In-process,
+  without the sandbox and the pipes (the same requests and checks, five pairs each), the gated
+  medians were 259 to 288 ms before and 188 to 234 ms after on 3.10 (median ratio 0.73), 177 to 191
+  and 109 to 139 ms on 3.15 (0.65), and the class anatomy with a base 399 to 468 and 269 to 315 ms
+  on 3.10, 254 to 305 and 187 to 255 ms on 3.15. A profile of the 15 gated runs on 3.10 counted 29.5
+  million function calls before and 13.8 million after. These are A/B numbers of a sandbox whose
+  single-thread speed varies; the final absolute numbers come from a quiet run after the
+  integration.
+
+  Full collections of Python's garbage collector remain the largest part of the spread: on 3.10 a
+  run of the gate's three requests takes 0.6 of them on average in-process, about 200 ms each,
+  before and after. They go through the about 600,000 objects the engine holds, mostly the syntax
+  trees of the parse cache's entries (up to 64), which in the gate are the earlier edited texts.
 
   Beside the gate the test reports the class anatomy compared with the base, as the host asks for it
   for an edited file in a Git repository: 375 to 603 ms on 3.10 and 278 to 377 ms on 3.15 in the
