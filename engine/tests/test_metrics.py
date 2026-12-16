@@ -264,8 +264,8 @@ _SCANNED: Final = [
     "x = '#'\ny = \"#\" # 'c'\n# '''\nz = 1\n",
 ]
 # Texts that parse although tokenize stops in them with an IndentationError before 3.12: a line
-# that holds only a line continuation, at blanks that match no block, before a comment line, a
-# blank line or another such line.
+# that holds only a line continuation, at blanks that match no block (which may start with a form
+# feed or a tab), before a comment line, a blank line or another such line.
 _LONE_CONTINUATIONS: Final = [
     (
         "class Account:\n"
@@ -285,6 +285,8 @@ _LONE_CONTINUATIONS: Final = [
     "if x:\n    a = 1\n  \\\n\n    b = 2\n",
     "if x:\n    a = 1\n  \\\n      \n    b = 2\n",
     "if x:\n    a = 1\n\x0c  \\\n        \\\n# c\n    b = 2\n",
+    "if x:\n    a = 1\n\x0c  \\\n# c\n    b = 2\n",
+    "if x:\n            a = 1\n\t\\\n# c\n            b = 2\n",
 ]
 
 
