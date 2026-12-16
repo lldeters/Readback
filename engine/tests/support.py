@@ -479,7 +479,10 @@ def engine_session(
 
 
 def load_average() -> str:
-    """The 1-minute load average for the performance reports, where the system has one."""
+    """The 1-minute load average for the performance reports, where the system has one. Windows
+    has none, and the platform check lets mypy skip ``os.getloadavg`` when it checks for Windows."""
+    if sys.platform == "win32":
+        return "n/a"
     try:
         return f"{os.getloadavg()[0]:.2f}"
     except (AttributeError, OSError):
