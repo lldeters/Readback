@@ -151,6 +151,14 @@ function entryKey(target: GraphTarget, platform: NodeJS.Platform): string {
   ]);
 }
 
+/**
+ * Whether a file is a stub file (.pyi, in any case): VS Code opens it as Python, but 0.1.0 shows
+ * none (D20, owner decision of 2026-12-15). The workspace analyses read .py files only.
+ */
+export function isStubFile(file: string): boolean {
+  return /\.pyi$/i.test(file);
+}
+
 /** A symbol from the Changes tree (WP19) or another caller of the Show commands. */
 export interface SymbolReference {
   /** Absolute path of the file that defines the symbol; for a ghost, its working path. */

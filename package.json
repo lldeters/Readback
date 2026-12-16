@@ -2,7 +2,7 @@
   "name": "hearback",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "publisher": "lldeters",
   "license": "MIT",
   "author": {
@@ -26,16 +26,14 @@
   ],
   "keywords": [
     "python",
-    "sql",
-    "dbt",
     "visualization",
     "call graph",
     "class diagram",
-    "data lineage",
     "code comprehension",
     "ai"
   ],
   "pricing": "Free",
+  "icon": "media/icon.png",
   "main": "./dist/extension.js",
   "l10n": "./l10n",
   "extensionKind": [
@@ -222,14 +220,14 @@
       "editor/context": [
         {
           "submenu": "hearback.context",
-          "when": "editorLangId == python && resourceScheme == file",
+          "when": "editorLangId == python && resourceScheme == file && !(resourceExtname =~ /^\\.pyi$/i)",
           "group": "1_hearback"
         }
       ],
       "explorer/context": [
         {
           "submenu": "hearback.context",
-          "when": "resourceLangId == python || explorerResourceIsFolder",
+          "when": "resourceLangId == python && !(resourceExtname =~ /^\\.pyi$/i) || explorerResourceIsFolder",
           "group": "1_hearback"
         }
       ],
@@ -401,6 +399,7 @@
     "test:untrusted": "node esbuild.mjs --tests && node scripts/test-untrusted.mjs",
     "test:engine": "node scripts/python.mjs -m pytest engine",
     "check:a11y": "node scripts/a11y-check.mjs",
+    "screenshots": "node scripts/screenshots.mjs",
     "snapshots:update": "node scripts/python.mjs -m pytest engine --snapshot-update && prettier --write shared/examples",
     "vendor": "node scripts/python.mjs scripts/vendor_engine.py",
     "vendor:check": "node scripts/python.mjs scripts/vendor_engine.py --check",
@@ -409,7 +408,9 @@
     "l10n:export": "vscode-l10n-dev export --outDir ./l10n ./src ./webview/src",
     "notices": "node scripts/notices.mjs",
     "notices:check": "node scripts/notices.mjs --check",
+    "version:set": "node scripts/set-version.mjs",
     "package": "vsce package --pre-release --no-dependencies",
+    "release:check": "node scripts/release-check.mjs",
     "vscode:prepublish": "node scripts/clean.mjs pycache && npm run vendor:check && npm run build:prod && npm run notices:check"
   },
   "dependencies": {

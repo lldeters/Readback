@@ -1,9 +1,9 @@
 // The CodeLens "Visualize" (P1-089, P1-090, P1-121, D10, D22, D23, ADR 017): one lens over every
-// class, function and method of a Python file on disk, nested functions included, on the first
-// line of the definition's range, which starts at its first decorator. The lenses come from the
-// host scanner (pythonDefinitions.ts) and never from the engine: showing them starts nothing. Only
-// a click does, through the hidden command hearback.visualize, which hands the panel controller a
-// target like the Show commands do:
+// class, function and method of a Python file on disk (not of a stub file, D20), nested functions
+// included, on the first line of the definition's range, which starts at its first decorator. The
+// lenses come from the host scanner (pythonDefinitions.ts) and never from the engine: showing them
+// starts nothing. Only a click does, through the hidden command hearback.visualize, which hands the
+// panel controller a target like the Show commands do:
 // - a class: its class anatomy, focused on the class;
 // - a method or a property: the class anatomy focused on its row;
 // - a module-level or nested function: its control flow.
@@ -15,19 +15,22 @@ import { ENGINE_FILE_LIMIT, utf8Length } from '../engine/analysis/fileSet';
 import { CODE_LENS_SETTING, SETTING_SECTION, readCodeLensEnabled } from '../engine/settings';
 import type { TextPosition } from '../shared/generated/engineProtocol';
 import { samePath } from '../shared/pathKey';
-import { workspaceFolderPaths } from './commands';
+import { showStubFileMessage, workspaceFolderPaths } from './commands';
 import type { GraphController } from './graphController';
 import {
   scanPythonDefinitions,
   type PythonDefinition,
   type PythonDefinitionKind,
 } from './pythonDefinitions';
-import { rootOf, type GraphTarget } from './targets';
+import { isStubFile, rootOf, type GraphTarget } from './targets';
 
 /** Hidden (not contributed): the command of every lens. */
 export const VISUALIZE_COMMAND = 'hearback.visualize';
 
-/** Python documents on disk only: untitled documents and notebook cells are not analyzed (D20). */
+/**
+ * Python documents on disk only: untitled documents and notebook cells are not analyzed (D20).
+ * VS Code opens stub files (.pyi) as Python too; the provider leaves them out (isStubFile).
+ */
 export const CODE_LENS_SELECTOR: vscode.DocumentFilter = { language: 'python', scheme: 'file' };
 
 /** The views a lens opens. */
@@ -188,7 +191,11 @@ export class VisualizeLensProvider implements vscode.CodeLensProvider, vscode.Di
     document: vscode.TextDocument,
     token?: vscode.CancellationToken,
   ): vscode.CodeLens[] {
-    if (document.uri.scheme !== 'file' || token?.isCancellationRequested === true) {
+    if (
+      document.uri.scheme !== 'file' ||
+      isStubFile(document.uri.fsPath) ||
+      token?.isCancellationRequested === true
+    ) {
       return [];
     }
     if (!this.enabled()) {
@@ -233,6 +240,11 @@ export function registerCodeLenses(
     vscode.commands.registerCommand(VISUALIZE_COMMAND, (argument: unknown) => {
       if (!isVisualizeArgument(argument)) {
         log.debug('Hearback: Visualize got no CodeLens argument; nothing to show.');
+        return;
+      }
+      if (isStubFile(argument.file)) {
+        // No lens leads there, but anyone can run the command.
+        showStubFileMessage();
         return;
       }
       try {

@@ -194,7 +194,7 @@ const DIAGNOSTICS: Texts<DiagnosticArgsByCode> = {
       detail: stringArg(detail, 'detail'),
     }),
   'jedi-budget-exceeded': ({ budgetMs, skipped }) =>
-    l10n.t("Jedi's time budget of {budgetMs} ms ran out; {skipped} call sites stay unresolved.", {
+    l10n.t("Jedi's time budget of {budgetMs} ms ran out; call sites left unresolved: {skipped}.", {
       budgetMs: numberArg(budgetMs, 'budgetMs'),
       skipped: numberArg(skipped, 'skipped'),
     }),

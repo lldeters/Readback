@@ -1,6 +1,6 @@
 # ADR 010: Product name Hearback
 
-- Status: Accepted
+- Status: Accepted, amended by [ADR 020](020-release-and-publishing.md)
 - Date: 2026-11-04
 
 ## Context
@@ -40,10 +40,12 @@ distinct display name, and "Readback Code".
   properties `--hearback-*` and the boot element `hearback-boot`, environment variables
   `HEARBACK_*`, the engine package `engine/hearback_engine/` with its `hearback.*` loggers, the
   fatal startup line `HEARBACK_ENGINE_FATAL`, the per-repository work folder `.hearback/` and the
-  VSIX that CI builds, `hearback.vsix`. Every other name that the specification spells with
-  readback uses hearback as well, for example the side bar "Hearback" (Phase 1), the comment
-  `-- hearback: dialect=…` in SQL files (Phase 2) and the hook script
-  `.hearback/bin/hearback_hook.py`, in the repository `hooks/hearback_hook.py` (Phase 4).
+  VSIX that CI builds, `hearback.vsix` ([ADR 020](020-release-and-publishing.md) amends this: the
+  VSIX is named `<name>-<version>.vsix` after `package.json`, for example `hearback-0.1.0.vsix`).
+  Every other name that the specification spells with readback uses hearback as well, for example
+  the side bar "Hearback" (Phase 1), the comment `-- hearback: dialect=…` in SQL files (Phase 2)
+  and the hook script `.hearback/bin/hearback_hook.py`, in the repository
+  `hooks/hearback_hook.py` (Phase 4).
 - **What stays:** the GitHub repository `lldeters/Readback` and its URLs (`repository`, `bugs` and
   `homepage` in `package.json`, the schemas' `$id`, links in the documentation) until the owner
   renames the repository; the slogan **Readback correct.**, the phrase with which the controller

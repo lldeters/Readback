@@ -34,9 +34,10 @@ import {
   type SymbolChange,
   type SymbolElement,
 } from './changesTreeModel';
-import { workspaceFolderPaths } from './commands';
+import { showStubFileMessage, workspaceFolderPaths } from './commands';
 import { diagnosticMessage } from './diagnosticText';
 import type { GraphController } from './graphController';
+import { isStubFile } from './targets';
 
 /** The view in the Hearback container (package.json views.hearback). */
 export const CHANGES_VIEW_ID = 'hearback.changes';
@@ -480,6 +481,11 @@ export function registerChangesTree(
     vscode.commands.registerCommand(OPEN_CHANGED_SYMBOL_COMMAND, (argument: unknown) => {
       if (!isChangedSymbolArgument(argument)) {
         log.debug('Hearback: Open Changed Symbol got no symbol argument; nothing to show.');
+        return;
+      }
+      if (isStubFile(argument.file)) {
+        // The tree lists .py files only, but anyone can run the command (D20).
+        showStubFileMessage();
         return;
       }
       try {

@@ -1,8 +1,8 @@
 // The layout gate of spec 8 (P1-131, ADR 018): on the pinned corpora, the median time ELK spends
 // inside the worker stays at or under 1.3 s with the shipped options. It gates on Linux and reports
 // elsewhere, with warm-ups and up to three rounds; the random port graph is reported only. Run it
-// with `npm run test:perf`; it is not part of test:unit, and CI does not run it yet (the perf job
-// on ubuntu-latest comes with WP27). The corpora come from scripts/gen-perf-graphs.mjs; ten more
+// with `npm run test:perf`; it is not part of test:unit, and CI's perf job runs it on ubuntu-latest
+// and windows-latest (WP27). The corpora come from scripts/gen-perf-graphs.mjs; ten more
 // are built here from documents in the shape of python/controlFlow's, python/callGraph's,
 // python/classAnatomy's and python/moduleGraph's output (WP08, WP06, WP04, WP09) through the size
 // policy and the real view builder, since their cost depends on what the policy and the builder

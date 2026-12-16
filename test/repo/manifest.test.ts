@@ -24,17 +24,43 @@ import {
 } from '../../src/shared/webviewProtocol';
 import type { BaseProblem } from '../../src/changes/baseResolver';
 import { CHANGES_STATES } from '../../src/views/changesTreeModel';
-import { DEFINITION_KINDS } from '../../src/views/targets';
+import { DEFINITION_KINDS, isStubFile } from '../../src/views/targets';
 import { asRecord, readJson, readText } from './helpers';
 
 const manifest = asRecord(readJson('package.json'));
 const contributes = asRecord(manifest.contributes);
+
+/**
+ * The menus' check that a file is no stub file (D20): resourceExtname keeps the extension's case,
+ * so the regular expression ignores it, as isStubFile() does.
+ */
+const NOT_STUB = '!(resourceExtname =~ /^\\.pyi$/i)';
 
 describe('package.json', () => {
   it('activates on Python documents only, never eagerly (P1-016, spec 8, D09)', () => {
     // The contributed commands activate the extension implicitly (VS Code 1.74 and later); the
     // CodeLenses need it once a Python document opens. No serializer, so no onWebviewPanel event.
     expect(manifest.activationEvents).toEqual(['onLanguage:python']);
+  });
+
+  it('presents 0.1.0 on the marketplaces as Python only (owner decision of 2026-12-15)', () => {
+    // SQL and dbt come with Phase 2, and their words with them.
+    expect(manifest.description).toBe('%description%');
+    expect(asRecord(readJson('package.nls.json')).description).toBe(
+      'Deterministic visualizations of Python code that show what AI-written code does and what changed.',
+    );
+    expect(asRecord(readJson('package.nls.de.json')).description).toBe(
+      'Deterministische Visualisierungen für Python-Code, die zeigen, was KI-geschriebener Code tut und was sich geändert hat.',
+    );
+    expect(manifest.keywords).toEqual([
+      'python',
+      'visualization',
+      'call graph',
+      'class diagram',
+      'code comprehension',
+      'ai',
+    ]);
+    expect(manifest.categories).toEqual(['Visualization', 'Data Science', 'Other']);
   });
 
   it('runs where the code lives', () => {
@@ -385,17 +411,20 @@ describe('package.json', () => {
       { id: 'hearback.context', label: '%submenu.context.label%' },
     ]);
     const menus = asRecord(contributes.menus);
+    // Not on stub files (D20): VS Code gives them the language python, whatever the extension's
+    // case, while resourceExtname keeps it. && binds before ||; test/integration/manifest.test.ts
+    // shows that VS Code parses the negated group.
     expect(menus['editor/context']).toEqual([
       {
         submenu: 'hearback.context',
-        when: 'editorLangId == python && resourceScheme == file',
+        when: `editorLangId == python && resourceScheme == file && ${NOT_STUB}`,
         group: '1_hearback',
       },
     ]);
     expect(menus['explorer/context']).toEqual([
       {
         submenu: 'hearback.context',
-        when: 'resourceLangId == python || explorerResourceIsFolder',
+        when: `resourceLangId == python && ${NOT_STUB} || explorerResourceIsFolder`,
         group: '1_hearback',
       },
     ]);
@@ -412,7 +441,19 @@ describe('package.json', () => {
     ]);
   });
 
+  it('leaves stub files out of the menus in any case, as isStubFile() does (D20)', () => {
+    const match = /=~ \/(.+)\/([a-z]*)\)$/.exec(NOT_STUB);
+    const pattern = new RegExp(match?.[1] ?? '$^', match?.[2]);
+    for (const extension of ['.pyi', '.PYI', '.Pyi', '.py', '.PY', '.pyw', '.pyix', '']) {
+      expect(pattern.test(extension), extension).toBe(isStubFile(`/work/client${extension}`));
+    }
+    expect(pattern.test('.PYI')).toBe(true);
+  });
+
   it('offers the Show commands in the Command Palette only where they apply', () => {
+    // A stub file's editor keeps them, and they say why they show nothing (D20): the palette's
+    // resource keys follow the focused part, so a .pyi selected in the Explorer would hide them
+    // from the Python file in the editor.
     const palette = "editorLangId == python || activeWebviewPanelId == 'hearback.graph'";
     expect(asRecord(contributes.menus).commandPalette).toEqual([
       { command: 'hearback.showClassAnatomy', when: palette },

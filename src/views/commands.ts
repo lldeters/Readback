@@ -2,7 +2,8 @@
 // from the Command Palette (no argument), the editor's and the Explorer's Hearback submenu (the
 // document's Uri; the Explorer's Uri and its selection) and the Changes tree (a SymbolReference),
 // read the editor, the selection and the user's Quick Pick choices, and hand a plain target to the
-// panel controller (graphController.ts), which analyzes it. Only files on disk are analyzed (D20).
+// panel controller (graphController.ts), which analyzes it. Only files on disk are analyzed, and
+// no stub file (.pyi): each entry point says so in an information message instead (D20).
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { ENGINE_FILE_LIMIT } from '../engine/analysis/fileSet';
@@ -16,6 +17,7 @@ import {
   DEFINITION_KINDS,
   definitionChoices,
   functionAt,
+  isStubFile,
   isSymbolReference,
   rootOf,
   scopesIn,
@@ -40,6 +42,16 @@ export function workspaceFolderPaths(): string[] {
   return (vscode.workspace.workspaceFolders ?? [])
     .filter((folder) => folder.uri.scheme === 'file')
     .map((folder) => folder.uri.fsPath);
+}
+
+/**
+ * Says that 0.1.0 shows no stub file (D20, owner decision of 2026-12-15): VS Code opens .pyi files
+ * as Python, so the Command Palette, a keybinding or another extension can still ask for one.
+ */
+export function showStubFileMessage(): void {
+  void vscode.window.showInformationMessage(
+    vscode.l10n.t('Hearback does not support stub files (.pyi) in this version.'),
+  );
 }
 
 function positionOf(position: vscode.Position): TextPosition {
@@ -120,7 +132,11 @@ async function targetOf(
 ): Promise<GraphTarget | undefined> {
   const folders = workspaceFolderPaths();
   if (isSymbolReference(argument)) {
-    // A symbol of the Changes tree, ghosts included.
+    // A symbol of the Changes tree, ghosts included. The tree lists .py files only.
+    if (isStubFile(argument.file)) {
+      showStubFileMessage();
+      return undefined;
+    }
     const root = rootOf(argument.file, folders);
     return view === 'moduleGraph'
       ? { view, root, file: argument.file }
@@ -143,6 +159,11 @@ async function targetOf(
       void vscode.window.showInformationMessage(
         vscode.l10n.t('Hearback shows only Python files that are saved on disk.'),
       );
+      return undefined;
+    }
+    if (isStubFile(document.uri.fsPath)) {
+      // Not even the module graph: it reads .py files only, so it could not focus the stub.
+      showStubFileMessage();
       return undefined;
     }
     return targetOfFile(view, document.uri.fsPath, positionOf(editor.selection.active), folders);
@@ -175,10 +196,17 @@ async function targetOfUri(
     );
     return undefined;
   }
+  if (isStubFile(uri.fsPath)) {
+    // The submenus leave stub files out; a keybinding or another extension may still pass one.
+    showStubFileMessage();
+    return undefined;
+  }
   const folder = await isDirectory(uri);
   if (view === 'moduleGraph') {
+    // Stub files in a wider selection are left out: the module graph has no module for them.
     const selected = (Array.isArray(selection) ? selection : [uri]).filter(
-      (entry): entry is vscode.Uri => entry instanceof vscode.Uri && entry.scheme === 'file',
+      (entry): entry is vscode.Uri =>
+        entry instanceof vscode.Uri && entry.scheme === 'file' && !isStubFile(entry.fsPath),
     );
     const root = rootOf(uri.fsPath, folders);
     if (root === '' || (selected.length <= 1 && !folder)) {

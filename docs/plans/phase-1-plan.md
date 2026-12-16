@@ -2029,6 +2029,10 @@ Alternatives:
 
 Untitled documents, notebooks and .pyi files: only the file scheme is supported. Documented as known limits.
 
+Stub files (.pyi), which VS Code opens as Python, are filtered out: no CodeLenses, no Hearback
+submenu in the editor or the Explorer, and a Show command on one shows an information message
+instead of a view (owner decision of 2026-12-15, ADR 017).
+
 Alternatives:
 
 - Synthetic module IDs for untitled documents
@@ -2230,12 +2234,20 @@ Alternatives:
 
 1. Create an access token for the first release of lldeters.hearback.
 2. Store it as the secret OVSX_PAT in the GitHub environment 'release', or upload the first version by hand.
+   Changed (owner, 2026-12-15): the secret belongs to the second environment 'release-openvsx',
+   where the Open VSX job alone runs (ADR 020 refinement 18, docs/releasing.md).
 3. After the first release, register the trusted publisher at open-vsx.org/user-settings/trusted-publishers and delete the secret.
 
 - Before the release: create the GitHub environment 'release' with you as required reviewer, 'prevent self-review' off, admin bypass disallowed and the deployment tag rule v*. Optionally add a ruleset for v* tags.
+  Changed (owner, 2026-12-15): a second environment 'release-openvsx' with the same settings for
+  the Open VSX job (ADR 020 refinement 18), and both rulesets, for v* tags and for main, are
+  required (refinement 16); docs/releasing.md has the setup, and the release workflow checks both
+  environments before either publish job (refinement 20).
 - Before the release: enable private vulnerability reporting (Settings → Security).
 - Before the release: review and merge the Phase 1 branch into main, then push v0.1.0 yourself.
-- Before the release: check the German strings with the language pack, and provide or approve the icon and the screenshots.
+- Before the release: check the German strings with the language pack, and provide or approve the
+  icon and the screenshots. Answered for the icon and the screenshots (owner, 2026-12-15): the
+  owner approved media/icon.png and the six README pictures in docs/images.
 - Before the release: fill in the manual checklist (VS Code, Cursor, VSCodium, Windows, remote) on the VSIX from the release run, then approve the deployment.
 
 ## Acceptance mapping

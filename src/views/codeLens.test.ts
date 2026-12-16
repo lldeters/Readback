@@ -76,6 +76,7 @@ const fake = vi.hoisted(() => {
     textDocuments: [] as object[],
     folders: [] as { uri: { scheme: string; fsPath: string } }[],
     reads: vi.fn(),
+    information: vi.fn(),
   };
 });
 
@@ -97,6 +98,7 @@ vi.mock('vscode', async (importOriginal) => {
         readonly command?: unknown,
       ) {}
     },
+    window: { ...stub.window, showInformationMessage: fake.information },
     languages: {
       registerCodeLensProvider: (selector: unknown, provider: unknown) => {
         fake.providers.push({ selector, provider });
@@ -322,6 +324,14 @@ describe('VisualizeLensProvider', () => {
     expect(provider.provideCodeLenses(documentOf('/work/price.py'), cancelled)).toEqual([]);
   });
 
+  it('gives no lenses to stub files (.pyi), which VS Code opens as Python too (D20)', () => {
+    const provider = new VisualizeLensProvider(() => true);
+    for (const file of ['/work/price.pyi', '/work/PRICE.PYI']) {
+      expect(provider.provideCodeLenses(documentOf(file)), file).toEqual([]);
+    }
+    expect(provider.provideCodeLenses(documentOf('/work/price.pyw'))).toHaveLength(EXPECTED.length);
+  });
+
   it('asks VS Code for the lenses again when the setting changes', () => {
     const provider = new VisualizeLensProvider(() => true);
     const fired = vi.fn();
@@ -346,6 +356,7 @@ describe('registerCodeLenses', () => {
     fake.textDocuments = [];
     fake.folders = [{ uri: Uri.file('/work') }];
     fake.reads.mockReset();
+    fake.information.mockReset();
     controller = { show: vi.fn<(target: GraphTarget) => void>() };
     log = { debug: vi.fn<(message: string) => void>(), error: vi.fn<(message: string) => void>() };
     registration = registerCodeLenses(controller, log);
@@ -428,6 +439,20 @@ describe('registerCodeLenses', () => {
       file: '/work/price.py',
       position: { line: 6, character: 6 },
     });
+  });
+
+  it('shows no stub file (.pyi), and says so (D20)', async () => {
+    // No lens leads there, but anyone can run the command.
+    await visualize({
+      file: '/work/price.pyi',
+      view: 'classAnatomy',
+      localId: 'Price',
+      position: { line: 4, character: 6 },
+    } satisfies VisualizeArgument);
+    expect(controller.show).not.toHaveBeenCalled();
+    expect(fake.information).toHaveBeenCalledWith(
+      'Hearback does not support stub files (.pyi) in this version.',
+    );
   });
 
   it('ignores a call without a lens argument', async () => {

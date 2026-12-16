@@ -497,7 +497,7 @@ def test_sites_after_the_budget_stay_unexamined(
     [diagnostic] = [d for d in document["diagnostics"] if d["code"] == "jedi-budget-exceeded"]
     assert diagnostic["args"] == {"budgetMs": 1, "skipped": 1}
     assert diagnostic["severity"] == "warning"
-    assert "1 call sites stay unresolved" in diagnostic["message"]
+    assert diagnostic["message"].endswith("call sites left unresolved: 1.")
 
 
 def test_a_cancelled_request_stops_before_a_site(session: Session) -> None:
@@ -591,7 +591,7 @@ def test_a_call_that_runs_out_of_time_is_interrupted(
         {
             "severity": "warning",
             "code": "jedi-budget-exceeded",
-            "message": "Jedi's time budget of 1 ms ran out; 1 call sites stay unresolved.",
+            "message": "Jedi's time budget of 1 ms ran out; call sites left unresolved: 1.",
             "args": {"budgetMs": 1, "skipped": 1},
         }
     ]

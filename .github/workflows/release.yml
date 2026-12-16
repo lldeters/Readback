@@ -1,0 +1,330 @@
+# Releases Hearback (docs/releasing.md, docs/adr/020-release-and-publishing.md). A v* tag on main
+# is checked, then ci.yml runs every test and packages the VSIX once. Publishing waits for the
+# owner's approval in two GitHub environments: 'release' for the Visual Studio Marketplace, then
+# 'release-openvsx' for Open VSX, whose tool runs in its own job, so that it never holds a token the
+# Marketplace accepts. Each job checks that same VSIX against its SHA-256 and publishes it with
+# Trusted Publishing; then a GitHub release gets it with SHA256SUMS. Before either publish job, the
+# environments job reads both environments and stops a tag run unless each exists, requires a
+# reviewer and admits deployments through the tag rule v* alone. A workflow_dispatch run is a dry
+# run: it checks, tests and packages, reports what the environment check finds, and never
+# publishes. The publish steps stay in this file, so the OIDC token's workflow_ref names
+# release.yml. Actions are pinned to full commit SHAs; the comment names the release the SHA
+# belongs to.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+# Every job names the permissions it needs.
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NPM_CONFIG_AUDIT: 'false'
+  NPM_CONFIG_FUND: 'false'
+
+jobs:
+  check:
+    name: Check the versions, the CHANGELOG and the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      name: ${{ steps.check.outputs.name }}
+      version: ${{ steps.check.outputs.version }}
+      pre-release: ${{ steps.check.outputs.pre-release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Every branch's history, to find the tag on main.
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          # No cache in the release jobs: setup-node would restore one on its own as soon as
+          # package.json named npm as its packageManager.
+          package-manager-cache: false
+      - name: Check the versions, the CHANGELOG and, for a tag, the tag
+        id: check
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          args=()
+          if [ "$EVENT" = push ]; then
+            args+=(--tag "$REF_NAME")
+          fi
+          # The step fails on its own, whatever shell options it runs with: piped into tee
+          # without pipefail, a failed check would pass with empty outputs, and the release would
+          # be packaged and published as no pre-release.
+          out=$(node scripts/release-check.mjs "${args[@]}") || exit
+          printf '%s\n' "$out" | tee -a "$GITHUB_OUTPUT"
+      - name: Show the release notes in the job summary
+        # The body the GitHub release gets, for review before the deployment is approved; a dry run
+        # shows it too. Its relative links point at the tag.
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          {
+            echo "## Release notes of $TAG"
+            echo
+            node scripts/release-notes.mjs
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check that the tag is on main
+        if: github.event_name == 'push'
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main; tag a commit of main."
+            exit 1
+          fi
+
+  environments:
+    name: Check that the release environments are protected
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # The REST API reads environments and their deployment policies with actions: read; no other
+      # job has it.
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          # No cache in the release jobs: setup-node would restore one on its own as soon as
+          # package.json named npm as its packageManager.
+          package-manager-cache: false
+      - name: Check that both release environments exist and are protected
+        # GitHub creates an environment that a job names when it does not exist, without reviewer
+        # or tag rule, and that job then runs unapproved. Both publish jobs need this job, so a tag
+        # run stops here unless release and release-openvsx exist, each require a reviewer, admit
+        # deployments only through the tag rule v* and, where the API reports it, allow no
+        # administrator bypass: the setup of docs/releasing.md.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          args=(release release-openvsx)
+          # Only the dry run reports the problems as warnings; any other event fails on them.
+          if [ "$EVENT" = workflow_dispatch ]; then
+            args+=(--report-only)
+          fi
+          node scripts/check-environments.mjs "${args[@]}"
+
+  ci:
+    name: Test and package
+    needs: check
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      release-ref: ${{ github.ref_name }}
+      pre-release: ${{ needs.check.outputs.pre-release == 'true' }}
+
+  publish-marketplace:
+    name: Publish to the Visual Studio Marketplace
+    needs: [check, environments, ci]
+    # Only a v* tag publishes; a dry run ends after packaging.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The owner approves every deployment; the environment admits v* tags only. The Marketplace's
+    # trusted publishing policy names this environment and refuses OIDC tokens from any other.
+    environment: release
+    concurrency:
+      group: hearback-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      # Trusted Publishing: vsce --oidc exchanges the job's OIDC token.
+      id-token: write
+    env:
+      VSIX: ${{ needs.ci.outputs.vsix }}
+      SHA256: ${{ needs.ci.outputs.sha256 }}
+      PRE_RELEASE: ${{ needs.check.outputs.pre-release }}
+    steps:
+      - name: Require the check job's pre-release output
+        # true or false, as release-check.mjs prints it; anything else means that the check did
+        # not report, and nothing is published or released then.
+        run: |
+          case "$PRE_RELEASE" in
+            true | false) echo "pre-release: $PRE_RELEASE" ;;
+            *)
+              echo "::error::The check job's pre-release output is '$PRE_RELEASE', not true or false."
+              exit 1
+              ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          # No cache in the release jobs: setup-node would restore one on its own as soon as
+          # package.json named npm as its packageManager.
+          package-manager-cache: false
+      - name: Install vsce from the lockfile, without install scripts
+        run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.ci.outputs.artifact }}
+          path: release
+      - name: Check the VSIX against SHA256SUMS and the package job's SHA-256
+        working-directory: release
+        run: |
+          sha256sum --check --strict SHA256SUMS
+          actual=$(sha256sum "$VSIX" | cut -d ' ' -f 1)
+          if [ "$actual" != "$SHA256" ]; then
+            echo "::error::$VSIX has the SHA-256 $actual; the package job recorded $SHA256."
+            exit 1
+          fi
+      - name: Publish to the Visual Studio Marketplace
+        run: |
+          args=(publish --packagePath "release/$VSIX" --oidc --skip-duplicate)
+          if [ "$PRE_RELEASE" = true ]; then
+            args+=(--pre-release)
+          fi
+          # --no: the vsce of the lockfile, never one downloaded in this job; -- ends npx's own
+          # options, which would otherwise take the word after --no for its value.
+          npx --no -- vsce "${args[@]}"
+
+  publish-openvsx:
+    name: Publish to Open VSX
+    needs: [check, environments, ci, publish-marketplace]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # A second environment with the same reviewer and tag rule, approved once the Marketplace job
+    # has published. ovsx and the packages npx resolves for it run here: the job's OIDC token names
+    # release-openvsx, which the Marketplace's policy refuses, and OVSX_PAT is a secret of this
+    # environment alone. Open VSX's trusted publisher names this environment.
+    environment: release-openvsx
+    concurrency:
+      group: hearback-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      # Trusted Publishing: ovsx exchanges the job's OIDC token when it has no access token.
+      id-token: write
+    env:
+      VSIX: ${{ needs.ci.outputs.vsix }}
+      SHA256: ${{ needs.ci.outputs.sha256 }}
+      PRE_RELEASE: ${{ needs.check.outputs.pre-release }}
+    steps:
+      - name: Require the check job's pre-release output
+        # true or false, as release-check.mjs prints it; anything else means that the check did
+        # not report, and nothing is published or released then.
+        run: |
+          case "$PRE_RELEASE" in
+            true | false) echo "pre-release: $PRE_RELEASE" ;;
+            *)
+              echo "::error::The check job's pre-release output is '$PRE_RELEASE', not true or false."
+              exit 1
+              ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          # No cache in the release jobs: setup-node would restore one on its own as soon as
+          # package.json named npm as its packageManager.
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.ci.outputs.artifact }}
+          path: release
+      - name: Check the VSIX against SHA256SUMS and the package job's SHA-256
+        working-directory: release
+        run: |
+          sha256sum --check --strict SHA256SUMS
+          actual=$(sha256sum "$VSIX" | cut -d ' ' -f 1)
+          if [ "$actual" != "$SHA256" ]; then
+            echo "::error::$VSIX has the SHA-256 $actual; the package job recorded $SHA256."
+            exit 1
+          fi
+      - name: Publish to Open VSX
+        # Trusted Publishing once the trusted publisher is registered. Only for the first version,
+        # the secret OVSX_PAT of the environment release-openvsx stands in (docs/releasing.md);
+        # unset, it is empty and ovsx uses the OIDC token. The VSIX carries the pre-release flag
+        # itself.
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+        run: |
+          if [ -n "$OVSX_PAT" ]; then
+            echo '::notice::Open VSX: publishing with the environment secret OVSX_PAT, not with Trusted Publishing.'
+          fi
+          npx --yes ovsx@1.3.0 publish "release/$VSIX" --skip-duplicate
+
+  github-release:
+    name: GitHub release with the VSIX and SHA256SUMS
+    needs: [check, ci, publish-marketplace, publish-openvsx]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Creates the release and uploads its files.
+      contents: write
+    env:
+      VSIX: ${{ needs.ci.outputs.vsix }}
+      SHA256: ${{ needs.ci.outputs.sha256 }}
+      PRE_RELEASE: ${{ needs.check.outputs.pre-release }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Require the check job's pre-release output
+        # true or false, as release-check.mjs prints it; anything else means that the check did
+        # not report, and nothing is published or released then.
+        run: |
+          case "$PRE_RELEASE" in
+            true | false) echo "pre-release: $PRE_RELEASE" ;;
+            *)
+              echo "::error::The check job's pre-release output is '$PRE_RELEASE', not true or false."
+              exit 1
+              ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          # No cache in the release jobs: setup-node would restore one on its own as soon as
+          # package.json named npm as its packageManager.
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.ci.outputs.artifact }}
+          path: release
+      - name: Check the VSIX against SHA256SUMS and the package job's SHA-256
+        working-directory: release
+        run: |
+          sha256sum --check --strict SHA256SUMS
+          actual=$(sha256sum "$VSIX" | cut -d ' ' -f 1)
+          if [ "$actual" != "$SHA256" ]; then
+            echo "::error::$VSIX has the SHA-256 $actual; the package job recorded $SHA256."
+            exit 1
+          fi
+      - name: Write the release notes from the CHANGELOG
+        run: node scripts/release-notes.mjs --checksums release/SHA256SUMS > release-notes.md
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          args=(release create "$TAG" --verify-tag --title "$TAG" --notes-file release-notes.md)
+          if [ "$PRE_RELEASE" = true ]; then
+            args+=(--prerelease)
+          fi
+          gh "${args[@]}" "release/$VSIX" release/SHA256SUMS

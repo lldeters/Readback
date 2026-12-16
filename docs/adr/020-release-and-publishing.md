@@ -1,0 +1,399 @@
+# ADR 020: Release and publishing
+
+- Status: Accepted (plan decision D18, approved by the owner on 2026-11-08; Trusted Publishing
+  chosen by the owner on 2026-11-04); the refinements below were confirmed by the owner on
+  2026-12-15, except a block of refinement 20, which is to be reported to the owner for
+  confirmation
+- Date: 2026-12-15
+
+## Context
+
+The specification asks for a release workflow that publishes the VSIX to the Visual Studio
+Marketplace and to Open VSX with the personal access tokens `VSCE_PAT` and `OVSX_PAT` as repository
+secrets. Two things changed since it was written:
+
+- Azure DevOps ends global personal access tokens on 2026-12-01, and a long-lived token with
+  publish rights in a repository secret is the most valuable thing a workflow could leak.
+- Both registries accept Trusted Publishing: the workflow exchanges the job's short-lived OIDC token
+  for a publishing token. `@vscode/vsce` 4.1.0 does it with `vsce publish --oidc`; `ovsx` 1.3.0
+  does it by itself when a CI system offers an ID token and no access token is given
+  (`--trusted-publishing` forces it). The Marketplace checks a policy of the publisher; Open VSX
+  registers trusted publishers per extension, which needs a first version. Which fields the
+  Marketplace's policy names is not verified: vsce's README asks for "a trusted publishing policy
+  for the repository and workflow", `out/oidc.js` sends only the token and the publisher's name,
+  and the policy is checked on the server. This record assumes repository owner, repository,
+  workflow file and environment; the owner confirms the fields when creating the policy and
+  records them here ([docs/releasing.md](../releasing.md), setup step 4). At Open VSX the
+  environment is optional (ovsx's README: "only needed if the trusted publisher pins an
+  environment").
+
+The owner chose Trusted Publishing on 2026-11-04 and approved the plan with D18 on 2026-11-08. Phase
+1 ends with release 0.1.0 as a pre-release; nothing is published without the owner's approval.
+
+### The tools, as checked on 2026-12-15
+
+Every option the release workflow uses was checked against the tool itself (CLAUDE.md, rule 3):
+
+- **`@vscode/vsce` 4.1.0**, the version in `package-lock.json`: `vsce publish --help`,
+  `vsce package --help`, its README ("Trusted publishing") and `out/publish.js` and `out/oidc.js`.
+  - `--oidc` works on GitHub Actions only. It requests an ID token for the audience
+    `marketplace.visualstudio.com` (the job needs `id-token: write`), exchanges it together with
+    the publisher's name for a Marketplace session token valid for up to 15 minutes, and never
+    falls back to a personal access token. It refuses `--pat` and `--azure-credential`, and
+    `VSCE_PAT` is ignored with it.
+  - `--packagePath` (`-i`) publishes the given VSIX as it is, without packaging and without
+    `vscode:prepublish`; it refuses a version argument and `--target`.
+  - With `--packagePath`, `--pre-release` marks nothing: vsce refuses a VSIX that lacks the
+    PreRelease property, so the flag checks that the tested VSIX is a pre-release.
+  - `--skip-duplicate` succeeds when the gallery already lists the version or answers 409.
+  - A version with a pre-release suffix (`0.1.0-rc.1`) is refused; pre-releases are marked, not
+    suffixed.
+  - `vsce package --githubBranch <ref>` points the README's relative links and images at that ref:
+    packaged here with `--pre-release --githubBranch v0.0.1`, the README links to
+    `…/blob/v0.0.1/…`, and `release-check.mjs --vsix-manifest` finds the PreRelease property.
+  - Publishing a packaged VSIX needs no install script: the `postinstall` of `@vscode/vsce-sign`
+    only installs the signing tool, which `publish --packagePath` uses only with signature options.
+- **`ovsx` 1.3.0**: the npm package (EPL-2.0, integrity
+  `sha512-U5B1YCo+6knEipsEF9O+iO+uwK+vTm8qNQyvc5zzE/2P6Zfzjhw4Xj4UJ7WZ1aU/kVGI70FuUWxv/GVXK5JmXw==`)
+  unpacked and read, not run: its README and `lib/main.js`, `publish.js`, `util.js`, `oidc.js` and
+  `trusted-publishing.js`.
+  - `ovsx publish <file.vsix>` publishes a packaged VSIX as it is. `--pre-release` is ignored for
+    it with a warning; the registry reads the PreRelease property from the VSIX.
+  - The access token comes from `--pat`, else from `OVSX_PAT`, and always takes precedence; an
+    empty `OVSX_PAT` counts as none. Without a token, ovsx uses Trusted Publishing whenever GitHub
+    Actions offers an ID token (`id-token: write`); `--trusted-publishing` or
+    `OVSX_TRUSTED_PUBLISHING=true` would require it. The audience is the registry's URL,
+    `https://open-vsx.org`, and a refused exchange points to the trusted publishers registered for
+    `lldeters.hearback` at `/user-settings/trusted-publishers`.
+  - `--skip-duplicate` succeeds when the registry answers that the version "is already published".
+    A failed publish exits with code 1.
+  - It needs Node.js 22 or newer (the workflow uses `.nvmrc`'s 24). npx resolves its dependencies
+    at run time from caret ranges (`@vscode/vsce` ^4.0.0, `commander`, `@inquirer/prompts`,
+    `cross-keychain`, `semver`, `yauzl-promise`, `is-ci`); no lockfile pins them. Resolved on
+    2026-12-15 they were 195 packages, among them `@vscode/vsce` 4.1.1 where `package-lock.json`
+    has 4.1.0; `@vscode/vsce-sign` is the one with an install script.
+- **`gh release create`** (gh 2.89.0 here; the runner brings its own): `--verify-tag` aborts when
+  the tag does not exist on GitHub; `--prerelease`, `--title` and `--notes-file` as used. With
+  files to attach, gh creates a draft, uploads them and then publishes it, so a failed upload
+  leaves a draft.
+- **actionlint 1.7.12** (the checksum-verified release) with ShellCheck 0.10.0 reports nothing for
+  either workflow.
+- **GitHub's REST API** for the environment check (refinement 20): the OpenAPI description in
+  `github/rest-api-description` (`descriptions/api.github.com`, version 1.1.4) and the permission
+  tables of `github/docs` (`src/github-apps/data/fpt-2022-11-28`), read on 2026-12-15.
+  - `GET /repos/{owner}/{repo}/environments/{environment_name}`, the name URL-encoded, answers an
+    `environment`. Its `protection_rules` hold `wait_timer`, `branch_policy` and
+    `required_reviewers` rules; the last has `reviewers`, each a `type` (`User` or `Team`) and a
+    `reviewer`. Its `deployment_branch_policy` is `{protected_branches, custom_branch_policies}`,
+    two required booleans of which exactly one is true (the description says so of each), or null
+    when every branch may deploy. The description documents no field for the administrator
+    bypass, but client libraries read `can_admins_bypass` from this answer: google/go-github's
+    `Environment` has it, and its test of `GetEnvironment` answers `"can_admins_bypass": false`;
+    GitHub's Terraform provider sets its `can_admins_bypass` from that call (both read on
+    2026-12-16). The description lists only the answer 200; the check names a 404 as a missing
+    environment and fails on every status but 200.
+  - `GET /repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies`
+    answers `{total_count, branch_policies}`, at most 100 per page (`per_page`, `page`); each
+    policy has `id`, `node_id`, `name` and `type` (`branch` or `tag`), and the description does
+    not mark `type` as required.
+  - Both endpoints need the repository permission Actions (read) for a GitHub App's installation
+    token, which the job's `GITHUB_TOKEN` is; the description says "Anyone with read access to
+    the repository can use this endpoint".
+  - The shapes are the description's; the first dry run compares them with a live answer
+    ([docs/releasing.md](../releasing.md), Before each release, step 8).
+
+## Decision
+
+**Package once, publish that VSIX.** `.github/workflows/release.yml` runs on `v*` tags. Its `ci`
+job calls `.github/workflows/ci.yml` (`workflow_call` with the inputs `release-ref` and
+`pre-release`), which runs every test and packages the VSIX once, with `--githubBranch <tag>` and,
+for versions 0.x, `--pre-release`. The package job names the file `<name>-<version>.vsix` from
+`package.json`, writes `SHA256SUMS`, logs the SHA-256 once and uploads both as one artifact, kept
+for 35 days in release runs. Both publishes and the GitHub release use that file.
+
+**Jobs of the release workflow:**
+
+1. `check`: `scripts/release-check.mjs --tag <tag>` checks that the tag is `v<version>`, that
+   `package.json`, `ENGINE_VERSION` and `engine/pyproject.toml` agree, and the `CHANGELOG.md`
+   section of the version; then that the tagged commit is on `main`. Tags only on `main`.
+2. `environments`, beside it, with `actions: read`: `scripts/check-environments.mjs` stops a tag
+   run unless both environments exist and are protected (refinement 20).
+3. `ci`: the reusable CI, as above.
+4. `publish-marketplace`, in the GitHub environment `release` with `id-token: write`:
+   `sha256sum --check`, then
+   `vsce publish --packagePath <vsix> --oidc --skip-duplicate --pre-release`.
+5. `publish-openvsx`, after it, in the GitHub environment `release-openvsx` with `id-token: write`:
+   `sha256sum --check`, then `npx --yes ovsx@1.3.0 publish <vsix> --skip-duplicate`. `OVSX_PAT`
+   exists as a secret of `release-openvsx` only for the first Open VSX version; afterwards the
+   trusted publisher replaces it.
+6. `github-release`, after both, with `contents: write`:
+   `gh release create --prerelease --verify-tag` with the VSIX and `SHA256SUMS`.
+
+The publish steps stay in `release.yml` itself, so the OIDC token's `workflow_ref` names it.
+
+A `workflow_dispatch` run is a dry run: it checks, tests and packages, and never publishes.
+
+**The environments `release` and `release-openvsx`** each have the owner as required reviewer,
+"prevent self-review" off, no admin bypass and the deployment tag rule `v*` as their only deployment
+rule. The Marketplace's trusted publishing policy names `release`, Open VSX's trusted publisher
+names `release-openvsx` (owner decision of 2026-12-15, refinement 18). Approving their deployments
+is the owner's release decision. Agents never push a `v*` tag, never publish and never change the
+environments ([docs/releasing.md](../releasing.md) has the owner's steps).
+
+**Names and pins.** Names come from `package.json` (`node -p "require('./package.json').name"`).
+Every action is pinned by commit SHA with its version in a comment, `actions/download-artifact` at
+v8.0.2 (`9000827ccba6bdab643e8b6fd33ac0654aef8333`). ovsx is never a dependency (ADR 009); it runs
+through `npx` at the exact version 1.3.0 in the Open VSX job only.
+
+**Gates that guard the release (WP27).** `test/repo/workflows.test.ts` checks the SHA pins, minimal
+permissions per job, `id-token: write` on the two publish jobs only, their environments, `OVSX_PAT`
+only in the Open VSX job, and that no literal token appears; actionlint 1.7.12 lints both workflows
+in CI from its checksum-verified release. The package job rejects tests, fixtures, source maps,
+bytecode and more than 2,000 files, requires every expected file, checks the VSIX manifest's
+Identity and PreRelease property, compares `elk.bundled.js` byte for byte with npm's, and reports
+the size against a budget of 12 MB. A CI job checks the subjects of the commits of every push and
+pull request against Conventional Commits.
+
+### Refinements of the approved plan (confirmed by the owner on 2026-12-15, except a block of 20)
+
+1. **A second SHA-256 channel.** `ci.yml` reports the VSIX's SHA-256 as a workflow output; both
+   publish jobs and the GitHub release job compare the downloaded file with it in addition to
+   `sha256sum --check SHA256SUMS`, which only proves that the artifact arrived as uploaded.
+2. **Permissions.** `release.yml`'s default is `permissions: {}` and every job names its own:
+   `contents: read` for `check`, `ci` and both publish jobs (they check out the lockfile and
+   `.nvmrc`), `id-token: write` on `publish-marketplace` and `publish-openvsx` only,
+   `contents: write` on `github-release` only, and `actions: read` with `contents: read` on
+   `environments` only (refinement 20). `ci.yml` keeps `contents: read`.
+3. **Tools in the publish jobs.** In `publish-marketplace`, vsce comes from the lockfile
+   (`npm ci --ignore-scripts`; publishing needs no install script) and runs as `npx --no -- vsce`,
+   which never downloads a package (without `--no`, npx in CI would fetch a missing one, such as the
+   old unscoped `vsce`); the package job uses `npx --no --` too. The `--` ends npx's own options:
+   npx takes the word after `--no` for the option's value, so `npx --no vsce --version` prints npm's
+   version (checked with npm 11.21.3). ovsx runs only in `publish-openvsx`, which installs nothing
+   from the lockfile, with `NPM_CONFIG_IGNORE_SCRIPTS=true`. No cache is restored in a job that
+   holds the OIDC token, a secret or `contents: write`: no `cache` input, and
+   `package-manager-cache: false` on every `setup-node` of `release.yml`, which setup-node 7.1.0
+   would otherwise turn on by itself once `package.json` names npm as its `packageManager`. Those
+   jobs use only `actions/checkout`, `actions/setup-node` and `actions/download-artifact`. An unset
+   `OVSX_PAT` is empty, and ovsx then uses Trusted Publishing; when it is set, the step says so in a
+   notice. ovsx ignores `--pre-release` for a packaged VSIX, so it is not passed; the VSIX carries
+   the flag.
+4. **The dry run** passes its branch as `release-ref`, so it packages like a tag run (README links
+   at that branch, artifacts kept 35 days) and its VSIX serves a first look; the manual checklist
+   uses the tag run's VSIX, which is the file both registries receive (the dry run's README links
+   point at the branch, so its bytes differ). It skips the tag and `main` checks;
+   `CHANGELOG.md` must already have the dated section.
+5. **Pre-release from the version.** `release-check.mjs` reports `pre-release=true` for versions
+   0.x (the CHANGELOG's rule), and the workflow passes it on to packaging, `vsce publish` and
+   `gh release create`. The package job checks that the PreRelease property is there exactly for
+   a pre-release.
+6. **The CHANGELOG rules** of `release-check.mjs`: a section `## [x.y.z] - YYYY-MM-DD` with a real
+   date, the newest version section, only Keep a Changelog subsections (Added, Changed, Deprecated,
+   Removed, Fixed, Security) in that order and each with entries, a link reference
+   `[x.y.z]: …/releases/tag/vx.y.z` or `…/compare/v<previous>...vx.y.z`, a link reference for every
+   section heading, `https` links only, and relative links that name files inside the repository.
+   Older version sections need a date too. The version is `major.minor.patch` without leading zeros.
+   `## [Unreleased]` holds no entries at release time (its heading may stay, empty, and so may
+   empty subsection headings and comments): `changelog.test.ts` counts its entries toward the
+   commands and settings the sections must name, and they would ship without a section.
+7. **The VSIX manifest check** also compares the engine and the extension kind with `package.json`
+   and requires the icon it names, `media/icon.png` (approved by the owner on 2026-12-15), in the
+   manifest and the VSIX. **The icon is a release gate**, not a gate of every CI run:
+   `release-check.mjs` stops a tag run and a dry run unless `package.json` names a PNG in the
+   repository of at least 128 by 128 pixels (read from its IHDR chunk). The package job expects
+   every file of `media/` and names no icon file itself, so a branch without the icon still
+   packages.
+8. **The size budget** is 12,000,000 bytes for the VSIX file; above it the job warns (the plan says
+   "reported"), and it also reports the unpacked size. 0.0.1 packs to 3.3 MB (11.4 MB unpacked).
+9. **GitHub release.** It needs both publish jobs, so a release that is rejected or fails to
+   publish at either registry gets none. Its title is the tag; its notes are the CHANGELOG section
+   (`scripts/release-notes.mjs`, relative links made absolute at the tag, images through `raw/`,
+   wrapped lines joined) with the SHA-256 of both files.
+10. **One publish at a time.** Both publish jobs are in the concurrency group `hearback-publish`
+    without cancelling; within a run the Open VSX job waits for the Marketplace job anyway. The CI's
+    group (`<workflow>-<ref>`) differs from it; GitHub compares group names case-insensitively, and
+    a caller and its reusable workflow in one group would deadlock.
+11. **Commit subjects** (`scripts/check-commits.mjs`): the types of
+    `@commitlint/config-conventional` (build, chore, ci, docs, feat, fix, perf, refactor, revert,
+    style, test) with an optional lower-case scope and `!`; merge commits with `merge: …` or with
+    the subject git or GitHub gives them (`Merge branch …`, `Merge pull request #…`), which also
+    lets the history of Phases 0 and 1 pass; git's `Revert "…"` and `Reapply "…"` (git 2.43 and
+    newer, when a revert is reverted); root commits are skipped;
+    `fixup!`, `squash!` and `amend!` fail. A push checks `before..after`, a new branch the commits
+    no other branch has, a pull request `base..head`; release and dry runs check none.
+12. **The accessibility job** (D-M4-9) runs `npm run check:a11y` with the runner's Google Chrome
+    through `HEARBACK_CHROMIUM`, so the job downloads no browser; the screenshots and `report.txt`
+    are uploaded also when the check fails.
+13. **More repository tests** of WP27: `purity.test.ts` partitions `src/` exactly into pure modules
+    and adapters by following runtime imports (type-only imports do not count); `noNetwork.test.ts`
+    also covers the webview, where the page's fetch of its own worker scripts is the one documented
+    use (ADR 008, ADR 018), and requires the runtime dependencies to be the ones the ADRs name;
+    `bidi.test.ts` rejects raw bidirectional controls in the repository's text files without
+    exception (merged with milestone 6's guard, which also requires its set to be the one
+    `src/shared/text.ts` escapes; the unit tests write their inputs as escapes). `workflows.test.ts`
+    also rejects expressions inside `run:` scripts (they reach scripts only through `env`),
+    `continue-on-error`, other actions or a cache in the jobs that can publish or write, each
+    registry's tool outside its own job, `OVSX_PAT` outside the Open VSX step, any `npx` but
+    `npx --no --` and `npx --yes ovsx@1.3.0`, any install in the release but
+    `npm ci --ignore-scripts`, and any change to the tag-on-`main` step; it runs the release steps
+    that decide what is published under `bash -e`. `dependabot.test.ts` checks the Dependabot
+    configuration of D-M3-6 (npm, pip in `engine/`, the actions; prefixes `build` and `ci` with
+    their scope, whose subjects the commit check accepts; the vendored engine packages ignored, and
+    `actions/download-artifact`, whose pin the plan approved, as well). The combined coverage gate
+    relies on one coverage data schema: `requirements-dev.txt` pins `coverage` per interpreter
+    (owner decision of 2026-12-15), 7.16.2 for Python 3.10 (7.17 and newer need 3.11) and 7.18.0 for
+    3.11 and newer, both with data schema 7; the two pins change together, by hand, and Dependabot
+    leaves `coverage` alone.
+14. **The release notes before the approval.** The `check` job writes the GitHub release's body
+    (`scripts/release-notes.mjs`) to its job summary, so the owner reads it before approving the
+    deployment; a dry run shows it too.
+15. **Steps that fail on their own.** Both workflows run their steps with `shell: bash`
+    (`bash -eo pipefail`), but the steps that decide what is published do not rely on it: the
+    check step stores `release-check.mjs`'s output before it writes `$GITHUB_OUTPUT` and exits with
+    the check's code (piped into `tee` under GitHub's default `bash -e`, a failed check passed with
+    empty outputs, and a 0.x version would have been packaged and published as no pre-release), and
+    both publish jobs and the GitHub release job start by requiring a pre-release output of exactly
+    `true` or `false`.
+16. **Release tags and `main`.** The plan makes the tag ruleset optional; the owner made both
+    rulesets mandatory on 2026-12-15. The check that the tag is on `main` runs from the tagged
+    commit's own `release.yml`, so it does not stop someone with write access who tags a branch
+    commit with a changed workflow; only the rulesets and the owner's approval do.
+    [docs/releasing.md](../releasing.md) therefore requires, before the first tag, a ruleset for
+    `refs/tags/v*` (creation, update and deletion restricted, only the owner may bypass) and one for
+    `main` (no force push, no deletion, pull requests required), and asks the owner to check,
+    before approving, that the tag is one they pushed and that the check job's tag-on-`main` step
+    passed for the expected commit.
+17. **ADR 010 amended.** The VSIX that CI builds is named `<name>-<version>.vsix` (plan, WP27), no
+    longer `hearback.vsix` as [ADR 010](010-product-name.md) says; ADR 010's status line and a note
+    in its text point here.
+18. **Open VSX in its own job and environment** (owner decision of 2026-12-15, option (b)). D18's
+    single publish job ran ovsx, and the packages npx resolves for it, next to the Marketplace's
+    OIDC exchange. The job is split: `publish-marketplace` in the environment `release`, then
+    `publish-openvsx` in the environment `release-openvsx`, each with `id-token: write`, the
+    pre-release check, both SHA-256 checks, no cache and the concurrency group; the GitHub release
+    needs both. The Marketplace's policy keeps the environment `release`, so it refuses a token
+    minted in the Open VSX job, and `OVSX_PAT` is read only from `release-openvsx`. A release
+    keeps two approvals (owner decision of 2026-12-15, D-M7-a): `publish-openvsx` keeps
+    `needs: publish-marketplace`, so its deployment waits only once the Marketplace job has
+    published, and Open VSX never receives a version that the Marketplace refused.
+19. **The marketplace texts of 0.1.0** (owner decisions of 2026-12-15). The description, in
+    English and German, and the keywords name Python only; SQL, dbt and data lineage come with
+    Phase 2, and their words with them. The categories stay Visualization, Data Science and Other:
+    the owner keeps Data Science for 0.1.0 (D-M7-c). `test/repo/manifest.test.ts` pins the
+    description, the keywords and the categories.
+20. **A fail-closed check of the environments** (owner decision of 2026-12-15, D-M7-b). The job
+    `environments` runs beside `check` in every run of `release.yml`, and both publish jobs need it.
+    The owner's answer put the check into the `check` job; a job of its own keeps `actions: read`
+    out of `check`, and an environment problem or an API error holds back neither the tests nor the
+    packaging: `ci` runs meanwhile, and "Re-run failed jobs" then runs only `environments` and the
+    publish jobs, with the VSIX already packaged, where a failed `check` would have skipped the
+    whole CI. `scripts/check-environments.mjs` reads `release` and `release-openvsx` through the
+    REST API with the job's token and wants each to exist (a 404 fails), to have a
+    `required_reviewers` rule with at least one reviewer, and to admit deployments only through
+    custom policies (`custom_branch_policies` true and `protected_branches` false), and of those
+    only through the policy `v*` of the type `tag`: any other branch or tag policy fails too, since
+    it would let other refs request an environment whose OIDC token a registry's trusted publishing
+    accepts. Every other answer fails as well: another HTTP status, a network error or timeout, an
+    answer of another shape, a missing token. A tag run fails on a problem, so no publish job
+    starts; the dry run reports the problems as warnings and passes, and the step's first line says
+    which run it checks; any event but `workflow_dispatch` counts as a tag run. Both endpoints need
+    `actions: read`, which this job alone has, next to `contents: read` for its checkout; it uses
+    only `actions/checkout` and `actions/setup-node`, reads no secret and runs no third-party
+    action. `workflows.test.ts` checks the job, its needs, the scoped permission and both modes of
+    the step, and `releaseScripts.test.ts` drives the script through a fake API. It also reads
+    `can_admins_bypass`: `true` is a problem, since the setup turns the administrator bypass off,
+    and an answer without a boolean there gets a warning on every run, which never fails a run and
+    leaves the setting to the owner; the first dry run shows which answer GitHub gives. The owner's
+    answer stops a tag run unless the reviewer rule and the tag policy `v*` exist. Three departures
+    from it are to be reported to the owner for confirmation: the check runs in a job of its own,
+    `environments`, rather than in `check` (for the reasons above), and it also stops on any other
+    policy and on `can_admins_bypass` `true`, neither of which the setup in
+    [docs/releasing.md](../releasing.md) has.
+
+### Deferred to the performance step after milestone 6
+
+The Node layout gate runs in CI (`perf` job: `npm run test:perf`, a gate on ubuntu-latest and a
+report on windows-latest, each corpus the best of up to three rounds). The other performance gates
+of WP27 need budgets measured on the finished views. Milestone 6 (end-to-end tests) is merged, so
+they follow in the performance step after it, which has not run yet. Until it lands, P1-129,
+P1-130, P1-131 (its VS Code part) and P1-159 stay open, and P1-002 needs the perf job green:
+
+- **Engine** (P1-130): `engine/tests/perf/test_analysis_budget.py`, classAnatomy with overlays plus
+  `diff/compare` on the committed 1,000-line `engine/tests/fixtures/python/perf/perf_1000_lines.py`,
+  a unique comment per request to force a cache miss, Jedi not involved, 3 warm-ups and 15 runs, a
+  median under 300 ms on Python 3.10 and 3.15; `test_workspace_cold.py`, a report on a
+  2,000-file workspace from `gen_module.py`; the script `test:engine:perf` and its CI job.
+- **VS Code** (P1-131): `test/integration/layoutPerf.test.ts` on ubuntu, benchmark documents
+  loaded through `hearback._test.showDocument`, layoutMs under 2,000 ms and no long task over
+  200 ms, the first-view time reported. Its corpus follows the owner's decisions of 2026-12-06 in
+  [ADR 018](018-elk-layout-and-size-policy.md): the control flow's cap stays at 3,000 nodes, and
+  extreme functions show the `tooLarge` state with the `hearback.graph.maxNodes` remedy (D-M4-2);
+  the module graph draws at most 800 lines (its line budget, D-M4-3).
+- **Cold start** (P1-129): an assertion under 2 s in `src/engine/realEngine.test.ts`, which the
+  package job runs from the unpacked VSIX, besides the end-to-end tests on every OS.
+- `workflows.test.ts` then names the new jobs.
+
+## Consequences
+
+- No long-lived Marketplace token exists. The Open VSX token exists for one release and is then
+  deleted; until then it is readable only by the Open VSX job in the environment
+  `release-openvsx`, after the owner's approval.
+- What the owner tests from the release run's artifact is byte for byte what both registries and
+  the GitHub release receive.
+- The Marketplace policy names the repository and `release.yml`, and the environment `release` as
+  far as its form offers one (Context); Open VSX's trusted publisher names `release-openvsx`.
+  Renaming the repository (ADR 010), the workflow file or an environment needs a new policy, at
+  both registries.
+- A release asks for two approvals: `release`, then `release-openvsx` once the Marketplace job has
+  published. GitHub's "Review deployments" approves the environments that wait at that moment, and
+  the Open VSX job waits only after the Marketplace job.
+- GitHub creates an environment that a job names when it does not exist, without reviewers, tag rule
+  or secrets, so a deleted or misspelt environment would let its publish job run unapproved. The
+  `environments` job stops such a tag run before any publish job starts, and it fails closed: an API
+  error stops the run too, which "Re-run failed jobs" repairs unless the token lacks `actions: read`
+  (refinement 20). It reads the environments when the run starts, so a change made while the CI runs
+  escapes it, and it sees the administrator bypass only if the answer carries the undocumented
+  `can_admins_bypass`; [docs/releasing.md](../releasing.md) therefore still has the owner check both
+  environments before every tag and cancel a run whose publish job does not wait. The job token can
+  read the repository's Actions data in that one job.
+- Re-running a failed publish with "Re-run failed jobs" is safe: `--skip-duplicate` skips a
+  version that is already there. "Re-run all jobs" is never used on a release run: it runs
+  `ci.yml` again and packages a new VSIX, so a registry that already has the version would keep
+  other bytes than the second one gets. A GitHub release job that fails while uploading leaves a
+  draft release, which the owner deletes before re-running it ([docs/releasing.md](../releasing.md),
+  "Fallbacks").
+- ovsx's own dependencies are resolved by npx at run time, unpinned, and run in `publish-openvsx`.
+  That job can request OIDC tokens for any audience, but they name the environment
+  `release-openvsx`, which the Marketplace's policy refuses, and it holds no secret but `OVSX_PAT`
+  (first release only) and no write access to the repository. The risk is now contained to the
+  Open VSX token: code that ovsx loads could misuse the job's Open VSX publishing rights, not the
+  Marketplace's, and the GitHub release job checks the VSIX against the package job's SHA-256,
+  which no publish job can change. The exact ovsx version, disabled install scripts, the
+  Marketplace publishing first and the approval gate limit it further; disabled install scripts do
+  not stop code that ovsx loads when it runs, and nothing inside one job is isolated (hosted
+  runners have passwordless sudo).
+- A tag that is not on `main`, a version mismatch, a CHANGELOG without the dated section or with
+  entries left under Unreleased, or a missing extension icon stops the release before anything is
+  built.
+- Every push now also runs actionlint, the commit-subject check, the layout performance gate, the
+  combined coverage gate, the accessibility check and Restricted Mode on macOS; the CI run of a
+  release takes about as long as a normal one.
+
+## Alternatives considered
+
+- **`VSCE_PAT` and `OVSX_PAT` as the specification says:** global Azure DevOps tokens end on
+  2026-12-01, and both would be long-lived publish secrets.
+- **Manual uploads only:** no reproducible link between the tested and the published file; they
+  stay the fallback ([docs/releasing.md](../releasing.md)).
+- **Packaging again in the publish job:** the published bytes would not be the tested ones.
+- **One publish job for both registries** (D18 as first approved): ovsx and the packages npx
+  resolves for it would run where a token for the Marketplace's audience names the environment
+  that its policy accepts (refinement 18).
+- **The Open VSX job without `needs: publish-marketplace`:** both deployments would wait at once
+  and could be approved in one review, but Open VSX could then publish a version that the
+  Marketplace refuses; the owner kept two approvals and the Marketplace first (refinement 18).
+- **ovsx as a devDependency:** EPL-2.0 tooling for one job (ADR 009); `npx` at an exact version is
+  enough.
+- **Build attestations:** not in 0.1.0 (plan, open question on release mechanics).
+- **Publishing from `ci.yml`:** the OIDC token's `workflow_ref` would name `ci.yml`, which every
+  push runs.

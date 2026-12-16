@@ -24,3 +24,5 @@
 !THIRD_PARTY_NOTICES.md
 # The icon of the Hearback activity bar container and the Changes view (WP19).
 !media/hearback-activitybar.svg
+# The extension icon (WP29); its source scripts/icon.svg stays out.
+!media/icon.png

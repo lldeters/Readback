@@ -2,13 +2,14 @@
 
 Each record states one decision: its context, the decision itself, the consequences and the
 alternatives that were considered. A record is not edited once it is accepted; a later record
-supersedes or amends it instead and both are marked accordingly. Editorial updates that leave the
-decision unchanged, such as the new names after the rename in [ADR 010](010-product-name.md), are
-one exception. The other is a refinement found while implementing an accepted record: it goes into
-a marked block of that record ("to be reported to the owner for confirmation", later "confirmed by
-the owner on <date>"), and the record's decision text changes only together with such a block. The
-owner confirmed this rule on 2026-12-04. [`docs/architecture.md`](../architecture.md) describes the
-resulting design.
+supersedes or amends it instead, and both are marked accordingly: the amended record's status line
+says "Accepted, amended by ADR NNN", and the amending record says what it changes. Editorial
+updates that leave the decision unchanged, such as the new names after the rename in
+[ADR 010](010-product-name.md), are one exception. The other is a refinement found while
+implementing an accepted record: it goes into a marked block of that record ("to be reported to the
+owner for confirmation", later "confirmed by the owner on <date>"), and an accepted record's
+Decision section changes only together with such a block. The owner confirmed this rule on
+2026-12-04. [`docs/architecture.md`](../architecture.md) describes the resulting design.
 
 | ADR                                              | Decision                                                    | Status                                                                                                        |
 | ------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -21,16 +22,27 @@ resulting design.
 | [007](007-vendoring.md)                          | Vendoring the engine's Python dependencies                  | Accepted                                                                                                      |
 | [008](008-webview.md)                            | Webview: CSP, workers, theme and localization               | Accepted, amended by [018](018-elk-layout-and-size-policy.md)                                                 |
 | [009](009-license-policy.md)                     | License policy and the license gate                         | Accepted                                                                                                      |
-| [010](010-product-name.md)                       | Product name Hearback                                       | Accepted                                                                                                      |
+| [010](010-product-name.md)                       | Product name Hearback                                       | Accepted, amended by [020](020-release-and-publishing.md)                                                     |
 | [011](011-workspace-interpreter-confirmation.md) | Confirming workspace interpreters from the Python extension | Accepted                                                                                                      |
 | [012](012-contract-v2-and-analysis-requests.md)  | Contract v2: graph schema, protocol, analysis requests      | Accepted, amended by [016](016-change-detection.md)                                                           |
 | [013](013-python-analysis-model.md)              | Python analysis model: ids, module names, resolution        | Accepted                                                                                                      |
 | [014](014-side-effect-rules.md)                  | Side-effect rules and exceptions                            | Accepted                                                                                                      |
 | [015](015-jedi-and-sandbox-rules.md)             | Jedi as resolution step 3, its configuration and sandbox    | Accepted                                                                                                      |
 | [016](016-change-detection.md)                   | Change detection: modified, Git access, a base in each view | Accepted                                                                                                      |
-| [017](017-host-integration.md)                   | Host integration: panel, commands, Changes view, test hooks | Accepted                                                                                                      |
+| [017](017-host-integration.md)                   | Graph panel, commands, editor sync, CodeLens, Changes view  | Accepted                                                                                                      |
 | [018](018-elk-layout-and-size-policy.md)         | ELK packaging, layout worker and graph size policy          | Accepted                                                                                                      |
 | [019](019-export-formats.md)                     | Export formats: SVG, PNG, Mermaid and JSON                  | Accepted                                                                                                      |
+| [020](020-release-and-publishing.md)             | Release and publishing: one VSIX, Trusted Publishing        | Accepted                                                                                                      |
+
+ADRs 012 to 019 record the decisions of the Phase 1 plan
+([`docs/plans/phase-1-plan.md`](../plans/phase-1-plan.md)), which the owner approved on 2026-11-08,
+and the refinements found while implementing them. Blocks marked "to be reported to the owner for
+confirmation" are still open in ADR 012 and ADR 016 (how the contract and the engine carry out
+D-M5-1), ADR 017 and ADR 019; the owner confirmed the earlier blocks on 2026-12-03, 2026-12-04 and
+2026-12-06. ADR 020 (release and publishing, plan decision D18) is written with the release
+preparation (WP29); the owner confirmed its refinements on 2026-12-15, except a block of refinement
+20 (how strict the check of the release environments is, and that it runs in a job of its own),
+which is to be reported to the owner.
 
 New records use the next number and this outline:
 

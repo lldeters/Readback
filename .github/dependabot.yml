@@ -1,0 +1,79 @@
+# Dependabot version updates (owner decision D-M3-6, 2026-12-04). Every update is a pull request
+# that CI checks like any other; nothing merges on its own, and new dependencies still need the
+# owner's approval (CLAUDE.md). The commit messages follow Conventional Commits, as CI's commit
+# check requires: build(deps): … and build(deps-dev): … for packages, ci(deps): … for actions.
+#
+# The engine's vendored packages (jedi, parso, sqlglot in engine/requirements-vendor.txt, pinned
+# with their SHA-256) are updated by hand: a new pin needs `npm run vendor`, the fixture snapshot
+# tests and new notices (CONTRIBUTING.md, Vendoring), so Dependabot ignores them.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # package.json pins exact versions; "increase" replaces a pin with the new exact version.
+    versioning-strategy: increase
+    commit-message:
+      prefix: build
+      include: scope
+    # A dependency joins the first group that matches it. Packages that must move together get
+    # one pull request for every update, majors included, so that none fails on its own:
+    # vitest and its coverage provider (ADR 002) and React with its types. Other minor and patch
+    # updates share one pull request; other majors come one by one.
+    groups:
+      vitest:
+        patterns: [vitest, '@vitest/*']
+      react:
+        patterns: [react, react-dom, '@types/react', '@types/react-dom']
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # TypeScript 7 has no JavaScript API, which typescript-eslint needs (CLAUDE.md, Pitfalls).
+      - dependency-name: typescript
+        versions: ['>= 7']
+      # @types/vscode must equal the minimum of engines.vscode, or vsce refuses to package
+      # (CLAUDE.md, Pitfalls); both change together, by hand.
+      - dependency-name: '@types/vscode'
+      # The Node types follow the Node of the oldest supported extension host (Node 22 of
+      # Electron 37 for engines.vscode ^1.105.0, ADR 002), not .nvmrc; they change with
+      # engines.vscode, by hand.
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: pip
+    directory: /engine
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      pip-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Vendored and pinned by hash in engine/requirements-vendor.txt: updated by hand.
+      - dependency-name: jedi
+      - dependency-name: parso
+      - dependency-name: sqlglot
+      # Pinned per interpreter (7.17 and newer need Python 3.11): CI combines the coverage data of
+      # Python 3.10 and 3.15, so both pins keep one data schema and change together, by hand.
+      - dependency-name: coverage
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # The workflows pin actions by commit SHA with the version in a comment; Dependabot updates
+    # both.
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # The plan approved actions/download-artifact at v8.0.2; a newer version needs the owner's
+      # approval (CLAUDE.md), and test/repo/workflows.test.ts fails on any other pin, which would
+      # block the whole group's pull request. It is updated by hand.
+      - dependency-name: actions/download-artifact

@@ -2,7 +2,7 @@
 // Runs test/untrusted inside VS Code with Workspace Trust enabled and an untrusted workspace.
 // @vscode/test-electron's runTests() always adds --disable-workspace-trust, so this script
 // downloads VS Code through test-electron but launches it itself. POSIX only (the fake
-// interpreter is a shell script); CI runs it on Linux under xvfb-run.
+// interpreter is a shell script); CI runs it on Linux under xvfb-run and on macOS.
 //   npm run test:untrusted            (VSCODE_TEST_VERSION selects the VS Code version)
 import { downloadAndUnzipVSCode } from '@vscode/test-electron';
 import { spawn } from 'node:child_process';

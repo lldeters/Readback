@@ -89,6 +89,7 @@ const fake = vi.hoisted(() => {
     views: [] as FakeTreeView[],
     commands: new Map<string, (...args: unknown[]) => unknown>(),
     executed: vi.fn((..._args: unknown[]) => Promise.resolve(undefined)),
+    information: vi.fn((..._args: unknown[]) => Promise.resolve(undefined)),
     folders: new FakeEmitter(),
     workspaceFolders: [] as { uri: { scheme: string; fsPath: string } }[],
   };
@@ -137,6 +138,7 @@ vi.mock('vscode', async (importOriginal) => {
     },
     window: {
       ...stub.window,
+      showInformationMessage: fake.information,
       createTreeView: (
         id: string,
         options: { treeDataProvider: unknown; showCollapseAll?: boolean },
@@ -205,6 +207,7 @@ afterEach(() => {
   fake.views.length = 0;
   fake.commands.clear();
   fake.executed.mockClear();
+  fake.information.mockClear();
   fake.workspaceFolders = [];
 });
 
@@ -602,6 +605,24 @@ describe('hearback.openChangedSymbol', () => {
     handler(undefined);
     handler({ file: FILE, nodeId: 'py:x' });
     expect(show).not.toHaveBeenCalled();
+    expect(fake.information).not.toHaveBeenCalled();
+  });
+
+  it('shows no stub file (.pyi), and says so (D20)', () => {
+    const { show } = setup({ status: 'idle', repositories: [] });
+    const handler = fake.commands.get(OPEN_CHANGED_SYMBOL_COMMAND);
+    if (handler === undefined) {
+      throw new Error('not registered');
+    }
+    // The tree lists .py files only, but anyone can run the command.
+    for (const file of ['/work/pkg/client.pyi', '/work/pkg/CLIENT.PYI']) {
+      handler({ file, nodeId: 'py:pkg.client.get', kind: 'function' });
+    }
+    expect(show).not.toHaveBeenCalled();
+    expect(fake.information.mock.calls).toEqual([
+      ['Hearback does not support stub files (.pyi) in this version.'],
+      ['Hearback does not support stub files (.pyi) in this version.'],
+    ]);
   });
 });
 

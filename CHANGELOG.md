@@ -5,57 +5,116 @@ All notable changes to Hearback are documented in this file. The format is based
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Versions 0.x are published as
 pre-releases.
 
-## [Unreleased]
+<!-- Before the release, replace "Unreleased" in the heading of 0.1.0 with the release date
+(YYYY-MM-DD): npm run release:check requires it (docs/releasing.md). -->
 
-Phase 0 (foundation). Nothing has been released yet.
+## [0.1.0] - Unreleased
+
+The first pre-release: deterministic, interactive pictures of Python code that show what it does
+and what changed. Hearback parses the code and never runs it. See the README for the
+[known limits](README.md#known-limits) of this version; for example, code that needs a newer
+Python than the engine's, such as the f-strings of Python 3.12 (PEP 701) on Python 3.10 or 3.11,
+cannot be analyzed.
 
 ### Added
 
-- Extension `lldeters.hearback` ("Hearback – Understand AI-Written Code") for VS Code 1.105 or
-  newer and compatible editors. It activates only through its commands, runs on the workspace side
-  in remote sessions and supports untrusted workspaces in a limited mode.
-- Analysis engine for CPython 3.10 or newer: one sandboxed process per window, started on first
-  use, speaking JSON-RPC 2.0 over stdio with the `engine/initialize` handshake. Before it loads its
-  server, an audit hook blocks process creation (`multiprocessing` included), network access and
-  `ctypes`. The engine restarts automatically with backoff after a crash or when it stops
-  responding, and shuts down in an orderly way.
+- Four views of Python code in one Hearback panel beside the editor:
+  - **Class anatomy**: the classes of a file as cards with their bases, decorators, methods and
+    signatures, properties and attributes. Badges mark `async`, side effects (output, logging,
+    files, network, subprocesses, databases, writes through `write()`, environment, global state,
+    changed arguments), methods that do not use `self`, attributes first assigned outside
+    `__init__`, and complexity. Inheritance is drawn between the cards, with context cards for
+    bases from other files, and so are calls and attribute accesses within the class hierarchy.
+    The **state matrix** shows which method or property reads or writes which attribute, and the
+    groups of members that share no state.
+  - **Call graph**: the callers and callees of a function across the workspace, a chosen number of
+    call levels deep. Calls are resolved from local scopes, `self`, `cls` and `super()`, from
+    imports and, optionally, by Jedi; a call that cannot be resolved ends in a placeholder that
+    says why. Certain, inferred and unresolved calls have their own line styles. The graph also
+    shows the exception classes each function raises or catches, including those that propagate
+    from its callees.
+  - **Control flow**: the branches, loops, `try`, `with` and `match` blocks, returns and raises of
+    one function, with the exceptions that may leave it.
+  - **Module graph**: the imports between the modules of a workspace folder, or of the folders and
+    files selected in the Explorer, with import cycles marked and optional package boxes.
+- Changes since a base in every view: added code is marked +, modified code ~ and deleted code −,
+  compared with the last commit or with the merge base of the main branch. Deleted classes and
+  functions stay visible as ghosts that open the base version read-only, with Compare with Working
+  Tree. Reformatting and comments alone do not count as modifications; docstring-only edits,
+  reordered imports or members and renamed functions are marked with a note. Unsaved edits count.
+- The Hearback activity bar container with the **Changes** view: the workspace's repositories with
+  their base, their changed Python files and, once a file is expanded, its changed classes,
+  functions, methods and properties. A click shows a view, the context menu offers the other
+  views, and **Hearback: Refresh Changes** compares again.
+- The commands **Hearback: Show Class Anatomy**, **Hearback: Show Call Graph**, **Hearback: Show
+  Control Flow** and **Hearback: Show Module Graph**, in the Command Palette and in a Hearback
+  submenu of the editor's and the Explorer's context menus. For the call graph and the control
+  flow, the cursor picks the function; without one, a Quick Pick lists the file's functions and
+  methods. The class anatomy shows the file's classes, focused on the one at the cursor.
+- A **Visualize** CodeLens above every class, function and method, nested functions included;
+  stub files (`.pyi`) get none.
+- Working in the graph: editor sync in both directions (a click or Enter shows the code, and the
+  node under the cursor is highlighted), search (Ctrl+F or Cmd+F, and `/`), a keyboard model with
+  screen reader labels, focus mode, filters (private and dunder members, edge kinds, confidence,
+  only the changes and their neighbors), a legend, a details pane, banners with actions, Back and
+  Forward, and a switch between the views of the same code. Large graphs collapse classes and
+  packages; a collapsed group that hides changes shows a dot •.
+- A view follows the function it shows when you rename it. When the function disappears in another
+  way, the view shows the function now at its place with a notice in the panel that names both,
+  never without a word; with nothing at its place, it shows the deleted function's ghost or says
+  that the function was not found.
+- **Compare with language server** in the call graph: asks a Python language server with call
+  hierarchy support, such as Pylance or basedpyright, for the same calls and labels where it
+  disagrees.
+- Export of the shown graph as SVG, PNG, Mermaid (`.mmd`) or JSON, and Copy as Mermaid.
+- The analysis engine for CPython 3.10 or newer: one process per window, started on first use and
+  restarted automatically after a crash or when it stops responding. It handles one request at a
+  time, the view you asked for before background work such as indexing the workspace in batches.
 - Interpreter discovery: `hearback.engine.pythonPath`, then the active environment of the Python
-  extension if it is installed, then `python3` or `python` on `PATH` (`py -3` on Windows). Every
-  candidate is checked for CPython 3.10 or newer, and problems come with the actions Select
-  Interpreter…, Manage Workspace Trust and Show Log.
-- Restricted Mode: the interpreter setting from workspace settings is ignored, and interpreters
-  inside the workspace are never started.
-- One-time confirmations per workspace and path, also in trusted workspaces and in editors without
-  Workspace Trust: for an interpreter path from workspace settings, and for an interpreter that the
-  Python extension selected inside the workspace, such as a committed `.venv`. Hearback asks before
-  anything runs and only when you started the engine through a command. Without a confirmation it
-  moves on to the next source, and Show Engine Status says why.
-- Commands Hearback: Show Engine Status, Select Python Interpreter, Restart Engine, Show Log and
-  Open Graph View. Show Engine Status reports the interpreter and where it came from, the versions,
-  the sandbox and trust state and every rejected candidate with the reason, and says so when the
-  engine does not respond. Select Python Interpreter lists the interpreters it found, accepts a
-  typed or browsed path, saves the choice in the user settings and offers to ignore a value from
-  workspace settings that would override it.
-- Settings `hearback.engine.pythonPath` and `hearback.engine.timeoutMs`.
-- Graph view with an empty React Flow canvas, VS Code theme support including high contrast, a
-  strict Content Security Policy and a check of the layout worker.
-- Graph schema and engine protocol schema (JSON Schema 2020-12) with generated TypeScript types
-  and checked Python types.
-- English user interface with a complete German translation.
-- Vendored engine dependencies (sqlglot 30.27.0, jedi 0.20.1, parso 0.8.7), pinned by hash.
-- License gate and generated `THIRD_PARTY_NOTICES.md` for all bundled and vendored packages.
-- Continuous integration on Linux, Windows and macOS: lint, unit tests, engine tests on Python
-  3.10 and 3.15, integration tests on VS Code 1.105.1 and stable, Restricted Mode tests, and
-  packaging with a completeness check of the VSIX and a run of the packaged engine.
-- Documentation: README, architecture overview, architecture decision records 001 to 011,
-  security policy and agent guidelines (`CLAUDE.md`).
+  extension, then `python3` or `python` on `PATH` (`py -3` on Windows), each checked for CPython
+  3.10 or newer. **Hearback: Select Python Interpreter** saves a choice in the user settings;
+  **Hearback: Show Engine Status** shows the interpreter, its source, the versions, the sandbox and
+  every rejected candidate with the reason; **Hearback: Restart Engine**, **Hearback: Show Log** and
+  **Hearback: Open Graph View** complete the commands.
+- The settings `hearback.engine.pythonPath`, `hearback.engine.timeoutMs`,
+  `hearback.engine.useJedi`, `hearback.diff.base`, `hearback.diff.mainBranch`,
+  `hearback.codeLens.enabled`, `hearback.graph.maxNodes`, `hearback.graph.defaultHops` and
+  `hearback.sideEffects.rulesFile`.
+- Side-effect rules files (`hearback-rules.json`) that add rules or turn built-in ones off, with
+  validation and completion in the editor.
+- VS Code's themes, High Contrast and forced colors included, and a complete German translation.
+- Documentation: a README with the known limits, a security policy and a guide for contributors.
 
 ### Changed
 
-- The working title Readback was replaced by Hearback because that name is already taken in the
-  Visual Studio Marketplace ([ADR 010](docs/adr/010-product-name.md)).
-- An interpreter that the Python extension selects inside the workspace no longer runs without a
-  prompt in trusted workspaces; it needs the one-time confirmation described above
-  ([ADR 011](docs/adr/011-workspace-interpreter-confirmation.md)).
+- Hearback was developed under the working title Readback, a name already taken in the Visual
+  Studio Marketplace.
+- Hearback activates when a Python file opens, but only to show its CodeLenses: the analysis
+  engine starts only when you ask for a view.
+- **Hearback: Open Graph View** shows the Hearback panel beside the editor without taking the
+  keyboard focus; the panel stays empty until a view is shown.
 
-[Unreleased]: https://github.com/lldeters/Readback/commits/main
+### Security
+
+- The engine never runs the analyzed code: it parses it, starts in isolated mode with its own
+  bundled packages, and installs an audit hook that blocks process creation, network access and
+  `ctypes` before it loads its server. Jedi runs with a configuration that never imports workspace
+  code and may read only the standard library, the engine's packages and the workspace's source
+  folders.
+- Files are read with bounded readers on both sides: regular files only, at most 1 MiB, so that a
+  FIFO or a device cannot hang the editor or the engine.
+- One-time confirmations per workspace and path, also in trusted workspaces, before Hearback runs
+  an interpreter from workspace settings or one that the Python extension selected inside the
+  workspace ([ADR 011](docs/adr/011-workspace-interpreter-confirmation.md)).
+- Restricted Mode: `hearback.engine.pythonPath`, `hearback.engine.useJedi` and
+  `hearback.sideEffects.rulesFile` from workspace settings are ignored, no interpreter inside the
+  workspace runs, a rules file inside the workspace or with a relative path is ignored, and Git is
+  not used.
+- Git is read only, through VS Code's Git extension: Hearback never runs `git`, never fetches and
+  never writes the Git configuration or the index.
+- The webview has a strict Content Security Policy, loads nothing from outside and validates every
+  message; names from the code are shown as text, with bidirectional control characters (Trojan
+  Source) shown as visible escapes. Exported SVG and Mermaid files are inert.
+- No telemetry, no accounts and no network access for the analysis.
+
+[0.1.0]: https://github.com/lldeters/Readback/releases/tag/v0.1.0

@@ -2,7 +2,7 @@
 # Python package; it ships inside the VSIX and runs as `python -I -S -X utf8 run_engine.py`.
 [project]
 name = "hearback-engine"
-version = "0.0.1"
+version = "0.1.0"
 description = "Static analysis engine of the Hearback VS Code extension (bundled, not published)."
 requires-python = ">=3.10"
 license = "MIT"
