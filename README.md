@@ -396,8 +396,8 @@ Version 0.1.0 has these known limits.
 **Export**
 
 - SVG files name their fonts but do not embed them.
-- PNG images are scaled down above 16,384 pixels per side or 64 million pixels; the status says so
-  and suggests SVG.
+- PNG images are scaled down above 16,384 pixels per side or about 67 million pixels; the status
+  says so and suggests SVG.
 - Mermaid renderers refuse diagrams longer than 50,000 characters or flowcharts with more than 500
   edges; Hearback saves them anyway and warns. Copy as Mermaid is limited to about one million
   characters, the other text exports to about 33 million, and PNG files to 64 MiB; a larger export
