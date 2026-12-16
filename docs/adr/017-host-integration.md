@@ -132,9 +132,9 @@ the editor) runs the analysis of a target and tells the page what it shows.
   `retainContextWhenHidden`, moved to another group, or replaced while it loaded) or the panel
   was closed, and the page that follows reports `ready`, so the panel resends nothing. The first
   message a page loses is logged as a warning, the others it loses and those of a closed panel at
-  debug level (milestone 6 follow-ups, to be reported: checked in VS Code 1.105.1's webview code
-  after one keyboard run under load ended with a ready page that never got its class anatomy,
-  which this path does not explain).
+  debug level (milestone 6 follow-ups, confirmed by the owner on 2026-12-16: checked in VS Code
+  1.105.1's webview code after one keyboard run under load ended with a ready page that never got
+  its class anatomy, which this path does not explain).
 - **A file that does not parse (P1-025).** A newer document of the shown history entry without
   nodes and with `syntax-error` or `newer-syntax` goes to the page with the shown target, so the
   page keeps the last graph and shows the error over it; `openDiagnostic` indexes into that
@@ -809,7 +809,7 @@ above):
 
 ### Refinements of the milestone 6 follow-ups
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-16:
 
 - **Short canvases keep their controls apart.** In a small panel the banners, "Show 1 more message"
   and the details pane leave the canvas short. Below about 360 px the call graph's "Compare with
@@ -822,15 +822,31 @@ To be reported to the owner for confirmation:
   accessible name, a title names it for the pointer). In a tall canvas the panel keeps its two rows.
   The zoom controls keep React Flow's column where it fits, lie in a row where only that fits, and
   are left out where not even a row fits (`zoomLayout()`), so that they never cover a panel or leave
-  the canvas. Left out, Zoom in, Zoom out and Fit view also leave the Tab order, and the keyboard
-  model has no other way to zoom or fit. Every view leaves them out once the details pane shares a
+  the canvas. Left out, Zoom in, Zoom out and Fit view also leave the Tab order; the keys of the
+  next item zoom and fit without them. Every view leaves them out once the details pane shares a
   short panel with the canvas, until the panel grows: the class anatomy, without banners but with
   three rows of edge toggles in a narrow panel, up to about 280 × 400 px in the High Contrast
-  themes; the call graph with three banners up to about 360 × 400 px (its canvas is 56 px tall at
-  260 × 400 px); the control flow and the module graph at about 260 × 380 px. `npm run check:a11y`
-  checks panels of 320 × 700, 240 × 420, 260 × 400 and 300 × 400 px: no control covers another or
-  leaves the page or the canvas, and the zoom controls are there wherever a row of them fits below
-  the panels and a column wherever one fits.
+  themes; the call graph with three banners up to about 360 px wide and, in a narrow panel, up to
+  about 460 px high, 240 × 420 px included (its canvas is 56 px tall at 260 × 400 px); the control
+  flow and the module graph at about 260 × 380 px. `npm run check:a11y` checks panels of
+  320 × 700, 240 × 420, 260 × 400 and 300 × 400 px: no control covers another or leaves the page
+  or the canvas, and the zoom controls are there wherever a row of them fits below the panels and a
+  column wherever one fits.
+- **Keys for zoom and fit.** Told this scope, the owner decided on 2026-12-16 to add keys, so that
+  the keyboard zooms and fits at every panel size; the buttons keep the layout of the item above. In
+  the canvas, '+' and '=' zoom in, '-' zooms out and '0' fits the graph into the view, through the
+  functions the buttons call, with the same steps (React Flow's `zoomIn()`, `zoomOut()` and
+  `fitView()`), whether or not the buttons are shown (`useKeyboardModel.ts`, `GraphCanvas.tsx`). The
+  keys act wherever the focus is in the canvas (a node, the stand-in tab stop, a button on it), but
+  not in a field (the search, which lies outside the canvas anyway, Call levels, the edge toggles),
+  not with Ctrl, Cmd or Alt held (VS Code zooms the window with Ctrl+= and Ctrl+-, Cmd on macOS),
+  and not while an input method composes text; the keypad's plus, minus and 0 report the same keys.
+  The buttons name them (`aria-keyshortcuts`), the nodes' keyboard description says "Plus and Minus
+  zoom in and out, 0 fits the graph into the view", and a zoom step announces nothing, as a click on
+  a button does not. The webview's unit tests press each key, with and without the buttons, and the
+  cases left alone; `npm run check:a11y` presses Tab and then '-', '+' and '0' in a panel of
+  240 × 420 px, where the call graph shows no zoom button; `test/integration/keyboard.test.ts`
+  presses '+' and '0' in the panel.
 - **A lost page is a warning, once.** What VS Code does not deliver is not resent (see "What the
   page gets"); the first message a page loses is logged as a warning, so that a lost page shows in
   CI logs, the others it loses and those of a panel the user closed at debug level.
@@ -938,9 +954,10 @@ To be reported to the owner for confirmation:
   element of the page in the webview's frame has it. `test/integration/keyboard.test.ts` checks
   that Escape closes the search's list and then leaves the search for a box of the canvas, that
   Tab from the search reaches a graph node and an arrow key another, that Enter opens the node in
-  the editor (its name selected) while the keyboard stays in the panel, and that Escape leaves
-  the focus mode. No product code or test action takes part, so the page cannot tell the presses
-  from a user's.
+  the editor (its name selected) while the keyboard stays in the panel, that '+' zooms in by the
+  Zoom in button's step and '0' fits the graph into the view, the same view from two zooms (as the
+  page reports its viewport in test mode), and that Escape leaves the focus mode. No product code
+  or test action takes part, so the page cannot tell the presses from a user's.
 
 ## Alternatives considered
 
