@@ -1386,7 +1386,9 @@ in a column where one fits, else in a row, else are left out, so that they never
 leave the canvas (milestone 6 follow-ups, confirmed by the owner on 2026-12-16). Told the corrected
 scope of where they are left out (in every view once the details pane shares a short panel with
 the canvas), the owner decided on 2026-12-16 to add keyboard keys for zoom in, zoom out and fit
-view in the graph canvas, working at every panel size; the buttons keep their layout.
+view in the graph canvas, working at every panel size; the buttons keep their layout. '+' (or '=')
+zooms in, '-' zooms out and '0' fits the graph into the view, with the buttons' steps, with or
+without the buttons (ADR 017, "Keys for zoom and fit").
 
 **Tests:**
 

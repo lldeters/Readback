@@ -41,7 +41,8 @@ D18) is written with the release preparation (WP29). No block marked "to be repo
 for confirmation" is open: the owner confirmed the blocks on 2026-12-03, 2026-12-04, 2026-12-06,
 2026-12-15 and 2026-12-16, the last ones being the milestone 6 follow-ups of ADR 017 and ADR 019
 and ADR 020's refinement 20 (how strict the check of the release environments is, and that it runs
-in a job of its own).
+in a job of its own). ADR 017's block also records the owner's decision of 2026-12-16 to add keys
+that zoom in, zoom out and fit the graph into the view at every panel size.
 
 New records use the next number and this outline:
 
