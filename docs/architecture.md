@@ -735,11 +735,12 @@ includes starting the worker, which the VS Code gate reports separately.
   label `perf`, which the other labels leave out: `test/integration/layoutPerf.test.ts` shows
   documents in the engine's shape through `hearback._test.showDocument`, each in a new panel, and
   requires `layoutDone`'s `layoutMs` under 2,000 ms and no main-thread long task over 200 ms
-  (the page's Long Tasks API), and reports the first view. The documents are the three views at
-  300 nodes, the Node gate's hard cases and the module graph within its line budget; a control
-  flow at the engine's cap of 3,000 nodes lays out or shows the too-large state (reported), one
-  beyond it shows the state with the `hearback.graph.maxNodes` remedy, which the test reads
-  through the DevTools endpoint ([ADR 020](adr/020-release-and-publishing.md)).
+  (the page's Long Tasks API) in one of up to three rounds, and reports the first view; a failure
+  lists every round. The documents are the three views at 300 nodes, the Node gate's hard cases
+  and the module graph within its line budget; a control flow at the engine's cap of 3,000 nodes
+  lays out or shows the too-large state (reported), one beyond it shows the state with the
+  `hearback.graph.maxNodes` remedy, which the test reads through the DevTools endpoint
+  ([ADR 020](adr/020-release-and-publishing.md)).
 - **Engine performance:** `npm run test:engine:perf` runs the engine's tests marked `perf`, which
   `pytest` leaves out by default, against the real engine process: the median of 15 runs of the
   class anatomy plus `diff/compare` of the committed 1,000-line

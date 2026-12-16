@@ -273,7 +273,9 @@ agents, at a 1-minute load average of 0.9 to 1.5:
   modules just below the line budget, reported only, took 1,907 ms (first view 2,216 ms). The
   gate measures the production bundles, as the VSIX ships them: the development bundles' React
   checks made tasks of up to 395 ms on a busy machine. CI's `perf-vscode` job runs it on
-  ubuntu-latest with VS Code stable (`npm run test:perf:vscode`).
+  ubuntu-latest with VS Code stable (`npm run test:perf:vscode`). A gated document passes in the
+  first of up to three rounds within both limits, each in a new panel, as in the Node gate; a
+  failure lists every round.
 - **The control flow at the cap** (D-M4-2): an if chain cut at 3,000 nodes laid out in 1.4 to 1.5
   s with the production bundles and overflowed ELK's stack with the development bundles, as
   [ADR 018](018-elk-layout-and-size-policy.md) found it in Chromium: how deep ELK gets depends on
