@@ -1927,6 +1927,8 @@ def test_the_kept_bases_stay_within_their_bounds() -> None:
     assert cache.store.weight == sum(len(text) for text in texts[1:])
     broken = cache.shapes(ModuleName("m"), source.parse("/w/m.py", "def (:\n"), root="/w")
     assert broken.module.source.tree is None
+    assert cache.key("/w", ModuleName("m"), broken.module.source) not in cache.store
+    assert (cache.store.stats.evictions, cache.store.weight) == (1, sum(map(len, texts[1:])))
     huge = cache.shapes(ModuleName("m"), source.parse("/w/m.py", "y = 1\n" * 20), root="/w")
     assert huge.module.symbols.get("py:m") is not None  # usable, but not kept
     assert len(cache.store) == 2
