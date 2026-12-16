@@ -316,10 +316,10 @@ WP27's performance gates that needed the finished views ran in the performance s
 and after its budget proved tight on Python 3.10, the engine was made faster (below), with which the
 gate passes locally on 3.10 and 3.15; its evidence on CI's runners, and P1-002, need the two new
 jobs green as well. The step measured on the 4-vCPU development sandbox after a container restart,
-with no other agent running: its measuring runs started at a 1-minute load average under 0.4 and its
-P1-159 demonstrations under 0.7, and VS Code itself raised the load to 1.5 to 3.4 during its runs.
-The review of the step and its fix round measured again while other agents ran their tests, at loads
-of 0.5 to 3.6 and 1.5 to 3.8.
+with no other test runs on the machine: its measuring runs started at a 1-minute load average under
+0.4 and its P1-159 demonstrations under 0.7, and VS Code itself raised the load to 1.5 to 3.4 during
+its runs. The review of the step and its fix round measured again while other test runs shared the
+machine, at loads of 0.5 to 3.6 and 1.5 to 3.8.
 
 - **Engine** (P1-130): `engine/tests/perf/test_analysis_budget.py` sends the real engine process,
   started as the extension starts it, the class anatomy with its overlays and the edited text as the
@@ -341,9 +341,9 @@ of 0.5 to 3.6 and 1.5 to 3.8.
   alone would not have passed there. Without the report-only request below, three runs measured 350,
   297 and 304 ms, so that request does not slow the gated ones. In the fix round, with the rounds
   and at loads of 1.9 to 3.4, four runs passed in their first round (246, 256, 262 and 287 ms) and
-  one failed all three (329, 324 and 307 ms). Before the container restart, with other agents
-  running, the step had measured 208 ms on 3.10 at a load of 1.4 (and 238 ms in a run whose log is
-  gone) and 150 ms on 3.15. The engine code did not change between these runs, and a plain Python
+  one failed all three (329, 324 and 307 ms). Before the container restart, with other test runs on
+  the machine, the step had measured 208 ms on 3.10 at a load of 1.4 (and 238 ms in a run whose log
+  is gone) and 150 ms on 3.15. The engine code did not change between these runs, and a plain Python
   loop took 358 to 631 ms from one call to the next, so the sandbox's single-thread speed varies
   more than its load average shows.
 
@@ -432,18 +432,18 @@ of 0.5 to 3.6 and 1.5 to 3.8.
   request also does less for the same results: `own_digest` in one pass, one walk per function and
   one for complexity and nesting, names asked only of nodes that bind them, children as lists, and
   code lines without `tokenize` before 3.12. The A/B numbers before the merge are the table above. A
-  quiet run after the integration (71e7411, 2026-12-16, no other agent running, each run started at
-  a 1-minute load average under 0.5) ran `npm run test:engine:perf` three times per version, and
-  every run passed in its first round, with medians of 198.1, 189.1 and 158.0 ms on 3.10 (load 0.19,
-  0.37 and 0.22 at the start, 0.23, 0.46 and 0.34 after the round) and 120.7, 125.2 and 120.9 ms on
-  3.15 (load 0.45, 0.22 and 0.23; 0.49, 0.34 and 0.29). The class anatomy took 119 to 159 ms and
-  `diff/compare` 36 to 43 ms on 3.10, 87 to 93 and 28 to 33 ms on 3.15. So the gate passes locally
-  on both versions, on 3.10 at least 100 ms under the budget. Its evidence on CI's runners comes
-  with the first push: the `engine-perf` job gates on ubuntu-latest with 3.10 and 3.15, and its
-  windows-latest legs report the budget without gating it. A real engine process (RSS from
-  `/proc/<pid>/status`) held 17 MiB after `engine/initialize` on 3.10 and 19 MiB on 3.15, and 121
-  and 152 MiB after the gate's workload run for three rounds (peaks 122 and 154 MiB), its parse
-  cache then full of the edited texts.
+  quiet run after the integration (71e7411, 2026-12-16, no other test run on the machine, each run
+  started at a 1-minute load average under 0.5) ran `npm run test:engine:perf` three times per
+  version, and every run passed in its first round, with medians of 198.1, 189.1 and 158.0 ms on
+  3.10 (load 0.19, 0.37 and 0.22 at the start, 0.23, 0.46 and 0.34 after the round) and 120.7,
+  125.2 and 120.9 ms on 3.15 (load 0.45, 0.22 and 0.23; 0.49, 0.34 and 0.29). The class anatomy
+  took 119 to 159 ms and `diff/compare` 36 to 43 ms on 3.10, 87 to 93 and 28 to 33 ms on 3.15. So
+  the gate passes locally on both versions, on 3.10 at least 100 ms under the budget. Its evidence
+  on CI's runners comes with the first push: the `engine-perf` job gates on ubuntu-latest with 3.10
+  and 3.15, and its windows-latest legs report the budget without gating it. A real engine process
+  (RSS from `/proc/<pid>/status`) held 17 MiB after `engine/initialize` on 3.10 and 19 MiB on 3.15,
+  and 121 and 152 MiB after the gate's workload run for three rounds (peaks 122 and 154 MiB), its
+  parse cache then full of the edited texts.
 
   Full collections of Python's garbage collector remain the largest part of the spread: on 3.10 a
   run of the gate's three requests takes 0.6 of them on average in-process, about 200 ms each,
