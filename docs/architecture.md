@@ -700,7 +700,7 @@ gate on Linux and report on Windows. The measurements of the performance step ar
 | Webview         | Vitest (jsdom) and Testing Library; polyfills in `webview/test/setup.ts` | `webview/**/*.test.{ts,tsx}`                                                                                                                           | `npm run test:unit`        |
 | Layout gate     | Vitest (node); real ELK through the worker's request loop                | `webview/test/perf/`: pinned corpora, median in-worker layout time, label placement time (Linux)                                                       | `npm run test:perf`        |
 | VS Code layout  | `@vscode/test-cli`, Mocha (TDD), the production bundles                  | `test/integration/layoutPerf.test.ts` (the label `perf`): benchmark documents, layout time, long tasks, first view                                     | `npm run test:perf:vscode` |
-| Accessibility   | `scripts/a11y-check.mjs`, playwright-core and Chromium                   | the production webview bundle in High Contrast, forced colors and with real Tab presses                                                                | `npm run check:a11y`       |
+| Accessibility   | `scripts/a11y-check.mjs`, playwright-core and Chromium                   | the built webview (`npm run build`) in High Contrast, forced colors and with real Tab presses                                                          | `npm run check:a11y`       |
 | Repository      | Vitest (node)                                                            | `test/repo/`: manifest rules, l10n parity, versions, schemas and types, limits, license gate, docs                                                     | `npm run test:unit`        |
 | Engine          | pytest with coverage (at least 85 %), ruff, mypy (strict)                | `engine/tests/`                                                                                                                                        | `npm run test:engine`      |
 | Engine budget   | pytest (`-m perf`), the real engine process                              | `engine/tests/perf/`: the analysis budget of a 1,000-line file, a cold 2,000-file workspace (report)                                                   | `npm run test:engine:perf` |
@@ -761,8 +761,11 @@ gate on Linux and report on Windows. The measurements of the performance step ar
   Policy and a stub host and shows four views in Chromium in five modes: VS Code's Dark and Light
   High Contrast themes, and forced colors over both of them and over a normal dark theme. It checks
   contrast of frames, edges and text, dash patterns, cues besides color, focus outlines with real
-  Tab and arrow presses, and no CSP violation. It does not replace a manual look at VS Code's own
-  High Contrast themes.
+  Tab and arrow presses, and no CSP violation. In panels of 320 × 700, 240 × 420, 260 × 400 and
+  300 × 400 px no control on the canvas covers another or leaves the canvas, the zoom controls are
+  there wherever they fit, and at 240 × 420 px, where the call graph leaves the zoom buttons out,
+  '-', '+' and '0' zoom and fit. It runs on the development bundles of `npm run build`. It does not
+  replace a manual look at VS Code's own High Contrast themes.
 - **Restricted Mode launcher:** `@vscode/test-electron` always passes `--disable-workspace-trust`,
   so every workspace it opens is trusted. `scripts/test-untrusted.mjs` downloads VS Code through
   test-electron but starts it itself with Workspace Trust enabled and a fresh profile. It opens a

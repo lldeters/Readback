@@ -973,9 +973,10 @@ const ZOOM_ROW = 28;
  * The controls on the canvas in small panels (NARROW_PANELS: 320 px wide, a panel beside the
  * editor and a sidebar; about 400 px high, where the call graph's banners and the details pane
  * leave a short canvas): none covers another or leaves the page or the canvas, so that each stays
- * reachable with the pointer, and the zoom controls are there, the only way to zoom and fit with
- * the keyboard, wherever a row of them fits below the panels in the top corners (React Flow's
- * 15 px margins and 4 px below the panels), and a column wherever one fits.
+ * reachable with the pointer, and the zoom controls, the pointer's way to zoom and fit, are there
+ * wherever a row of them fits below the panels in the top corners (React Flow's 15 px margins and
+ * 4 px below the panels), and a column wherever one fits. The keys zoom and fit without them
+ * (checkZoomKeys).
  * @param {import('playwright-core').Page} tab
  * @param {string[]} problems
  * @param {Record<string, number>} counts
