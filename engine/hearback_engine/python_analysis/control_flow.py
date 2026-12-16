@@ -97,16 +97,20 @@ after them gets FlowNodeProps.removedLines, the number of base lines they had (t
 they ended the function). An edge is added unless the base has the same flow between the
 counterparts of its ends; a flow of the base that no edge stands for comes back deleted between
 the nodes that correspond to its ends, when both still exist (a removed break leaves its flow to
-the return deleted). Neither rule looks at the block that holds a node, so a statement moved
-across the end of a block that keeps its flows, such as a return moved into the ``with`` block
-before it, is drawn unchanged; so is a return, break or continue moved to the end of a finally
-block, whose lost flow to the exceptional exit is not drawn when no other edge reaches that exit
-(a known limit, ADR 016). A function that only the base has (a ghost, named by params.symbol) is
-drawn from the base version with every node and edge deleted and ranges in the base revision;
-one that only the working version has is added throughout. A renamed function (ADR 016: the
-change detection paired it with a base function of another name, the parent's rename followed)
-is compared with its old version, and its entry carries ChangeDetail.renamedFrom, the base id of
-the function, as the function's node does in the call graph and the class anatomy (owner
+the return deleted). A node whose pieces all align with equal ones is still modified when one of
+them comes from a base node that another block holds and both blocks exist in both versions (owner
+decision of 2026-12-16, ADR 016). A block is the statement list that holds a node, named by the
+node that opens it (the function for its body, a compound statement for its body and else block, a
+handler, case or finally node for its own) and compared through that node's counterpart (_block()).
+So a statement moved across the end of a block shows although it keeps its pieces and its flows,
+such as a return moved into the ``with`` block before it or to the end of a finally block, and so
+can a move that changes nothing a run does; code wrapped in a new block or taken out of a removed
+one is drawn by the added or deleted parts alone. A function that only the base has (a ghost, named
+by params.symbol) is drawn from the base version with every node and edge deleted and ranges in the
+base revision; one that only the working version has is added throughout. A renamed function
+(ADR 016: the change detection paired it with a base function of another name, the parent's rename
+followed) is compared with its old version, and its entry carries ChangeDetail.renamedFrom, the
+base id of the function, as the function's node does in the call graph and the class anatomy (owner
 decision D-M5-1), whatever the entry's own status: modified when its header names the new name,
 unchanged for a method that only its class's rename moved.
 """
@@ -441,25 +445,29 @@ def _compare(  # noqa: PLR0913 - the parts of one comparison
 
 class _Alignment:
     """How the pieces of code of two versions of a function align (difflib): the opcodes each
-    node's pieces took part in, the base node that each node corresponds to, and the base lines
-    deleted before each node."""
+    node's pieces took part in, the base node that each node corresponds to, the base nodes its
+    pieces come from, and the base lines deleted before each node."""
 
     def __init__(
         self, new: list[_Unit], old: list[_Unit], checkpoint: Callable[[], None] | None = None
     ) -> None:
         self.tags: dict[str, set[str]] = {}
         self.counterpart: dict[str, str] = {}
+        self.bases: dict[str, set[str]] = {}
         # The working nodes that correspond to each base node, in source order.
         self.working_of: dict[str, list[str]] = {}
         self.removed: dict[str, set[int]] = {}
+        self.blocks = (_blocks(new), _blocks(old))
         old_digests = [unit.digest for unit in old]
         found = changes.opcodes(old_digests, [unit.digest for unit in new], checkpoint)
         for tag, i1, i2, j1, j2 in found:
             for offset, unit in enumerate(new[j1:j2]):
                 self.tags.setdefault(unit.path, set()).add(tag)
                 if tag in ("equal", "replace") and i1 + offset < i2:
-                    self.counterpart.setdefault(unit.path, old[i1 + offset].path)
-                    nodes = self.working_of.setdefault(old[i1 + offset].path, [])
+                    base = old[i1 + offset].path
+                    self.counterpart.setdefault(unit.path, base)
+                    self.bases.setdefault(unit.path, set()).add(base)
+                    nodes = self.working_of.setdefault(base, [])
                     if unit.path not in nodes:
                         nodes.append(unit.path)
             if tag == "delete":
@@ -471,8 +479,48 @@ class _Alignment:
     def status(self, path: str) -> ChangeStatus:
         found = self.tags.get(path, {"insert"})
         if found == {"equal"}:
-            return "unchanged"
+            return "modified" if self.moved(path) else "unchanged"
         return "added" if found == {"insert"} else "modified"
+
+    def moved(self, path: str) -> bool:
+        """Whether a piece of the node at ``path`` comes from a base node that another block
+        holds, where both blocks exist in both versions (owner decision of 2026-12-16, ADR 016):
+        code wrapped in a new block or taken out of a removed one has not moved."""
+        new_blocks, old_blocks = self.blocks
+        here = _block(path)
+        if here is None:
+            return False
+        opener, name = here
+        # The working block in base terms: its opener's counterpart, '' for the function.
+        block = (self.counterpart.get(opener) if opener else "", name)
+        if block not in old_blocks:
+            return False
+        for base in self.bases.get(path, set()):
+            there = _block(base)
+            if there is None or there == block:
+                continue
+            # The base block in working terms, through its opener's working nodes.
+            openers = self.working_of.get(there[0], []) if there[0] else [""]
+            if any((working, there[1]) in new_blocks for working in openers):
+                return True
+        return False
+
+
+def _block(path: str) -> tuple[str, str] | None:
+    """The block that holds the node at ``path``: the path of the node that opens it and the
+    block's name. That is the compound statement with ``body`` or ``orelse`` (the function, '',
+    for its own body), or the handler, case or finally node with ''. None for a node that no
+    block holds: the entry, the exits, an elif and a handler, case or finally node."""
+    head, _, index = path.rpartition("/")
+    if not index.isdigit():
+        return None
+    opener, _, name = head.rpartition("/")
+    return (opener, name) if name in ("body", "orelse") else (head, "")
+
+
+def _blocks(found: list[_Unit]) -> set[tuple[str, str]]:
+    """The blocks that hold the pieces of a version of a function."""
+    return {block for unit in found if (block := _block(unit.path)) is not None}
 
 
 def _mark_nodes(

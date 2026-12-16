@@ -1401,6 +1401,326 @@ def test_handlers_and_cases_compare_by_their_headers() -> None:
     assert {edge.get("change") for edge in document["edges"]} == {"unchanged"}
 
 
+def _code(*rows: str) -> str:
+    return "\n".join(rows) + "\n"
+
+
+def _changed_nodes(document: GraphDocument) -> set[str]:
+    return {path for path, verdict in _paths(document).items() if verdict != ("unchanged", None)}
+
+
+def _changed_flows(document: GraphDocument) -> dict[tuple[str, str], str | None]:
+    return {ends: change for ends, (change, _) in _flows(document).items() if change != "unchanged"}
+
+
+_WITH = ("def f(m):", "    with m:", "        a()")
+_LOOP_WITH = ("def f(m, y):", "    for x in y:", "        with m:", "            a()")
+_FINALLY = ("def f():", "    try:", "        a()", "    finally:", "        h()")
+_HANDLED = ("def f():", "    try:", "        a()", "    except E:", "        g()", "    finally:")
+_LOOP_FINALLY = (
+    "def f(y):",
+    "    for x in y:",
+    "        try:",
+    "            a()",
+    "        finally:",
+)
+_LOOP_ELSE = ("def f(y):", "    for x in y:", "        a()", "    else:", "        g()")
+_EARLY_RETURN = ("def f(c):", "    try:", "        if c:", "            return 1", "        a()")
+_EARLY_BREAK = ("def f(y, c):", "    for x in y:", "        try:", "            if c:")
+_EARLY_BREAK_REST = (
+    "                break",
+    "            a()",
+    "        finally:",
+    "            h()",
+)
+_MOVES: dict[str, tuple[str, str, str]] = {
+    # A statement moved into or out of the with block before it keeps its pieces and its flows,
+    # as the block's end leads on to it either way.
+    "return into with": (
+        _code(*_WITH, "    return b()"),
+        _code(*_WITH, "        return b()"),
+        "body/0/body/1",
+    ),
+    "return out of with": (
+        _code(*_WITH, "        return b()"),
+        _code(*_WITH, "    return b()"),
+        "body/1",
+    ),
+    "raise into with": (
+        _code(*_WITH, "    raise E"),
+        _code(*_WITH, "        raise E"),
+        "body/0/body/1",
+    ),
+    "break into with": (
+        _code(*_LOOP_WITH, "        break"),
+        _code(*_LOOP_WITH, "            break"),
+        "body/0/body/0/body/1",
+    ),
+    "break out of with": (
+        _code(*_LOOP_WITH, "            break", "    g()"),
+        _code(*_LOOP_WITH, "        break", "    g()"),
+        "body/0/body/1",
+    ),
+    "continue into with": (
+        _code(*_LOOP_WITH, "        continue", "        b()"),
+        _code(*_LOOP_WITH, "            continue", "        b()"),
+        "body/0/body/0/body/1",
+    ),
+    "if into with": (
+        _code(*_WITH, "    if c:", "        b()"),
+        _code(*_WITH, "        if c:", "            b()"),
+        "body/0/body/1",
+    ),
+    "for into with": (
+        _code(*_WITH, "    for x in y:", "        b()"),
+        _code(*_WITH, "        for x in y:", "            b()"),
+        "body/0/body/1",
+    ),
+    "try into with": (
+        _code(*_WITH, "    try:", "        b()", "    except E:", "        h()"),
+        _code(*_WITH, "        try:", "            b()", "        except E:", "            h()"),
+        "body/0/body/1",
+    ),
+    "with into with": (
+        _code(*_WITH, "    with n:", "        b()"),
+        _code(*_WITH, "        with n:", "            b()"),
+        "body/0/body/1",
+    ),
+    "simple statement after a compound one into with": (
+        _code("def f(m, c):", "    with m:", "        if c:", "            a()", "    b()"),
+        _code("def f(m, c):", "    with m:", "        if c:", "            a()", "        b()"),
+        "body/0/body/1",
+    ),
+    "first statement of a block into with": (
+        _code(*_WITH, "    b()", "    c()"),
+        _code(*_WITH, "        b()", "    c()"),
+        "body/0/body/0",
+    ),
+    "return into async with": (
+        _code("async def f(m):", "    async with m:", "        a()", "    return b()"),
+        _code("async def f(m):", "    async with m:", "        a()", "        return b()"),
+        "body/0/body/1",
+    ),
+    "return into nested with": (
+        _code(
+            "def f(m, n):",
+            "    with m:",
+            "        with n:",
+            "            a()",
+            "        return b()",
+        ),
+        _code(
+            "def f(m, n):",
+            "    with m:",
+            "        with n:",
+            "            a()",
+            "            return b()",
+        ),
+        "body/0/body/0/body/1",
+    ),
+    # A jump moved to the end of a finally block discards an exception on its way through.
+    "return into finally": (
+        _code(*_FINALLY, "    return x"),
+        _code(*_FINALLY, "        return x"),
+        "body/0/finalbody/1",
+    ),
+    "return out of finally": (
+        _code(*_FINALLY, "        return x"),
+        _code(*_FINALLY, "    return x"),
+        "body/1",
+    ),
+    "return into finally with a handler": (
+        _code(*_HANDLED, "        h()", "    return x"),
+        _code(*_HANDLED, "        h()", "        return x"),
+        "body/0/finalbody/1",
+    ),
+    "return into finally after a return in the try": (
+        _code(*_EARLY_RETURN, "    finally:", "        h()", "    return x"),
+        _code(*_EARLY_RETURN, "    finally:", "        h()", "        return x"),
+        "body/0/finalbody/1",
+    ),
+    "break into finally": (
+        _code(*_LOOP_FINALLY, "            h()", "        break"),
+        _code(*_LOOP_FINALLY, "            h()", "            break"),
+        "body/0/body/0/finalbody/1",
+    ),
+    "continue into finally": (
+        _code(*_LOOP_FINALLY, "            h()", "        continue", "    g()"),
+        _code(*_LOOP_FINALLY, "            h()", "            continue", "    g()"),
+        "body/0/body/0/finalbody/1",
+    ),
+    "continue into finally after a break in the try": (
+        _code(*_EARLY_BREAK, *_EARLY_BREAK_REST, "        continue"),
+        _code(*_EARLY_BREAK, *_EARLY_BREAK_REST, "            continue"),
+        "body/0/body/0/finalbody/1",
+    ),
+    # Between two blocks of the same compound statement.
+    "if body to else": (
+        _code("def f(c):", "    if c:", "        a()", "        b()", "    else:", "        g()"),
+        _code("def f(c):", "    if c:", "        a()", "    else:", "        b()", "        g()"),
+        "body/0/orelse/0",
+    ),
+    # Moves that change nothing a run does show as well (ADR 016): the loop has no break, and
+    # the continue ends the loop body either way.
+    "return into the else block of a loop without a break": (
+        _code(*_LOOP_ELSE, "    return x"),
+        _code(*_LOOP_ELSE, "        return x"),
+        "body/0/orelse/1",
+    ),
+    "continue into the with block that ends a loop body": (
+        _code(*_LOOP_WITH, "        continue", "    g()"),
+        _code(*_LOOP_WITH, "            continue", "    g()"),
+        "body/0/body/0/body/1",
+    ),
+}
+
+
+@pytest.mark.parametrize(("base", "working", "moved"), _MOVES.values(), ids=list(_MOVES))
+def test_a_statement_moved_across_the_end_of_a_block_is_modified(
+    base: str, working: str, moved: str
+) -> None:
+    """Owner decision of 2026-12-16 (ADR 016): a node that would be unchanged is modified when a
+    piece of it comes from a base node that another block holds and both blocks exist in both
+    versions. Without the rule every node of these flowcharts is unchanged (a few show the move
+    by an edge), while diff/compare marks the function modified."""
+    _, nodes = compare(base, working)
+    assert nodes["py:m.f"]["change"] == "modified"
+    assert _changed_nodes(_flow(working, base, "py:m.f")) == {moved}
+
+
+def test_code_wrapped_in_a_new_block_or_taken_out_of_a_removed_one_stays_as_before() -> None:
+    """The rule needs both blocks in both versions: code wrapped in a new block, or taken out of
+    a removed one, stays unchanged beside the added compound node, its edges and the removed
+    lines, exactly as before the rule."""
+    plain = _code("def f(m):", "    a()", "    return b()")
+    held = _code("def f(m):", "    with m:", "        a()", "        return b()")
+    wrapped = _flow(held, plain, "py:m.f")
+    assert _paths(wrapped) == {
+        "entry": ("unchanged", None),
+        "body/0": ("added", None),
+        "body/0/body/0": ("unchanged", None),
+        "body/0/body/1": ("unchanged", None),
+        "exit": ("unchanged", None),
+    }
+    assert _changed_flows(wrapped) == {
+        ("entry", "body/0"): "added",
+        ("body/0", "body/0/body/0"): "added",
+        ("entry", "body/0/body/0"): "deleted",
+    }
+    unwrapped = _flow(plain, held, "py:m.f")
+    assert _paths(unwrapped) == {
+        "entry": ("unchanged", None),
+        "body/0": ("unchanged", 1),
+        "body/1": ("unchanged", None),
+        "exit": ("unchanged", None),
+    }
+    assert _changed_flows(unwrapped) == {("entry", "body/0"): "added"}
+    # Part of a block, into a new with block and out of a removed one.
+    loose = _code("def f(m, c):", "    a()", "    if c:", "        return 1", "    return b()")
+    part = _code(
+        "def f(m, c):",
+        "    with m:",
+        "        a()",
+        "        if c:",
+        "            return 1",
+        "    return b()",
+    )
+    assert _changed_nodes(_flow(part, loose, "py:m.f")) == {"body/0"}
+    assert _paths(_flow(part, loose, "py:m.f"))["body/0"] == ("added", None)
+    assert _changed_nodes(_flow(loose, part, "py:m.f")) == {"body/0"}
+    assert _paths(_flow(loose, part, "py:m.f"))["body/0"] == ("unchanged", 1)
+    # Into a new try statement, and into a new if inside a with block that both versions have.
+    bare = _code("def f():", "    a()", "    return b()")
+    guarded = _code(
+        "def f():", "    try:", "        a()", "        return b()", "    finally:", "        h()"
+    )
+    assert _changed_nodes(_flow(guarded, bare, "py:m.f")) == {
+        "body/0",
+        "body/0/finalbody",
+        "body/0/finalbody/0",
+    }
+    nested = _code(
+        "def f(m):", "    with m:", "        if c:", "            a()", "            return b()"
+    )
+    assert _changed_nodes(_flow(nested, held, "py:m.f")) == {"body/0/body/0"}
+
+
+def test_a_handler_case_or_elif_inserted_before_others_moves_no_statement() -> None:
+    """A handler, case or finally block is named by its own node, whose counterpart follows its
+    header, and an elif's blocks by the elif: one inserted before others shifts their indexes,
+    not the blocks that hold their statements."""
+    base = _code(
+        "def f(c):",
+        "    try:",
+        "        a()",
+        "    except E:",
+        "        return 1",
+        "    except G:",
+        "        g()",
+        "    match c:",
+        "        case 1:",
+        "            return 1",
+        "        case 2:",
+        "            g()",
+        "    if c == 1:",
+        "        a()",
+        "    elif c == 2:",
+        "        return 2",
+        "    else:",
+        "        g()",
+    )
+    working = (
+        base.replace("    except E:", "    except F:\n        pass\n    except E:")
+        .replace("        case 1:", "        case 0:\n            pass\n        case 1:")
+        .replace("    elif c == 2:", "    elif c == 0:\n        pass\n    elif c == 2:")
+    )
+    assert _changed_nodes(_flow(working, base, "py:m.f")) == {
+        "body/0/handler0",
+        "body/0/handler0/0",
+        "body/1/case0",
+        "body/1/case0/0",
+        "body/2/elif1",
+        "body/2/elif1/body/0",
+    }
+    # A try statement with its own finally block inserted before another.
+    late = ("    try:", "        a()", "    finally:", "        return 1")
+    early = ("    try:", "        b()", "    finally:", "        h()")
+    both = _code("def f():", *early, *late)
+    assert _changed_nodes(_flow(both, _code("def f():", *late), "py:m.f")) == {
+        "body/0",
+        "body/0/body/0",
+        "body/0/finalbody",
+        "body/0/finalbody/0",
+    }
+
+
+def test_reformatted_blocks_stay_unchanged() -> None:
+    base = _code(
+        "def f(m, y):",
+        "    with m:",
+        "        for x in y:",
+        "            if x:",
+        "                continue",
+        "            a(x, 1)",
+        "        return b()",
+    )
+    working = _code(
+        "def f(m, y):",
+        "    with m:  # held",
+        "",
+        "        for x in (y):",
+        "            if x: continue",
+        "            a(",
+        "                x,",
+        "                1,",
+        "            )",
+        "        return b()",
+    )
+    document = _flow(working, base, "py:m.f")
+    assert _changed_nodes(document) == set()
+    assert _changed_flows(document) == {}
+
+
 def test_the_control_flow_against_a_base_that_does_not_parse() -> None:
     document = _flow("def f():\n    return 1\n", "def f(:\n", "py:m.f")
     assert [d["code"] for d in document["diagnostics"]] == ["base-syntax-error"]
