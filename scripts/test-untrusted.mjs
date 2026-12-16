@@ -35,7 +35,12 @@ const executable = await downloadAndUnzipVSCode({
 // report with this one, so every side spells the folder the same way whether it resolves links.
 const sandbox = await realpath(await mkdtemp(path.join(os.tmpdir(), 'hearback-untrusted-')));
 const workspace = path.join(sandbox, 'workspace');
-const userData = path.join(sandbox, 'user-data');
+// VS Code's main IPC socket lies in the user data folder on macOS (and on Linux without
+// XDG_RUNTIME_DIR), and a Unix socket path holds at most 103 bytes on macOS and 107 on Linux. The
+// real path of macOS's temporary folder (/private/var/folders/.../T) leaves too little of that for
+// the sandbox's folders, so the user data gets a short folder of its own: no suite compares its
+// path, so it keeps the spelling os.tmpdir() gives.
+const userData = await mkdtemp(path.join(os.tmpdir(), 'hb-ud-'));
 const extensions = path.join(sandbox, 'extensions');
 const marker = path.join(sandbox, 'workspace-interpreter-was-executed');
 const fakeInterpreter = path.join(workspace, '.venv', 'bin', 'python');
@@ -106,6 +111,20 @@ const args = [
   workspace,
 ];
 
+// VS Code names the socket after the first four characters of its version: 1.15-main.sock.
+const socket = path.join(userData, '1.15-main.sock');
+const socketLimit = process.platform === 'darwin' ? 103 : 107;
+if (
+  Buffer.byteLength(socket) > socketLimit &&
+  (process.platform === 'darwin' || !process.env.XDG_RUNTIME_DIR)
+) {
+  console.warn(
+    `VS Code's IPC socket in ${userData} would take ${Buffer.byteLength(socket)} bytes, more ` +
+      `than the ${socketLimit} a Unix socket path holds here; if VS Code fails with listen ` +
+      'EINVAL, set TMPDIR to a shorter folder.',
+  );
+}
+
 console.log(`Running Restricted Mode tests with VS Code ${version} in ${sandbox}`);
 const exitCode = await new Promise((resolve) => {
   const child = spawn(executable, args, {
@@ -130,6 +149,7 @@ const exitCode = await new Promise((resolve) => {
 
 const executed = existsSync(marker);
 await rm(sandbox, { recursive: true, force: true });
+await rm(userData, { recursive: true, force: true });
 if (executed) {
   console.error('The interpreter inside the untrusted workspace was executed.');
   process.exit(1);
