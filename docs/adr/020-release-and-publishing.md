@@ -2,7 +2,8 @@
 
 - Status: Accepted (plan decision D18, approved by the owner on 2026-11-08; Trusted Publishing
   chosen by the owner on 2026-11-04); refinements 1 to 19 below were confirmed by the owner on
-  2026-12-15, refinement 20 on 2026-12-16
+  2026-12-15, refinement 20 and the decisions of the performance step after milestone 6 on
+  2026-12-16
 - Date: 2026-12-15
 
 ## Context
@@ -367,7 +368,7 @@ machine, at loads of 0.5 to 3.6 and 1.5 to 3.8.
   - (d) Only report the budget on 3.10 until (a) or (b) settles it, a departure from the plan's
     "median under 300 ms on 3.10 and 3.15" that needs the owner's OK.
 
-  Decided on 2026-12-16, to be reported to the owner for confirmation:
+  Decided on 2026-12-16 and confirmed by the owner on 2026-12-16:
 
   - Option (b): the engine is made faster, and the budget and what the gate measures stay as they
     were.

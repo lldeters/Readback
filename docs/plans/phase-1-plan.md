@@ -1637,13 +1637,12 @@ report the budget without gating it.
 - lists ADRs 012–020 as Accepted;
 - marks 003, 005, 006 and 008 'Accepted, amended by …';
 - an accepted record's Decision section changes only together with a marked block of refinements, as the README's rule requires (confirmed by the owner on 2026-12-04).
-- Amended after milestone 7: the owner confirmed the last open blocks on 2026-12-16 (the
-  milestone 6 follow-ups of ADR 017 and ADR 019, and ADR 020's refinement 20). The engine's
-  speed-up then added three blocks of 2026-12-16 (ADR 013, ADR 016 and ADR 020's performance
-  step), which the index lists as open until the owner confirms them (docs/releasing.md, "Before
-  each release", step 5). The review of the change digests' fix found a limit of the compared
-  control flow (ADR 016, a statement moved across the end of a block), which the owner decided on
-  2026-12-16.
+- Amended after milestone 7: the owner confirmed the milestone 6 follow-ups of ADR 017 and
+  ADR 019 and ADR 020's refinement 20 on 2026-12-16, and on the same day the three blocks that the
+  engine's speed-up added (ADR 013, ADR 016 and ADR 020's performance step). The review of the
+  change digests' fix found a limit of the compared control flow (ADR 016, a statement moved
+  across the end of a block), which the owner decided on 2026-12-16. No block is left open, as
+  docs/releasing.md requires before a release ("Before each release", step 5).
 - architecture.md:
 - describes the Phase 1 components and the scheduler;
 - adds a quality-goals section that defines 'warm';

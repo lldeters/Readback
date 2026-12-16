@@ -143,8 +143,9 @@ These settings live on GitHub and at the registries; no workflow or agent change
    From the second release on, `[x.y.z]` may compare with the previous tag instead
    (`…/compare/v<previous>...vx.y.z`). Use the planned release date.
 
-5. **ADRs:** every block marked "to be reported to the owner for confirmation" is confirmed and
-   says "confirmed by the owner on <date>".
+5. **ADRs:** no block is marked "to be reported to the owner for confirmation" any more: each says
+   "confirmed by the owner on <date>", or "decided by the owner on <date>" where it asked the owner
+   to choose. `git grep -n 'to be reported'` finds only the texts that explain this rule.
 6. **Checks:** `npm run release:check` passes, and so do the local checks of CLAUDE.md and the CI
    run of the release commit.
 7. **Merge** the release commit into `main` and wait for CI on `main`.

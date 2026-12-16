@@ -434,7 +434,7 @@ deleted one's place is added without one. The schema's text of `renamedFrom` say
 
 ### The engine's speed-up (milestone 7)
 
-To be reported to the owner for confirmation:
+Confirmed by the owner on 2026-12-16:
 
 - **Base modules kept between requests.** While the user edits a file, its base does not change, so
   the engine keeps the module of each base text with the digests and own lines of its symbols

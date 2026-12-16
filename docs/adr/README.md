@@ -7,9 +7,10 @@ says "Accepted, amended by ADR NNN", and the amending record says what it change
 updates that leave the decision unchanged, such as the new names after the rename in
 [ADR 010](010-product-name.md), are one exception. The other is a refinement found while
 implementing an accepted record: it goes into a marked block of that record ("to be reported to the
-owner for confirmation", later "confirmed by the owner on <date>"), and an accepted record's
-Decision section changes only together with such a block. The owner confirmed this rule on
-2026-12-04. [`docs/architecture.md`](../architecture.md) describes the resulting design.
+owner for confirmation", later "confirmed by the owner on <date>", or "decided by the owner on
+<date>" where the block asked the owner to choose), and an accepted record's Decision section
+changes only together with such a block. The owner confirmed this rule on 2026-12-04.
+[`docs/architecture.md`](../architecture.md) describes the resulting design.
 
 | ADR                                              | Decision                                                    | Status                                                                                                        |
 | ------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -37,18 +38,18 @@ Decision section changes only together with such a block. The owner confirmed th
 ADRs 012 to 019 record the decisions of the Phase 1 plan
 ([`docs/plans/phase-1-plan.md`](../plans/phase-1-plan.md)), which the owner approved on 2026-11-08,
 and the refinements found while implementing them. ADR 020 (release and publishing, plan decision
-D18) was written with the release preparation (WP29). Three blocks marked "to be reported to the
-owner for confirmation" are open, all of 2026-12-16: the decisions of ADR 020's performance step
-(making the engine faster, option (b), and what came with it), and in ADR 013 and ADR 016 "The
-engine's speed-up (milestone 7)", which records the base modules the engine keeps between requests.
-ADR 016 also records a gap of the change digests that was closed before the first release (a None in
-a list of the syntax tree), and the owner's decision of 2026-12-16 on a limit of the compared
-control flow that its review found ("A statement moved across the end of a block"). The owner
-confirmed the earlier blocks on 2026-12-03, 2026-12-04, 2026-12-06, 2026-12-15 and 2026-12-16, the
-last ones being the milestone 6 follow-ups of ADR 017 and ADR 019 and ADR 020's refinement 20 (how
-strict the check of the release environments is, and that it runs in a job of its own). ADR 017's
-block also records the owner's decision of 2026-12-16 to add keys that zoom in, zoom out and fit the
-graph into the view at every panel size.
+D18) was written with the release preparation (WP29). No block marked "to be reported to the owner
+for confirmation" is open. The owner confirmed the blocks on 2026-12-03, 2026-12-04, 2026-12-06,
+2026-12-15 and 2026-12-16, the last ones being the milestone 6 follow-ups of ADR 017 and ADR 019,
+ADR 020's refinement 20 (how strict the check of the release environments is, and that it runs in a
+job of its own), and the engine's speed-up: the decisions of ADR 020's performance step (making the
+engine faster, option (b), and what came with it), and in ADR 013 and ADR 016 "The engine's
+speed-up (milestone 7)", which records the base modules the engine keeps between requests. ADR 016
+also records a gap of the change digests that was closed before the first release (a None in a
+list of the syntax tree), and the owner's decision of 2026-12-16 on a limit of the compared control
+flow that its review found ("A statement moved across the end of a block"). ADR 017's block also
+records the owner's decision of 2026-12-16 to add keys that zoom in, zoom out and fit the graph
+into the view at every panel size.
 
 New records use the next number and this outline:
 

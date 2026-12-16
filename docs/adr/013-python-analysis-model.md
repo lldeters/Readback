@@ -751,7 +751,7 @@ Integration of milestone 4, confirmed by the owner on 2026-12-06:
   which keeps the last graph over a broken file (P1-025), showed "The symbol … was not found" over
   the graph of that very symbol.
 
-The engine's speed-up (milestone 7), to be reported to the owner for confirmation:
+The engine's speed-up (milestone 7), confirmed by the owner on 2026-12-16:
 
 - Beside the parse cache, `diff/compare` keeps the modules and digests of base texts between
   requests (`BaseModules`, [ADR 016](016-change-detection.md), "The engine's speed-up": at most 32
