@@ -115,11 +115,15 @@ partial entry. An entry holds the base's parse with its module, digests and own 
 64 on 3.15 for the 1,000-line perf fixture, 20 to 32 and 26 to 39 for standard library files, and
 106 and 145 for 1,000 lines of dense arithmetic code; the module, digests and lines add 3 to 13
 bytes to the parse. A full map thus holds about 52 MiB on 3.10 and 64 MiB on 3.15 of code like the
-fixture's, and about 106 and 145 MiB of dense arithmetic code, beside the parse cache. The budget is
-1 Mi code points rather than the 2 Mi it started with, at which a full map of code like the
-fixture's would take more than 100 MiB, and of dense code about 210 to 290 MiB. The parse cache
-shares an entry's parse while it keeps the same text; once it has let the text go, the next request
-parses it again and both hold a parse of it.
+fixture's, and about 106 and 145 MiB of dense arithmetic code, beside the parse cache. In a real
+engine process, 32 dense bases of 32,700 code points each, compared with small working texts, raised
+the RSS by 103 MiB on 3.10 and 151 MiB on 3.15. Compared with edited copies of themselves, whose
+parses the parse cache holds under its own budget, they raised it by 202 and 299 MiB, of which about
+178 and 264 MiB stayed once the parse cache had let the working texts go: memory that the allocator
+keeps for later requests. The budget is 1 Mi code points rather than the 2 Mi it started with, at
+which a full map of code like the fixture's would take more than 100 MiB, and of dense code about
+210 to 290 MiB. The parse cache shares an entry's parse while it keeps the same text; once it has
+let the text go, the next request parses it again and both hold a parse of it.
 
 ### A base in every view
 

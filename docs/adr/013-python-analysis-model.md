@@ -108,16 +108,20 @@ in a bounded LRU map: at most 64 sources and 4 Mi code points of text in total. 
 `tracemalloc`, an entry (the tree, the text and its line index) takes about 39 bytes per code point
 of the text on Python 3.10 and 52 on 3.15 for the 1,000-line perf fixture, 17 to 23 and 23 to 34 for
 standard library files, and 101 and 141 for 1,000 lines of dense arithmetic code. So the budget
-bounds the cache near 160 MiB on 3.10 and 210 MiB on 3.15 for code like the fixture's, and at about
-400 and 560 MiB if every entry were dense arithmetic code. An overlay and the same text on disk
-share one parse. For files on disk a (size, mtime_ns) signature, remembered for 20,000 files, skips
-unchanged files without reading or hashing them. A file changed less than 2 s before it was read is
-read and hashed again on its next use, because a same-size edit within one timestamp tick (2 s on
-FAT, 1 s on HFS+) would otherwise keep a stale parse; its parse is reused when the hash matches. The
-signatures outlive the parses: `SourceCache.unchanged_digest()` gives the digest of an unchanged
-file from its signature alone, after only an `os.stat()`, also when its parse has left the map, and
-nothing when the cache knows no signature for the file or the file changed since. Nothing is
-persisted. Beside it, `diff/compare` keeps the modules and digests of base texts (`BaseModules`,
+bounds the entries near 160 MiB on 3.10 and 210 MiB on 3.15 for code like the fixture's, and at
+about 400 and 560 MiB if every entry were dense arithmetic code. An engine process's RSS, which also
+counts what the allocator holds beyond the live objects, grows by more: filled through control-flow
+requests with 64 distinct texts of 2,000 lines like the fixture's (3.76 Mi code points), by 171 MiB
+on 3.10 and 234 MiB on 3.15, about 180 and 250 MiB at the budget, and with 60 dense texts (3.95 Mi
+code points) by 417 and 576 MiB, about 420 and 585 MiB at the budget. An overlay and the same text
+on disk share one parse. For files on disk a (size, mtime_ns) signature, remembered for 20,000
+files, skips unchanged files without reading or hashing them. A file changed less than 2 s before it
+was read is read and hashed again on its next use, because a same-size edit within one timestamp
+tick (2 s on FAT, 1 s on HFS+) would otherwise keep a stale parse; its parse is reused when the hash
+matches. The signatures outlive the parses: `SourceCache.unchanged_digest()` gives the digest of an
+unchanged file from its signature alone, after only an `os.stat()`, also when its parse has left the
+map, and nothing when the cache knows no signature for the file or the file changed since. Nothing
+is persisted. Beside it, `diff/compare` keeps the modules and digests of base texts (`BaseModules`,
 [ADR 016](016-change-detection.md), at most 1 Mi code points of base text: about 52 MiB on 3.10 and
 64 MiB on 3.15 when full of code like the fixture's); a request builds its own working modules, and
 keeps the walk of each function's code (`Module.code()`) and its map of parents (`Module.parents()`)
