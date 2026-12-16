@@ -56,7 +56,8 @@ nested definition replaced by a placeholder that names it, in order: a container
 own statements. Identical lines and hunks play no part in the verdict. The engine compares SHA-256
 digests of an iterative walk over the trees' fields without their attributes, which says what
 `ast.dump(include_attributes=False)` says without its version-dependent spelling and without
-recursion; digests are kept only within one request.
+recursion; digests are kept only within one request, apart from those of base texts (`BaseModules`,
+"The engine's speed-up" below).
 
 Change details (`ChangeDetail`); when the trees differ, the docstring, the imports and the members
 are tried in this order, and the first that explains the difference alone sets its flag:
@@ -459,7 +460,8 @@ To be reported to the owner for confirmation:
   shares an entry's parse while it keeps the same text; once it has let the text go, the next
   request parses it again and both hold a parse of it. Unlike the comparisons kept between requests
   (refinements of the review of milestone 4), the map changes no result: a request's result equals
-  that of an engine session that never saw the base (`test_changes.py`).
+  that of an engine session that never saw the base (`test_changes.py`). With this block, D06's
+  paragraph above says that the digests of base texts outlive a request.
 
 ### A None in a list of the tree
 
