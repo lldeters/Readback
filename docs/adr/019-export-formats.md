@@ -1,8 +1,8 @@
 # ADR 019: Export formats: SVG, PNG, Mermaid and JSON
 
 - Status: Accepted (plan decisions D13 and D14, approved by the owner on 2026-11-08); the
-  refinements below were confirmed by the owner on 2026-12-15, but for one of the milestone 6
-  follow-ups, which is still to be reported
+  refinements below were confirmed by the owner on 2026-12-15, the one of the milestone 6
+  follow-ups on 2026-12-16
 - Date: 2026-12-12
 
 ## Context
@@ -200,7 +200,7 @@ protocol's guard refuses (a page that skipped its own checks) writes nothing and
 with a failed `exportDone` when it names a known format (a copy is always `mermaid`), which also
 ends a waiting `hearback._test.exportTo` for a file of that format (a refused copy does not) instead
 of letting it time out; without a format no answer could reach the export that waits, so it only
-gets the guard's warning in the log (milestone 6 follow-ups, to be reported).
+gets the guard's warning in the log (milestone 6 follow-ups, confirmed by the owner on 2026-12-16).
 
 `hearback._test.exportTo(format, path, timeoutMs?)` is registered in ExtensionMode.Test only (D19,
 `src/testing/testCommands.ts`). It takes `svg`, `png`, `mermaid` or `json`, an absolute path and a
@@ -283,7 +283,7 @@ shown document) and that the page reported no CSP violation and no error.
 21. The status beside the Export button goes when the next document is shown (integration review
     of milestone 6): it stood beside every later graph until the next export.
 
-### Refinements of the milestone 6 follow-ups (to be reported to the owner for confirmation)
+### Refinements of the milestone 6 follow-ups (confirmed by the owner on 2026-12-16)
 
 1. A refused export is answered: the host's guard dropped an `exportFile` or `copyText` it refused
    without a reply, so the page's status and a waiting `hearback._test.exportTo` waited until their

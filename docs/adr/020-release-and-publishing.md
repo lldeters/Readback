@@ -1,9 +1,8 @@
 # ADR 020: Release and publishing
 
 - Status: Accepted (plan decision D18, approved by the owner on 2026-11-08; Trusted Publishing
-  chosen by the owner on 2026-11-04); the refinements below were confirmed by the owner on
-  2026-12-15, except a block of refinement 20, which is to be reported to the owner for
-  confirmation
+  chosen by the owner on 2026-11-04); refinements 1 to 19 below were confirmed by the owner on
+  2026-12-15, refinement 20 on 2026-12-16
 - Date: 2026-12-15
 
 ## Context
@@ -154,7 +153,7 @@ Identity and PreRelease property, compares `elk.bundled.js` byte for byte with n
 the size against a budget of 12 MB. A CI job checks the subjects of the commits of every push and
 pull request against Conventional Commits.
 
-### Refinements of the approved plan (confirmed by the owner on 2026-12-15, except a block of 20)
+### Refinements of the approved plan (confirmed by the owner on 2026-12-15 and 2026-12-16)
 
 1. **A second SHA-256 channel.** `ci.yml` reports the VSIX's SHA-256 as a workflow output; both
    publish jobs and the GitHub release job compare the downloaded file with it in addition to
@@ -305,10 +304,10 @@ pull request against Conventional Commits.
     and an answer without a boolean there gets a warning on every run, which never fails a run and
     leaves the setting to the owner; the first dry run shows which answer GitHub gives. The owner's
     answer stops a tag run unless the reviewer rule and the tag policy `v*` exist. Three departures
-    from it are to be reported to the owner for confirmation: the check runs in a job of its own,
-    `environments`, rather than in `check` (for the reasons above), and it also stops on any other
-    policy and on `can_admins_bypass` `true`, neither of which the setup in
-    [docs/releasing.md](../releasing.md) has.
+    from it were confirmed by the owner on 2026-12-16, who keeps the check as strict as built: the
+    check runs in a job of its own, `environments`, rather than in `check` (for the reasons above),
+    and it also stops on any other policy and on `can_admins_bypass` `true`, neither of which the
+    setup in [docs/releasing.md](../releasing.md) has.
 
 ### The performance step after milestone 6
 
