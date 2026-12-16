@@ -86,7 +86,11 @@ Run one Vitest project with `npx vitest run --project repo` (or `extension`, `we
 
 A fourth label, `perf`, runs only when named: `npm run test:perf:vscode` builds the production
 bundles and runs the layout gate in VS Code (`test/integration/layoutPerf.test.ts`), which the
-`integration` label leaves out. Its times depend on the machine; a busy one can fail it.
+`integration` label leaves out. Its suite refuses the development bundles that `npm run build`
+leaves in `dist/`. Each gated document passes in the first of up to three rounds within the
+limits, so one noisy sample does not fail it, but the times depend on the machine and a busy one
+can still fail it; so can the engine's budget (`npm run test:engine:perf`), a single median of 15
+runs. Rerun a failing gate on an idle machine before concluding anything.
 
 Without `git` on `PATH` the `changes` and `multiroot` labels are skipped with a warning; requested
 by name (`npm run test:integration -- --label multiroot`), or on CI (`CI=true`), they fail instead.
