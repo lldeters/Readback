@@ -448,7 +448,7 @@
   "node": "Knoten",
   "edge": "Kante",
   "Graph canvas": "Zeichenfläche des Graphen",
-  "Arrow keys move between the nodes, Enter shows the selected node in the editor and Shift+Enter moves the focus there, Escape leaves the focus mode. The details pane lists the edges of the selected node.": "Mit den Pfeiltasten wechseln Sie zwischen den Knoten, die Eingabetaste zeigt den ausgewählten Knoten im Editor an und Umschalt+Eingabe wechselt dorthin, Esc beendet den Fokusmodus. Der Detailbereich listet die Kanten des ausgewählten Knotens auf.",
+  "Arrow keys move between the nodes, Enter shows the selected node in the editor and Shift+Enter moves the focus there, Escape leaves the focus mode. Plus and Minus zoom in and out, 0 fits the graph into the view. The details pane lists the edges of the selected node.": "Mit den Pfeiltasten wechseln Sie zwischen den Knoten, die Eingabetaste zeigt den ausgewählten Knoten im Editor an und Umschalt+Eingabe wechselt dorthin, Esc beendet den Fokusmodus. Plus vergrößert, Minus verkleinert, 0 passt den Graphen in die Ansicht ein. Der Detailbereich listet die Kanten des ausgewählten Knotens auf.",
   "Graph controls": "Steuerelemente des Graphen",
   "Zoom in": "Vergrößern",
   "Zoom out": "Verkleinern",

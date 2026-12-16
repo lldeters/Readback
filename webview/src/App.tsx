@@ -43,6 +43,7 @@ import { hasClassCards } from './graph/inherited';
 import { searchNodes } from './graph/search';
 import type { HostApi } from './hostApi';
 import { useHostConnection } from './hooks/useHostConnection';
+import { inField } from './hooks/useKeyboardModel';
 import { useThemeKind } from './hooks/useThemeKind';
 import { useViewState } from './hooks/useViewState';
 import type { GraphLayoutController } from './layout/graphLayoutController';
@@ -71,16 +72,6 @@ export interface AppProps {
 
 const NO_MATCHES: ReadonlySet<string> = new Set();
 const NONE_OMITTED: ReadonlySet<string> = new Set();
-
-/** Whether the keyboard focus is in a field, where '/' is text. */
-function inField(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLSelectElement ||
-    (target instanceof HTMLElement && target.isContentEditable)
-  );
-}
 
 /**
  * The graph view: the toolbar, the banners, the page of the shown document's view (class anatomy

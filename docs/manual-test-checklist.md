@@ -69,7 +69,8 @@ method, add one, delete one.
 - [ ] A click on a node shows its code; double-click or Shift+Enter moves the focus to the editor;
       moving the cursor highlights the node under it.
 - [ ] Ctrl+F (Cmd+F) and `/` focus the search; Tab reaches the graph, the arrow keys move between
-      nodes, Escape leaves focus mode; filters, legend, details pane and Back/Forward work.
+      nodes, `+`, `-` and `0` zoom and fit (also in a short panel without the zoom buttons), Escape
+      leaves focus mode; filters, legend, details pane and Back/Forward work.
 - [ ] **Call levels** in the call graph and **Compare with language server** (with Pylance or
       basedpyright installed: a banner with the counts; without one: the explanation).
 - [ ] Typing in the editor updates the shown view within about a second, without saving.

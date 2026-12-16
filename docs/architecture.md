@@ -598,7 +598,8 @@ View), opened beside the active editor without taking the focus; the Show comman
   focus mode, hops, package boxes, search (Ctrl+F through `hearback.focusGraphSearch`, or `/`),
   filters, legend, details pane and export menu; banners for diagnostics and failures; a keyboard
   model with a roving tab stop, arrow keys, Home, End, Enter, Shift+Enter, Space and Escape, and
-  screen reader names for every box.
+  `+`, `=`, `-` and `0` to zoom and fit with or without the zoom buttons; and screen reader names
+  for every box.
 - **Export** ([ADR 019](adr/019-export-formats.md)): a display list built from the finished layout
   gives SVG (own renderer, inert) and PNG (Canvas 2D, scaled down to at most 16,384 px per side and
   64 Mi px), so the Content Security Policy stays as it is; Mermaid is generated from the same

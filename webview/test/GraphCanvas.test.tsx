@@ -1,6 +1,7 @@
 // The canvas on its own (WP23): React Flow's errors about the shown graph reach the page's report,
 // while those of the last layout's edges in the moment React Flow takes a new graph do not
-// (FilterMenu.test.tsx shows that moment); and a canvas outside the page keeps its own selection.
+// (FilterMenu.test.tsx shows that moment); a canvas outside the page keeps its own selection; and
+// the zoom controls give way on a short canvas, where the zoom keys still work.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Panel, type Edge, type Node } from '@xyflow/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +12,7 @@ import {
   RENDER_VISIBLE_ONLY_ABOVE,
   zoomLayout,
 } from '../src/components/GraphCanvas';
+import { shownViewport } from './app';
 import { resizeObservedElements } from './setup';
 
 afterEach(() => {
@@ -328,6 +330,12 @@ describe('the canvas controls on a short canvas', CANVAS_TIMEOUT, () => {
     for (const name of ['Zoom in', 'Zoom out', 'Fit view']) {
       expect(screen.getByRole('button', { name }).tabIndex).toBe(0);
     }
+    // The buttons name their keys in the row too.
+    expect(
+      ['Zoom in', 'Zoom out', 'Fit view'].map((name) =>
+        screen.getByRole('button', { name }).getAttribute('aria-keyshortcuts'),
+      ),
+    ).toEqual(['Plus =', '-', '0']);
   });
 
   it('leaves them out where not even the row fits', async () => {
@@ -340,6 +348,41 @@ describe('the canvas controls on a short canvas', CANVAS_TIMEOUT, () => {
     // The panels stay.
     expect(screen.getByRole('button', { name: 'Call levels' })).toBeTruthy();
     expect(compactShown()).toBe(false);
+  });
+
+  // Owner decision of 2026-12-16: the keys zoom and fit at every size, also without the buttons.
+  it('zooms and fits with the keys where the zoom controls are left out', async () => {
+    layOut({ width: 240, height: 74, panel: 24, labelLines: 1 });
+    renderCanvas();
+    await waitFor(() => {
+      expect(controls()).toBeNull();
+    });
+    const box = document.querySelector<HTMLElement>('.react-flow__node[data-id="a"]');
+    expect(box?.tabIndex).toBe(0);
+    box?.focus();
+    const target = document.activeElement ?? document.body;
+    expect(target).toBe(box);
+    const start = shownViewport(document).zoom;
+    expect(fireEvent.keyDown(target, { key: '+' })).toBe(false);
+    await waitFor(() => {
+      expect(shownViewport(document).zoom).toBeCloseTo(start * 1.2, 6);
+    });
+    expect(fireEvent.keyDown(target, { key: '0' })).toBe(false);
+    await waitFor(() => {
+      expect(shownViewport(document).zoom).not.toBeCloseTo(start * 1.2, 6);
+    });
+    const fit = shownViewport(document);
+    // Fitting again from another zoom lands on the same view.
+    expect(fireEvent.keyDown(target, { key: '-' })).toBe(false);
+    await waitFor(() => {
+      expect(shownViewport(document).zoom).toBeCloseTo(fit.zoom / 1.2, 6);
+    });
+    fireEvent.keyDown(target, { key: '0' });
+    await waitFor(() => {
+      expect(shownViewport(document)).toEqual(fit);
+    });
+    expect(controls()).toBeNull();
+    expect(document.activeElement).toBe(box);
   });
 
   // Banners arriving, the details pane opening or the panel being resized make a canvas short.

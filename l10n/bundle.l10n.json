@@ -485,7 +485,7 @@
   "node": "node",
   "edge": "edge",
   "Graph canvas": "Graph canvas",
-  "Arrow keys move between the nodes, Enter shows the selected node in the editor and Shift+Enter moves the focus there, Escape leaves the focus mode. The details pane lists the edges of the selected node.": "Arrow keys move between the nodes, Enter shows the selected node in the editor and Shift+Enter moves the focus there, Escape leaves the focus mode. The details pane lists the edges of the selected node.",
+  "Arrow keys move between the nodes, Enter shows the selected node in the editor and Shift+Enter moves the focus there, Escape leaves the focus mode. Plus and Minus zoom in and out, 0 fits the graph into the view. The details pane lists the edges of the selected node.": "Arrow keys move between the nodes, Enter shows the selected node in the editor and Shift+Enter moves the focus there, Escape leaves the focus mode. Plus and Minus zoom in and out, 0 fits the graph into the view. The details pane lists the edges of the selected node.",
   "Graph controls": "Graph controls",
   "Zoom in": "Zoom in",
   "Zoom out": "Zoom out",

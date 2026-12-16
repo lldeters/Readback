@@ -122,6 +122,8 @@ or a Python file opens. Hearback: Show Engine Status says which Python interpret
 - **Search.** Ctrl+F (Cmd+F on macOS) or `/` focuses the search field; the matches are highlighted.
 - **Keyboard.** Tab reaches the graph, the arrow keys move to the nearest node in their direction,
   Home and End to the first and the last, Space selects, Enter opens, Escape leaves the focus mode.
+  `+` (or `=`) and `-` zoom in and out, and `0` fits the graph into the view, in a panel of any
+  size: a short panel lays the zoom buttons out in a row or leaves them out; the keys work anyway.
 - **Focus mode** shows only the selected node and its neighbors, as many steps away as **Hops** in
   the toolbar says (`hearback.graph.defaultHops` until you choose); Escape shows everything again.
 - **Filters** hide private or dunder members, edge kinds and edges below a confidence, or

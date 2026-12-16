@@ -2,8 +2,10 @@
 // tabindex), the arrow keys move to the nearest box beyond the focused one's edge in their
 // direction (or into and out of a package box), Home and End to the first and the last box, Enter
 // opens the selected node in the editor (Shift+Enter focuses the editor), Space selects, and
-// Escape leaves the focus mode. React Flow's own keyboard handling is off (disableKeyboardA11y): it
-// would select on Enter and unselect and blur on Escape.
+// Escape leaves the focus mode. '+' and '=' zoom in, '-' zooms out and '0' fits the graph into the
+// view, as the zoom controls' buttons do, also where a short canvas leaves the buttons out (owner
+// decision of 2026-12-16, ADR 017). React Flow's own keyboard handling is off
+// (disableKeyboardA11y): it would select on Enter and unselect and blur on Escape.
 import type { Node } from '@xyflow/react';
 import { useCallback, type KeyboardEvent } from 'react';
 
@@ -138,6 +140,62 @@ export function neighborOf(
   );
 }
 
+/** What the zoom controls' buttons do: Zoom in, Zoom out and Fit view. */
+export type ZoomAction = 'zoomIn' | 'zoomOut' | 'fitView';
+
+/**
+ * The keys of the zoom actions, by KeyboardEvent.key: the keypad's plus, minus and 0 report the
+ * same keys. '=' shares its key with '+' on US keyboards, where '+' needs Shift.
+ */
+const ZOOM_KEYS: Readonly<Record<string, ZoomAction>> = {
+  '+': 'zoomIn',
+  '=': 'zoomIn',
+  '-': 'zoomOut',
+  '0': 'fitView',
+};
+
+/** The zoom keys as aria-keyshortcuts names them on the zoom controls' buttons ("Plus" is '+'). */
+export const ZOOM_KEY_SHORTCUTS: Readonly<Record<ZoomAction, string>> = {
+  zoomIn: 'Plus =',
+  zoomOut: '-',
+  fitView: '0',
+};
+
+/** Whether the keyboard focus is in a field, where '/', '+', '-' and '0' are text. */
+export function inField(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
+/** What zoomAction() reads from a key press. */
+export type ZoomKeyPress = Pick<
+  globalThis.KeyboardEvent,
+  'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'isComposing' | 'target'
+>;
+
+/**
+ * The zoom action of a key press in the canvas, if any. With Ctrl, Cmd or Alt the key belongs to
+ * VS Code (Ctrl+= and Ctrl+- zoom the window) or the keyboard layout; in a field (the call graph's
+ * Call levels, the edge toggles) it is text or chooses an option; and while an input method
+ * composes text, the key is part of that text. Shift is allowed: '+' needs it on many keyboards.
+ */
+export function zoomAction(press: ZoomKeyPress): ZoomAction | undefined {
+  if (
+    press.altKey ||
+    press.ctrlKey ||
+    press.metaKey ||
+    press.isComposing ||
+    inField(press.target)
+  ) {
+    return undefined;
+  }
+  return Object.hasOwn(ZOOM_KEYS, press.key) ? ZOOM_KEYS[press.key] : undefined;
+}
+
 export interface KeyboardModelOptions {
   readonly boxes: readonly PlacedBox[];
   /** The node a key acts on when the focused box contains it (a selected row of a card). */
@@ -147,11 +205,14 @@ export interface KeyboardModelOptions {
   readonly select: (nodeId: string) => void;
   readonly open: (nodeId: string, focusEditor: boolean) => void;
   readonly escape: () => void;
+  /** Does what the zoom controls' button for the action does, whether or not it is shown. */
+  readonly zoom: (action: ZoomAction) => void;
 }
 
 /**
- * The key handler of the canvas. It acts only on keys pressed while a box itself has the focus,
- * not a button or input inside it.
+ * The key handler of the canvas. The zoom keys act wherever the focus is in the canvas but in a
+ * field (zoomAction()); the other keys act only while a box itself has the focus, not a button or
+ * input inside it.
  */
 export function useKeyboardModel({
   boxes,
@@ -160,9 +221,17 @@ export function useKeyboardModel({
   select,
   open,
   escape,
+  zoom,
 }: KeyboardModelOptions): (event: KeyboardEvent<HTMLElement>) => void {
   return useCallback(
     (event: KeyboardEvent<HTMLElement>) => {
+      const action = zoomAction(event.nativeEvent);
+      if (action !== undefined) {
+        // No announcement: the buttons make none either, and the viewport is no text.
+        event.preventDefault();
+        zoom(action);
+        return;
+      }
       const target = event.target;
       if (
         !(target instanceof HTMLElement) ||
@@ -215,6 +284,6 @@ export function useKeyboardModel({
         moveTo(next);
       }
     },
-    [boxes, selectedIn, moveTo, select, open, escape],
+    [boxes, selectedIn, moveTo, select, open, escape, zoom],
   );
 }

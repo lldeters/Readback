@@ -132,3 +132,18 @@ export async function nextLayout(host: FakeHost, change: () => void): Promise<vo
     expect(host.ofType('layoutDone').length).toBeGreaterThan(before);
   }, REAL_LAYOUT_WAIT);
 }
+
+/**
+ * The viewport a canvas in `container` shows: React Flow writes it to its viewport element's
+ * transform, translate(x px, y px) scale(zoom).
+ */
+export function shownViewport(container: ParentNode): { x: number; y: number; zoom: number } {
+  const transform =
+    container.querySelector<HTMLElement>('.react-flow__viewport')?.style.transform ?? '';
+  const parts = /translate\(([^,]+)px,\s*([^)]+)px\)\s*scale\(([^)]+)\)/.exec(transform);
+  if (parts === null) {
+    throw new Error(`No viewport transform: "${transform}"`);
+  }
+  const [x, y, zoom] = parts.slice(1, 4).map(Number);
+  return { x: x ?? Number.NaN, y: y ?? Number.NaN, zoom: zoom ?? Number.NaN };
+}

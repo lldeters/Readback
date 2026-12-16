@@ -84,6 +84,9 @@ export const KEYS = {
   ArrowUp: { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38 },
   ArrowRight: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 },
   ArrowDown: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 },
+  /** '+' on a US keyboard: Shift and the '=' key. */
+  Plus: { key: '+', code: 'Equal', keyCode: 187, text: '+' },
+  Digit0: { key: '0', code: 'Digit0', keyCode: 48, text: '0' },
 } as const satisfies Record<string, Key>;
 
 /** Shift in Input.dispatchKeyEvent's modifiers. */

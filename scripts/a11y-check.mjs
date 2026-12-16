@@ -21,7 +21,11 @@
 //     control on the canvas (the call graph's Call levels and Compare with language server, the
 //     zoom controls) covers another or leaves the page or the canvas, and the zoom controls are
 //     there wherever a row of them fits below the panels in the top corners, a column wherever
-//     one fits.
+//     one fits;
+//   - the zoom buttons name their keys (aria-keyshortcuts), and in a panel of 240 × 420 px real Tab
+//     presses reach a graph node, '-' and '+' zoom out and in by the zoom buttons' step and '0'
+//     fits the graph into the view, also where the canvas leaves the zoom buttons out (the call
+//     graph; owner decision of 2026-12-16).
 // The modes are VS Code's Dark and Light High Contrast themes (their body classes and a subset of
 // their color variables) and forced colors (Windows High Contrast) over both of them and over a
 // normal dark theme. It does not replace the manual check in VS Code's own High Contrast themes.
@@ -173,9 +177,11 @@ const MODES = [
 
 /**
  * The engine's own snapshots, with changes, diagnostics and a banner added so that every cue
- * shows.
+ * shows. `keysWithoutButtons`: the canvas leaves the zoom buttons out in KEY_PANEL, so that
+ * checkZoomKeys proves the keys without them.
  * @typedef {{ name: string, document: string, nodes?: Record<string, object>,
- *   edgeChanges?: string[], banner?: object, diagnostics?: object[], search: string }} Doc
+ *   edgeChanges?: string[], banner?: object, diagnostics?: object[], search: string,
+ *   keysWithoutButtons?: boolean }} Doc
  */
 
 /** @type {Doc[]} */
@@ -218,6 +224,7 @@ const DOCS = [
       { severity: 'warning', code: 'changes-partial', message: 'partial', args: { files: 2 } },
     ],
     search: 'retry',
+    keysWithoutButtons: true,
   },
   {
     name: 'flow',
@@ -1051,6 +1058,169 @@ async function checkNarrowControls(tab, problems, counts) {
   await tab.setViewportSize({ width: 1400, height: 900 });
 }
 
+/** The panel in which checkZoomKeys presses the zoom keys: one of NARROW_PANELS. */
+const KEY_PANEL = { width: 240, height: 420 };
+
+/** The aria-keyshortcuts of React Flow's zoom buttons, by their class. */
+const ZOOM_KEY_SHORTCUTS = {
+  'react-flow__controls-zoomin': 'Plus =',
+  'react-flow__controls-zoomout': '-',
+  'react-flow__controls-fitview': '0',
+};
+
+/** React Flow's step of Zoom in, and the canvas's zoom limits (GraphCanvas.tsx). */
+const ZOOM_STEP = 1.2;
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 2;
+
+/** Runs in the page: the canvas's viewport, read from React Flow's transform, and its geometry. */
+function readCanvas() {
+  const transform =
+    /** @type {HTMLElement | null} */ (document.querySelector('.react-flow__viewport'))?.style
+      .transform ?? '';
+  const parts = /translate\(([^,]+)px,\s*([^)]+)px\)\s*scale\(([^)]+)\)/.exec(transform);
+  const canvas = document.querySelector('.react-flow')?.getBoundingClientRect();
+  const boxes = [...document.querySelectorAll('.react-flow__node')].map((node) =>
+    node.getBoundingClientRect(),
+  );
+  const active = document.activeElement;
+  return {
+    transform,
+    zoom: parts === null ? Number.NaN : Number(parts[3]),
+    canvas:
+      canvas === undefined
+        ? undefined
+        : { left: canvas.left, top: canvas.top, right: canvas.right, bottom: canvas.bottom },
+    graph:
+      boxes.length === 0
+        ? undefined
+        : {
+            left: Math.min(...boxes.map((box) => box.left)),
+            top: Math.min(...boxes.map((box) => box.top)),
+            right: Math.max(...boxes.map((box) => box.right)),
+            bottom: Math.max(...boxes.map((box) => box.bottom)),
+          },
+    zoomButtons: document.querySelectorAll('.react-flow__controls-button').length,
+    focusedNode:
+      active instanceof HTMLElement && active.classList.contains('react-flow__node')
+        ? (active.dataset.id ?? null)
+        : null,
+  };
+}
+
+/**
+ * The zoom keys (owner decision of 2026-12-16): the zoom buttons name them (aria-keyshortcuts) in
+ * the large panel, and in KEY_PANEL real Tab presses reach a graph node, where '-' zooms out and
+ * '+' in by the zoom buttons' step ('-' first, so that '+' has room below the highest zoom, where
+ * a small graph in the focus mode can start), and '0' fits the graph into the view: React Flow
+ * centers it and, above its lowest zoom, shows all of it. A doc with keysWithoutButtons must show
+ * no zoom button there.
+ * @param {import('playwright-core').Page} tab
+ * @param {Doc} doc
+ * @param {string[]} problems
+ * @param {Record<string, number>} counts
+ */
+async function checkZoomKeys(tab, doc, problems, counts) {
+  // The large panel shows the zoom buttons once the canvas has measured its new size.
+  await tab
+    .waitForFunction(
+      () => document.querySelectorAll('.react-flow__controls-button').length === 3,
+      null,
+      { timeout: 5_000 },
+    )
+    .catch(() => undefined);
+  const shortcuts = await tab.evaluate(
+    (expected) =>
+      Object.entries(expected).flatMap(([name, keys]) => {
+        const button = document.querySelector(`.${name}`);
+        const found = button?.getAttribute('aria-keyshortcuts');
+        return found === keys ? [] : [`${name} has aria-keyshortcuts "${String(found)}"`];
+      }),
+    ZOOM_KEY_SHORTCUTS,
+  );
+  problems.push(...shortcuts.map((problem) => `zoom buttons: ${problem}`));
+  const where = `${String(KEY_PANEL.width)} × ${String(KEY_PANEL.height)} px`;
+  await tab.setViewportSize(KEY_PANEL);
+  await tab.waitForTimeout(300);
+  try {
+    const shown = await tab.evaluate(readCanvas);
+    if (doc.keysWithoutButtons === true && shown.zoomButtons > 0) {
+      problems.push(
+        `zoom keys at ${where}: the canvas shows ${String(shown.zoomButtons)} zoom buttons, ` +
+          'so the keys are not checked without them',
+      );
+    }
+    await tab.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+    });
+    let node = null;
+    for (let tabs = 0; tabs < 60 && node === null; tabs++) {
+      await tab.keyboard.press('Tab');
+      node = (await tab.evaluate(readCanvas)).focusedNode;
+    }
+    if (node === null) {
+      problems.push(`zoom keys at ${where}: Tab never reached a graph node`);
+      return;
+    }
+    /**
+     * Presses a zoom key and checks the zoom it leaves. The browser keeps six significant digits
+     * of the transform.
+     * @param {string} key
+     * @param {(zoom: number) => number} step
+     */
+    const zoomsBy = async (key, step) => {
+      const before = (await tab.evaluate(readCanvas)).zoom;
+      await tab.keyboard.press(key);
+      await tab.waitForTimeout(200);
+      const after = await tab.evaluate(readCanvas);
+      const expected = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, step(before)));
+      if (!(Math.abs(after.zoom / expected - 1) < 1e-4)) {
+        problems.push(
+          `zoom keys at ${where}: '${key}' zoomed from ${String(before)} to ` +
+            `${String(after.zoom)}, not ${String(expected)}`,
+        );
+      }
+      return after;
+    };
+    await zoomsBy('-', (zoom) => zoom / ZOOM_STEP);
+    const zoomed = await zoomsBy('+', (zoom) => zoom * ZOOM_STEP);
+    await tab.keyboard.press('0');
+    await tab.waitForTimeout(300);
+    const fitted = await tab.evaluate(readCanvas);
+    const { canvas, graph } = fitted;
+    if (fitted.transform === zoomed.transform) {
+      problems.push(`zoom keys at ${where}: '0' left the viewport as it was`);
+    } else if (canvas === undefined || graph === undefined) {
+      problems.push(`zoom keys at ${where}: no canvas or no node after '0'`);
+    } else {
+      const offsetX = (graph.left + graph.right - canvas.left - canvas.right) / 2;
+      const offsetY = (graph.top + graph.bottom - canvas.top - canvas.bottom) / 2;
+      const inside =
+        graph.left >= canvas.left - 1 &&
+        graph.right <= canvas.right + 1 &&
+        graph.top >= canvas.top - 1 &&
+        graph.bottom <= canvas.bottom + 1;
+      if (Math.abs(offsetX) > 2 || Math.abs(offsetY) > 2) {
+        problems.push(
+          `zoom keys at ${where}: '0' left the graph ${offsetX.toFixed(1)}, ` +
+            `${offsetY.toFixed(1)} px off the canvas's center`,
+        );
+      }
+      if (!inside && fitted.zoom > MIN_ZOOM + 1e-6) {
+        problems.push(`zoom keys at ${where}: '0' left part of the graph outside the canvas`);
+      }
+    }
+    if (fitted.focusedNode !== node) {
+      problems.push(`zoom keys at ${where}: the keys moved the focus from the node`);
+    }
+    counts[`zoom keys at ${where}`] = 1;
+  } finally {
+    await tab.setViewportSize({ width: 1400, height: 900 });
+  }
+}
+
 /**
  * @param {import('playwright-core').Browser} browser
  * @param {number} port
@@ -1095,6 +1265,7 @@ async function checkRun(browser, port, mode, doc, shots) {
     problems.push(...errors.map((error) => `console: ${error}`));
     await tab.screenshot({ path: path.join(shots, `${mode.name}-${doc.name}.png`) });
     await checkNarrowControls(tab, problems, result.counts);
+    await checkZoomKeys(tab, doc, problems, result.counts);
     const summary = Object.entries(result.counts)
       .map(([what, n]) => `${what} ${String(n)}`)
       .join(', ');

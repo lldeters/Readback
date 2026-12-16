@@ -1,13 +1,14 @@
 // The keyboard model and the screen reader names of the canvas (WP23, P1-115, P1-116), on the
 // page with the real ELK: one node in the tab order, the arrow keys to the next box in their
 // direction, Enter and Shift+Enter open the node (openNode), a click and a double-click too,
-// Escape leaves the focus mode and the search, and the role names follow the display language.
+// Escape leaves the focus mode and the search, '+', '-' and '0' zoom and fit as the zoom buttons
+// do (owner decision of 2026-12-16), and the role names follow the display language.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import * as l10n from '@vscode/l10n';
 import { afterEach, describe, expect, it } from 'vitest';
 import german from '../../l10n/bundle.l10n.de.json';
-import { neighborOf, placedBoxes, type PlacedBox } from '../src/hooks/useKeyboardModel';
-import { nextLayout, renderLaidOut } from './app';
+import { neighborOf, placedBoxes, zoomAction, type PlacedBox } from '../src/hooks/useKeyboardModel';
+import { nextLayout, renderLaidOut, shownViewport } from './app';
 import { anatomyDocument, callGraphSnapshot, id, moduleGraphSnapshot } from './graph/fixtures';
 
 afterEach(() => {
@@ -307,7 +308,7 @@ describe('the keyboard model of the canvas', () => {
     const hint = document.getElementById(get.getAttribute('aria-describedby') ?? '');
     expect(hint?.textContent).toBe(
       german[
-        'Arrow keys move between the nodes, Enter shows the selected node in the editor and Shift+Enter moves the focus there, Escape leaves the focus mode. The details pane lists the edges of the selected node.'
+        'Arrow keys move between the nodes, Enter shows the selected node in the editor and Shift+Enter moves the focus there, Escape leaves the focus mode. Plus and Minus zoom in and out, 0 fits the graph into the view. The details pane lists the edges of the selected node.'
       ],
     );
     const edge = container.querySelector(`.react-flow__edge[data-id="e:calls:${GET}->${RETRY}"]`);
@@ -322,5 +323,166 @@ describe('the keyboard model of the canvas', () => {
         name: german['Search the graph'],
       }),
     ).toBeDefined();
+  });
+});
+
+describe('the zoom keys of the canvas (owner decision of 2026-12-16)', () => {
+  /** Presses a key on an element; true when the page handled it (prevented its default). */
+  function press(element: Element, init: KeyboardEventInit): boolean {
+    return !fireEvent.keyDown(element, init);
+  }
+
+  /** The zoom after a step of the Zoom in button from `zoom` (React Flow's step of 1.2). */
+  const STEP = 1.2;
+
+  it("zooms in with + and =, out with -, by the zoom buttons' step, also on the keypad", async () => {
+    const page = await renderLaidOut(callGraphSnapshot('retryingGet'));
+    const get = node(page.container, GET);
+    get.focus();
+    let zoom = shownViewport(page.container).zoom;
+    /** Presses the key and expects the zoom to change by `factor`. */
+    const zoomsBy = async (init: KeyboardEventInit, factor: number): Promise<void> => {
+      expect(press(get, init), JSON.stringify(init)).toBe(true);
+      const expected = zoom * factor;
+      await waitFor(() => {
+        expect(shownViewport(page.container).zoom).toBeCloseTo(expected, 6);
+      });
+      zoom = expected;
+    };
+    // '+' needs Shift on a US keyboard, where it shares its key with '='.
+    await zoomsBy({ key: '+', code: 'Equal', shiftKey: true }, STEP);
+    await zoomsBy({ key: '=', code: 'Equal' }, STEP);
+    await zoomsBy({ key: '+', code: 'NumpadAdd' }, STEP);
+    // The Zoom in button takes the same step.
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    await waitFor(() => {
+      expect(shownViewport(page.container).zoom).toBeCloseTo(zoom * STEP, 6);
+    });
+    zoom *= STEP;
+    await zoomsBy({ key: '-', code: 'Minus' }, 1 / STEP);
+    await zoomsBy({ key: '-', code: 'NumpadSubtract' }, 1 / STEP);
+    // The keys neither move the focus nor select or open a node.
+    expect(document.activeElement).toBe(node(page.container, GET));
+    expect(page.host.ofType('openNode')).toEqual([]);
+    expect(node(page.container, GET).classList.contains('selected')).toBe(false);
+  });
+
+  it('fits the graph into the view with 0, as the Fit view button does, also on the keypad', async () => {
+    const page = await renderLaidOut(callGraphSnapshot('retryingGet'));
+    const get = node(page.container, GET);
+    get.focus();
+    const zoomIn = async (): Promise<void> => {
+      const before = shownViewport(page.container).zoom;
+      expect(press(get, { key: '+' })).toBe(true);
+      await waitFor(() => {
+        expect(shownViewport(page.container).zoom).toBeGreaterThan(before);
+      });
+    };
+    const fitted = (expected: { x: number; y: number; zoom: number }) => {
+      const viewport = shownViewport(page.container);
+      expect(viewport.x).toBeCloseTo(expected.x, 3);
+      expect(viewport.y).toBeCloseTo(expected.y, 3);
+      expect(viewport.zoom).toBeCloseTo(expected.zoom, 6);
+    };
+    await zoomIn();
+    await zoomIn();
+    const zoomed = shownViewport(page.container);
+    expect(press(get, { key: '0', code: 'Digit0' })).toBe(true);
+    await waitFor(() => {
+      expect(shownViewport(page.container).zoom).toBeLessThan(zoomed.zoom);
+    });
+    const fit = shownViewport(page.container);
+    // The button fits the same way from wherever the view is.
+    await zoomIn();
+    fireEvent.click(screen.getByRole('button', { name: 'Fit view' }));
+    await waitFor(() => {
+      fitted(fit);
+    });
+    await zoomIn();
+    expect(press(get, { key: '0', code: 'Numpad0' })).toBe(true);
+    await waitFor(() => {
+      fitted(fit);
+    });
+    expect(document.activeElement).toBe(node(page.container, GET));
+  });
+
+  it('leaves the keys alone with Ctrl, Cmd or Alt, in a field, and while an input method composes', async () => {
+    const page = await renderLaidOut(callGraphSnapshot('retryingGet'));
+    const get = node(page.container, GET);
+    get.focus();
+    const before = shownViewport(page.container);
+    // VS Code zooms the window with Ctrl+= and Ctrl+-; the page leaves such keys to it.
+    for (const init of [
+      { key: '+', ctrlKey: true },
+      { key: '=', ctrlKey: true },
+      { key: '-', ctrlKey: true },
+      { key: '0', ctrlKey: true },
+      { key: '+', metaKey: true },
+      { key: '-', metaKey: true },
+      { key: '0', altKey: true },
+      { key: '+', isComposing: true },
+    ]) {
+      expect(press(get, init), JSON.stringify(init)).toBe(false);
+    }
+    // The call graph's Call levels on the canvas, and the search field in the toolbar.
+    const levels = within(
+      page.container.querySelector<HTMLElement>('.react-flow') ?? page.container,
+    ).getByRole('combobox', { name: 'Call levels' });
+    const search = screen.getByRole('combobox', { name: 'Search the graph' });
+    for (const field of [levels, search]) {
+      field.focus();
+      for (const key of ['+', '=', '-', '0']) {
+        expect(press(field, { key }), `${key} in ${field.tagName}`).toBe(false);
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(shownViewport(page.container)).toEqual(before);
+  });
+
+  it('reads no zoom key from a text area or a field of another kind', () => {
+    const press = (target: EventTarget | null, key = '+') =>
+      zoomAction({
+        key,
+        altKey: false,
+        ctrlKey: false,
+        metaKey: false,
+        isComposing: false,
+        target,
+      });
+    expect(press(null)).toBe('zoomIn');
+    expect(press(null, '=')).toBe('zoomIn');
+    expect(press(null, '-')).toBe('zoomOut');
+    expect(press(null, '0')).toBe('fitView');
+    expect(press(null, '1')).toBeUndefined();
+    expect(press(null, 'Add')).toBeUndefined();
+    expect(press(document.createElement('div'))).toBe('zoomIn');
+    expect(press(document.createElement('button'), '0')).toBe('fitView');
+    expect(press(document.createElement('textarea'))).toBeUndefined();
+    expect(press(document.createElement('input'), '0')).toBeUndefined();
+    expect(press(document.createElement('select'), '-')).toBeUndefined();
+  });
+
+  it('names the keys on the zoom buttons and announces no zoom step', async () => {
+    const page = await renderLaidOut(callGraphSnapshot('retryingGet'));
+    const shortcuts = Object.fromEntries(
+      ['Zoom in', 'Zoom out', 'Fit view'].map((name) => [
+        name,
+        screen.getByRole('button', { name }).getAttribute('aria-keyshortcuts'),
+      ]),
+    );
+    expect(shortcuts).toEqual({ 'Zoom in': 'Plus =', 'Zoom out': '-', 'Fit view': '0' });
+    const live = () =>
+      [...document.querySelectorAll('[aria-live]')].map((region) => region.textContent);
+    const before = live();
+    const get = node(page.container, GET);
+    get.focus();
+    const zoom = shownViewport(page.container).zoom;
+    press(get, { key: '+' });
+    await waitFor(() => {
+      expect(shownViewport(page.container).zoom).toBeGreaterThan(zoom);
+    });
+    press(get, { key: '0' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(live()).toEqual(before);
   });
 });
