@@ -1090,6 +1090,41 @@ describe('scripts/check-environments.mjs (D-M7-b)', () => {
     ]);
   });
 
+  // The policies are read after the environment's own answer, whose warnings each failed
+  // request of them must keep.
+  it('keeps the bypass warning when reading the policies fails', async () => {
+    const unreported = `release: the API's answer does not report the administrator bypass (no can_admins_bypass); check yourself that "Allow administrators to bypass configured protection rules" is off`;
+    const { can_admins_bypass: _, ...withoutField } = protectedEnvironment('release');
+    for (const [policyAnswer, problem] of [
+      [
+        { fails: 'socket hang up' },
+        `release: GET ${policiesPath('release')} failed: socket hang up`,
+      ],
+      [{ status: 502 }, `release: GET ${policiesPath('release')} answered HTTP 502`],
+      [
+        { status: 200, body: { branch_policies: [] } },
+        "release: the API's answer is not a list of policies",
+      ],
+    ] as const) {
+      const answers: Record<string, ApiAnswer> = {
+        [`${BASE}/release`]: { status: 200, body: withoutField },
+        [policiesPath('release')]: policyAnswer,
+      };
+      const tag = await check(answers, ['release']).result;
+      expect(tag.code, problem).toBe(1);
+      expect(tag.err, problem).toEqual([
+        `check-environments: error: ${problem}`,
+        `check-environments: warning: ${unreported}`,
+      ]);
+      const dry = await check(answers, ['--report-only', 'release']).result;
+      expect(dry.code, problem).toBe(0);
+      expect(dry.err, problem).toEqual([
+        `check-environments: warning: ${problem}`,
+        `check-environments: warning: ${unreported}`,
+      ]);
+    }
+  });
+
   it('wants a required_reviewers rule with at least one reviewer', () => {
     const noReviewer =
       'release: no required reviewer, so its publish job would run without approval; add the owner under "Required reviewers"';
