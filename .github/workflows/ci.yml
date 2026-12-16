@@ -8,7 +8,8 @@ name: CI
 
 on:
   push:
-    branches: ['**']
+    # Dependabot's branches are checked by their pull requests; a push run would repeat each one.
+    branches: ['**', '!dependabot/**']
   pull_request:
   workflow_call:
     inputs:

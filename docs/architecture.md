@@ -782,7 +782,8 @@ performance step are in [ADR 020](adr/020-release-and-publishing.md).
   (`views.test.ts`), and a last suite proves that Restricted Mode wrote nothing into the workspace
   (`zz_noWrites.test.ts`). It runs on Linux and macOS only.
 - **CI** ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs on every push and pull
-  request, and the release workflow calls it to test and package a release once
+  request, apart from pushes to Dependabot's branches, which their pull requests check, and the
+  release workflow calls it to test and package a release once
   ([ADR 020](adr/020-release-and-publishing.md), [releasing](releasing.md)):
 
   | Job         | Runs on                                          | What                                                                                                                                                                                                                                                                                                                                                                                                                                                             |

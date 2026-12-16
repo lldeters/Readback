@@ -839,6 +839,9 @@ describe('the CI gates (WP27)', () => {
       'sha256',
     ]);
     expect(isMapping(on) ? Object.keys(on) : []).toEqual(['push', 'pull_request', 'workflow_call']);
+    // A push to one of Dependabot's branches runs nothing: its pull request runs CI once.
+    const push = isMapping(on) ? on.push : undefined;
+    expect(isMapping(push) ? push.branches : undefined).toEqual(['**', '!dependabot/**']);
   });
 
   it('keeps every artifact of a release run for 35 days', () => {
