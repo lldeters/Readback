@@ -97,9 +97,8 @@ Every option the release workflow uses was checked against the tool itself (CLAU
   - Both endpoints need the repository permission Actions (read) for a GitHub App's installation
     token, which the job's `GITHUB_TOKEN` is; the description says "Anyone with read access to
     the repository can use this endpoint".
-  - Reading this repository's environments with `gh api` was not possible here: the session's
-    proxy refuses environment paths (HTTP 403 from the proxy), so the shapes are the
-    description's and were not compared with a live answer.
+  - The shapes are the description's; the first dry run compares them with a live answer
+    ([docs/releasing.md](../releasing.md), Before each release, step 8).
 
 ## Decision
 
@@ -282,16 +281,20 @@ pull request against Conventional Commits.
     description, the keywords and the categories.
 20. **A fail-closed check of the environments** (owner decision of 2026-12-15, D-M7-b). The job
     `environments` runs beside `check` in every run of `release.yml`, and both publish jobs need it.
-    `scripts/check-environments.mjs` reads `release` and `release-openvsx` through the REST API with
-    the job's token and wants each to exist (a 404 fails), to have a `required_reviewers` rule with
-    at least one reviewer, and to admit deployments only through custom policies
-    (`custom_branch_policies` true), and of those only through the policy `v*` of the type `tag`:
-    any other branch or tag policy fails too, since it would let other refs request an environment
-    whose OIDC token a registry's trusted publishing accepts. Every other answer fails as well:
-    another HTTP status, a network error or timeout, an answer of another shape, a missing token. A
-    tag run fails on a problem, so no publish job starts; the dry run reports the problems as
-    warnings and passes, and the step's first line says which run it checks; any event but
-    `workflow_dispatch` counts as a tag run. Both endpoints need `actions: read`, which this job
+    The owner's answer put the check into the `check` job; a job of its own keeps `actions: read`
+    out of `check`, and an environment problem or an API error holds back neither the tests nor the
+    packaging: `ci` runs meanwhile, and "Re-run failed jobs" then runs only `environments` and the
+    publish jobs, with the VSIX already packaged, where a failed `check` would have skipped the
+    whole CI. `scripts/check-environments.mjs` reads `release` and `release-openvsx` through the
+    REST API with the job's token and wants each to exist (a 404 fails), to have a
+    `required_reviewers` rule with at least one reviewer, and to admit deployments only through
+    custom policies (`custom_branch_policies` true), and of those only through the policy `v*` of
+    the type `tag`: any other branch or tag policy fails too, since it would let other refs request
+    an environment whose OIDC token a registry's trusted publishing accepts. Every other answer
+    fails as well: another HTTP status, a network error or timeout, an answer of another shape, a
+    missing token. A tag run fails on a problem, so no publish job starts; the dry run reports the
+    problems as warnings and passes, and the step's first line says which run it checks; any event
+    but `workflow_dispatch` counts as a tag run. Both endpoints need `actions: read`, which this job
     alone has, next to `contents: read` for its checkout; it uses only `actions/checkout` and
     `actions/setup-node`, reads no secret and runs no third-party action. `workflows.test.ts` checks
     the job, its needs, the scoped permission and both modes of the step, and
