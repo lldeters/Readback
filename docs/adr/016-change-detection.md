@@ -475,9 +475,10 @@ moved such a None, as from `def f(*, a=1, b)` to `def f(*, a, b=1)` or from `{**
 view, and the control flow drew its node unchanged, although D06 counts it as modified. The walks
 now mark "nothing to leave out" with a sentinel of their own and write a None in a list like any
 other value, as `ast.dump(include_attributes=False)` does; a None outside a list (a bare `return`,
-`except:`, a slice without a bound) was always written. No snapshot or shared example changed, as
-no fixture holds such a None. `test_a_none_in_a_list_of_the_tree_is_part_of_the_digest` in
-`engine/tests/test_changes.py` covers both examples in `diff/compare` and in the control flow.
+`except:`, a slice without a bound) was always written. The fix brings the code in line with D06
+and changes no decision. No snapshot or shared example changed, as no fixture holds such a None.
+`test_a_none_in_a_list_of_the_tree_is_part_of_the_digest` in `engine/tests/test_changes.py` covers
+both examples in `diff/compare` and in the control flow.
 
 ## Consequences
 
