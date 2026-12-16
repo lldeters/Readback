@@ -107,8 +107,9 @@ jobs:
       - name: Check that both release environments exist and are protected
         # GitHub creates an environment that a job names when it does not exist, without reviewer
         # or tag rule, and that job then runs unapproved. Both publish jobs need this job, so a tag
-        # run stops here unless release and release-openvsx exist, each require a reviewer and
-        # admit deployments only through the tag rule v*, the setup of docs/releasing.md.
+        # run stops here unless release and release-openvsx exist, each require a reviewer, admit
+        # deployments only through the tag rule v* and, where the API reports it, allow no
+        # administrator bypass: the setup of docs/releasing.md.
         env:
           GITHUB_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}

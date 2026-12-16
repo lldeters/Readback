@@ -65,8 +65,11 @@ These settings live on GitHub and at the registries; no workflow or agent change
    environment that does not exist makes GitHub create it, without reviewers, tag rule or secrets,
    and that job then runs without asking for approval. The **environments** job stops a tag run
    before that: it fails unless both environments exist, each with a required reviewer and, under
-   "Selected branches and tags", the tag rule `v*` and no other rule. The REST API does not report
-   "Allow administrators to bypass configured protection rules", so only you check that setting.
+   "Selected branches and tags", the tag rule `v*` and no other rule. GitHub's REST API description
+   documents no field for "Allow administrators to bypass configured protection rules", but client
+   libraries read `can_admins_bypass` from the same answer: the job stops a tag run when it is
+   `true` and warns when the answer lacks it. In that case only you check the setting; the first
+   dry run shows which it is (Before each release, step 8).
 
 3. **Rulesets** (Settings → Rules → Rulesets; required before the first tag, ADR 020 refinement
    16): the check that a tag is on `main` runs from the tagged commit's own workflow, so it cannot
@@ -109,8 +112,8 @@ These settings live on GitHub and at the registries; no workflow or agent change
    rulesets of the one-time setup are active; no release tag is pushed without them. GitHub creates
    a missing environment without protection as soon as a job names it, so a deleted or misspelt one
    would let its publish job run without your approval. The release workflow's **environments** job
-   checks existence, reviewer and tag rule again in every run (step 8 shows its result); only you
-   can check the administrator bypass.
+   checks existence, reviewer, tag rule and, where the API reports it, the administrator bypass
+   again in every run (step 8 shows its result).
 2. **Name check (P1-169):** search the Visual Studio Marketplace and Open VSX for "Hearback" and
    for the ID `lldeters.hearback`. Only this extension may use them; if another one appeared, stop
    and decide with ADR 010 in mind.
@@ -145,10 +148,13 @@ These settings live on GitHub and at the registries; no workflow or agent change
    run of the release commit.
 7. **Merge** the release commit into `main` and wait for CI on `main`.
 8. **Dry run:** Actions → Release → Run workflow on `main`. It must be green through packaging, and
-   its **environments** job must show no warning and end with
-   `each exists, requires a reviewer and admits deployments only through the tag rule v*`: a warning
-   names what would stop the tag run. Its VSIX can be installed for a first look; part 1 of the
-   manual test checklist (Release, step 3) uses the tag run's VSIX.
+   its **environments** job must end with
+   `each exists, requires a reviewer and admits deployments only through the tag rule v*`. Each
+   warning names what would stop the tag run, except the one saying that the API's answer does not
+   report the administrator bypass: a tag run shows it too, and it means that you check "Allow
+   administrators to bypass configured protection rules" yourself (setup, steps 1 and 2) before
+   every tag. Its VSIX can be installed for a first look; part 1 of the manual test checklist
+   (Release, step 3) uses the tag run's VSIX.
 
 ## Release
 
@@ -190,8 +196,9 @@ These settings live on GitHub and at the registries; no workflow or agent change
    Marketplace job has published, so a release takes two reviews. After both publishes the GitHub
    release is created. If a publish job starts without waiting for your approval, its environment
    lacks its protection (Before each release, step 1): cancel the run at once. The
-   **environments** job read the environments when the run started; a change made since then, or
-   the administrator bypass, escapes it.
+   **environments** job read the environments when the run started; a change made since then
+   escapes it, and so does the administrator bypass when its warning says that the answer does not
+   report it.
 
 5. Fill in part 2 of [the manual test checklist](manual-test-checklist.md) (the smoke test of the
    published extension): the Marketplace and Open VSX show the version as a pre-release, "Install
@@ -206,12 +213,12 @@ These settings live on GitHub and at the registries; no workflow or agent change
 
 - **The environment check failed:** the **environments** job of a tag run names the environment and
   what is wrong: it does not exist (HTTP 404), it has no required reviewer, its deployments are not
-  limited to selected branches and tags, it has no tag rule `v*`, or it has other rules beside it.
-  No publish job ran. Fix the environment (setup, steps 1 and 2), then use "Re-run failed jobs": it
-  runs the check again and then the publish jobs with the VSIX the run already packaged. The check
-  fails closed, so any other HTTP error or a network failure stops the run too, and a re-run usually
-  passes; an HTTP 403 means that the job's token lacks `actions: read`, which needs a fixed
-  `release.yml` on `main` and a new tag.
+  limited to selected branches and tags, it has no tag rule `v*`, it has other rules beside it, or
+  administrators may bypass its protection rules. No publish job ran. Fix the environment (setup,
+  steps 1 and 2), then use "Re-run failed jobs": it runs the check again and then the publish jobs
+  with the VSIX the run already packaged. The check fails closed, so any other HTTP error or a
+  network failure stops the run too, and a re-run usually passes; an HTTP 403 means that the job's
+  token lacks `actions: read`, which needs a fixed `release.yml` on `main` and a new tag.
 - **A publish failed:** fix the cause and use "Re-run failed jobs", which runs the failed job and
   the jobs after it again and asks for their approvals again; a publish job that succeeded keeps
   its result, so when only Open VSX failed, the Marketplace is not asked again. Never use "Re-run

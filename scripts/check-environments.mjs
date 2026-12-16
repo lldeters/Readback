@@ -10,11 +10,14 @@
 //   - admit deployments only through custom policies (deployment_branch_policy with
 //     custom_branch_policies true), and of those only through the tag policy v*
 //     (GET /repos/{owner}/{repo}/environments/{name}/deployment-branch-policies, type tag): any
-//     other branch or tag policy would let other refs deploy to the environment.
+//     other branch or tag policy would let other refs deploy to the environment;
+//   - not let administrators bypass its protection rules: can_admins_bypass true is a problem. The
+//     API description documents no such field, but client libraries read it from this answer, so
+//     an answer without it is only a warning, which leaves the setting to the owner.
 // Every other answer, a missing token or an unreachable API included, is a problem: the check fails
 // closed. A tag run fails on any problem. --report-only, for the dry run, reports the problems as
-// warnings and passes. The repository comes from --repository or $GITHUB_REPOSITORY, the API from
-// $GITHUB_API_URL (default https://api.github.com).
+// warnings and passes. Warnings never fail. The repository comes from --repository or
+// $GITHUB_REPOSITORY, the API from $GITHUB_API_URL (default https://api.github.com).
 // Exit codes: 0 every environment passes, or --report-only; 1 a check fails; 2 usage error.
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -92,7 +95,34 @@ export function environmentProblems(name, environment) {
       `${name}: deployments are not limited to selected branches and tags (deployment_branch_policy ${JSON.stringify(policy ?? null)}); select "Selected branches and tags" with only the tag rule ${TAG_POLICY}`,
     );
   }
+  if (environment.can_admins_bypass === true) {
+    problems.push(
+      `${name}: administrators may bypass its protection rules (can_admins_bypass true), and with them its required reviewer; clear "Allow administrators to bypass configured protection rules"`,
+    );
+  }
   return problems;
+}
+
+/**
+ * Warnings about an environment, which never stop a run: an answer that does not report the
+ * administrator bypass as true or false. GitHub's REST API description documents no field for it,
+ * but client libraries (google/go-github, GitHub's Terraform provider) read can_admins_bypass from
+ * the answer of GET /repos/{owner}/{repo}/environments/{name}.
+ * @param {string} name
+ * @param {unknown} environment
+ * @returns {string[]}
+ */
+export function environmentWarnings(name, environment) {
+  if (!isRecord(environment) || typeof environment.can_admins_bypass === 'boolean') {
+    return [];
+  }
+  const value =
+    'can_admins_bypass' in environment
+      ? `can_admins_bypass ${String(JSON.stringify(environment.can_admins_bypass))}`
+      : 'no can_admins_bypass';
+  return [
+    `${name}: the API's answer does not report the administrator bypass (${value}); check yourself that "Allow administrators to bypass configured protection rules" is off`,
+  ];
 }
 
 /** @param {unknown} policy */
@@ -187,28 +217,34 @@ function statusProblem(name, path, status, body) {
  * Reads one environment and its deployment policies.
  * @param {string} name
  * @param {Context} context
- * @returns {Promise<{ problems: string[], summary: string }>}
+ * @returns {Promise<{ problems: string[], warnings: string[], summary: string }>}
  */
 export async function checkEnvironment(name, context) {
   const path = `/repos/${context.repository}/environments/${encodeURIComponent(name)}`;
   const answer = await get(context, path);
   if ('problem' in answer) {
-    return { problems: [`${name}: ${answer.problem}`], summary: '' };
+    return { problems: [`${name}: ${answer.problem}`], warnings: [], summary: '' };
   }
   if (answer.status === 404) {
     return {
       problems: [
         `${name}: the environment does not exist (HTTP 404); a publish job that names it would create it without reviewers or tag rule and run unapproved`,
       ],
+      warnings: [],
       summary: '',
     };
   }
   if (answer.status !== 200) {
-    return { problems: [statusProblem(name, path, answer.status, answer.body)], summary: '' };
+    return {
+      problems: [statusProblem(name, path, answer.status, answer.body)],
+      warnings: [],
+      summary: '',
+    };
   }
   const problems = environmentProblems(name, answer.body);
+  const warnings = environmentWarnings(name, answer.body);
   if (problems.length > 0) {
-    return { problems, summary: '' };
+    return { problems, warnings, summary: '' };
   }
   /** @type {unknown[]} */
   const policies = [];
@@ -216,11 +252,12 @@ export async function checkEnvironment(name, context) {
     const policyPath = `${path}/deployment-branch-policies?per_page=${String(PAGE_SIZE)}&page=${String(page)}`;
     const policyAnswer = await get(context, policyPath);
     if ('problem' in policyAnswer) {
-      return { problems: [`${name}: ${policyAnswer.problem}`], summary: '' };
+      return { problems: [`${name}: ${policyAnswer.problem}`], warnings, summary: '' };
     }
     if (policyAnswer.status !== 200) {
       return {
         problems: [statusProblem(name, policyPath, policyAnswer.status, policyAnswer.body)],
+        warnings,
         summary: '',
       };
     }
@@ -230,17 +267,27 @@ export async function checkEnvironment(name, context) {
       !Array.isArray(body.branch_policies) ||
       typeof body.total_count !== 'number'
     ) {
-      return { problems: [`${name}: the API's answer is not a list of policies`], summary: '' };
+      return {
+        problems: [`${name}: the API's answer is not a list of policies`],
+        warnings,
+        summary: '',
+      };
     }
     policies.push(...body.branch_policies);
     if (body.branch_policies.length < PAGE_SIZE || policies.length >= body.total_count) {
       break;
     }
   }
-  const reviewers = reviewerCount(/** @type {Record<string, unknown>} */ (answer.body));
+  const environment = /** @type {Record<string, unknown>} */ (answer.body);
+  const reviewers = reviewerCount(environment);
+  const bypass =
+    environment.can_admins_bypass === false
+      ? 'no administrator bypass'
+      : 'administrator bypass not reported';
   return {
     problems: policyProblems(name, policies),
-    summary: `${name}: exists, ${String(reviewers)} required reviewer${reviewers === 1 ? '' : 's'}, deployments only through the tag rule ${TAG_POLICY}`,
+    warnings,
+    summary: `${name}: exists, ${String(reviewers)} required reviewer${reviewers === 1 ? '' : 's'}, ${bypass}, deployments only through the tag rule ${TAG_POLICY}`,
   };
 }
 
@@ -310,6 +357,8 @@ export async function run(argv, environment, fetchImpl = globalThis.fetch) {
   ];
   /** @type {string[]} */
   const problems = [];
+  /** @type {string[]} */
+  const warnings = [];
   const token = environment.GITHUB_TOKEN ?? '';
   if (token === '') {
     problems.push(
@@ -325,27 +374,35 @@ export async function run(argv, environment, fetchImpl = globalThis.fetch) {
     for (const name of options.names) {
       const result = await checkEnvironment(name, context);
       problems.push(...result.problems);
+      warnings.push(...result.warnings);
       if (result.problems.length === 0) {
         out.push(result.summary);
       }
     }
   }
+  const annotate = environment.GITHUB_ACTIONS === 'true';
+  // One line each: a line break in an API message would end the annotation.
+  const report = (/** @type {string} */ level, /** @type {string} */ text) => {
+    const line = text.replace(/[\r\n]+/g, ' ');
+    return annotate
+      ? `::${level} title=Release environments::${line}`
+      : `check-environments: ${level}: ${line}`;
+  };
+  const err = [
+    ...problems.map((problem) => report(options.reportOnly ? 'warning' : 'error', problem)),
+    ...warnings.map((warning) => report('warning', warning)),
+  ];
   if (problems.length === 0) {
     out.push(
       `check-environments: ${names}: each exists, requires a reviewer and admits deployments only through the tag rule ${TAG_POLICY}.`,
     );
-    return { code: EXIT_OK, out, err: [] };
+    if (warnings.length > 0) {
+      out.push(
+        `check-environments: ${String(warnings.length)} warning${warnings.length === 1 ? '' : 's'}: check what ${warnings.length === 1 ? 'it names' : 'they name'} yourself before you approve a deployment.`,
+      );
+    }
+    return { code: EXIT_OK, out, err };
   }
-  const annotate = environment.GITHUB_ACTIONS === 'true';
-  const level = options.reportOnly ? 'warning' : 'error';
-  // One line each: a line break in an API message would end the annotation.
-  const err = problems
-    .map((problem) => problem.replace(/[\r\n]+/g, ' '))
-    .map((problem) =>
-      annotate
-        ? `::${level} title=Release environments::${problem}`
-        : `check-environments: ${level}: ${problem}`,
-    );
   const count = `${String(problems.length)} problem${problems.length === 1 ? '' : 's'}`;
   if (options.reportOnly) {
     out.push(`check-environments: dry run: ${count} reported; a tag run would stop here.`);

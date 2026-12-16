@@ -82,6 +82,7 @@ interface CheckEnvironments {
   readonly API_VERSION: string;
   reviewerCount(environment: Record<string, unknown>): number;
   environmentProblems(name: string, environment: unknown): string[];
+  environmentWarnings(name: string, environment: unknown): string[];
   policyProblems(name: string, policies: readonly unknown[]): string[];
   run(
     argv: readonly string[],
@@ -847,6 +848,8 @@ describe('scripts/check-environments.mjs (D-M7-b)', () => {
         { id: 3756, node_id: 'MDQ6R2F0ZTM3NTY=', type: 'branch_policy' },
       ],
       deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
+      // Not in the REST API's description; client libraries read it from this answer.
+      can_admins_bypass: false,
       ...changes,
     };
   }
@@ -917,8 +920,8 @@ describe('scripts/check-environments.mjs (D-M7-b)', () => {
       code: 0,
       out: [
         'check-environments: tag run: a problem with release, release-openvsx stops the release before anything is published.',
-        'release: exists, 1 required reviewer, deployments only through the tag rule v*',
-        'release-openvsx: exists, 1 required reviewer, deployments only through the tag rule v*',
+        'release: exists, 1 required reviewer, no administrator bypass, deployments only through the tag rule v*',
+        'release-openvsx: exists, 1 required reviewer, no administrator bypass, deployments only through the tag rule v*',
         'check-environments: release, release-openvsx: each exists, requires a reviewer and admits deployments only through the tag rule v*.',
       ],
       err: [],
@@ -970,6 +973,94 @@ describe('scripts/check-environments.mjs (D-M7-b)', () => {
     expect((await check(answers, ['--report-only', 'release'], env).result).err[0]).toMatch(
       /^::warning title=Release environments::release: the environment does not exist/,
     );
+  });
+
+  // docs/releasing.md turns "Allow administrators to bypass configured protection rules" off. The
+  // API description has no field for it, but client libraries read can_admins_bypass.
+  it('stops a tag run when administrators may bypass the protection rules', async () => {
+    const bypass =
+      'release: administrators may bypass its protection rules (can_admins_bypass true), and with them its required reviewer; clear "Allow administrators to bypass configured protection rules"';
+    expect(
+      environments.environmentProblems(
+        'release',
+        protectedEnvironment('release', { can_admins_bypass: true }),
+      ),
+    ).toEqual([bypass]);
+    const answers = protectedApi(['release']);
+    answers[`${BASE}/release`] = {
+      status: 200,
+      body: protectedEnvironment('release', { can_admins_bypass: true }),
+    };
+    const tag = await check(answers, ['release']).result;
+    expect(tag.code).toBe(1);
+    expect(tag.err).toEqual([`check-environments: error: ${bypass}`]);
+    const dry = await check(answers, ['--report-only', 'release']).result;
+    expect(dry.code).toBe(0);
+    expect(dry.err).toEqual([`check-environments: warning: ${bypass}`]);
+  });
+
+  it('warns, also on a tag run, when the answer does not report the administrator bypass', async () => {
+    const unreported = (value: string) =>
+      `release: the API's answer does not report the administrator bypass (${value}); check yourself that "Allow administrators to bypass configured protection rules" is off`;
+    const { can_admins_bypass: _, ...withoutField } = protectedEnvironment('release');
+    expect(environments.environmentWarnings('release', withoutField)).toEqual([
+      unreported('no can_admins_bypass'),
+    ]);
+    for (const [value, shown] of [
+      [null, 'can_admins_bypass null'],
+      ['false', 'can_admins_bypass "false"'],
+      [0, 'can_admins_bypass 0'],
+    ] as const) {
+      expect(
+        environments.environmentWarnings(
+          'release',
+          protectedEnvironment('release', { can_admins_bypass: value }),
+        ),
+      ).toEqual([unreported(shown)]);
+      // Only true is a problem.
+      expect(
+        environments.environmentProblems(
+          'release',
+          protectedEnvironment('release', { can_admins_bypass: value }),
+        ),
+      ).toEqual([]);
+    }
+    for (const value of [true, false]) {
+      expect(
+        environments.environmentWarnings(
+          'release',
+          protectedEnvironment('release', { can_admins_bypass: value }),
+        ),
+      ).toEqual([]);
+    }
+    expect(environments.environmentWarnings('release', 'not an environment')).toEqual([]);
+
+    const answers = protectedApi();
+    answers[`${BASE}/release`] = { status: 200, body: withoutField };
+    expect(await check(answers).result).toEqual({
+      code: 0,
+      out: [
+        'check-environments: tag run: a problem with release, release-openvsx stops the release before anything is published.',
+        'release: exists, 1 required reviewer, administrator bypass not reported, deployments only through the tag rule v*',
+        'release-openvsx: exists, 1 required reviewer, no administrator bypass, deployments only through the tag rule v*',
+        'check-environments: release, release-openvsx: each exists, requires a reviewer and admits deployments only through the tag rule v*.',
+        'check-environments: 1 warning: check what it names yourself before you approve a deployment.',
+      ],
+      err: [`check-environments: warning: ${unreported('no can_admins_bypass')}`],
+    });
+    const annotated = await check(answers, undefined, { ...ENV, GITHUB_ACTIONS: 'true' }).result;
+    expect(annotated.err).toEqual([
+      `::warning title=Release environments::${unreported('no can_admins_bypass')}`,
+    ]);
+
+    // A problem stops the tag run, and the warning is still reported, after it.
+    answers[policiesPath('release')] = { status: 200, body: policies([]) };
+    const failed = await check(answers).result;
+    expect(failed.code).toBe(1);
+    expect(failed.err).toEqual([
+      'check-environments: error: release: no deployment tag rule v*; add the tag rule v*',
+      `check-environments: warning: ${unreported('no can_admins_bypass')}`,
+    ]);
   });
 
   it('wants a required_reviewers rule with at least one reviewer', () => {

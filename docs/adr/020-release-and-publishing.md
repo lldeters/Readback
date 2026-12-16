@@ -83,10 +83,13 @@ Every option the release workflow uses was checked against the tool itself (CLAU
   - `GET /repos/{owner}/{repo}/environments/{environment_name}`, the name URL-encoded, answers an
     `environment`. Its `protection_rules` hold `wait_timer`, `branch_policy` and
     `required_reviewers` rules; the last has `reviewers`, each a `type` (`User` or `Team`) and a
-    `reviewer`. Its `deployment_branch_policy` is `{protected_branches, custom_branch_policies}`,
-    or null when every branch may deploy. No field reports the administrator bypass. The
-    description lists only the answer 200; the check names a 404 as a missing environment and
-    fails on every status but 200.
+    `reviewer`. Its `deployment_branch_policy` is `{protected_branches, custom_branch_policies}`, or
+    null when every branch may deploy. The description documents no field for the administrator
+    bypass, but client libraries read `can_admins_bypass` from this answer: google/go-github's
+    `Environment` has it, and its test of `GetEnvironment` answers `"can_admins_bypass": false`;
+    GitHub's Terraform provider sets its `can_admins_bypass` from that call (both read on
+    2026-12-16). The description lists only the answer 200; the check names a 404 as a missing
+    environment and fails on every status but 200.
   - `GET /repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies`
     answers `{total_count, branch_policies}`, at most 100 per page (`per_page`, `page`); each
     policy has `id`, `node_id`, `name` and `type` (`branch` or `tag`), and the description does
@@ -292,10 +295,13 @@ pull request against Conventional Commits.
     alone has, next to `contents: read` for its checkout; it uses only `actions/checkout` and
     `actions/setup-node`, reads no secret and runs no third-party action. `workflows.test.ts` checks
     the job, its needs, the scoped permission and both modes of the step, and
-    `releaseScripts.test.ts` drives the script through a fake API. The owner's answer stops a tag
-    run unless the reviewer rule and the tag policy `v*` exist; that the check also stops on any
-    other policy, which the setup in [docs/releasing.md](../releasing.md) does not have, is to be
-    reported to the owner for confirmation.
+    `releaseScripts.test.ts` drives the script through a fake API. It also reads
+    `can_admins_bypass`: `true` is a problem, since the setup turns the administrator bypass off,
+    and an answer without a boolean there gets a warning on every run, which never fails a run and
+    leaves the setting to the owner; the first dry run shows which answer GitHub gives. The owner's
+    answer stops a tag run unless the reviewer rule and the tag policy `v*` exist; that the check
+    also stops on any other policy and on `can_admins_bypass` `true`, neither of which the setup in
+    [docs/releasing.md](../releasing.md) has, is to be reported to the owner for confirmation.
 
 ### Deferred to the performance step after milestone 6
 
@@ -334,14 +340,15 @@ P1-130, P1-131 (its VS Code part) and P1-159 stay open, and P1-002 needs the per
 - A release asks for two approvals: `release`, then `release-openvsx` once the Marketplace job has
   published. GitHub's "Review deployments" approves the environments that wait at that moment, and
   the Open VSX job waits only after the Marketplace job.
-- GitHub creates an environment that a job names when it does not exist, without reviewers, tag
-  rule or secrets, so a deleted or misspelt environment would let its publish job run unapproved.
-  The `environments` job stops such a tag run before any publish job starts, and it fails closed:
-  an API error stops the run too, which "Re-run failed jobs" repairs (refinement 20). It reads the
-  environments when the run starts, so a change made while the CI runs escapes it, and the REST
-  API reports no administrator bypass; [docs/releasing.md](../releasing.md) therefore still has
-  the owner check both environments before every tag and cancel a run whose publish job does not
-  wait. The job token can read the repository's Actions data in that one job.
+- GitHub creates an environment that a job names when it does not exist, without reviewers, tag rule
+  or secrets, so a deleted or misspelt environment would let its publish job run unapproved. The
+  `environments` job stops such a tag run before any publish job starts, and it fails closed: an API
+  error stops the run too, which "Re-run failed jobs" repairs (refinement 20). It reads the
+  environments when the run starts, so a change made while the CI runs escapes it, and it sees the
+  administrator bypass only if the answer carries the undocumented `can_admins_bypass`;
+  [docs/releasing.md](../releasing.md) therefore still has the owner check both environments before
+  every tag and cancel a run whose publish job does not wait. The job token can read the
+  repository's Actions data in that one job.
 - Re-running a failed publish with "Re-run failed jobs" is safe: `--skip-duplicate` skips a
   version that is already there. "Re-run all jobs" is never used on a release run: it runs
   `ci.yml` again and packages a new VSIX, so a registry that already has the version would keep
