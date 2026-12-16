@@ -126,6 +126,12 @@ def check(label: str, result: Any) -> None:
     assert {"class", "method", "attribute", "property"} <= kinds, kinds
     assert len(result["nodes"]) > 150, len(result["nodes"])
     assert not [d for d in result["diagnostics"] if d["code"] == "graph-truncated"]
+    # The overlays of every method: its metrics, side effects and exceptions (load() of each
+    # service opens a file, catches FileNotFoundError and raises OrderError).
+    methods = [node["props"] for node in result["nodes"] if node["kind"] == "method"]
+    assert all("metrics" in props and "sideEffects" in props for props in methods)
+    for overlay in ("sideEffects", "raises", "catches"):
+        assert any(props[overlay] for props in methods), f"no method has {overlay}"
     if label == COMPARED_ANATOMY:
         assert result["meta"]["baseRevision"] == REVISION
         assert any(node.get("change") == "added" for node in result["nodes"])
