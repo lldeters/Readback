@@ -519,15 +519,16 @@ Decided by the owner on 2026-12-16, before the first release: the narrow form of
 - **The block that holds a node** is the statement list it sits in, named by the node that opens
   the list and by the list's name (`_block()`): the function and `body` for the function's own
   statements; a compound statement (`if`, `elif`, a loop, `with`, `try`) and `body` or `orelse`
-  (its `else` block) for the statements of those; a handler, a case or a `finally` node for the
-  statements of its own block. So `body/2/orelse/1` sits in the `orelse` of the statement
+  (its `else` block) for the statements of its blocks; a handler, a case or a `finally` node for
+  the statements of its own block. So `body/2/orelse/1` sits in the `orelse` of the statement
   `body/2`, `body/3/handler1/0` in the block of the handler `body/3/handler1`, and
   `body/2/elif1/body/0` in the `body` of the `elif` `body/2/elif1`. The entry, the exits, an
   `elif` and the handler, case and `finally` nodes sit in no block; the other rules cover them.
-- **The same block** in both versions: a working block is the base block whose opener is the
-  counterpart of the working block's opener (the function's is the function), with the same name.
-  An opener's counterpart follows the alignment of its header, so a handler, case or `elif`
-  inserted before others shifts their indexes but not the blocks that hold their statements.
+- **The same block** in both versions: a working block and a base block are the same when the base
+  block's opener is the counterpart of the working block's opener (the function's counterpart is
+  the function) and their names agree. An opener's counterpart follows the alignment of its
+  header, so a handler, case or `elif` inserted before others shifts their indexes but not the
+  blocks that hold their statements.
 - **Both blocks exist in both versions** when the working block's opener has a counterpart that
   opens a block of that name in the base, and the base block's opener corresponds to a working
   node that opens a block of that name. Code wrapped in a new block, or taken out of a removed
