@@ -140,11 +140,33 @@ function devtoolsArgs(enabled) {
     : { launchArgs: [], env: {} };
 }
 
+/**
+ * 'perf': the layout gate in VS Code (test/integration/layoutPerf.test.ts, WP27, P1-131) in the
+ * integration workspace, with a DevTools endpoint through which it reads the page's too-large
+ * state. It runs only when asked for by name (npm run test:perf:vscode, CI's perf-vscode job),
+ * not with the other labels, whose runs it would slow down and which a busy machine must not fail.
+ * @returns {import('@vscode/test-cli').TestConfiguration[]}
+ */
+function perf() {
+  return [
+    {
+      label: 'perf',
+      files: 'out/test/integration/layoutPerf.test.js',
+      version,
+      workspaceFolder: './test/fixtures/workspace',
+      launchArgs: ['--disable-extensions', ...devtoolsArgs(true).launchArgs],
+      env: devtoolsArgs(true).env,
+      mocha: { ui: 'tdd', timeout: 120000 },
+    },
+  ];
+}
+
 export default defineConfig({
   tests: [
     {
       label: 'integration',
-      files: 'out/test/integration/**/*.test.js',
+      // Every suite of test/integration but the layout gate, which runs as the label 'perf'.
+      files: 'out/test/integration/**/!(layoutPerf).test.js',
       version,
       workspaceFolder: './test/fixtures/workspace',
       // A fresh profile without other extensions: exercises the PATH fallback (no Python extension).
@@ -156,5 +178,6 @@ export default defineConfig({
     },
     ...(runs('changes') ? changes() : []),
     ...(runs('multiroot') ? multiRoot() : []),
+    ...(labels.includes('perf') ? perf() : []),
   ],
 });

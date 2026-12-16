@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, Final, cast
@@ -475,6 +476,96 @@ def engine_session(
     report: JsonObject = json.loads(result.stdout)
     answers = {frame.get("id"): frame for frame in split_frames(responses.read_bytes())}
     return report, answers, result.stderr
+
+
+def load_average() -> str:
+    """The 1-minute load average for the performance reports, where the system has one."""
+    try:
+        return f"{os.getloadavg()[0]:.2f}"
+    except (AttributeError, OSError):
+        return "n/a"
+
+
+class EngineProcess:
+    """The real engine process, started like the extension starts it (engine_command(), engine/
+    as working directory, sanitized_env()) and spoken to over its pipes; the performance tests
+    time its requests as the host sees them. A watchdog kills it after ``timeout`` seconds."""
+
+    def __init__(self, *, timeout: float = 600) -> None:
+        self.spawned = time.perf_counter()
+        self.process = subprocess.Popen(
+            engine_command(),
+            cwd=ENGINE_DIR,
+            env=sanitized_env(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        self._watchdog = threading.Timer(timeout, self.process.kill)
+        self._watchdog.start()
+        self._stderr = b""
+        self._drain = threading.Thread(target=self._read_stderr, name="engine-stderr", daemon=True)
+        self._drain.start()
+        self._id = 0
+
+    def _read_stderr(self) -> None:
+        if self.process.stderr is not None:
+            self._stderr = self.process.stderr.read()
+
+    def call(self, method: str, params: object = _MISSING) -> tuple[JsonObject, float]:
+        """Sends a request and returns its response with the seconds from writing the request to
+        reading the whole response."""
+        assert self.process.stdin is not None
+        self._id += 1
+        data = encode_frame(request(method, params, id=self._id))
+        started = time.perf_counter()
+        self.process.stdin.write(data)
+        self.process.stdin.flush()
+        response = read_frame(self.process.stdout)
+        elapsed = time.perf_counter() - started
+        assert response is not None, f"the engine closed stdout: {self.stderr()[-2000:]}"
+        assert response.get("id") == self._id, response
+        return response, elapsed
+
+    def initialize(self, **overrides: object) -> tuple[JsonObject, float]:
+        """engine/initialize: its result and the seconds from spawning the engine to the answer,
+        the time the extension waits before its first request (test_e2e.py's cold start)."""
+        result, _elapsed = self.result("engine/initialize", initialize_params(**overrides))
+        return cast("JsonObject", result), time.perf_counter() - self.spawned
+
+    def result(self, method: str, params: object = _MISSING) -> tuple[Any, float]:
+        """call() for a request that must succeed: its result and the seconds it took."""
+        response, elapsed = self.call(method, params)
+        assert "result" in response, response
+        return response["result"], elapsed
+
+    def stderr(self) -> str:
+        """What the engine wrote to stderr; complete only after close()."""
+        return self._stderr.decode("utf-8", "replace")
+
+    def close(self) -> int:
+        """Shuts the engine down if it still runs and returns its exit code."""
+        try:
+            if self.process.poll() is None and self.process.stdin is not None:
+                self.call("engine/shutdown")
+                self.process.stdin.write(encode_frame(notification("engine/exit")))
+                self.process.stdin.close()
+            return self.process.wait(30)
+        finally:
+            self._watchdog.cancel()
+            if self.process.poll() is None:
+                self.process.kill()
+                self.process.wait(30)
+            self._drain.join(30)
+            for stream in (self.process.stdin, self.process.stdout, self.process.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+
+    def __enter__(self) -> EngineProcess:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
 
 
 # --- In-process engine ------------------------------------------------------------------------

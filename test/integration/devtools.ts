@@ -7,8 +7,9 @@
 // of the user does (the page cannot tell it from one, unlike a script's synthetic event, which
 // moves no focus), and Runtime.evaluate reads which element of the page has the focus. The
 // 'changes' label chooses a view in the page's view switcher with it (chooseView()), the one way
-// to open the state matrix. Hearback's product code has no part in it. Not a test file: esbuild
-// bundles it into the suite that imports it.
+// to open the state matrix, and the 'perf' label reads the page's too-large state (viewError()).
+// Hearback's product code has no part in it. Not a test file: esbuild bundles it into the suite
+// that imports it.
 //
 // document.hasFocus() also depends on the operating system: no document of a window that is not
 // the active one has the focus. On the macOS runner VS Code 1.151's window was evidently not the
@@ -122,6 +123,25 @@ const READ_FOCUS = `(() => {
 const READ_WORKBENCH_FOCUS = `(() => {
   const element = document.activeElement;
   return element && element.tagName === 'IFRAME' ? element.name : null;
+})()`;
+
+/**
+ * Reads the paragraphs of the view error that replaces the page's view (ViewError): null when a
+ * Hearback page shows none, undefined when this frame holds no Hearback page.
+ */
+const READ_VIEW_ERROR = `(() => {
+  const frame = document.querySelector('iframe#active-frame');
+  const inner = frame && frame.contentDocument;
+  if (!inner) {
+    return undefined;
+  }
+  const error = inner.querySelector('.view-error');
+  if (!error) {
+    return inner.querySelector('.search__field') ? null : undefined;
+  }
+  return Array.from(error.querySelectorAll('p')).map((paragraph) =>
+    (paragraph.textContent || '').trim(),
+  );
 })()`;
 
 /** Reads a toolbar button of the page by its text: its aria-pressed and whether it is disabled. */
@@ -293,6 +313,14 @@ export class DevTools {
     const workbench = await this.evaluate<string | null>(READ_WORKBENCH_FOCUS, this.page);
     const { webview, hostFramed, ...element } = page;
     return { ...element, framed: hostFramed && webview !== '' && workbench === webview };
+  }
+
+  /**
+   * The paragraphs of the view error the graph panel's page shows instead of its view; null when
+   * it shows none, undefined while no page is found.
+   */
+  async viewError(): Promise<readonly string[] | null | undefined> {
+    return this.inPage<readonly string[] | null>(READ_VIEW_ERROR);
   }
 
   /** A toolbar button of the page by its text. */

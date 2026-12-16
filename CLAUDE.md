@@ -70,10 +70,12 @@ without approval.
 | `npm test`                  | Unit tests, then integration tests.                                                                                                                                                         |
 | `npm run test:unit`         | Vitest projects `extension`, `webview` and `repo`; one project: `npx vitest run --project repo`.                                                                                            |
 | `npm run test:coverage`     | Unit tests with V8 coverage in `coverage/`.                                                                                                                                                 |
-| `npm run test:perf`         | Vitest project `perf`: the Node layout gates of ADR 018 (median in-worker ELK time of the pinned corpora, label placement), gates on Linux (other systems report); not part of `test:unit`. |
+| `npm run test:perf`         | Vitest project `perf`, not in `test:unit`: the Node layout gates of ADR 018 (pinned corpora and label placement), gating on Linux only. See also `test:engine:perf` and `test:perf:vscode`. |
 | `npm run test:integration`  | Bundles the tests into `out/test` and runs them in VS Code (`VSCODE_TEST_VERSION`, default `stable`; CI uses `1.105.1` too).                                                                |
+| `npm run test:perf:vscode`  | Production bundles and tests, then the label `perf`: the layout gate in VS Code (`test/integration/layoutPerf.test.ts`), each document the best of up to three rounds.                      |
 | `npm run test:untrusted`    | Restricted Mode tests through `scripts/test-untrusted.mjs` (Linux and macOS; `xvfb-run -a` on headless Linux).                                                                              |
 | `npm run test:engine`       | `pytest` for the engine through `scripts/python.mjs` (`HEARBACK_PYTHON` selects the interpreter).                                                                                           |
+| `npm run test:engine:perf`  | Every engine test marked `perf` (`scripts/python.mjs`): the analysis budget of a 1,000-line file (median of 15 runs under 300 ms, up to three rounds), a cold workspace, the marker scan.   |
 | `npm run snapshots:update`  | Rewrites the engine's JSON snapshots and the shared examples that are fixture results (`pytest --snapshot-update`), then formats `shared/examples/` with Prettier.                          |
 | `npm run check:a11y`        | High Contrast, forced-colors and real-Tab check in Chromium after `npm run build` (`HEARBACK_CHROMIUM`; screenshots: `-- --shots <dir>`).                                                   |
 | `npm run screenshots`       | README pictures in `docs/images/` from engine results in Chromium, after `npm run build`; `-- --vscode` adds the VS Code picture (needs a screen of 2400×1500, see CONTRIBUTING.md).        |
@@ -118,6 +120,11 @@ work tree, which `test/changes/scenario.test.ts` copies in and takes back
 (`test/changes/fixture.ts`).
 Without `git` on PATH the `changes` and `multiroot` labels are skipped with a warning; requested by
 name (`npm run test:integration -- --label multiroot`), or on CI (`CI=true`), they fail instead.
+A fourth label, `perf`, runs only when named: `npm run test:perf:vscode` builds the production
+bundles and runs the layout gate in VS Code (`test/integration/layoutPerf.test.ts`, which the
+`integration` label leaves out) with a DevTools endpoint as well. Its suite refuses the development
+bundles that `npm run build` and `npm run test:integration` leave in `dist/`, so run the label
+through that script.
 
 `src/engine/realEngine.test.ts` (part of `npm run test:unit`) starts the real engine without
 VS Code and skips itself without a Python 3.10 or newer: `HEARBACK_TEST_PYTHON` selects the
@@ -260,6 +267,11 @@ Debugging:
   (`webview/src/graph/elk/options.ts`); `options.test.ts` fails if the fast variant keeps it.
 - **Timing guards.** Unit tests on shared CI runners are slow; widen a budget instead of dropping a
   guard, and keep real timing gates in `npm run test:perf`.
+- **The performance gates measure the machine too.** All three gates take the best of up to three
+  rounds after warm-ups (the engine's budget a median of 15 runs per round). In the cloud sandbox
+  the single-thread speed varies by up to about 1.7 times without showing in the load average, and
+  other agents may be running tests: rerun a failing gate alone before concluding anything, and
+  record the load average with the numbers ([ADR 020](docs/adr/020-release-and-publishing.md)).
 - **The GitHub repository keeps the working title.** Its URL `https://github.com/lldeters/Readback`
   stays until the owner renames the repository. The slogan "Readback correct." and the aviation
   term readback in the name story do not depend on that rename and stay; everything else says

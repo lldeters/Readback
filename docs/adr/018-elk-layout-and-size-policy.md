@@ -133,7 +133,9 @@ maxNodes does, which goes up to 5,000. The worker therefore answers a RangeError
 `tooLarge`; the page shows a localized "too large to lay out" state that suggests a lower
 `hearback.graph.maxNodes` (since the second fix round of milestone 4 only where that makes the
 graph smaller, below), reports the error to the log, and keeps the worker. The VS Code gate
-(WP27) lays out a document of the largest size, since only a real worker shows the limit.
+(WP27) lays out a document of the largest size, since only a real worker shows the limit: it
+reports whether a control flow at the cap laid out, and requires the too-large state beyond the cap
+([ADR 020](020-release-and-publishing.md), the performance step).
 
 **The module graph's line budget**, decided by the owner on 2026-12-06 (D-M4-3, a refinement of
 D12 that the plan records). The size policy counted boxes only, but ELK's time grows with the drawn
