@@ -20,8 +20,9 @@ tag, never approve a deployment and never publish (CLAUDE.md, rule 8).
    `release-openvsx`, through GitHub's REST API with the run's own token
    (`scripts/check-environments.mjs`). Both publish jobs need it: a tag run stops here, before
    anything is published, unless each environment exists, has a required reviewer and admits
-   deployments only through selected branches and tags, among them the tag rule `v*`. A failure
-   means that a publish job would have run without your approval ("Fallbacks").
+   deployments only through the tag rule `v*`, with no other branch or tag rule beside it. A
+   failure means that a publish job would have run without your approval, or that other refs could
+   deploy to the environment ("Fallbacks").
 4. **ci** calls [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): every test on Linux,
    Windows and macOS, and the package job, which builds the VSIX once (`<name>-<version>.vsix`,
    as a pre-release for versions 0.x), writes `SHA256SUMS`, checks the VSIX and uploads both as the
@@ -54,17 +55,17 @@ These settings live on GitHub and at the registries; no workflow or agent change
    - required reviewer: the owner; "Prevent self-review" off, so that the owner can approve their
      own tag;
    - "Allow administrators to bypass configured protection rules" off;
-   - deployment branches and tags: selected, with the tag rule `v*`.
+   - deployment branches and tags: selected, with the tag rule `v*` and no other rule.
 2. **GitHub environment `release-openvsx`**, for Open VSX, with the same settings: the owner as
-   required reviewer, "Prevent self-review" off, no administrator bypass and the tag rule `v*`. The
-   Open VSX job runs in it, so that the tool it downloads never holds a token that the
+   required reviewer, "Prevent self-review" off, no administrator bypass and the tag rule `v*`
+   alone. The Open VSX job runs in it, so that the tool it downloads never holds a token that the
    Marketplace's policy accepts.
 
-   Create both environments before the first tag and spell their names exactly. A job that names
-   an environment that does not exist makes GitHub create it, without reviewers, tag rule or
-   secrets, and that job then runs without asking for approval. The **environments** job stops a
-   tag run before that: it fails unless both environments exist, each with a required reviewer
-   and, under "Selected branches and tags", the tag rule `v*`. The REST API does not report
+   Create both environments before the first tag and spell their names exactly. A job that names an
+   environment that does not exist makes GitHub create it, without reviewers, tag rule or secrets,
+   and that job then runs without asking for approval. The **environments** job stops a tag run
+   before that: it fails unless both environments exist, each with a required reviewer and, under
+   "Selected branches and tags", the tag rule `v*` and no other rule. The REST API does not report
    "Allow administrators to bypass configured protection rules", so only you check that setting.
 
 3. **Rulesets** (Settings → Rules → Rulesets; required before the first tag, ADR 020 refinement
@@ -104,12 +105,12 @@ These settings live on GitHub and at the registries; no workflow or agent change
 ## Before each release
 
 1. **Setup:** under Settings → Environments, both `release` and `release-openvsx` exist, each with
-   the owner as required reviewer and the tag rule `v*`, and both rulesets of the one-time setup
-   are active; no release tag is pushed without them. GitHub creates a missing environment without
-   protection as soon as a job names it, so a deleted or misspelt one would let its publish job run
-   without your approval. The release workflow's **environments** job checks existence, reviewer
-   and tag rule again in every run (step 8 shows its result); only you can check the administrator
-   bypass.
+   the owner as required reviewer and the tag rule `v*` as its only deployment rule, and both
+   rulesets of the one-time setup are active; no release tag is pushed without them. GitHub creates
+   a missing environment without protection as soon as a job names it, so a deleted or misspelt one
+   would let its publish job run without your approval. The release workflow's **environments** job
+   checks existence, reviewer and tag rule again in every run (step 8 shows its result); only you
+   can check the administrator bypass.
 2. **Name check (P1-169):** search the Visual Studio Marketplace and Open VSX for "Hearback" and
    for the ID `lldeters.hearback`. Only this extension may use them; if another one appeared, stop
    and decide with ADR 010 in mind.
@@ -145,9 +146,9 @@ These settings live on GitHub and at the registries; no workflow or agent change
 7. **Merge** the release commit into `main` and wait for CI on `main`.
 8. **Dry run:** Actions → Release → Run workflow on `main`. It must be green through packaging, and
    its **environments** job must show no warning and end with
-   `each exists, requires a reviewer and has the tag rule v*`: a warning names what would stop the
-   tag run. Its VSIX can be installed for a first look; part 1 of the manual test checklist
-   (Release, step 3) uses the tag run's VSIX.
+   `each exists, requires a reviewer and admits deployments only through the tag rule v*`: a warning
+   names what would stop the tag run. Its VSIX can be installed for a first look; part 1 of the
+   manual test checklist (Release, step 3) uses the tag run's VSIX.
 
 ## Release
 
@@ -203,14 +204,14 @@ These settings live on GitHub and at the registries; no workflow or agent change
 
 ## Fallbacks
 
-- **The environment check failed:** the **environments** job of a tag run names the environment
-  and what it lacks: it does not exist (HTTP 404), it has no required reviewer, its deployments are
-  not limited to selected branches and tags, or it has no tag rule `v*`. No publish job ran. Fix
-  the environment (setup, steps 1 and 2), then use "Re-run failed jobs": it runs the check again
-  and then the publish jobs with the VSIX the run already packaged. The check fails closed, so any
-  other HTTP error or a network failure stops the run too, and a re-run usually passes; an
-  HTTP 403 means that the job's token lacks `actions: read`, which needs a fixed `release.yml` on
-  `main` and a new tag.
+- **The environment check failed:** the **environments** job of a tag run names the environment and
+  what is wrong: it does not exist (HTTP 404), it has no required reviewer, its deployments are not
+  limited to selected branches and tags, it has no tag rule `v*`, or it has other rules beside it.
+  No publish job ran. Fix the environment (setup, steps 1 and 2), then use "Re-run failed jobs": it
+  runs the check again and then the publish jobs with the VSIX the run already packaged. The check
+  fails closed, so any other HTTP error or a network failure stops the run too, and a re-run usually
+  passes; an HTTP 403 means that the job's token lacks `actions: read`, which needs a fixed
+  `release.yml` on `main` and a new tag.
 - **A publish failed:** fix the cause and use "Re-run failed jobs", which runs the failed job and
   the jobs after it again and asks for their approvals again; a publish job that succeeded keeps
   its result, so when only Open VSX failed, the Marketplace is not asked again. Never use "Re-run

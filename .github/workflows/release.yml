@@ -5,10 +5,11 @@
 # Marketplace accepts. Each job checks that same VSIX against its SHA-256 and publishes it with
 # Trusted Publishing; then a GitHub release gets it with SHA256SUMS. Before either publish job, the
 # environments job reads both environments and stops a tag run unless each exists, requires a
-# reviewer and has the deployment tag rule v*. A workflow_dispatch run is a dry run: it checks,
-# tests and packages, reports what the environment check finds, and never publishes. The publish
-# steps stay in this file, so the OIDC token's workflow_ref names release.yml. Actions are pinned
-# to full commit SHAs; the comment names the release the SHA belongs to.
+# reviewer and admits deployments through the tag rule v* alone. A workflow_dispatch run is a dry
+# run: it checks, tests and packages, reports what the environment check finds, and never
+# publishes. The publish steps stay in this file, so the OIDC token's workflow_ref names
+# release.yml. Actions are pinned to full commit SHAs; the comment names the release the SHA
+# belongs to.
 name: Release
 
 on:
@@ -107,7 +108,7 @@ jobs:
         # GitHub creates an environment that a job names when it does not exist, without reviewer
         # or tag rule, and that job then runs unapproved. Both publish jobs need this job, so a tag
         # run stops here unless release and release-openvsx exist, each require a reviewer and
-        # admit deployments only through selected branches and tags, among them the tag rule v*.
+        # admit deployments only through the tag rule v*, the setup of docs/releasing.md.
         env:
           GITHUB_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}

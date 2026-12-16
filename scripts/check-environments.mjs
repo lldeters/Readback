@@ -8,8 +8,9 @@
 //   - exist: GET /repos/{owner}/{repo}/environments/{name} answers 200;
 //   - have a required_reviewers protection rule with at least one reviewer;
 //   - admit deployments only through custom policies (deployment_branch_policy with
-//     custom_branch_policies true), one of them the tag policy v*
-//     (GET /repos/{owner}/{repo}/environments/{name}/deployment-branch-policies, type tag).
+//     custom_branch_policies true), and of those only through the tag policy v*
+//     (GET /repos/{owner}/{repo}/environments/{name}/deployment-branch-policies, type tag): any
+//     other branch or tag policy would let other refs deploy to the environment.
 // Every other answer, a missing token or an unreachable API included, is a problem: the check fails
 // closed. A tag run fails on any problem. --report-only, for the dry run, reports the problems as
 // warnings and passes. The repository comes from --repository or $GITHUB_REPOSITORY, the API from
@@ -88,28 +89,48 @@ export function environmentProblems(name, environment) {
   const policy = environment.deployment_branch_policy;
   if (!isRecord(policy) || policy.custom_branch_policies !== true) {
     problems.push(
-      `${name}: deployments are not limited to selected branches and tags (deployment_branch_policy ${JSON.stringify(policy ?? null)}); select "Selected branches and tags" with the tag rule ${TAG_POLICY}`,
+      `${name}: deployments are not limited to selected branches and tags (deployment_branch_policy ${JSON.stringify(policy ?? null)}); select "Selected branches and tags" with only the tag rule ${TAG_POLICY}`,
     );
   }
   return problems;
 }
 
+/** @param {unknown} policy */
+function isTagPolicy(policy) {
+  return isRecord(policy) && policy.type === 'tag' && policy.name === TAG_POLICY;
+}
+
+/** @param {unknown} policy */
+function describePolicy(policy) {
+  return isRecord(policy)
+    ? `${String(policy.type)} ${JSON.stringify(policy.name)}`
+    : String(JSON.stringify(policy));
+}
+
 /**
  * Problems with an environment's deployment policies, the branch_policies of every page of
- * GET /repos/{owner}/{repo}/environments/{name}/deployment-branch-policies.
+ * GET /repos/{owner}/{repo}/environments/{name}/deployment-branch-policies: the tag policy v* and
+ * no other, as the setup in docs/releasing.md has it. Any other policy, an entry of another shape
+ * included, would let other refs deploy to the environment.
  * @param {string} name
  * @param {readonly unknown[]} policies
  * @returns {string[]}
  */
 export function policyProblems(name, policies) {
-  const found = policies.filter(isRecord);
-  if (found.some((policy) => policy.type === 'tag' && policy.name === TAG_POLICY)) {
-    return [];
+  const others = policies.filter((policy) => !isTagPolicy(policy)).map(describePolicy);
+  if (!policies.some(isTagPolicy)) {
+    return [
+      others.length > 0
+        ? `${name}: no deployment tag rule ${TAG_POLICY} (it has ${others.join(', ')}); replace ${others.length === 1 ? 'it' : 'them'} with the tag rule ${TAG_POLICY}`
+        : `${name}: no deployment tag rule ${TAG_POLICY}; add the tag rule ${TAG_POLICY}`,
+    ];
   }
-  const listed = found.map((policy) => `${String(policy.type)} ${JSON.stringify(policy.name)}`);
-  return [
-    `${name}: no deployment tag rule ${TAG_POLICY}${listed.length > 0 ? ` (it has ${listed.join(', ')})` : ''}; add the tag rule ${TAG_POLICY}`,
-  ];
+  if (others.length > 0) {
+    return [
+      `${name}: besides the tag rule ${TAG_POLICY}, it admits deployments through ${others.join(', ')}; delete every rule but the tag rule ${TAG_POLICY}`,
+    ];
+  }
+  return [];
 }
 
 /**
@@ -219,7 +240,7 @@ export async function checkEnvironment(name, context) {
   const reviewers = reviewerCount(/** @type {Record<string, unknown>} */ (answer.body));
   return {
     problems: policyProblems(name, policies),
-    summary: `${name}: exists, ${String(reviewers)} required reviewer${reviewers === 1 ? '' : 's'}, deployments only through selected branches and tags, among them the tag rule ${TAG_POLICY}`,
+    summary: `${name}: exists, ${String(reviewers)} required reviewer${reviewers === 1 ? '' : 's'}, deployments only through the tag rule ${TAG_POLICY}`,
   };
 }
 
@@ -311,7 +332,7 @@ export async function run(argv, environment, fetchImpl = globalThis.fetch) {
   }
   if (problems.length === 0) {
     out.push(
-      `check-environments: ${names}: each exists, requires a reviewer and has the tag rule ${TAG_POLICY}.`,
+      `check-environments: ${names}: each exists, requires a reviewer and admits deployments only through the tag rule ${TAG_POLICY}.`,
     );
     return { code: EXIT_OK, out, err: [] };
   }

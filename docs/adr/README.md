@@ -40,7 +40,8 @@ and the refinements found while implementing them. Blocks marked "to be reported
 confirmation" are still open in ADR 012 and ADR 016 (how the contract and the engine carry out
 D-M5-1), ADR 017 and ADR 019; the owner confirmed the earlier blocks on 2026-12-03, 2026-12-04 and
 2026-12-06. ADR 020 (release and publishing, plan decision D18) is written with the release
-preparation (WP29); the owner confirmed its refinements on 2026-12-15.
+preparation (WP29); the owner confirmed its refinements on 2026-12-15, except a block of refinement
+20 (how strict the check of the release environments is), which is to be reported to the owner.
 
 New records use the next number and this outline:
 

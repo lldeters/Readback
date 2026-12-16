@@ -911,15 +911,15 @@ describe('scripts/check-environments.mjs (D-M7-b)', () => {
     return { result: environments.run(argv, env, api.fetch), requests: api.requests };
   }
 
-  it('passes when both environments exist, require a reviewer and have the tag rule v*', async () => {
+  it('passes when both environments exist, require a reviewer and admit only the tag rule v*', async () => {
     const { result, requests } = check(protectedApi());
     expect(await result).toEqual({
       code: 0,
       out: [
         'check-environments: tag run: a problem with release, release-openvsx stops the release before anything is published.',
-        'release: exists, 1 required reviewer, deployments only through selected branches and tags, among them the tag rule v*',
-        'release-openvsx: exists, 1 required reviewer, deployments only through selected branches and tags, among them the tag rule v*',
-        'check-environments: release, release-openvsx: each exists, requires a reviewer and has the tag rule v*.',
+        'release: exists, 1 required reviewer, deployments only through the tag rule v*',
+        'release-openvsx: exists, 1 required reviewer, deployments only through the tag rule v*',
+        'check-environments: release, release-openvsx: each exists, requires a reviewer and admits deployments only through the tag rule v*.',
       ],
       err: [],
     });
@@ -1010,7 +1010,7 @@ describe('scripts/check-environments.mjs (D-M7-b)', () => {
 
   it('wants deployments limited to custom policies', async () => {
     const unlimited = (policy: unknown) =>
-      `release: deployments are not limited to selected branches and tags (deployment_branch_policy ${JSON.stringify(policy)}); select "Selected branches and tags" with the tag rule v*`;
+      `release: deployments are not limited to selected branches and tags (deployment_branch_policy ${JSON.stringify(policy)}); select "Selected branches and tags" with only the tag rule v*`;
     for (const policy of [
       null,
       { protected_branches: true, custom_branch_policies: false },
@@ -1045,22 +1045,51 @@ describe('scripts/check-environments.mjs (D-M7-b)', () => {
     expect(environments.policyProblems('release', [{ name: 'v*', type: 'tag' }])).toEqual([]);
     expect(
       environments.policyProblems('release', [
-        { name: 'main', type: 'branch' },
-        { name: 'v*', type: 'tag' },
-      ]),
-    ).toEqual([]);
-    expect(
-      environments.policyProblems('release', [
         { name: 'v*', type: 'branch' },
         { name: 'v*.*.*', type: 'tag' },
         { name: 'v*' },
       ]),
     ).toEqual([
-      'release: no deployment tag rule v* (it has branch "v*", tag "v*.*.*", undefined "v*"); add the tag rule v*',
+      'release: no deployment tag rule v* (it has branch "v*", tag "v*.*.*", undefined "v*"); replace them with the tag rule v*',
+    ]);
+    expect(environments.policyProblems('release', [{ name: 'main', type: 'branch' }])).toEqual([
+      'release: no deployment tag rule v* (it has branch "main"); replace it with the tag rule v*',
     ]);
     expect(environments.policyProblems('release', [])).toEqual([
       'release: no deployment tag rule v*; add the tag rule v*',
     ]);
+  });
+
+  // docs/releasing.md sets up the tag rule v* alone; another rule would let other refs deploy to
+  // the environment, whose OIDC token a registry's trusted publishing accepts.
+  it('wants no deployment policy but the tag policy v*', async () => {
+    const extra = (listed: string) =>
+      `release: besides the tag rule v*, it admits deployments through ${listed}; delete every rule but the tag rule v*`;
+    const tag = { name: 'v*', type: 'tag' };
+    for (const [entries, listed] of [
+      [[{ name: 'main', type: 'branch' }, tag], 'branch "main"'],
+      [[{ name: '*', type: 'branch' }, tag], 'branch "*"'],
+      [[{ name: '*', type: 'tag' }, tag], 'tag "*"'],
+      [
+        [tag, { name: 'v*', type: 'branch' }, { name: 'v*.*.*', type: 'tag' }],
+        'branch "v*", tag "v*.*.*"',
+      ],
+      [[tag, { name: 'v*' }, null, 'v*'], 'undefined "v*", null, "v*"'],
+    ] as const) {
+      expect(environments.policyProblems('release', entries), listed).toEqual([extra(listed)]);
+    }
+    // The same through the API, on a tag run and on a dry run.
+    const answers = protectedApi(['release']);
+    answers[policiesPath('release')] = {
+      status: 200,
+      body: policies([{ name: '*', type: 'branch' }, tag]),
+    };
+    const run = await check(answers, ['release']).result;
+    expect(run.code).toBe(1);
+    expect(run.err).toEqual([`check-environments: error: ${extra('branch "*"')}`]);
+    const dry = await check(answers, ['--report-only', 'release']).result;
+    expect(dry.code).toBe(0);
+    expect(dry.err).toEqual([`check-environments: warning: ${extra('branch "*"')}`]);
   });
 
   it('reads every page of the policies', async () => {
@@ -1078,7 +1107,11 @@ describe('scripts/check-environments.mjs (D-M7-b)', () => {
       },
     };
     const { result, requests } = check(answers, ['release']);
-    expect((await result).code).toBe(0);
+    // The tag rule on the second page is found, so the problem is the branch rules beside it.
+    const listed = branches.map(({ name }) => `branch "${name}"`).join(', ');
+    expect((await result).err).toEqual([
+      `check-environments: error: release: besides the tag rule v*, it admits deployments through ${listed}; delete every rule but the tag rule v*`,
+    ]);
     expect(requests.map(({ url }) => url)).toEqual([
       `${API}${BASE}/release`,
       `${API}${policiesPath('release')}`,

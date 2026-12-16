@@ -130,11 +130,11 @@ The publish steps stay in `release.yml` itself, so the OIDC token's `workflow_re
 A `workflow_dispatch` run is a dry run: it checks, tests and packages, and never publishes.
 
 **The environments `release` and `release-openvsx`** each have the owner as required reviewer,
-"prevent self-review" off, no admin bypass and the deployment tag rule `v*`. The Marketplace's
-trusted publishing policy names `release`, Open VSX's trusted publisher names `release-openvsx`
-(owner decision of 2026-12-15, refinement 18). Approving their deployments is the owner's release
-decision. Agents never push a `v*` tag, never publish and never change the environments
-([docs/releasing.md](../releasing.md) has the owner's steps).
+"prevent self-review" off, no admin bypass and the deployment tag rule `v*` as their only deployment
+rule. The Marketplace's trusted publishing policy names `release`, Open VSX's trusted publisher
+names `release-openvsx` (owner decision of 2026-12-15, refinement 18). Approving their deployments
+is the owner's release decision. Agents never push a `v*` tag, never publish and never change the
+environments ([docs/releasing.md](../releasing.md) has the owner's steps).
 
 **Names and pins.** Names come from `package.json` (`node -p "require('./package.json').name"`).
 Every action is pinned by commit SHA with its version in a comment, `actions/download-artifact` at
@@ -278,20 +278,24 @@ pull request against Conventional Commits.
     the owner keeps Data Science for 0.1.0 (D-M7-c). `test/repo/manifest.test.ts` pins the
     description, the keywords and the categories.
 20. **A fail-closed check of the environments** (owner decision of 2026-12-15, D-M7-b). The job
-    `environments` runs beside `check` in every run of `release.yml`, and both publish jobs need
-    it. `scripts/check-environments.mjs` reads `release` and `release-openvsx` through the REST
-    API with the job's token and wants each to exist (a 404 fails), to have a
-    `required_reviewers` rule with at least one reviewer, and to admit deployments only through
-    custom policies (`custom_branch_policies` true), one of them the policy `v*` of the type
-    `tag`. Every other answer fails as well: another HTTP status, a network error or timeout, an
-    answer of another shape, a missing token. A tag run fails on a problem, so no publish job
-    starts; the dry run reports the problems as warnings and passes, and the step's first line
-    says which run it checks; any event but `workflow_dispatch` counts as a tag run. Both
-    endpoints need `actions: read`, which this job alone has, next to `contents: read` for its
-    checkout; it uses only `actions/checkout` and `actions/setup-node`, reads no secret and runs
-    no third-party action. `workflows.test.ts` checks the job, its needs, the scoped permission
-    and both modes of the step, and `releaseScripts.test.ts` drives the script through a fake
-    API.
+    `environments` runs beside `check` in every run of `release.yml`, and both publish jobs need it.
+    `scripts/check-environments.mjs` reads `release` and `release-openvsx` through the REST API with
+    the job's token and wants each to exist (a 404 fails), to have a `required_reviewers` rule with
+    at least one reviewer, and to admit deployments only through custom policies
+    (`custom_branch_policies` true), and of those only through the policy `v*` of the type `tag`:
+    any other branch or tag policy fails too, since it would let other refs request an environment
+    whose OIDC token a registry's trusted publishing accepts. Every other answer fails as well:
+    another HTTP status, a network error or timeout, an answer of another shape, a missing token. A
+    tag run fails on a problem, so no publish job starts; the dry run reports the problems as
+    warnings and passes, and the step's first line says which run it checks; any event but
+    `workflow_dispatch` counts as a tag run. Both endpoints need `actions: read`, which this job
+    alone has, next to `contents: read` for its checkout; it uses only `actions/checkout` and
+    `actions/setup-node`, reads no secret and runs no third-party action. `workflows.test.ts` checks
+    the job, its needs, the scoped permission and both modes of the step, and
+    `releaseScripts.test.ts` drives the script through a fake API. The owner's answer stops a tag
+    run unless the reviewer rule and the tag policy `v*` exist; that the check also stops on any
+    other policy, which the setup in [docs/releasing.md](../releasing.md) does not have, is to be
+    reported to the owner for confirmation.
 
 ### Deferred to the performance step after milestone 6
 
