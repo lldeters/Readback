@@ -782,6 +782,7 @@ describe('the CI gates (WP27)', () => {
       'commits',
       'unit',
       'perf',
+      'perf-vscode',
       'engine',
       'engine-perf',
       'coverage',
@@ -841,6 +842,36 @@ describe('the CI gates (WP27)', () => {
     expect(readText('webview/test/perf/layout.perf.test.ts')).toContain(
       "const GATED = PLATFORM === 'linux';",
     );
+  });
+
+  it('runs the layout gate in VS Code on ubuntu-latest with the production bundles (P1-131)', () => {
+    const job = ci.jobs['perf-vscode'] ?? {};
+    expect(job['runs-on']).toBe('ubuntu-latest');
+    expect(job.env).toEqual({ VSCODE_TEST_VERSION: 'stable' });
+    // The integration job's actions at the same pins; it needs no Python, since it shows
+    // documents without the engine.
+    const uses = steps(job)
+      .map((step) => scalarText(step.uses))
+      .filter((used) => used !== '');
+    const integration = steps(ci.jobs.integration ?? {}).map((step) => scalarText(step.uses));
+    for (const used of uses) {
+      expect(integration).toContain(used);
+    }
+    expect(uses.some((used) => used.startsWith('actions/setup-python@'))).toBe(false);
+    expect(stepNamed(job, 'Layout gate in VS Code (virtual display)').run).toBe(
+      'xvfb-run -a npm run test:perf:vscode',
+    );
+    expect(readText('package.json')).toContain(
+      '"test:perf:vscode": "node esbuild.mjs --tests --production && vscode-test --label perf"',
+    );
+    // The label runs only when asked for by name, and the integration label leaves its file out.
+    const config = readText('.vscode-test.mjs');
+    expect(config).toContain("...(labels.includes('perf') ? perf() : []),");
+    expect(config).toContain("files: 'out/test/integration/**/!(layoutPerf).test.js',");
+    expect(config).toContain("files: 'out/test/integration/layoutPerf.test.js',");
+    const gate = readText('test/integration/layoutPerf.test.ts');
+    expect(gate).toContain('const LAYOUT_LIMIT_MS = 2000;');
+    expect(gate).toContain('const LONG_TASK_LIMIT_MS = 200;');
   });
 
   it("runs the engine's analysis budget on ubuntu-latest with Python 3.10 and 3.15 (P1-130)", () => {
