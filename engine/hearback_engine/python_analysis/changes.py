@@ -374,6 +374,9 @@ def own_digest(
 # and None.
 _Layout = tuple[str, tuple[tuple[str, str, str], ...] | None]
 _LAYOUTS: dict[type[ast.AST], _Layout] = {}
+
+# A field that a node lacks, and for the walks "nothing to leave out" of a list: None cannot mean
+# that, since a list of the tree holds None as a value.
 _MISSING: Final = object()
 
 
@@ -541,7 +544,10 @@ def _expand(node: ast.AST, root: ast.AST, *, name: bool, docstring: bool) -> lis
 
 def _docstring_or_missing(node: ast.AST) -> object:
     """docstring_of(), or _MISSING for a node without a docstring: None is a value that a list of
-    a syntax tree holds (``kw_defaults``, the keys of a dict with ``**``), never one to skip."""
+    a syntax tree holds (``kw_defaults``, the keys of a dict with ``**``), never one to skip. The
+    lists of the roots that own_digest() walks, a module, class or function (their bodies, type
+    ignores, bases, keywords, decorators and type parameters), never hold None, so there _MISSING
+    only treats a root's lists like those below it, where a None occurs."""
     found = docstring_of(node)
     return _MISSING if found is None else found
 
