@@ -7,9 +7,13 @@ and the working text. Its own part is its definition (every part of a folded sym
 stubs, property accessors) with each nested definition replaced by a placeholder that names it,
 in order, so a container counts only its own statements. Line hunks and identical lines play no
 part in the verdict. The trees are compared through a digest of a walk over their fields, the
-attributes (positions) left out, which equals ``ast.dump(include_attributes=False)`` without its
-version-dependent spelling. Digests are never kept across interpreters, and between requests
-only those of base versions (BaseModules, below).
+attributes (positions) left out, as ``ast.dump(include_attributes=False)`` writes them but
+without its version-dependent spelling, and with one known difference: the walk leaves out every
+None in a list (``kw_defaults`` holds one for each keyword-only parameter without a default, a
+dict's ``keys`` one for each ``**``), so an edit that only moves such a None, as from
+``def f(*, a=1, b)`` to ``def f(*, a, b=1)``, compares as unchanged with formattingOnly (ADR
+016). Digests are never kept across interpreters, and between requests only those of base
+versions (BaseModules, below).
 
 **Change details** (ChangeDetail), for later phases that treat some changes as understood:
 
