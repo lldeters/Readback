@@ -2,12 +2,14 @@
 // DevTools endpoint delivers to the element that has the focus (devtools.ts), move through the
 // page of the real webview in VS Code. Escape closes the search's list and then leaves the search
 // for the canvas, Tab reaches a graph node, an arrow key moves to another, Enter opens the node in
-// the editor (openNode) while the keyboard stays in the panel, and Escape leaves the focus mode.
+// the editor (openNode) while the keyboard stays in the panel, '+' zooms in and '0' fits the graph
+// into the view (owner decision of 2026-12-16), and Escape leaves the focus mode.
 // webview/test/Keyboard.test.tsx proves the roving tab index in jsdom, which moves no focus on Tab,
 // and npm run check:a11y presses Tab in Chromium against a stub host.
 import * as assert from 'node:assert';
 import * as vscode from 'vscode';
 import type { Range } from '../../src/shared/generated/graph';
+import type { TestViewport } from '../../src/shared/webviewProtocol';
 import { DevTools, KEYS, devtoolsPort, type FocusedElement } from './devtools';
 import {
   command,
@@ -21,6 +23,10 @@ import {
 
 /** How many presses of Tab may pass the toolbar before a node has the focus. */
 const MAX_TABS = 20;
+
+/** React Flow's step of Zoom in, and the canvas's highest zoom (GraphCanvas.tsx). */
+const ZOOM_STEP = 1.2;
+const MAX_ZOOM = 2;
 
 /**
  * How long the search field must keep the focus after hearback.focusGraphSearch before keys are
@@ -149,7 +155,7 @@ suite('Keyboard (P1-115)', function () {
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   });
 
-  test('Escape closes the search list, then leaves the search; Tab reaches a node; Enter opens it; Escape leaves the focus mode', async () => {
+  test('Escape closes the search list, then leaves the search; Tab reaches a node; Enter opens it; + zooms in and 0 fits; Escape leaves the focus mode', async () => {
     await cursorAt(0, 0);
     const after = await serialNow();
     await command('hearback.showClassAnatomy');
@@ -226,6 +232,33 @@ suite('Keyboard (P1-115)', function () {
     const still = await tools().focused();
     assert.strictEqual(still?.nodeId, moved.nodeId, JSON.stringify(still));
 
+    // '+' zooms in by the Zoom in button's step and '0' fits the graph into the view, as the page
+    // reports its viewport: fitted from two zooms, the view is the same. The focus stays.
+    const start = await viewportWhen(() => true, 'the viewport the page reports');
+    await tools().press(KEYS.Plus, true);
+    const zoomed = await viewportWhen(
+      (viewport) => closeTo(viewport.zoom, Math.min(MAX_ZOOM, start.zoom * ZOOM_STEP)),
+      `the zoom after '+' from ${String(start.zoom)}`,
+    );
+    await tools().press(KEYS.Digit0);
+    const fitted = await viewportWhen(
+      (viewport) => !sameViewport(viewport, zoomed),
+      "the viewport after '0'",
+    );
+    await tools().press(KEYS.Plus, true);
+    await tools().press(KEYS.Plus, true);
+    await viewportWhen(
+      (viewport) => closeTo(viewport.zoom, Math.min(MAX_ZOOM, fitted.zoom * ZOOM_STEP * ZOOM_STEP)),
+      `the zoom after '+' twice from ${String(fitted.zoom)}`,
+    );
+    await tools().press(KEYS.Digit0);
+    await viewportWhen(
+      (viewport) => sameViewport(viewport, fitted),
+      `the fitted viewport ${JSON.stringify(fitted)} after '0' again`,
+    );
+    const kept = await tools().focused();
+    assert.strictEqual(kept?.nodeId, moved.nodeId, JSON.stringify(kept));
+
     // The focus mode, from its toolbar button, which the selected node enabled; Escape on a node
     // leaves it.
     const focusMode = 'Focus mode';
@@ -254,6 +287,35 @@ suite('Keyboard (P1-115)', function () {
     assert.deepStrictEqual(state.errors, []);
   });
 });
+
+/** The viewport the page reports (test mode) once accept() holds for it. */
+async function viewportWhen(
+  accept: (viewport: TestViewport) => boolean,
+  description: string,
+): Promise<TestViewport> {
+  let last: TestViewport | null = null;
+  try {
+    return await waitFor(
+      async () => {
+        last = (await graphPanelState()).viewState?.viewport ?? null;
+        return last !== null && accept(last) ? last : undefined;
+      },
+      30_000,
+      description,
+    );
+  } catch (error) {
+    throw new Error(`${String(error)}; last viewport: ${JSON.stringify(last)}`, { cause: error });
+  }
+}
+
+/** Whether two zooms are the same, as far as the page's transform carries them. */
+function closeTo(a: number, b: number): boolean {
+  return Math.abs(a / b - 1) < 1e-4;
+}
+
+function sameViewport(a: TestViewport, b: TestViewport): boolean {
+  return Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && closeTo(a.zoom, b.zoom);
+}
 
 /** Waits until the fixture's editor selects range. */
 async function selected(range: Pick<Range, 'start' | 'end'>, description: string): Promise<void> {
