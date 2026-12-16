@@ -64,7 +64,8 @@ cannot be analyzed.
   room for each other: **Compare with language server** shrinks to an icon, and the zoom controls
   move from a column to a row, or out of the way where neither fits.
 - Keys for zooming in the graph: `+` (or `=`) zooms in, `-` zooms out and `0` fits the graph into
-  the view, in a panel of any size, also where the zoom buttons are left out.
+  the view, in a panel of any size, also where the zoom buttons are left out. The keys keep the
+  focused node in view, also in a large graph.
 - A view follows the function it shows when you rename it. When the function disappears in another
   way, the view shows the function now at its place with a notice in the panel that names both,
   never without a word; with nothing at its place, it shows the deleted function's ghost or says

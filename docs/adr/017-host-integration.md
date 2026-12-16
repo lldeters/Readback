@@ -833,20 +833,29 @@ Confirmed by the owner on 2026-12-16:
   or the canvas, and the zoom controls are there wherever a row of them fits below the panels and a
   column wherever one fits.
 - **Keys for zoom and fit.** Told this scope, the owner decided on 2026-12-16 to add keys, so that
-  the keyboard zooms and fits at every panel size; the buttons keep the layout of the item above. In
-  the canvas, '+' and '=' zoom in, '-' zooms out and '0' fits the graph into the view, through the
-  functions the buttons call, with the same steps (React Flow's `zoomIn()`, `zoomOut()` and
-  `fitView()`), whether or not the buttons are shown (`useKeyboardModel.ts`, `GraphCanvas.tsx`). The
-  keys act wherever the focus is in the canvas (a node, the stand-in tab stop, a button on it), but
-  not in a field (the search, which lies outside the canvas anyway, Call levels, the edge toggles),
-  not with Ctrl, Cmd or Alt held (VS Code zooms the window with Ctrl+= and Ctrl+-, Cmd on macOS),
-  and not while an input method composes text; the keypad's plus, minus and 0 report the same keys.
-  The buttons name them (`aria-keyshortcuts`), the nodes' keyboard description says "Plus and Minus
-  zoom in and out, 0 fits the graph into the view", and a zoom step announces nothing, as a click on
-  a button does not. The webview's unit tests press each key, with and without the buttons, and the
-  cases left alone; `npm run check:a11y` presses Tab and then '-', '+' and '0' in a panel of
-  240 × 420 px, where the call graph shows no zoom button; `test/integration/keyboard.test.ts`
-  presses '+' and '0' in the panel.
+  the keyboard zooms and fits at every panel size; the buttons keep the layout of the item above.
+  How the keys work was chosen while implementing that decision (`useKeyboardModel.ts`,
+  `GraphCanvas.tsx`). In the canvas, '+' and '=' zoom in, '-' zooms out and '0' fits the graph into
+  the view, by the buttons' steps (React Flow's `zoomIn()` and `zoomOut()` by a factor of 1.2,
+  `fitView()` with React Flow's default padding, which the Fit view button uses too; only a new
+  graph is fitted with room kept for the panels in the top corners), whether or not the buttons are
+  shown. The keys act wherever the focus is in the canvas (a node or a control in it, the stand-in
+  tab stop, a button on the canvas such as the edge toggles or Compare with language server), but
+  not in a field (Call levels; the search lies outside the canvas anyway), not with Ctrl, Cmd or Alt
+  held (VS Code zooms the window with Ctrl+= and Ctrl+-, Cmd on macOS), and not while an input
+  method composes text; the keypad's plus, minus and 0 report the same keys. With the focus on a
+  node or in one, '+' and '-' zoom around the middle of the part of its box in view, which keeps its
+  place, where the buttons zoom around the canvas's middle; and above 300 boxes, where the fitted
+  view would leave that box out (a graph that does not fit even at the lowest zoom), '0' zooms out
+  as far as the fit does and centers the box instead. Above 300 boxes React Flow renders only the
+  boxes in view, and a box that left the view would take the keyboard focus off the page with it,
+  where no key reaches the canvas any more (found in the final integration review). The buttons
+  name the keys (`aria-keyshortcuts`), the nodes' keyboard description says "Plus and Minus zoom in
+  and out, 0 fits the graph into the view", and a zoom step announces nothing, as a click on a
+  button does not. The webview's unit tests press each key, with and without the buttons, on a node
+  and on an edge toggle, in a graph of 301 boxes, and the cases left alone; `npm run check:a11y`
+  presses Tab and then '-', '+' and '0' in a panel of 240 × 420 px, where the call graph shows no
+  zoom button; `test/integration/keyboard.test.ts` presses '+' and '0' in the panel.
 - **A lost page is a warning, once.** What VS Code does not deliver is not resent (see "What the
   page gets"); the first message a page loses is logged as a warning, so that a lost page shows in
   CI logs, the others it loses and those of a panel the user closed at debug level.
