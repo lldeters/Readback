@@ -107,17 +107,17 @@ node. So a statement moved across the end of a block shows although it keeps its
 flows, such as a return moved into the ``with`` block before it or to the end of a finally block,
 and so can a move that changes nothing a run does. Code wrapped in a new block or taken out of a
 removed one stays unchanged beside the added or deleted compound node; an else block has no node of
-its own, so where one version lacks it after a jump, the statements moved into or out of it keep
-their flows and the flowchart draws every node and edge unchanged (a known limit, ADR 016). A
-compound header that difflib pairs with a removed one of another kind is modified and keeps the
-removed one's blocks. A function that only the base has (a ghost, named by params.symbol) is drawn
-from the base version with every node and edge deleted and ranges in the base revision; one that
-only the working version has is added throughout. A renamed function (ADR 016: the change detection
-paired it with a base function of another name, the parent's rename followed) is compared with its
-old version, and its entry carries ChangeDetail.renamedFrom, the base id of the function, as the
-function's node does in the call graph and the class anatomy (owner decision D-M5-1), whatever the
-entry's own status: modified when its header names the new name, unchanged for a method that only
-its class's rename moved.
+its own, so where one version lacks it after a jump (an elif turned into an if lacks the else block
+that held it), the statements moved into or out of it keep their flows and the flowchart draws every
+node and edge unchanged (a known limit, ADR 016). A compound header that difflib pairs with a
+removed one of another kind is modified and keeps the removed one's blocks. A function that only the
+base has (a ghost, named by params.symbol) is drawn from the base version with every node and edge
+deleted and ranges in the base revision; one that only the working version has is added throughout.
+A renamed function (ADR 016: the change detection paired it with a base function of another name,
+the parent's rename followed) is compared with its old version, and its entry carries
+ChangeDetail.renamedFrom, the base id of the function, as the function's node does in the call graph
+and the class anatomy (owner decision D-M5-1), whatever the entry's own status: modified when its
+header names the new name, unchanged for a method that only its class's rename moved.
 """
 
 from __future__ import annotations
