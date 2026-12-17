@@ -191,13 +191,14 @@ packages (exact versions, minor and patch updates grouped), of the engine's deve
 `engine/requirements-dev.txt` and of the GitHub Actions (their commit pins and version comments).
 Packages that must move together, Vitest with its coverage provider and React with its types, have a
 group of their own, majors included, which the group of the other minor and patch updates leaves
-out. Dependabot nevertheless proposed Vitest and its coverage provider in two pull requests once
-(lldeters/Readback#2 and #5); should it split such a pair again, apply both pull requests together,
-in one commit, as neither passes CI alone. Dependabot leaves the vendored packages alone, so they
-stay the manual update described above, and it ignores TypeScript 7, `@types/vscode` and new major
-versions of `@types/node`: the types follow the oldest supported extension host, not `.nvmrc`
-([ADR 002](docs/adr/002-toolchain.md), and the pitfalls in [`CLAUDE.md`](CLAUDE.md#pitfalls)). A new
-dependency still needs the owner's approval.
+out. Without that exclusion Dependabot once proposed Vitest and its coverage provider in two pull
+requests (lldeters/Readback#2 and #5): its log ranked that group as more specific than the pattern
+`@vitest/*`, while exact package names kept their group. Should it split such a pair again, apply
+both pull requests together, in one commit, as neither passes CI alone. Dependabot leaves the
+vendored packages alone, so they stay the manual update described above, and it ignores TypeScript
+7, `@types/vscode` and new major versions of `@types/node`: the types follow the oldest supported
+extension host, not `.nvmrc` ([ADR 002](docs/adr/002-toolchain.md), and the pitfalls in
+[`CLAUDE.md`](CLAUDE.md#pitfalls)). A new dependency still needs the owner's approval.
 
 ## Localization
 

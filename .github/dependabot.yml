@@ -20,10 +20,12 @@ updates:
     # Packages that must move together have a group of their own, majors included, so that none
     # fails on its own: vitest and its coverage provider (ADR 002) and React with its types. Other
     # minor and patch updates share one pull request, whose group leaves those packages out; other
-    # majors come one by one. Dependabot's documentation puts a dependency into the first group
-    # that matches it, yet it once proposed vitest and @vitest/coverage-v8 in two pull requests
-    # (lldeters/Readback#2 and #5), which fail apart. Should it split such a pair again, apply both
-    # pull requests together, in one commit (CONTRIBUTING.md).
+    # majors come one by one. Before the exclusions, Dependabot proposed vitest and
+    # @vitest/coverage-v8 in two pull requests (lldeters/Readback#2 and #5), which fail apart: its
+    # log put @vitest/coverage-v8 into npm-minor-and-patch as a more specific group than the
+    # pattern '@vitest/*', while exact names such as vitest and the react group's kept their group.
+    # Should it split such a pair again, apply both pull requests together, in one commit
+    # (CONTRIBUTING.md).
     groups:
       vitest:
         patterns: [vitest, '@vitest/*']
