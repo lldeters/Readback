@@ -5,10 +5,7 @@ All notable changes to Hearback are documented in this file. The format is based
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Versions 0.x are published as
 pre-releases.
 
-<!-- Before the release, replace "Unreleased" in the heading of 0.1.0 with the release date
-(YYYY-MM-DD): npm run release:check requires it (docs/releasing.md). -->
-
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-17
 
 The first pre-release: deterministic, interactive pictures of Python code that show what it does
 and what changed. Hearback parses the code and never runs it. See the README for the
