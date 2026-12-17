@@ -552,13 +552,18 @@ Decided by the owner on 2026-12-16, before the first release: the narrow form of
   the edges compare by the same pairs. Where difflib pairs a compound statement's header with a
   removed one of another kind at the same place (a `with` replaced by an `if`), the new compound
   node is modified, not added, and its blocks count as the removed one's, so code taken out of it or
-  wrapped into it shows as modified.
+  wrapped into it shows as modified. Statements moved into a `try` body past its handlers or its
+  `finally` block, or out of it, trade places with the pieces they pass, and difflib keeps the
+  longer of the two runs, on a tie the one that comes first in the base. Where it keeps the moved
+  statements (three past a handler or a `finally` block of one statement), it inserts and deletes
+  the handlers or the `finally` block instead, and the moved statements show as modified.
 - **What stays as before:** code wrapped in a new block or taken out of a removed one, reformatted
   code, every function compared with itself, an `elif` split into a separate `if` or joined from
   one, which its edges show unless the bodies before it all end in a jump (the known limit below),
-  and a statement moved into a `try` body past its handlers or its `finally` block, which changes
-  the order of the pieces: it is inserted there, as a node of its own or into the run it joins, and
-  deleted at its old place.
+  and a statement moved into a `try` body past its handlers or its `finally` block, or out of it,
+  where difflib keeps those in place (as it does for one simple statement): the order of the pieces
+  changes, so the statement is inserted at its new place, as a node of its own or into the run it
+  joins, and deleted at its old place.
 - **A known limit of 0.1.0:** an `else` block added to or removed from an `if` or a `try` that both
   versions have is a new or removed block, so the statements moved into or out of it are not marked,
   and as an `else` block has no node of its own, no added or deleted node shows it either. An `elif`
@@ -575,10 +580,15 @@ Decided by the owner on 2026-12-16, before the first release: the narrow form of
   (`test_code_wrapped_in_a_new_block_or_taken_out_of_a_removed_one_stays_as_before`), `else` blocks
   added and removed, an `elif` split after a jump among them
   (`test_an_else_block_added_or_removed_around_code_stays_as_before`), split and joined `elif`s
-  (`test_an_elif_split_into_an_if_or_joined_from_one_keeps_its_blocks`), replaced headers
-  (`test_a_compound_header_replaced_by_one_of_another_kind_keeps_its_blocks`), shifted handlers,
-  cases and `elif`s (`test_a_handler_case_or_elif_inserted_before_others_moves_no_statement`) and
-  reformatted blocks.
+  (`test_an_elif_split_into_an_if_or_joined_from_one_keeps_its_blocks`), moves past the handlers
+  or the `finally` block of a `try`, one statement and three
+  (`test_a_statement_moved_past_the_handlers_of_a_try_is_inserted_and_deleted`), equal statements
+  of two blocks (`test_a_statement_paired_with_an_equal_one_of_another_block_can_show_as_modified`),
+  replaced headers (`test_a_compound_header_replaced_by_one_of_another_kind_keeps_its_blocks`),
+  shifted handlers, cases and `elif`s
+  (`test_a_handler_case_or_elif_inserted_before_others_moves_no_statement`), reformatted blocks
+  (`test_reformatted_blocks_stay_unchanged`) and every flowchart compared with itself
+  (`test_every_flowchart_compared_with_itself_is_unchanged`).
 
 ## Consequences
 
