@@ -418,7 +418,7 @@
   "dependencies": {
     "@vscode/l10n": "0.0.18",
     "@vscode/python-extension": "1.0.6",
-    "@xyflow/react": "12.12.1",
+    "@xyflow/react": "13.1.0",
     "elkjs": "0.12.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
