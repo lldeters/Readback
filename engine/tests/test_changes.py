@@ -1707,15 +1707,26 @@ _ELSE_BLOCKS: dict[str, tuple[str, str]] = {
         _code(*_EXCEPTED, "    else:", "        c()"),
         _code(*_EXCEPTED, "    c()"),
     ),
+    # An elif split into a separate if removes the else block that holds it (ruff RET505 for an
+    # elif), and a second elif after a return and a raise as well.
+    "elif after a return": (
+        _code(*_RETURNED, "    elif d:", "        return 2", "    return 3"),
+        _code(*_RETURNED, "    if d:", "        return 2", "    return 3"),
+    ),
+    "second elif after a return and a raise": (
+        _code(*_RETURNED, "    elif d:", "        raise E", "    elif e:", "        x()"),
+        _code(*_RETURNED, "    elif d:", "        raise E", "    if e:", "        x()"),
+    ),
 }
 
 
 @pytest.mark.parametrize(("held", "loose"), _ELSE_BLOCKS.values(), ids=list(_ELSE_BLOCKS))
 def test_an_else_block_added_or_removed_around_code_stays_as_before(held: str, loose: str) -> None:
     """An else block added to a compound statement that both versions have, or removed from it,
-    is a new or removed block, which the rule leaves alone (ADR 016). An else block has no node of
-    its own, so where it follows a jump the flowchart draws every node and edge unchanged, while
-    diff/compare marks the function modified (a known limit)."""
+    is a new or removed block, which the rule leaves alone (ADR 016); an elif split into a
+    separate if, or an if joined into an elif, removes or adds the else block that holds it. An
+    else block has no node of its own, so where it follows a jump the flowchart draws every node
+    and edge unchanged, while diff/compare marks the function modified (a known limit)."""
     for base, working in ((held, loose), (loose, held)):
         _, nodes = compare(base, working)
         assert nodes["py:m.f"]["change"] == "modified"
@@ -1726,8 +1737,9 @@ def test_an_else_block_added_or_removed_around_code_stays_as_before(held: str, l
 
 def test_an_elif_split_into_an_if_or_joined_from_one_keeps_its_blocks() -> None:
     """An elif sits in the else block of the link before it. Split into a separate if, its
-    statements stay where they were and the flowchart shows the split by its edges alone; so does
-    an if joined into an elif."""
+    statements stay where they were; where a body before it ends without a jump, as here, the
+    flowchart shows the split by that body's edges alone, and so does an if joined into an elif.
+    After bodies that all end in a jump, the split is an else block removed (test above)."""
     joined = _code("def f(a, b):", "    if a:", "        x()", "    elif b:", "        y()")
     split = _code("def f(a, b):", "    if a:", "        x()", "    if b:", "        y()")
     document = _flow(split, joined, "py:m.f")
