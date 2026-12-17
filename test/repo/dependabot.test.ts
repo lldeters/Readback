@@ -1,7 +1,7 @@
 // Dependabot's version updates (owner decision D-M3-6): npm, pip and the GitHub actions, with
-// commit subjects that the commit check of CI accepts (scripts/check-commits.mjs, ADR 020), and the
-// engine's vendored packages left to the vendoring procedure (CLAUDE.md, ADR 007). A missing
-// configuration fails every case.
+// commit subjects that the commit check of CI accepts (scripts/check-commits.mjs, ADR 020), the npm
+// packages that move together in groups of their own, and the engine's vendored packages left to
+// the vendoring procedure (CLAUDE.md, ADR 007). A missing configuration fails every case.
 import { describe, expect, it } from 'vitest';
 import { readText } from './helpers';
 import { isMapping, readYaml, type YamlValue } from './yamlSubset';
@@ -94,6 +94,31 @@ describe(`${FILE} (D-M3-6)`, () => {
       .filter((rule) => rule.versions === undefined && rule['update-types'] === undefined)
       .map((rule) => text(rule['dependency-name']).toLowerCase());
     expect(ignored).toEqual(expect.arrayContaining(vendored));
+  });
+
+  // Packages that must move together have a group of their own, and the group of the other minor
+  // and patch updates leaves them out, so that it cannot carry one of them without its partner:
+  // Dependabot once proposed vitest and @vitest/coverage-v8 in two pull requests
+  // (lldeters/Readback#2 and #5), and npm ci fails with either alone.
+  it('keeps the npm packages that move together out of the group of minor and patch updates', () => {
+    const npm = updates().find((update) => update['package-ecosystem'] === 'npm') ?? {};
+    const groups = isMapping(npm.groups) ? npm.groups : {};
+    expect(Object.keys(groups)).toEqual(['vitest', 'react', 'npm-minor-and-patch']);
+    const patterns = (group: YamlValue | undefined, key: string): YamlValue[] => {
+      const value = isMapping(group) ? group[key] : undefined;
+      return Array.isArray(value) ? value : [];
+    };
+    expect(patterns(groups.vitest, 'patterns')).toEqual(['vitest', '@vitest/*']);
+    expect(patterns(groups.react, 'patterns')).toEqual(
+      expect.arrayContaining(['react', '@types/react']),
+    );
+    const rest = groups['npm-minor-and-patch'];
+    expect(isMapping(rest) ? rest['update-types'] : undefined).toEqual(['minor', 'patch']);
+    expect(patterns(rest, 'patterns')).toEqual([]);
+    expect(patterns(rest, 'exclude-patterns')).toEqual([
+      ...patterns(groups.vitest, 'patterns'),
+      ...patterns(groups.react, 'patterns'),
+    ]);
   });
 
   // A grouped update of the actions must not carry actions/download-artifact past the pin that the

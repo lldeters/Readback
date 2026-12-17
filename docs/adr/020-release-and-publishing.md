@@ -243,7 +243,9 @@ pull request against Conventional Commits.
     that decide what is published under `bash -e`. `dependabot.test.ts` checks the Dependabot
     configuration of D-M3-6 (npm, pip in `engine/`, the actions; prefixes `build` and `ci` with
     their scope, whose subjects the commit check accepts; the vendored engine packages ignored, and
-    `actions/download-artifact`, whose pin the plan approved, as well). The combined coverage gate
+    `actions/download-artifact`, whose pin the plan approved, as well; and the npm packages that
+    move together, Vitest with its coverage provider and React with its types, in groups of their
+    own that the group of the other minor and patch updates leaves out). The combined coverage gate
     relies on one coverage data schema: `requirements-dev.txt` pins `coverage` per interpreter
     (owner decision of 2026-12-15), 7.16.2 for Python 3.10 (7.17 and newer need 3.11) and 7.18.0 for
     3.11 and newer, both with data schema 7; the two pins change together, by hand, and Dependabot
