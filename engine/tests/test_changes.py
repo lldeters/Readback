@@ -1585,7 +1585,7 @@ _MOVES: dict[str, tuple[str, str, str]] = {
         _code(*_ELIF, "    z()"),
         "body/1",
     ),
-    "statement into the else block of an elif": (
+    "statement into the else block that holds an elif": (
         _code(*_ELIF, "    z()"),
         _code(*_ELSE_IF, "            y()", "        z()"),
         "body/0/orelse/1",
@@ -1595,7 +1595,7 @@ _MOVES: dict[str, tuple[str, str, str]] = {
         _code(*_SECOND_ELIF, "    z()"),
         "body/1",
     ),
-    "statement into the else block of a second elif": (
+    "statement into the else block that holds a second elif": (
         _code(*_SECOND_ELIF, "    z()"),
         _code(*_SECOND_ELSE_IF, "            y()", "        z()"),
         "body/0/elif1/orelse/1",
