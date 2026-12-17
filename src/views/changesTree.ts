@@ -405,11 +405,13 @@ export class ChangesTreeProvider
 }
 
 /** The Changes view as the extension and the test commands use it. */
-export interface ChangesTreeHandle extends vscode.Disposable {
+export interface ChangesTreeHandle {
   /** Refresh Changes: the tracker and the expanded files' symbols. */
   refresh(): void;
   /** hearback._test.changesTree; acting options only in Test mode. */
   testState(options: ChangesTreeTestOptions | undefined): Promise<ChangesTreeTestState>;
+  /** Disposes the view, its model and everything it registered. */
+  dispose(): void;
 }
 
 export interface ChangesTreeServices {

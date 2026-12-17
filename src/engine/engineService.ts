@@ -145,7 +145,7 @@ export class EngineService implements vscode.Disposable {
   private pythonExtensionInstalled =
     vscode.extensions.getExtension(PYTHON_EXTENSION_ID) !== undefined;
   private readonly stateEmitter = new vscode.EventEmitter<EngineStateKind>();
-  private readonly disposables: vscode.Disposable[] = [];
+  private readonly disposables: { dispose(): unknown }[] = [];
   readonly onDidChangeState = this.stateEmitter.event;
 
   constructor(

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { promises as fsPromises, type Stats } from 'node:fs';
+import { promises as fsPromises } from 'node:fs';
 import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -121,7 +121,8 @@ describe('readRulesFile', () => {
     const regular = await fsPromises.stat(file);
     let closed = 0;
     let opened = 0;
-    const fifo = { isFile: () => false, size: 0 } as Stats;
+    // A directory's stats stand in for the FIFO's: not a regular file.
+    const fifo = await fsPromises.stat(folder);
     const swapped: RulesFileSystem = {
       stat: () => Promise.resolve(regular),
       open: (_file, flags) => {
