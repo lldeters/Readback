@@ -74,12 +74,15 @@ export async function withRetries(attempt, { delays, sleep, log }) {
 }
 
 /**
- * test-electron's progress as plain lines. Its console reporter starts a spinner for every
- * attempt, which a failed attempt would leave running in a terminal.
+ * test-electron's progress as plain lines: its console reporter starts a spinner for every
+ * attempt, which a failed attempt would leave running in a terminal. Progress goes to `out`; the
+ * failures that test-electron reports, its own retries of the archive download among them, go to
+ * `err`.
  * @param {Log} out
+ * @param {Log} err
  * @returns {Reporter}
  */
-function lineReporter(out) {
+function lineReporter(out, err) {
   return {
     report(report) {
       const { stage } = report;
@@ -90,13 +93,17 @@ function lineReporter(out) {
       } else if (stage === 'downloading' && report.bytesSoFar === 0) {
         out(`Downloading ${String(report.url)}`);
       } else if (stage === 'retrying') {
-        out(`Error downloading, test-electron retries: ${describeError(report.error)}`);
+        const cause = describeError(report.error);
+        err(`download-vscode: test-electron retries the download after: ${cause}`);
       } else if (stage === 'newInstallComplete') {
         out(`Downloaded VS Code into ${String(report.downloadedPath)}`);
       }
     },
-    error() {
-      // The attempt rejects with the same error, and withRetries logs it.
+    error(error) {
+      // test-electron calls this with the cause, such as a reset stream or a failed unzip, before
+      // it throws a generic error ('Failed to download and unzip VS Code <version>' after its last
+      // try at the archive), which is all that withRetries sees.
+      err(`download-vscode: test-electron: ${describeError(error)}`);
     },
   };
 }
@@ -130,7 +137,7 @@ export async function run({
   out(`download-vscode: VS Code ${version} into ${cachePath}`);
   try {
     const executable = await withRetries(
-      () => download({ version, cachePath, reporter: lineReporter(out) }),
+      () => download({ version, cachePath, reporter: lineReporter(out, err) }),
       { delays, sleep, log: err },
     );
     out(`download-vscode: VS Code ${version} is ready: ${executable}`);
