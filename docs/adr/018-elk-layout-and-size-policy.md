@@ -107,11 +107,12 @@ make deterministic, in the default variant only (fix rounds of milestone 4, belo
 fixed ports. The fast variant (`layered.thoroughness` 1, greedy switch `OFF`) applies when an
 estimate counts more than 100 boxes, 150 ports or 300 edges at any level of the hierarchy. Nested
 package boxes use `INCLUDE_CHILDREN` with `ROOT` coordinates and are only built up to 100 boxes.
-ELK does not support model-order options on a box laid out as part of its parent's hierarchy
-(eclipse-elk/elk#1182): with a model-order strategy, elkjs 0.12.1 failed with a `TypeError` as soon
-as such a box held two nodes, and 0.12.2 throws an `UnsupportedConfigurationException` instead,
-also for a box of one node and for `forceNodeModelOrder`. The model order is set on the root only,
-never on a package box, whose one option is `elk.padding`.
+ELK does not support model-order strategies on a box laid out as part of its parent's hierarchy
+(eclipse-elk/elk#1182), such as a model-order cycle breaker, `considerModelOrder.strategy` other
+than `NONE` or `forceNodeModelOrder`. elkjs 0.12.2 refuses them there with an
+`UnsupportedConfigurationException`, even on a box of one node; 0.12.1 failed on many of them with a
+`TypeError`. The model order is set on the root only, never on a package box, whose one option is
+`elk.padding`.
 Tests check that every option id is one that `knownLayoutOptions()` lists for parents, since the
 options sit on the root; that every enum value other than ELK's default changes a small layout,
 which a value on the wrong option or a misspelled one would not; and that every enum value is a
