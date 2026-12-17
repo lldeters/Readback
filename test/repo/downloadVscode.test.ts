@@ -23,6 +23,7 @@ interface DownloadVscode {
   readonly EXIT_OK: number;
   readonly EXIT_FAILED: number;
   readonly DELAYS_MS: readonly number[];
+  readonly CONNECT_ATTEMPT_TIMEOUT_MS: number;
   readonly CACHE_PATH: string;
   describeError(error: unknown): string;
   withRetries<T>(
@@ -45,12 +46,16 @@ interface DownloadVscode {
   main(
     env?: Record<string, string | undefined>,
     runImpl?: (options: { version: string }) => Promise<number>,
+    setConnectAttemptTimeout?: (milliseconds: number) => void,
   ): Promise<void>;
 }
 
 // Not a string literal, so TypeScript does not look for declarations of the .mjs file.
 const scriptPath = '../../scripts/download-vscode.mjs';
 const script = (await import(/* @vite-ignore */ scriptPath)) as DownloadVscode;
+
+/** Leaves Node's connect attempt timeout of the test process as it is. */
+const keepConnectTimeout = () => undefined;
 
 /** A recorder of the calls, in order: each attempt, wait and log line. */
 function recorder() {
@@ -329,9 +334,9 @@ describe('scripts/download-vscode.mjs: the folder', () => {
     const exitCode = process.exitCode;
     vi.stubEnv('VSCODE_TEST_VERSION', '1.104.0');
     try {
-      await script.main({ VSCODE_TEST_VERSION: '1.105.1' }, runImpl);
-      await script.main({}, runImpl);
-      await script.main(undefined, runImpl);
+      await script.main({ VSCODE_TEST_VERSION: '1.105.1' }, runImpl, keepConnectTimeout);
+      await script.main({}, runImpl, keepConnectTimeout);
+      await script.main(undefined, runImpl, keepConnectTimeout);
     } finally {
       vi.unstubAllEnvs();
       process.exitCode = exitCode;
@@ -347,13 +352,43 @@ describe('scripts/download-vscode.mjs: the command line', () => {
     try {
       for (const code of [script.EXIT_FAILED, script.EXIT_OK]) {
         process.exitCode = undefined;
-        await script.main({ VSCODE_TEST_VERSION: '1.105.1' }, () => Promise.resolve(code));
+        await script.main(
+          { VSCODE_TEST_VERSION: '1.105.1' },
+          () => Promise.resolve(code),
+          keepConnectTimeout,
+        );
         codes.push(process.exitCode);
       }
     } finally {
       process.exitCode = exitCode;
     }
     expect(codes).toEqual([1, 0]);
+  });
+
+  it("gives each address 2 s to connect, not Node's 250 ms, before it downloads", async () => {
+    // The failure on a cold cache was an AggregateError [ETIMEDOUT] from Node's network family
+    // autoselection, which gives each address 250 ms by default.
+    expect(script.CONNECT_ATTEMPT_TIMEOUT_MS).toBe(2_000);
+    const events: string[] = [];
+    const exitCode = process.exitCode;
+    try {
+      await script.main(
+        { VSCODE_TEST_VERSION: '1.105.1' },
+        () => {
+          events.push('download');
+          return Promise.resolve(script.EXIT_OK);
+        },
+        (milliseconds) => events.push(`connect timeout ${String(milliseconds)}`),
+      );
+    } finally {
+      process.exitCode = exitCode;
+    }
+    expect(events).toEqual(['connect timeout 2000', 'download']);
+    // By default main() sets Node's own default, which net.getDefaultAutoSelectFamilyAttemptTimeout
+    // then reports.
+    expect(readText('scripts/download-vscode.mjs')).toContain(
+      'setConnectAttemptTimeout = net.setDefaultAutoSelectFamilyAttemptTimeout,',
+    );
   });
 
   it('runs main() when Node starts the script', () => {

@@ -10,8 +10,12 @@
 // download, the version lookup included, waiting 5, 10 and 20 s in between, and retries nothing
 // else. With the build in the folder, a pinned version needs no network; for 'stable',
 // test-electron asks for the newest release and falls back to the newest build in the folder when
-// that request fails. Exit codes: 0 the build is in the folder; 1 every attempt failed.
+// that request fails. The command line also gives each address of a host 2 s to connect instead of
+// Node's 250 ms (network family autoselection): the failed connection on a cold cache was an
+// AggregateError [ETIMEDOUT] from that default. Exit codes: 0 the build is in the folder; 1 every
+// attempt failed.
 import { realpathSync } from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
@@ -21,6 +25,12 @@ export const EXIT_FAILED = 1;
 
 /** The waits between the attempts, in milliseconds: four attempts in all. */
 export const DELAYS_MS = Object.freeze([5_000, 10_000, 20_000]);
+
+/**
+ * How long the command line lets each address of a host try to connect, in milliseconds, in place
+ * of Node's default of 250 (net.setDefaultAutoSelectFamilyAttemptTimeout).
+ */
+export const CONNECT_ATTEMPT_TIMEOUT_MS = 2_000;
 
 /**
  * The folder the test runs use: test-cli leaves test-electron's default, `.vscode-test` in the
@@ -149,12 +159,19 @@ export async function run({
 }
 
 /**
- * The command line: downloads the version that VSCODE_TEST_VERSION names, 'stable' without it,
- * and sets the process's exit code to run()'s, so that the CI step fails after the last attempt.
+ * The command line: gives each address of a host CONNECT_ATTEMPT_TIMEOUT_MS to connect, downloads
+ * the version that VSCODE_TEST_VERSION names, 'stable' without it, and sets the process's exit
+ * code to run()'s, so that the CI step fails after the last attempt.
  * @param {Record<string, string | undefined>} env
  * @param {typeof run} runImpl
+ * @param {(milliseconds: number) => void} setConnectAttemptTimeout
  */
-export async function main(env = process.env, runImpl = run) {
+export async function main(
+  env = process.env,
+  runImpl = run,
+  setConnectAttemptTimeout = net.setDefaultAutoSelectFamilyAttemptTimeout,
+) {
+  setConnectAttemptTimeout(CONNECT_ATTEMPT_TIMEOUT_MS);
   process.exitCode = await runImpl({ version: env.VSCODE_TEST_VERSION ?? 'stable' });
 }
 

@@ -802,9 +802,10 @@ performance step are in [ADR 020](adr/020-release-and-publishing.md).
   | a11y        | Ubuntu, the runner's Chrome                      | `npm run check:a11y`: High Contrast, forced colors and real Tab presses; screenshots and report uploaded                                                                                                                                                                                                                                                                                                                                                         |
   | package     | Ubuntu                                           | `vsce package` (with the license gate) named after `package.json`; `SHA256SUMS`; fails on tests, fixtures, source maps, bytecode or more than 2,000 files in the VSIX and on any missing engine, vendored, bundle or `media/` file; checks the manifest's identity, engine, extension kind, icon and pre-release flag, elkjs byte for byte and the packaged vendor folder; reports the size against the 12 MB budget; runs the packaged engine; uploads the VSIX |
 
-  The jobs that start VS Code cache its download by system and version, and before the tests
-  `scripts/download-vscode.mjs` downloads a missing build in up to four attempts: test-electron
-  looks the version up once, so one failed connection on a cold cache would otherwise fail the job.
+  The jobs that start VS Code cache its download by system and version (a stable build afresh each
+  week), and before the tests `scripts/download-vscode.mjs` downloads a missing build in up to four
+  attempts, giving each address 2 s to connect: test-electron looks the version up once, so one
+  failed connection on a cold cache would otherwise fail the job.
 
 - **Manual checks:** German strings with the German language pack, VS Code's own High Contrast
   themes, and the editors that test-electron cannot drive (Cursor, Windsurf, Kiro, VSCodium) before
