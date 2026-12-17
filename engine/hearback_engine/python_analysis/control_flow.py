@@ -33,7 +33,7 @@ function's statement tree: ``entry``, ``exit`` and ``exception`` for the synthet
 statement and the index in it: ``body/2/body/0``, ``body/2/orelse/1``, ``body/3/handler0/0``,
 ``body/3/finalbody/0``, ``body/4/case1/0``. The k-th ``elif`` of an if at ``P`` is ``P/elif<k>``,
 so long elif chains keep short ids. Handler, finally and case nodes are ``P/handler<k>``,
-``P/finalbody`` and ``P/case<k>``; a block is named by its first statement. Edges are
+``P/finalbody`` and ``P/case<k>``; a block node is named by its first statement. Edges are
 ``e:flow:<source>-><target>``, one per pair (ADR 013): when two flows share a pair, the edge
 keeps the normal one before a back edge, a finallyThen edge and an exception edge, and
 finallyThen edges list their jumps together.
@@ -88,32 +88,36 @@ the edges between them, and is reported as truncated at that many nodes. Every n
 the stop has all the edges that lead into it, so its flags hold. The webview collapses graphs
 above ``maxNodes`` itself.
 
-**Comparison** with ``params.base`` (WP10, ADR 016). The flowchart of the base version is built
-the same way, and the statements of both align with difflib: each piece of code a node draws (a
-block's statements, a compound statement's header, a handler, a case) is a position-free digest,
-and a node is unchanged when all its pieces align with equal ones, added when none has a
-counterpart, and modified otherwise. Base statements that were deleted leave no node; the node
-after them gets FlowNodeProps.removedLines, the number of base lines they had (the exit when
-they ended the function). An edge is added unless the base has the same flow between the
-counterparts of its ends; a flow of the base that no edge stands for comes back deleted between
-the nodes that correspond to its ends, when both still exist (a removed break leaves its flow to
-the return deleted). A node whose pieces all align with equal ones is still modified when one of
-them comes from a base node that another block holds and both blocks exist in both versions (owner
-decision of 2026-12-16, ADR 016). A block is the statement list that holds a node, named by the
-node that opens it (the function for its body, a compound statement for its body and else block, a
-handler, case or finally node for its own; an elif is the only statement of the else block of the
-link before it) and compared through that node's counterpart (_block()). So a statement moved
-across the end of a block shows although it keeps its pieces and its flows, such as a return moved
-into the ``with`` block before it or to the end of a finally block, and so can a move that changes
-nothing a run does; code wrapped in a new block or taken out of a removed one is drawn by the added
-or deleted parts alone. A function that only the base has (a ghost, named by params.symbol) is
-drawn from the base version with every node and edge deleted and ranges in the base revision; one
-that only the working version has is added throughout. A renamed function (ADR 016: the change
-detection paired it with a base function of another name, the parent's rename followed) is
-compared with its old version, and its entry carries ChangeDetail.renamedFrom, the base id of the
-function, as the function's node does in the call graph and the class anatomy (owner decision
-D-M5-1), whatever the entry's own status: modified when its header names the new name, unchanged
-for a method that only its class's rename moved.
+**Comparison** with ``params.base`` (WP10, ADR 016). The flowchart of the base version is built the
+same way, and the statements of both align with difflib: each piece of code a node draws (the
+statements of a block node, a compound statement's header, a handler, a case) is a position-free
+digest, and a node is unchanged when all its pieces align with equal ones, added when none has a
+counterpart, and modified otherwise. Base statements that were deleted leave no node; the node after
+them gets FlowNodeProps.removedLines, the number of base lines they had (the exit when they ended
+the function). An edge is added unless the base has the same flow between the counterparts of its
+ends; a flow of the base that no edge stands for comes back deleted between the nodes that
+correspond to its ends, when both still exist (a removed break leaves its flow to the return
+deleted). A node whose pieces all align with equal ones is still modified when one of them comes
+from a base node that another block holds and both blocks exist in both versions (owner decision of
+2026-12-16, ADR 016; moved()). The block that holds a node is the statement list it sits in, named
+by the node that opens it (the function for its body, a compound statement for its body and else
+block, a handler, case or finally node for its own; an elif is the only statement of the else block
+of the link before it, _block()), and moved() compares two blocks through the counterpart of that
+node. So a statement moved across the end of a block shows although it keeps its pieces and its
+flows, such as a return moved into the ``with`` block before it or to the end of a finally block,
+and so can a move that changes nothing a run does. Code wrapped in a new block or taken out of a
+removed one stays unchanged beside the added or deleted compound node; an else block has no node of
+its own, so where one version lacks it after a jump, the statements moved into or out of it keep
+their flows and the flowchart draws every node and edge unchanged (a known limit, ADR 016). A
+compound header that difflib pairs with a removed one of another kind is modified and keeps the
+removed one's blocks. A function that only the base has (a ghost, named by params.symbol) is drawn
+from the base version with every node and edge deleted and ranges in the base revision; one that
+only the working version has is added throughout. A renamed function (ADR 016: the change detection
+paired it with a base function of another name, the parent's rename followed) is compared with its
+old version, and its entry carries ChangeDetail.renamedFrom, the base id of the function, as the
+function's node does in the call graph and the class anatomy (owner decision D-M5-1), whatever the
+entry's own status: modified when its header names the new name, unchanged for a method that only
+its class's rename moved.
 """
 
 from __future__ import annotations

@@ -159,9 +159,9 @@ Per view:
   version takes the answer for the same call in the same function of the working version, and a
   call only the base has stays `type-resolution-skipped`.
 - **Control flow:** the flowchart of both versions of the function. The pieces of code its nodes
-  draw (a block's statements, a compound statement's header, a handler, a case, a jump) align as
-  position-free digests with difflib. A node is unchanged when all its pieces align with equal
-  ones, added when none has a counterpart, and modified otherwise; the entry compares the
+  draw (the statements of a block node, a compound statement's header, a handler, a case, a jump)
+  align as position-free digests with difflib. A node is unchanged when all its pieces align with
+  equal ones, added when none has a counterpart, and modified otherwise; the entry compares the
   function's header. A node whose pieces all align with equal ones is modified all the same when
   one of them comes from a base node that another block holds and both blocks exist in both
   versions (owner decision of 2026-12-16, "A statement moved across the end of a block" below).
@@ -508,6 +508,11 @@ Decided by the owner on 2026-12-16, before the first release: the narrow form of
     `if`, a loop, a `with` or a `finally` block), where it joins the block's last run of simple
     statements while the statements after it stay outside. The run's node takes the counterpart
     of its first statement, and the flows join the same nodes as before.
+  - Found after the rule was first written: a statement moved out of an `else` block that holds an
+    `if` besides it, so that the `if` is left alone in the block and turns into an `elif`, or moved
+    into the `else` block of an `elif`. The rule's first form put an `elif` in no block, so that
+    `else` block held no statement in one of the versions, and such a move was drawn unchanged
+    unless it changed an edge.
 - **The options** were (a) to mark an aligned node modified when the block that holds it differs
   from its base node's, for every node or only where both blocks exist in both versions; (b) to
   draw the exceptional exit deleted when a deleted flow of the base reaches it and no edge of the
@@ -516,41 +521,59 @@ Decided by the owner on 2026-12-16, before the first release: the narrow form of
   all align with equal ones is modified when one of its pieces comes from a base node that
   another block holds, and both blocks exist in both versions. Every piece counts, not only the
   node's first, for the run of simple statements above.
-- **The block that holds a node** is the statement list it sits in, named by the node that opens
-  the list and by the list's name (`_block()`): the function and `body` for the function's own
-  statements; a compound statement (`if`, `elif`, a loop, `with`, `try`) and `body` or `orelse`
-  (its `else` block) for the statements of its blocks; a handler, a case or a `finally` node for
-  the statements of its own block. So `body/2/orelse/1` sits in the `orelse` of the statement
-  `body/2`, `body/3/handler1/0` in the block of the handler `body/3/handler1`, and
-  `body/2/elif1/body/0` in the `body` of the `elif` `body/2/elif1`. The entry, the exits, an
-  `elif` and the handler, case and `finally` nodes sit in no block; the other rules cover them.
+- **The block that holds a node** is the statement list it sits in, named by the node that opens the
+  list and by the list's name (`_block()`): the function and `body` for the function's own
+  statements; a compound statement (`if`, `elif`, a loop, `with`, `try`) and `body` or `orelse` (its
+  `else` block) for the statements of its blocks; a handler, a case or a `finally` node for the
+  statements of its own block. An `elif` is, as Python parses it, the only statement of the `else`
+  block of the link before it. So `body/2/orelse/1` sits in the `orelse` of the statement `body/2`,
+  `body/3/handler1/0` in the block of the handler `body/3/handler1`, `body/2/elif1/body/0` in the
+  `body` of the `elif` `body/2/elif1`, and `body/2/elif2` in the `orelse` of `body/2/elif1`. The
+  entry, the exits and the handler, case and `finally` nodes sit in no block; the other rules cover
+  them. A block node of the flowchart, a run of simple statements, sits in the block of its
+  statements.
 - **The same block** in both versions: a working block and a base block are the same when the base
   block's opener is the counterpart of the working block's opener (the function's counterpart is
   the function) and their names agree. An opener's counterpart follows the alignment of its
   header, so a handler, case or `elif` inserted before others shifts their indexes but not the
   blocks that hold their statements.
 - **Both blocks exist in both versions** when the working block's opener has a counterpart that
-  opens a block of that name in the base, and the base block's opener corresponds to a working
-  node that opens a block of that name. Code wrapped in a new block, or taken out of a removed
-  one, fails this test and stays drawn as before: unchanged, beside the added or deleted compound
-  node, its edges and the removed lines that show the change.
+  opens a block of that name in the base, and the base block's opener corresponds to a working node
+  that opens a block of that name. Code wrapped in a new block, or taken out of a removed one, fails
+  this test and stays drawn as before: unchanged, beside the added or deleted compound node, its
+  edges and the removed lines that show the change. An `else` block, though, has no node of its own
+  (the known limit below).
 - **What the rule may mark.** It looks at blocks, not at what a run does, so a move that changes
-  nothing a run does shows as well: a `continue` moved into the `with` block that ends a loop
-  body, a `return` moved into the `else` block of a loop without a `break`. A move between two
-  blocks of the same compound statement (from an `if` body to its `else` block) shows by the
-  moved node too. Where difflib pairs a statement with an equal one of another block (one of two
-  equal statements deleted in one block while the other stays in another), the one that stays
-  can show as modified; the edges compare by the same pairs.
+  nothing a run does shows as well: a `continue` moved into the `with` block that ends a loop body,
+  a `return` moved into the `else` block of a loop without a `break`. A move between two blocks of
+  the same compound statement (from an `if` body to its `else` block) shows by the moved node too.
+  Where difflib pairs a statement with an equal one of another block (one of two equal statements
+  deleted in one block while the other stays in another), the one that stays can show as modified;
+  the edges compare by the same pairs. Where difflib pairs a compound statement's header with a
+  removed one of another kind at the same place (a `with` replaced by an `if`), the new compound
+  node is modified, not added, and its blocks count as the removed one's, so code taken out of it or
+  wrapped into it shows as modified.
 - **What stays as before:** code wrapped in a new block or taken out of a removed one, reformatted
-  code, every function compared with itself, and a statement moved into a `try` body past its
-  handlers, which changes the order of the pieces and is added there and deleted at its old place.
-  No snapshot or shared example changed, as no fixture moves a statement between blocks.
-  `engine/tests/test_changes.py` covers each case above on 3.10 and 3.15
+  code, every function compared with itself, an `elif` split into a separate `if` or joined from
+  one, which its edges show, and a statement moved into a `try` body past its handlers or its
+  `finally` block, which changes the order of the pieces: it is inserted there, as a node of its own
+  or into the run it joins, and deleted at its old place.
+- **A known limit of 0.1.0:** an `else` block added to or removed from an `if` or a `try` that both
+  versions have is a new or removed block, so the statements moved into or out of it are not marked,
+  and as an `else` block has no node of its own, no added or deleted node shows it either. Where the
+  `else` block follows a jump (the `if` body, or every handler, ends in a `return`, `raise`, `break`
+  or `continue`), those statements keep their pieces and their flows, and the flowchart draws every
+  node and edge unchanged while `diff/compare` marks the function modified, as for the "superfluous
+  `else`" refactor (ruff's RET505). Elsewhere the changed edges show it.
+- **Tests.** No snapshot or shared example changed, as no fixture moves a statement between blocks.
+  `engine/tests/test_changes.py` covers each case above on 3.10 and 3.15: the moves
   (`test_a_statement_moved_across_the_end_of_a_block_is_modified`), wrapping and unwrapping
-  (`test_code_wrapped_in_a_new_block_or_taken_out_of_a_removed_one_stays_as_before`), shifted
+  (`test_code_wrapped_in_a_new_block_or_taken_out_of_a_removed_one_stays_as_before`), `else` blocks
+  added and removed (`test_an_else_block_added_or_removed_around_code_stays_as_before`), split and
+  joined `elif`s (`test_an_elif_split_into_an_if_or_joined_from_one_keeps_its_blocks`), replaced
+  headers (`test_a_compound_header_replaced_by_one_of_another_kind_keeps_its_blocks`), shifted
   handlers, cases and `elif`s
-  (`test_a_handler_case_or_elif_inserted_before_others_moves_no_statement`) and reformatted
-  blocks.
+  (`test_a_handler_case_or_elif_inserted_before_others_moves_no_statement`) and reformatted blocks.
 
 ## Consequences
 

@@ -627,10 +627,12 @@ Before WP01, the owner approves this plan with its defaults, in particular D06, 
 - diff/compare without a base returns the outline and covers python/analyzeFile. Hunks come from difflib.
 
 Amended after milestone 7 (owner decision of 2026-12-16, ADR 016, "A statement moved across the end
-of a block"): a CFG node whose statements all align with equal ones is modified when one of them
-comes from another block of the base and both blocks exist in both versions, so that a statement
-moved into or out of a `with` or `finally` block shows although it keeps its flows. Code wrapped in
-a new block or taken out of a removed one is shown by the added or deleted parts, as before.
+of a block"): a CFG node whose pieces all align with equal ones is modified when one of them comes
+from another block of the base and both blocks exist in both versions, so that a statement moved
+into or out of a `with` or `finally` block shows although it keeps its flows. Code wrapped in a new
+block or taken out of a removed one stays as before, beside the added or deleted compound node. An
+`else` block has no node of its own: added or removed after a jump, it can leave every node and edge
+unchanged (a known limit of 0.1.0).
 
 **Tests:**
 
@@ -1643,8 +1645,8 @@ report the budget without gating it.
   ADR 019 and ADR 020's refinement 20 on 2026-12-16, and on the same day the three blocks that the
   engine's speed-up added (ADR 013, ADR 016 and ADR 020's performance step). The review of the
   change digests' fix found a limit of the compared control flow (ADR 016, a statement moved
-  across the end of a block), which the owner decided on 2026-12-16. No block is left open, as
-  docs/releasing.md requires before a release ("Before each release", step 5).
+  across the end of a block), and the owner decided on 2026-12-16 how to close it. No block is left
+  open, as docs/releasing.md requires before a release ("Before each release", step 5).
 - architecture.md:
 - describes the Phase 1 components and the scheduler;
 - adds a quality-goals section that defines 'warm';
