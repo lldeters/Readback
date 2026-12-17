@@ -2073,11 +2073,12 @@ def test_a_compound_header_replaced_by_one_of_another_kind_keeps_its_blocks() ->
 
 def test_an_else_block_exists_where_both_versions_have_a_statement_that_may_have_one() -> None:
     """An else block exists wherever its if, elif, for, while or try statement does (owner
-    decision of 2026-12-17, ADR 016). A header paired with a removed one of another kind keeps
-    that one's blocks: a while in place of a for keeps the else block, so a statement taken out
-    of it is modified, but a with in place of an if has none, and an if in place of a simple
-    statement is new with its else block, so the statements there stay unchanged beside the
-    modified header and its edges."""
+    decision of 2026-12-17, ADR 016), a try without handlers included. A header paired with a
+    removed one of another kind keeps that one's blocks: a while in place of a for keeps the else
+    block, so a statement taken out of it is modified, but a with, async with or match statement
+    in place of an if has none, nor has a handler or a case that an if takes the place of, and an
+    if in place of a simple statement is new with its else block, so the statements there stay
+    unchanged beside the modified header and its edges."""
     looped = _code("def f(c, y):", "    for x in y:", "        a()", "    else:", "        b()")
     waited = _code("def f(c, y):", "    while c:", "        a()", "    b()")
     assert _changed_nodes(_flow(waited, looped, "py:m.f")) == {"body/0", "body/1"}
@@ -2086,12 +2087,55 @@ def test_an_else_block_exists_where_both_versions_have_a_statement_that_may_have
     held = _code("def f(c, m):", "    with m:", "        a()", "    b()")
     assert _changed_nodes(_flow(held, branched, "py:m.f")) == {"body/0"}
     assert _changed_nodes(_flow(branched, held, "py:m.f")) == {"body/0"}
+    awaited = _code("async def f(c, m):", "    async with m:", "        a()", "    b()")
+    assert _changed_nodes(_flow(awaited, f"async {branched}", "py:m.f")) == {"body/0"}
+    assert _changed_nodes(_flow(f"async {branched}", awaited, "py:m.f")) == {"body/0"}
+    matched = _code("def f(c, m):", "    match c:", "        case 1:", "            a()", "    b()")
+    assert _changed_nodes(_flow(matched, branched, "py:m.f")) == {"body/0", "body/0/case0"}
+    assert _changed_nodes(_flow(branched, matched, "py:m.f")) == {"body/0"}
+    # An if that difflib pairs with a removed handler or case, with z() put into its else block.
+    tested = ("        if c:", "            pass", "        else:", "            z()")
+    tried = ("def f(c):", "    try:", "        a()")
+    handled = _code(*tried, "    except E:", "        pass", "    z()")
+    guarded = _code(*tried, *tested, "    finally:", "        g()")
+    found = _paths(_flow(guarded, handled, "py:m.f"))
+    assert (found["body/0/body/1"], found["body/0/body/1/orelse/0"]) == (
+        ("modified", None),
+        ("unchanged", None),
+    )
+    assert _paths(_flow(handled, guarded, "py:m.f"))["body/1"] == ("unchanged", None)
+    cased = ("def f(c):", "    match c:", "        case 1:", "            a()")
+    matched = _code(*cased, "        case 2:", "            pass", "    z()")
+    guarded = _code(*cased, *(f"    {row}" for row in tested))
+    found = _paths(_flow(guarded, matched, "py:m.f"))
+    assert (found["body/0/case0/1"], found["body/0/case0/1/orelse/0"]) == (
+        ("modified", None),
+        ("unchanged", None),
+    )
+    assert _paths(_flow(matched, guarded, "py:m.f"))["body/1"] == ("unchanged", None)
     checked = _code("def f(c):", "    check(c)", "    return b()")
     guarded = _code(
         "def f(c):", "    if not c:", "        raise E", "    else:", "        return b()"
     )
     assert _paths(_flow(guarded, checked, "py:m.f"))["body/0/orelse/0"] == ("unchanged", None)
     assert _paths(_flow(checked, guarded, "py:m.f"))["body/1"] == ("unchanged", None)
+    # A try without handlers, which Python gives an else block only together with a handler:
+    # three statements moved past its finally block of one statement into the else block it gains
+    # with a handler, where difflib keeps the moved statements, or back out of it.
+    finished = _code(*tried, "    finally:", "        g()", "    b()", "    c()", "    d()")
+    gained = _code(
+        *tried,
+        "    except E:",
+        "        return 1",
+        "    else:",
+        "        b()",
+        "        c()",
+        "        d()",
+        "    finally:",
+        "        g()",
+    )
+    assert _paths(_flow(gained, finished, "py:m.f"))["body/0/orelse/0"] == ("modified", None)
+    assert _paths(_flow(finished, gained, "py:m.f"))["body/1"] == ("modified", None)
 
 
 def test_a_handler_case_or_elif_inserted_before_others_moves_no_statement() -> None:
