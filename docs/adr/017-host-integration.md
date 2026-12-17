@@ -839,31 +839,31 @@ Confirmed by the owner on 2026-12-16:
   the view, by the buttons' steps (React Flow's `zoomIn()` and `zoomOut()` by a factor of 1.2,
   `fitView()` with React Flow 12's default padding, which the Fit view button uses too; only a new
   graph is fitted with room kept for the panels in the top corners), whether or not the buttons are
-  shown. Told that '0' and the Fit view button fit with React Flow's default padding (a `padding` of
-  0.1, which fits the graph into the view divided by 1.1, about 5 % of it on each side,
+  shown. Told that '0' and the Fit view button fit with React Flow 12's default padding (a `padding`
+  of 0.1, which fits the graph into the view divided by 1.1: 1/22 of it, about 4.5 %, on each side;
   `REFIT_OPTIONS` in `GraphCanvas.tsx`) while a new graph opens with `FIT_VIEW_OPTIONS` (56 px at
   the top and on the left, 24 px elsewhere), the owner decided on 2026-12-16 to keep both as they
   are for 0.1.0 and to fit the same way everywhere after 0.1.0. React Flow 13 reads a number as
-  pixels and fits with 5 % by default, so since the update to React Flow 13.1.0 `REFIT_OPTIONS`
-  gives React Flow 12's padding as a percentage, 100/22 % (1/22 of the view on each side), which
-  fits to the pixel as 0.1 did. The keys act wherever the focus is
-  in the canvas (a node or a control in it, the stand-in tab stop, a button on the canvas such as
-  the edge toggles or Compare with language server), but not in a field (Call levels; the search
-  lies outside the canvas anyway), not with Ctrl, Cmd or Alt held (VS Code zooms the window with
-  Ctrl+= and Ctrl+-, Cmd on macOS), and not while an input method composes text; the keypad's plus,
-  minus and 0 report the same keys. With the focus on a node or in one, '+' and '-' zoom around the
-  middle of the part of its box in view, which keeps its place, where the buttons zoom around the
-  canvas's middle; and above 300 boxes, where the fitted view would leave that box out (a graph that
-  does not fit even at the lowest zoom), '0' zooms out as far as the fit does and centers the box
-  instead. Above 300 boxes React Flow renders only the boxes in view, and a box that left the view
-  would take the keyboard focus off the page with it, where no key reaches the canvas any more
-  (found in the final integration review). The buttons name the keys (`aria-keyshortcuts`), the
-  nodes' keyboard description says "Plus and Minus zoom in and out, 0 fits the graph into the view",
-  and a zoom step announces nothing, as a click on a button does not. The webview's unit tests press
-  each key, with and without the buttons, on a node and on an edge toggle, in a graph of 301 boxes,
-  and the cases left alone; `npm run check:a11y` presses Tab and then '-', '+' and '0' in a panel of
-  240 × 420 px, where the call graph shows no zoom button; `test/integration/keyboard.test.ts`
-  presses '+' and '0' in the panel.
+  pixels and fits with 5 % of the view on each side by default, so since the update to React Flow
+  13.1.0 `REFIT_OPTIONS` gives React Flow 12's padding as a percentage, 100/22 %, which fits to the
+  pixel as 0.1 did (`GraphCanvas.test.tsx` compares the two). The keys act wherever the focus is in
+  the canvas (a node or a control in it, the stand-in tab stop, a button on the canvas such as the
+  edge toggles or Compare with language server), but not in a field (Call levels; the search lies
+  outside the canvas anyway), not with Ctrl, Cmd or Alt held (VS Code zooms the window with Ctrl+=
+  and Ctrl+-, Cmd on macOS), and not while an input method composes text; the keypad's plus, minus
+  and 0 report the same keys. With the focus on a node or in one, '+' and '-' zoom around the middle
+  of the part of its box in view, which keeps its place, where the buttons zoom around the canvas's
+  middle; and above 300 boxes, where the fitted view would leave that box out (a graph that does not
+  fit even at the lowest zoom), '0' zooms out as far as the fit does and centers the box instead.
+  Above 300 boxes React Flow renders only the boxes in view, and a box that left the view would take
+  the keyboard focus off the page with it, where no key reaches the canvas any more (found in the
+  final integration review). The buttons name the keys (`aria-keyshortcuts`), the nodes' keyboard
+  description says "Plus and Minus zoom in and out, 0 fits the graph into the view", and a zoom step
+  announces nothing, as a click on a button does not. The webview's unit tests press each key, with
+  and without the buttons, on a node and on an edge toggle, in a graph of 301 boxes, and the cases
+  left alone; `npm run check:a11y` presses Tab and then '-', '+' and '0' in a panel of 240 × 420 px,
+  where the call graph shows no zoom button; `test/integration/keyboard.test.ts` presses '+' and '0'
+  in the panel.
 - **A lost page is a warning, once.** What VS Code does not deliver is not resent (see "What the
   page gets"); the first message a page loses is logged as a warning, so that a lost page shows in
   CI logs, the others it loses and those of a panel the user closed at debug level.
