@@ -220,7 +220,7 @@ codes in [`src/engine/protocol.ts`](../src/engine/protocol.ts).
 
 **Transport.** JSON-RPC 2.0 over the engine's stdin and stdout with LSP-style framing:
 `Content-Length: <n>\r\n\r\n` followed by `<n>` bytes of UTF-8 JSON, without a `Content-Type`
-header. The extension uses vscode-jsonrpc 10.0.0 (imported from `vscode-jsonrpc/node`); the engine
+header. The extension uses vscode-jsonrpc 10.0.2 (imported from `vscode-jsonrpc/node`); the engine
 has a small implementation on the standard library. The engine processes requests one at a time in
 order, and every request gets exactly one response.
 

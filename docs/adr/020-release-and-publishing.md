@@ -15,7 +15,7 @@ secrets. Two things changed since it was written:
 - Azure DevOps ends global personal access tokens on 2026-12-01, and a long-lived token with
   publish rights in a repository secret is the most valuable thing a workflow could leak.
 - Both registries accept Trusted Publishing: the workflow exchanges the job's short-lived OIDC token
-  for a publishing token. `@vscode/vsce` 4.1.0 does it with `vsce publish --oidc`; `ovsx` 1.3.0
+  for a publishing token. `@vscode/vsce` 4.1.1 does it with `vsce publish --oidc`; `ovsx` 1.3.0
   does it by itself when a CI system offers an ID token and no access token is given
   (`--trusted-publishing` forces it). The Marketplace checks a policy of the publisher; Open VSX
   registers trusted publishers per extension, which needs a first version. vsce's `out/oidc.js`
@@ -36,8 +36,10 @@ The owner chose Trusted Publishing on 2026-11-04 and approved the plan with D18 
 
 Every option the release workflow uses was checked against the tool itself (CLAUDE.md, rule 3):
 
-- **`@vscode/vsce` 4.1.0**, the version in `package-lock.json`: `vsce publish --help`,
+- **`@vscode/vsce` 4.1.0**, then the version in `package-lock.json`: `vsce publish --help`,
   `vsce package --help`, its README ("Trusted publishing") and `out/publish.js` and `out/oidc.js`.
+  Version 4.1.1 replaced it on 2026-12-17: its `out/` folder is byte-identical to 4.1.0's, so the
+  findings below hold for it, and its `package.json` raises `@vscode/vsce-sign` to ^2.1.1.
   - `--oidc` works on GitHub Actions only. It requests an ID token for the audience
     `marketplace.visualstudio.com` (the job needs `id-token: write`), exchanges it together with
     the publisher's name for a Marketplace session token valid for up to 15 minutes, and never
@@ -72,8 +74,8 @@ Every option the release workflow uses was checked against the tool itself (CLAU
   - It needs Node.js 22 or newer (the workflow uses `.nvmrc`'s 24). npx resolves its dependencies
     at run time from caret ranges (`@vscode/vsce` ^4.0.0, `commander`, `@inquirer/prompts`,
     `cross-keychain`, `semver`, `yauzl-promise`, `is-ci`); no lockfile pins them. Resolved on
-    2026-12-15 they were 195 packages, among them `@vscode/vsce` 4.1.1 where `package-lock.json`
-    has 4.1.0; `@vscode/vsce-sign` is the one with an install script.
+    2026-12-15 they were 195 packages, among them `@vscode/vsce` 4.1.1, which `package-lock.json`
+    has had since 2026-12-17; `@vscode/vsce-sign` is the one with an install script.
 - **`gh release create`** (gh 2.89.0 here; the runner brings its own): `--verify-tag` aborts when
   the tag does not exist on GitHub; `--prerelease`, `--title` and `--notes-file` as used. With
   files to attach, gh creates a draft, uploads them and then publishes it, so a failed upload

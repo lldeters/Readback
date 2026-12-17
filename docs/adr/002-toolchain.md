@@ -10,7 +10,7 @@
   be older than upstream's for that level, so Node 24 is not guaranteed even with a higher floor.
   Cursor 2.1 to 2.3 could not load ESM extensions.
 - npm's `typescript@latest` is 7.0, the native Go port. It has no JavaScript compiler API
-  (`require('typescript')` exposes only the version), and typescript-eslint 8.72.1 accepts only
+  (`require('typescript')` exposes only the version), and typescript-eslint 8.75.0 accepts only
   `typescript <6.1.0`. TS 7 support in typescript-eslint is still open
   ([typescript-eslint#10940](https://github.com/typescript-eslint/typescript-eslint/issues/10940)).
 - TypeScript 6 changed defaults: `types` is `[]`, `target` is es2025, `strict` is on.
@@ -34,15 +34,15 @@
   external), the webview as an IIFE for `chrome138` with its CSS as a separate file, and the layout
   worker as a self-contained IIFE for `chrome138`. Development builds have linked source maps,
   production builds are minified without them, and every build writes its metafile to `out/meta/`.
-- **Vitest 5.0.5** with three projects: `extension` (node, `vscode` aliased to a stub), `webview`
+- **Vitest 5.1.2** with three projects: `extension` (node, `vscode` aliased to a stub), `webview`
   (jsdom with polyfills) and `repo` (node). V8 coverage. The config file is `vitest.config.mts`,
   because a `.ts` config triggers Vite 8's CommonJS warning.
-- **`@vscode/test-cli` 0.0.15 and `@vscode/test-electron` 3.1.0** with Mocha for integration tests,
+- **`@vscode/test-cli` 0.0.16 and `@vscode/test-electron` 3.1.0** with Mocha for integration tests,
   against VS Code 1.105.1 and stable.
-- **Node 24** for development and CI (`.nvmrc`), but `@types/node` 22.20.5 to match the oldest
+- **Node 24** for development and CI (`.nvmrc`), but `@types/node` 22.20.8 to match the oldest
   extension host, and `@types/vscode` 1.105.0 to match `engines.vscode`.
 - Every dependency is pinned to an exact version, with `package-lock.json` committed.
-  `@vscode/vsce` 4.1.0 is a dev dependency; `ovsx` is not a dependency and runs through `npx` in the
+  `@vscode/vsce` 4.1.1 is a dev dependency; `ovsx` is not a dependency and runs through `npx` in the
   release job only.
 
 ## Consequences

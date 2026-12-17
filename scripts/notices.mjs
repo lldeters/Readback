@@ -352,7 +352,7 @@ const WEB_WORKER_LICENSE = `                                 Apache License
 export const EMBEDDED_PACKAGES = Object.freeze([
   {
     host: 'elkjs',
-    hostVersion: '0.12.1',
+    hostVersion: '0.12.2',
     file: 'lib/elk.bundled.js',
     name: 'web-worker',
     version: '1.4.1',

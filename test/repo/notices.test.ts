@@ -199,7 +199,7 @@ describe('elkjs and the code it embeds (ADR 018)', () => {
     expect(notices.EMBEDDED_PACKAGES).toHaveLength(1);
     expect(webWorker).toMatchObject({
       host: 'elkjs',
-      hostVersion: '0.12.1',
+      hostVersion: '0.12.2',
       file: 'lib/elk.bundled.js',
       name: 'web-worker',
       version: '1.4.1',
@@ -651,7 +651,7 @@ describe('command line', () => {
   function elkjsFixture(
     options: { version?: string; bundle?: string; shipBundle?: boolean } = {},
   ): Files {
-    const { version = '0.12.1', bundle, shipBundle = true } = options;
+    const { version = '0.12.2', bundle, shipBundle = true } = options;
     const code = notices.EMBEDDED_PACKAGES[0]?.code ?? '';
     const copied: Record<string, Record<string, number>> = {
       'dist/webview/elkjs/LICENSE.md': { 'node_modules/elkjs/LICENSE.md': 30 },
@@ -689,17 +689,17 @@ describe('command line', () => {
     expect(result.stdout).toMatch(/6 JavaScript packages, 2 Python packages/);
     const written = readFileSync(path.join(root, 'NOTICES.md'), 'utf8');
     expect(written).toContain(
-      '### elkjs 0.12.1\n\n- License: EPL-2.0 OR GPL-3.0-or-later\n' +
+      '### elkjs 0.12.2\n\n- License: EPL-2.0 OR GPL-3.0-or-later\n' +
         '- Source: https://github.com/kieler/elkjs\n' +
         '- Included in: `dist/webview/elkjs/LICENSE.md`, `dist/webview/elkjs/elk.bundled.js`\n',
     );
     expect(written).toContain('Eclipse Public License 2.0');
-    expect(written).toContain('https://github.com/kieler/elkjs/tree/0.12.1');
+    expect(written).toContain('https://github.com/kieler/elkjs/tree/0.12.2');
     expect(written).toContain(
       '### web-worker 1.4.1\n\n- License: Apache-2.0\n' +
         '- Source: https://github.com/developit/web-worker\n' +
         '- Included in: `dist/webview/elkjs/elk.bundled.js`\n\n' +
-        'elkjs 0.12.1 embeds this package in `lib/elk.bundled.js` (browserify module 4',
+        'elkjs 0.12.2 embeds this package in `lib/elk.bundled.js` (browserify module 4',
     );
     expect(written).toContain(
       '`LICENSE` (copied from the web-worker 1.4.1 package, ' +
@@ -713,16 +713,16 @@ describe('command line', () => {
     const result = run(root, WITH_ELKJS);
     expect(result.status).toBe(0);
     const written = readFileSync(path.join(root, 'NOTICES.md'), 'utf8');
-    expect(written).toContain('### elkjs 0.12.1');
+    expect(written).toContain('### elkjs 0.12.2');
     expect(written).not.toContain('web-worker');
   });
 
   it('fails the gate for an elkjs version whose embedded code was not reviewed', () => {
-    const root = fixture(elkjsFixture({ version: '0.12.2' }));
+    const root = fixture(elkjsFixture({ version: '0.12.3' }));
     const result = run(root, WITH_ELKJS);
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(
-      /npm package elkjs 0\.12\.2: lib\/elk\.bundled\.js embeds web-worker 1\.4\.1, which was reviewed for elkjs 0\.12\.1 only/,
+      /npm package elkjs 0\.12\.3: lib\/elk\.bundled\.js embeds web-worker 1\.4\.1, which was reviewed for elkjs 0\.12\.2 only/,
     );
   });
 
@@ -731,7 +731,7 @@ describe('command line', () => {
     const result = run(root, WITH_ELKJS);
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(
-      /npm package elkjs 0\.12\.1: lib\/elk\.bundled\.js no longer contains the code of web-worker 1\.4\.1/,
+      /npm package elkjs 0\.12\.2: lib\/elk\.bundled\.js no longer contains the code of web-worker 1\.4\.1/,
     );
   });
 

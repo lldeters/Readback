@@ -25,7 +25,7 @@ smoke test with vscode-jsonrpc and a 47-line Python server, and later a 174-line
 - **Framing:** `Content-Length: <bytes>\r\n\r\n` plus UTF-8 JSON, as in LSP's base protocol. The
   engine reads `sys.stdin.buffer`, writes to its private copy of stdout in binary mode and flushes
   after each message.
-- **Client:** vscode-jsonrpc 10.0.0 imported from `vscode-jsonrpc/node`, with
+- **Client:** vscode-jsonrpc 10.0.2 imported from `vscode-jsonrpc/node`, with
   `StreamMessageReader` and `StreamMessageWriter` on the child's pipes, bundled into
   `dist/extension.js`.
 - **Server:** a small standard-library implementation in `engine/hearback_engine/`.

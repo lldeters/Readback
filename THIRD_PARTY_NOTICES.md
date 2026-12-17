@@ -394,13 +394,13 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### elkjs 0.12.1
+### elkjs 0.12.2
 
 - License: EPL-2.0 OR GPL-3.0-or-later
 - Source: https://github.com/kieler/elkjs
 - Included in: `dist/webview/elkjs/LICENSE.md`, `dist/webview/elkjs/elk.bundled.js`
 
-Hearback uses elkjs under the Eclipse Public License 2.0 and ships its files unmodified, separate from Hearback's own code. Source code: https://github.com/kieler/elkjs/tree/0.12.1, built from the Eclipse Layout Kernel (https://github.com/eclipse-elk/elk).
+Hearback uses elkjs under the Eclipse Public License 2.0 and ships its files unmodified, separate from Hearback's own code. Source code: https://github.com/kieler/elkjs/tree/0.12.2, built from the Eclipse Layout Kernel (https://github.com/eclipse-elk/elk).
 
 `LICENSE.md`:
 
@@ -798,7 +798,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### vscode-jsonrpc 10.0.0
+### vscode-jsonrpc 10.0.2
 
 - License: MIT
 - Source: https://github.com/Microsoft/vscode-languageserver-node
@@ -826,7 +826,7 @@ THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 - Source: https://github.com/developit/web-worker
 - Included in: `dist/webview/elkjs/elk.bundled.js`
 
-elkjs 0.12.1 embeds this package in `lib/elk.bundled.js` (browserify module 4, the package's `dist/browser/index.cjs`); it is not installed separately. Copyright 2020 Google LLC, as the package's source file `src/browser/index.js` states.
+elkjs 0.12.2 embeds this package in `lib/elk.bundled.js` (browserify module 4, the package's `dist/browser/index.cjs`); it is not installed separately. Copyright 2020 Google LLC, as the package's source file `src/browser/index.js` states.
 
 `LICENSE` (copied from the web-worker 1.4.1 package, https://registry.npmjs.org/web-worker/-/web-worker-1.4.1.tgz):
 

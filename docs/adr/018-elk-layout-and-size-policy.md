@@ -61,9 +61,11 @@ for byte to `dist/webview/elkjs/` and describes both in `out/meta/elkjs.json`, i
 format, which `scripts/notices.mjs` reads by default. `.vscodeignore` ships both files. The notices
 script lists elkjs under its exception and, through `EMBEDDED_PACKAGES`, web-worker 1.4.1 with the
 Apache-2.0 text from its tarball (SHA-256 of the text and of the embedded code are pinned in
-`test/repo/notices.test.ts`). The embedded entry applies only to elkjs 0.12.1, and the gate checks
+`test/repo/notices.test.ts`). The embedded entry applies only to elkjs 0.12.2, and the gate checks
 that the shipped file still contains the code, so an elkjs update fails until the entry is
-reviewed. Hearback's code imports only elkjs's types.
+reviewed. It was last reviewed for 0.12.2 (2026-12-17), whose `elk.bundled.js` differs from
+0.12.1's only in browserify module 2, the compiled ELK; the shim in module 4 is unchanged.
+Hearback's code imports only elkjs's types.
 
 **The worker.** The page fetches `elkjs/elk.bundled.js` and `layout.worker.js` (both allowed by
 `connect-src`) and starts one classic worker from
