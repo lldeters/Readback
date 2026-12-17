@@ -1687,69 +1687,251 @@ def test_code_wrapped_in_a_new_block_or_taken_out_of_a_removed_one_stays_as_befo
 
 _RETURNED = ("def f(c):", "    if c:", "        return 1")
 _RAISED = ("def f(c):", "    if c:", "        raise E")
+_BROKEN = ("def f(s):", "    for c in s:", "        if c:", "            break")
 _CONTINUED = ("def f(s):", "    for c in s:", "        if c:", "            continue")
-_EXCEPTED = ("def f():", "    try:", "        a()", "    except E:", "        return 1")
-_ELSE_BLOCKS: dict[str, tuple[str, str]] = {
-    # The superfluous else after a return (ruff RET505), a raise and a continue.
+_HELD_RETURN = ("def f(c, m):", "    if c:", "        with m:", "            return 1")
+_BRANCHED = (
+    "def f(c, d):",
+    "    if c:",
+    "        if d:",
+    "            return 1",
+    "        else:",
+    "            return 2",
+)
+_EXCEPTED = (
+    "def f():",
+    "    try:",
+    "        a()",
+    "    except E:",
+    "        return 1",
+    "    except G:",
+    "        raise H",
+)
+_ENDLESS = ("def f():", "    while True:", "        a()")
+_ELSE_BLOCKS: dict[str, tuple[str, str, set[str], set[str]]] = {
+    # The superfluous else after a jump (ruff RET505), also where the body jumps on every path of
+    # a nested statement: the version with the else block, the one without, and the nodes the rule
+    # marks in each when it is the working version.
     "if after a return": (
         _code(*_RETURNED, "    else:", "        x()", "        return 2"),
         _code(*_RETURNED, "    x()", "    return 2"),
+        {"body/0/orelse/0", "body/0/orelse/1"},
+        {"body/1", "body/2"},
     ),
     "if after a raise": (
         _code(*_RAISED, "    else:", "        return 2"),
         _code(*_RAISED, "    return 2"),
+        {"body/0/orelse/0"},
+        {"body/1"},
+    ),
+    "if after a break": (
+        _code(*_BROKEN, "        else:", "            x()"),
+        _code(*_BROKEN, "        x()"),
+        {"body/0/body/0/orelse/0"},
+        {"body/0/body/1"},
     ),
     "if after a continue": (
         _code(*_CONTINUED, "        else:", "            x()"),
         _code(*_CONTINUED, "        x()"),
+        {"body/0/body/0/orelse/0"},
+        {"body/0/body/1"},
     ),
-    "try after a handler that returns": (
+    "if after a with that returns": (
+        _code(*_HELD_RETURN, "    else:", "        y()"),
+        _code(*_HELD_RETURN, "    y()"),
+        {"body/0/orelse/0"},
+        {"body/1"},
+    ),
+    "if after a nested if that returns on both branches": (
+        _code(*_BRANCHED, "    else:", "        y()"),
+        _code(*_BRANCHED, "    y()"),
+        {"body/0/orelse/0"},
+        {"body/1"},
+    ),
+    # A try's else block after handlers that all jump, and a loop's that never runs.
+    "try after handlers that return and raise": (
         _code(*_EXCEPTED, "    else:", "        c()"),
         _code(*_EXCEPTED, "    c()"),
+        {"body/0/orelse/0"},
+        {"body/1"},
     ),
-    # An elif split into a separate if removes the else block that holds it (ruff RET505 for an
-    # elif), and a second elif after a return and a raise as well.
+    "while True": (
+        _code(*_ENDLESS, "    else:", "        z()"),
+        _code(*_ENDLESS, "    z()"),
+        {"body/0/orelse/0"},
+        {"body/1"},
+    ),
+    # An elif is the only statement of the else block of the link before it: turned into a
+    # separate if beside it (ruff RET505 for an elif), it leaves that block, and an if joined into
+    # an elif enters it, after the first link and after several.
     "elif after a return": (
         _code(*_RETURNED, "    elif d:", "        return 2", "    return 3"),
         _code(*_RETURNED, "    if d:", "        return 2", "    return 3"),
+        {"body/0/elif1"},
+        {"body/1"},
+    ),
+    "elif after a break": (
+        _code(*_BROKEN, "        elif c > 1:", "            x()"),
+        _code(*_BROKEN, "        if c > 1:", "            x()"),
+        {"body/0/body/0/elif1"},
+        {"body/0/body/1"},
+    ),
+    "elif after a with that returns": (
+        _code(*_HELD_RETURN, "    elif d:", "        y()"),
+        _code(*_HELD_RETURN, "    if d:", "        y()"),
+        {"body/0/elif1"},
+        {"body/1"},
     ),
     "second elif after a return and a raise": (
         _code(*_RETURNED, "    elif d:", "        raise E", "    elif e:", "        x()"),
         _code(*_RETURNED, "    elif d:", "        raise E", "    if e:", "        x()"),
+        {"body/0/elif2"},
+        {"body/1"},
+    ),
+    "third elif after returns": (
+        _code(
+            *_RETURNED,
+            "    elif d:",
+            "        return 2",
+            "    elif e:",
+            "        return 3",
+            "    elif g:",
+            "        x()",
+        ),
+        _code(
+            *_RETURNED,
+            "    elif d:",
+            "        return 2",
+            "    elif e:",
+            "        return 3",
+            "    if g:",
+            "        x()",
+        ),
+        {"body/0/elif3"},
+        {"body/1"},
+    ),
+    "else block of an elif after returns": (
+        _code(*_RETURNED, "    elif d:", "        return 2", "    else:", "        x()"),
+        _code(*_RETURNED, "    elif d:", "        return 2", "    x()"),
+        {"body/0/elif1/orelse/0"},
+        {"body/1"},
     ),
 }
 
 
-@pytest.mark.parametrize(("held", "loose"), _ELSE_BLOCKS.values(), ids=list(_ELSE_BLOCKS))
-def test_an_else_block_added_or_removed_around_code_stays_as_before(held: str, loose: str) -> None:
-    """An else block added to a compound statement that both versions have, or removed from it,
-    is a new or removed block, which the rule leaves alone (ADR 016); an elif split into a
-    separate if, or an if joined into an elif, removes or adds the else block that holds it. An
-    else block has no node of its own, so where it follows a jump the flowchart draws every node
-    and edge unchanged, while diff/compare marks the function modified (a known limit)."""
-    for base, working in ((held, loose), (loose, held)):
+@pytest.mark.parametrize(
+    ("held", "loose", "into", "out_of"), _ELSE_BLOCKS.values(), ids=list(_ELSE_BLOCKS)
+)
+def test_code_moved_into_or_out_of_an_else_block_after_a_jump_is_modified(
+    held: str, loose: str, into: set[str], out_of: set[str]
+) -> None:
+    """Owner decision of 2026-12-17 (ADR 016): an else block exists wherever its if, elif, for,
+    while or try statement does, with or without statements, so code moved into an else block
+    that the base lacks, or out of one that the working version lacks, crosses the end of a block
+    that both versions have. Where the block follows a jump on every path, or never runs, the
+    moved statements keep their pieces and their flows: before the decision every node and edge
+    was unchanged, while diff/compare marked the function modified; now the moved nodes show."""
+    for base, working, moved in ((loose, held, into), (held, loose, out_of)):
         _, nodes = compare(base, working)
         assert nodes["py:m.f"]["change"] == "modified"
         document = _flow(working, base, "py:m.f")
-        assert _changed_nodes(document) == set()
+        assert _changed_nodes(document) == moved
+        assert {_paths(document)[path] for path in moved} == {("modified", None)}
         assert _changed_flows(document) == {}
 
 
-def test_an_elif_split_into_an_if_or_joined_from_one_keeps_its_blocks() -> None:
-    """An elif sits in the else block of the link before it. Split into a separate if, its
-    statements stay where they were; where a body before it ends without a jump, as here, the
-    flowchart shows the split by that body's edges alone, and so does an if joined into an elif.
-    After bodies that all end in a jump, the split is an else block removed (test above)."""
+_IF_PLAIN = ("def f(c):", "    if c:", "        a()")
+_LOOP_PLAIN = ("def f(y):", "    for x in y:", "        a()")
+_LOOP_BREAK = ("def f(y):", "    for x in y:", "        if x:", "            break")
+_WHILE_PLAIN = ("def f(c):", "    while c:", "        a()")
+_ASYNC_LOOP_PLAIN = ("async def f(y):", "    async for x in y:", "        a()")
+_HANDLED_PLAIN = ("def f():", "    try:", "        a()", "    except E:", "        h()")
+_ELSE_BLOCKS_WITH_FLOWS: dict[str, tuple[str, str, set[str], set[str]]] = {
+    "if whose body does not jump": (
+        _code(*_IF_PLAIN, "    else:", "        z()"),
+        _code(*_IF_PLAIN, "    z()"),
+        {"body/0/orelse/0"},
+        {"body/1"},
+    ),
+    "for without a break": (
+        _code(*_LOOP_PLAIN, "    else:", "        z()"),
+        _code(*_LOOP_PLAIN, "    z()"),
+        {"body/0/orelse/0"},
+        {"body/1"},
+    ),
+    "for with a break": (
+        _code(*_LOOP_BREAK, "    else:", "        z()"),
+        _code(*_LOOP_BREAK, "    z()"),
+        {"body/0/orelse/0"},
+        {"body/1"},
+    ),
+    "while without a break": (
+        _code(*_WHILE_PLAIN, "    else:", "        z()"),
+        _code(*_WHILE_PLAIN, "    z()"),
+        {"body/0/orelse/0"},
+        {"body/1"},
+    ),
+    "async for without a break": (
+        _code(*_ASYNC_LOOP_PLAIN, "    else:", "        z()"),
+        _code(*_ASYNC_LOOP_PLAIN, "    z()"),
+        {"body/0/orelse/0"},
+        {"body/1"},
+    ),
+    "try whose handler does not jump": (
+        _code(*_HANDLED_PLAIN, "    else:", "        z()"),
+        _code(*_HANDLED_PLAIN, "    z()"),
+        {"body/0/orelse/0"},
+        {"body/1"},
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("held", "loose", "into", "out_of"),
+    _ELSE_BLOCKS_WITH_FLOWS.values(),
+    ids=list(_ELSE_BLOCKS_WITH_FLOWS),
+)
+def test_code_moved_into_or_out_of_an_else_block_shows_by_its_node_and_its_edges(
+    held: str, loose: str, into: set[str], out_of: set[str]
+) -> None:
+    """Where the else block does not follow a jump, or is a loop's (loopElse in place of
+    loopDone), the moved code changes edges, which showed the move before the decision of
+    2026-12-17 as well; the rule marks the moved nodes too."""
+    for base, working, moved in ((loose, held, into), (held, loose, out_of)):
+        document = _flow(working, base, "py:m.f")
+        assert _changed_nodes(document) == moved
+        assert _changed_flows(document) != {}
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="except* parses from Python 3.11 on")
+def test_code_moved_into_or_out_of_the_else_block_of_a_try_star_is_modified() -> None:
+    tried = ("def f():", "    try:", "        a()", "    except* E:", "        raise F")
+    held = _code(*tried, "    else:", "        c()")
+    loose = _code(*tried, "    c()")
+    for base, working, moved in ((loose, held, "body/0/orelse/0"), (held, loose, "body/1")):
+        document = _flow(working, base, "py:m.f")
+        assert _changed_nodes(document) == {moved}
+        assert _changed_flows(document) == {}
+
+
+def test_an_elif_split_into_an_if_or_joined_from_one_shows_by_its_node_and_its_edges() -> None:
+    """An elif sits in the else block of the link before it, which exists wherever that link
+    does: split into a separate if, the elif leaves that block, and an if joined into an elif
+    enters it, so its node is modified (ADR 016). Where a body before it ends without a jump, as
+    here, its edges show the change as well; the statements of the elif's own body stay where
+    they were."""
     joined = _code("def f(a, b):", "    if a:", "        x()", "    elif b:", "        y()")
     split = _code("def f(a, b):", "    if a:", "        x()", "    if b:", "        y()")
     document = _flow(split, joined, "py:m.f")
-    assert _changed_nodes(document) == set()
+    assert _changed_nodes(document) == {"body/1"}
+    assert _paths(document)["body/1"] == ("modified", None)
     assert _changed_flows(document) == {
         ("body/0/body/0", "body/1"): "added",
         ("body/0/body/0", "exit"): "deleted",
     }
     document = _flow(joined, split, "py:m.f")
-    assert _changed_nodes(document) == set()
+    assert _changed_nodes(document) == {"body/0/elif1"}
+    assert _paths(document)["body/0/elif1"] == ("modified", None)
     assert _changed_flows(document) == {
         ("body/0/body/0", "body/0/elif1"): "deleted",
         ("body/0/body/0", "exit"): "added",
@@ -1826,6 +2008,29 @@ def test_a_compound_header_replaced_by_one_of_another_kind_keeps_its_blocks() ->
         "body/0/body/0": ("modified", None),
         "exit": ("unchanged", None),
     }
+
+
+def test_an_else_block_exists_where_both_versions_have_a_statement_that_may_have_one() -> None:
+    """An else block exists wherever its if, elif, for, while or try statement does (owner
+    decision of 2026-12-17, ADR 016). A header paired with a removed one of another kind keeps
+    that one's blocks: a while in place of a for keeps the else block, so a statement taken out
+    of it is modified, but a with in place of an if has none, and an if in place of a simple
+    statement is new with its else block, so the statements there stay unchanged beside the
+    modified header and its edges."""
+    looped = _code("def f(c, y):", "    for x in y:", "        a()", "    else:", "        b()")
+    waited = _code("def f(c, y):", "    while c:", "        a()", "    b()")
+    assert _changed_nodes(_flow(waited, looped, "py:m.f")) == {"body/0", "body/1"}
+    assert _changed_nodes(_flow(looped, waited, "py:m.f")) == {"body/0", "body/0/orelse/0"}
+    branched = _code("def f(c, m):", "    if c:", "        a()", "    else:", "        b()")
+    held = _code("def f(c, m):", "    with m:", "        a()", "    b()")
+    assert _changed_nodes(_flow(held, branched, "py:m.f")) == {"body/0"}
+    assert _changed_nodes(_flow(branched, held, "py:m.f")) == {"body/0"}
+    checked = _code("def f(c):", "    check(c)", "    return b()")
+    guarded = _code(
+        "def f(c):", "    if not c:", "        raise E", "    else:", "        return b()"
+    )
+    assert _paths(_flow(guarded, checked, "py:m.f"))["body/0/orelse/0"] == ("unchanged", None)
+    assert _paths(_flow(checked, guarded, "py:m.f"))["body/1"] == ("unchanged", None)
 
 
 def test_a_handler_case_or_elif_inserted_before_others_moves_no_statement() -> None:

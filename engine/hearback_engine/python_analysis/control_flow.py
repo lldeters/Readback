@@ -106,15 +106,16 @@ of the link before it, _block()), and moved() compares two blocks through the co
 node. So a statement moved across the end of a block shows although it keeps its pieces and its
 flows, such as a return moved into the ``with`` block before it or to the end of a finally block,
 and so can a move that changes nothing a run does. Code wrapped in a new block or taken out of a
-removed one stays unchanged beside the added or deleted compound node; an else block has no node of
-its own, so where one version lacks it after a jump (an elif turned into an if lacks the else block
-that held it), the statements moved into or out of it keep their flows and the flowchart draws every
-node and edge unchanged (a known limit, ADR 016). A compound header that difflib pairs with a
-removed one of another kind is modified and keeps the removed one's blocks. A function that only the
-base has (a ghost, named by params.symbol) is drawn from the base version with every node and edge
-deleted and ranges in the base revision; one that only the working version has is added throughout.
-A renamed function (ADR 016: the change detection paired it with a base function of another name,
-the parent's rename followed) is compared with its old version, and its entry carries
+removed one stays unchanged beside the added or deleted compound node. An else block has no node
+that could show it added or removed, so it exists wherever its if, elif, for, while or try statement
+does, with or without statements (owner decision of 2026-12-17, _blocks()): code moved into or out
+of an else block that one version lacks, as by the refactor of an else or elif after a return, is
+modified. A compound header that difflib pairs with a removed one of another kind is modified and
+keeps the removed one's blocks, its else block only where both kinds may have one. A function that
+only the base has (a ghost, named by params.symbol) is drawn from the base version with every node
+and edge deleted and ranges in the base revision; one that only the working version has is added
+throughout. A renamed function (ADR 016: the change detection paired it with a base function of
+another name, the parent's rename followed) is compared with its old version, and its entry carries
 ChangeDetail.renamedFrom, the base id of the function, as the function's node does in the call graph
 and the class anatomy (owner decision D-M5-1), whatever the entry's own status: modified when its
 header names the new name, unchanged for a method that only its class's rename moved.
@@ -300,14 +301,20 @@ def analyze(params: ControlFlowParams, job: Job) -> GraphDocument:
 _BLOCKS: Final = frozenset({"body", "orelse", "handlers", "finalbody", "cases"})
 
 
+# The statements that may have an else block: if (and elif), for, async for, while and try.
+_ELSE_HOLDERS: Final = (ast.If, ast.For, ast.AsyncFor, ast.While, *TRY_TYPES)
+
+
 @dataclass(frozen=True, slots=True)
 class _Unit:
     """One piece of code a node draws: the node's path, a position-free digest and the lines it
-    spans (first, last, 1-based)."""
+    spans (first, last, 1-based). ``orelse`` marks the header of a statement that may have an else
+    block (_ELSE_HOLDERS), whether it has one or not."""
 
     path: str
     digest: str
     lines: tuple[int, int]
+    orelse: bool = False
 
 
 def units(function: FunctionNode) -> list[_Unit]:
@@ -343,7 +350,8 @@ def units(function: FunctionNode) -> list[_Unit]:
 def _unit(path: str, node: ast.stmt, *, skip: frozenset[str] = frozenset()) -> _Unit:
     """A statement, or with ``skip`` the header of a compound statement (its first line)."""
     last = node.end_lineno if not skip and node.end_lineno is not None else node.lineno
-    return _Unit(path, changes.node_digest(node, skip=skip), (node.lineno, last))
+    digest = changes.node_digest(node, skip=skip)
+    return _Unit(path, digest, (node.lineno, last), isinstance(node, _ELSE_HOLDERS))
 
 
 def _compound_units(
@@ -490,7 +498,8 @@ class _Alignment:
     def moved(self, path: str) -> bool:
         """Whether a piece of the node at ``path`` comes from a base node that another block
         holds, where both blocks exist in both versions (owner decision of 2026-12-16, ADR 016):
-        code wrapped in a new block or taken out of a removed one has not moved."""
+        code wrapped in a new block or taken out of a removed one has not moved. An else block
+        exists wherever its statement does (owner decision of 2026-12-17, _blocks())."""
         new_blocks, old_blocks = self.blocks
         here = _block(path)
         if here is None:
@@ -528,8 +537,12 @@ def _block(path: str) -> tuple[str, str] | None:
 
 
 def _blocks(found: list[_Unit]) -> set[tuple[str, str]]:
-    """The blocks that hold the pieces of a version of a function."""
-    return {block for unit in found if (block := _block(unit.path)) is not None}
+    """The blocks of a version of a function: those that hold its pieces, and the else block of
+    each if, elif, for, while and try statement, which exists with or without statements (owner
+    decision of 2026-12-17, ADR 016), as it has no node that could show it added or removed."""
+    blocks = {block for unit in found if (block := _block(unit.path)) is not None}
+    blocks.update((unit.path, "orelse") for unit in found if unit.orelse)
+    return blocks
 
 
 def _mark_nodes(
