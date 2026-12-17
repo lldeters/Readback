@@ -490,8 +490,8 @@ Decided by the owner on 2026-12-16, before the first release: the narrow form of
 On 2026-12-17, also before the first release, the owner closed the limit that this form left for
 `else` blocks: an `else` block exists wherever its statement does ("`else` blocks" below).
 
-- **The limit.** From WP10 until then, the control flow's rules above compared the pieces of code
-  a node draws and the flows between counterparts, not the block that holds a node. A statement
+- **The limit.** From WP10 until 2026-12-16, the control flow's rules above compared the pieces of
+  code a node draws and the flows between counterparts, not the block that holds a node. A statement
   moved across the end of a block could then be drawn with every node and edge unchanged, while
   `diff/compare` marked the function modified:
   - At the end of a `with` block (`async with` too), the moved statement keeps its pieces and its
@@ -547,32 +547,32 @@ On 2026-12-17, also before the first release, the owner closed the limit that th
   removed one, fails this test and stays drawn as before: unchanged, beside the added or deleted
   compound node, its edges and the removed lines that show the change.
 - **`else` blocks** (owner decision of 2026-12-17, `_blocks()`): an `else` block has no node of its
-  own, so no added or deleted node could show one that a version lacks. A version's blocks therefore
-  include the `else` block (`orelse`) of each of its `if`, `elif`, `for`, `async for`, `while` and
-  `try` statements (`try*` too, and a `try` without handlers, which Python gives an `else` block
-  only together with a handler), whether the block holds statements or not. The `else` blocks of a
-  working statement and its counterpart thus exist in both versions exactly when both are such
-  statements, also where difflib pairs a header with a removed one of another of these kinds (a
-  `while` in place of a `for`). A `with` or `match` statement, a handler, a case and a simple
-  statement have none, so code taken out of the `else` block of an `if` that a `with` replaced, or
-  put into the `else` block of an `if` that took a simple statement's place, stays unchanged beside
-  the modified header; the `else` block of a new or removed statement is new or removed with it. In
-  an `elif` chain every link is such a statement: the k-th `elif` sits in the `else` block of the
-  link before it, which exists wherever that link does, so an `elif` turned into an `if` beside it
-  leaves that block and an `if` joined into an `elif` enters it, after the first link as after
-  several, while its own blocks and the links after it keep theirs. A loop's `else` block runs when
-  the loop is exhausted (`loopElse`, never after a `break`) and a `try`'s when its body ends without
-  an exception, outside the handlers: code moved between such a block and the code after the
-  statement changes edges where the flows differ (a loop's `loopDone` turns into `loopElse`, a
-  `break` or the end of a handler leads elsewhere) and keeps them where they agree (after handlers
-  that never end normally in a `try` without a `finally` block, or after a `while True` loop without
-  a `break`, whose `else` block never runs); the moved nodes show either way. In a `try` with a
-  `finally` block the moved statements pass that block, as below for a `try` body, so difflib
-  inserts and deletes them or the block.
+  own, so no added or deleted node could show an `else:` that only one version writes. A version's
+  blocks therefore include the `else` block (`orelse`) of each of its `if`, `elif`, `for`,
+  `async for`, `while` and `try` statements (`try*` too, and a `try` without handlers, which Python
+  gives an `else` block only together with a handler), whether the block holds statements or not.
+  The `else` blocks of a working statement and its counterpart thus exist in both versions exactly
+  when both are such statements, also where difflib pairs a header with a removed one of another of
+  these kinds (a `while` in place of a `for`). A `with` or `match` statement, a handler, a case and
+  a simple statement have none, so code taken out of the `else` block of an `if` that a `with`
+  replaced, or put into the `else` block of an `if` that took a simple statement's place, stays
+  unchanged beside the modified header; the `else` block of a new or removed statement is new or
+  removed with it. In an `elif` chain every link is such a statement: the k-th `elif` sits in the
+  `else` block of the link before it, which exists wherever that link does, so an `elif` turned into
+  an `if` beside it leaves that block and an `if` joined into an `elif` enters it, after the first
+  link as after several, while its own blocks and the links after it keep theirs. A loop's `else`
+  block runs when the loop is exhausted (`loopElse`, never after a `break`) and a `try`'s when its
+  body ends without an exception, outside the handlers: code moved between such a block and the code
+  after the statement changes edges where the flows differ (a loop's `loopDone` turns into
+  `loopElse`, a `break` or the end of a handler leads elsewhere) and keeps them where they agree
+  (after handlers that never end normally in a `try` without a `finally` block, or after a
+  `while True` loop without a `break`, whose `else` block never runs); the moved nodes show either
+  way. In a `try` with a `finally` block the moved statements pass that block, as below for a `try`
+  body, so difflib inserts and deletes them or the block.
 - **What the rule may mark.** It looks at blocks, not at what a run does, so a move that changes
   nothing a run does shows as well: a `continue` moved into the `with` block that ends a loop body,
   a `return` moved into the `else` block of a loop without a `break`, code moved into or out of an
-  `else` block that one version lacks after a jump. A move between two blocks of the same compound
+  `else:` that only one version writes, after a jump. A move between two blocks of the same compound
   statement (from an `if` body to its `else` block) shows by the moved node too. Where difflib pairs
   a statement with an equal one of another block (one of two equal statements deleted in one block
   while the other stays in another), the one that stays can show as modified; the edges compare by
@@ -592,7 +592,7 @@ On 2026-12-17, also before the first release, the owner closed the limit that th
   as modified.
 - **What stays as before:** code wrapped in a new block or taken out of a removed one, the `else`
   block of a new or removed statement included (apart from equal headers paired one level off,
-  above), reformatted code (an `elif` written as an `else` block that holds an `if` alone among it,
+  above), reformatted code (among it an `elif` written as an `else` block that holds an `if` alone,
   which Python parses alike), every function compared with itself, and a statement moved into a
   `try` body or its `else` block past its handlers or its `finally` block, or out of them, where
   difflib keeps those in place (as it does for one simple statement): the order of the pieces
@@ -615,9 +615,9 @@ On 2026-12-17, also before the first release, the owner closed the limit that th
   edge. Elsewhere edges or nodes showed the move: the end of a body or a handler, or a `break`,
   leads elsewhere, a loop's `loopDone` turns into `loopElse`, and in a `try` with a `finally` block
   the moved statements pass that block, so difflib inserts and deletes them or the block. The
-  options were (a) to keep the limit for 0.1.0, or (b) to count an `else` block as existing in both
-  versions wherever its statement exists in both. The owner chose (b), with the rule above; in those
-  cases the moved statements are now modified, and no case of the limit remains.
+  options of 2026-12-17 were to keep the limit for 0.1.0, or to count an `else` block as existing in
+  both versions wherever its statement exists in both. The owner chose the second, with the rule
+  above; in those cases the moved statements are now modified, and no case of the limit remains.
 - **Tests.** No snapshot or shared example changed with either decision, as no fixture moves a
   statement between blocks or adds or removes an `else` block. `engine/tests/test_changes.py` covers
   each case above on 3.10 and 3.15: the moves

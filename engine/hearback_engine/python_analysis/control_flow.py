@@ -111,8 +111,8 @@ headers one level off (a new try in nested try statements), the outermost header
 instead, and the code beside the wrapped code in the statement around it can be modified. An else
 block has no node that could show it added or removed, so it exists wherever its if, elif, for,
 while or try statement does, with or without statements (owner decision of 2026-12-17, _blocks()):
-code moved into or out of an else block that one version lacks, as by the refactor of an else or
-elif after a return, is modified, unless it passes the finally block of a try, where difflib may
+code moved into or out of an ``else:`` that only one version writes, as by the refactor of an else
+or elif after a return, is modified, unless it passes the finally block of a try, where difflib may
 insert and delete it instead. A compound header that difflib pairs with a removed one of another
 kind is modified and keeps the removed one's blocks, its else block only where both kinds may have
 one. A function that only the base has (a ghost, named by params.symbol) is drawn from the base
@@ -313,7 +313,7 @@ _ELSE_HOLDERS: Final = (ast.If, ast.For, ast.AsyncFor, ast.While, *TRY_TYPES)
 class _Unit:
     """One piece of code a node draws: the node's path, a position-free digest and the lines it
     spans (first, last, 1-based). ``orelse`` marks the header of a statement that may have an else
-    block (_ELSE_HOLDERS), whether it has one or not."""
+    block (_ELSE_HOLDERS), whether it writes one or not."""
 
     path: str
     digest: str
