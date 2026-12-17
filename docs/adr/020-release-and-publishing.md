@@ -18,14 +18,16 @@ secrets. Two things changed since it was written:
   for a publishing token. `@vscode/vsce` 4.1.0 does it with `vsce publish --oidc`; `ovsx` 1.3.0
   does it by itself when a CI system offers an ID token and no access token is given
   (`--trusted-publishing` forces it). The Marketplace checks a policy of the publisher; Open VSX
-  registers trusted publishers per extension, which needs a first version. Which fields the
-  Marketplace's policy names is not verified: vsce's README asks for "a trusted publishing policy
-  for the repository and workflow", `out/oidc.js` sends only the token and the publisher's name,
-  and the policy is checked on the server. This record assumes repository owner, repository,
-  workflow file and environment; the owner confirms the fields when creating the policy and
-  records them here ([docs/releasing.md](../releasing.md), setup step 4). At Open VSX the
-  environment is optional (ovsx's README: "only needed if the trusted publisher pins an
-  environment").
+  registers trusted publishers per extension, which needs a first version. vsce's `out/oidc.js`
+  sends only the token and the publisher's name, and the Marketplace checks the token against the
+  publisher's policy on its server. The policy form on the publisher's Trusted Publishing page
+  (seen by the owner on 2026-12-17, [docs/releasing.md](../releasing.md), setup step 4) has a
+  policy name, the provider (GitHub Actions is the only one it offers), the repository owner, the
+  repository (its name without the owner) and the workflow (the file name under
+  `.github/workflows`), all three required, and an optional environment that restricts publishing
+  to that GitHub Actions environment. Hearback's policy names `lldeters`, `Readback`,
+  `release.yml` and the environment `release`. At Open VSX the environment is optional too
+  (ovsx's README: "only needed if the trusted publisher pins an environment").
 
 The owner chose Trusted Publishing on 2026-11-04 and approved the plan with D18 on 2026-11-08. Phase
 1 ends with release 0.1.0 as a pre-release; nothing is published without the owner's approval.
@@ -558,8 +560,9 @@ Windows report.
   `release-openvsx`, after the owner's approval.
 - What the owner tests from the release run's artifact is byte for byte what both registries and
   the GitHub release receive.
-- The Marketplace policy names the repository and `release.yml`, and the environment `release` as
-  far as its form offers one (Context); Open VSX's trusted publisher names `release-openvsx`.
+- The Marketplace policy names the repository, `release.yml` and the environment `release`, which
+  its form offers as an optional field (Context); Open VSX's trusted publisher names
+  `release-openvsx`.
   Renaming the repository (ADR 010), the workflow file or an environment needs a new policy, at
   both registries.
 - A release asks for two approvals: `release`, then `release-openvsx` once the Marketplace job has
