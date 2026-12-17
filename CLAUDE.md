@@ -120,6 +120,9 @@ work tree, which `test/changes/scenario.test.ts` copies in and takes back
 (`test/changes/fixture.ts`).
 Without `git` on PATH the `changes` and `multiroot` labels are skipped with a warning; requested by
 name (`npm run test:integration -- --label multiroot`), or on CI (`CI=true`), they fail instead.
+On CI the VS Code runners refuse a stray `suite.only` or `test.only` (Mocha's `forbidOnly`), as
+Vitest does, and `npm run lint` rejects `.only` in test files. A label or Restricted Mode run
+without tests fails (Mocha's `failZero`), unless `--grep` or `--fgrep` chose the tests.
 A fourth label, `perf`, runs only when named: `npm run test:perf:vscode` builds the production
 bundles and runs the layout gate in VS Code (`test/integration/layoutPerf.test.ts`, which the
 `integration` label leaves out) with a DevTools endpoint as well. Its suite refuses the development
