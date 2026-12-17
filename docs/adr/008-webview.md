@@ -15,7 +15,10 @@ Section 8 adds that the extension host passes the webview's strings through. The
   or `import()`. Since VS Code 1.118, requests from a worker to webview resources hang
   ([microsoft/vscode#315494](https://github.com/microsoft/vscode/issues/315494), still open).
 - React 19.3 and `@xyflow/react` 12.12 need neither `'unsafe-inline'` nor `'unsafe-eval'`: they set
-  styles through the CSSOM and work with their CSS loaded as a file.
+  styles through the CSSOM and work with their CSS loaded as a file. Rechecked for `@xyflow/react`
+  13.1 on 2026-12-17: neither it nor its updated dependencies (`@xyflow/system` 1.0.2, zustand 5.1.0
+  and the new `react-compiler-runtime` 1.0.0) creates a style element or calls `eval` or
+  `new Function`, and the integration tests see no CSP violation.
 - VS Code defines a `--vscode-*` variable only when the active theme has that color
   (`contrastBorder`, for example, only in high contrast themes).
 - `@vscode/l10n` works in the browser when it is configured with the bundle's contents.
