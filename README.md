@@ -366,8 +366,8 @@ Version 0.1.0 has these known limits.
   that ends a loop body, and a statement left in place can show as modified when an equal statement
   was deleted from another block. Code wrapped in a new block, or taken out of a removed one, is not
   marked itself: the added or removed block shows the change. Adding or removing an `else:` around
-  code that follows a `return`, `raise`, `break` or `continue` can look unchanged in the control
-  flow; the function itself shows as modified.
+  code that follows a `return`, `raise`, `break` or `continue`, or turning an `elif` after one into
+  an `if` or back, can look unchanged in the control flow; the function itself shows as modified.
 - Git settings that Hearback does not detect: with `git.untrackedChanges` set to `hidden`,
   untracked files show no change; above `git.statusLimit` changes can be missing; with
   `diff.renames` set to `copies`, a file copied on the branch shows no change against the merge

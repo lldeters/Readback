@@ -631,8 +631,8 @@ of a block"): a CFG node whose pieces all align with equal ones is modified when
 from another block of the base and both blocks exist in both versions, so that a statement moved
 into or out of a `with` or `finally` block shows although it keeps its flows. Code wrapped in a new
 block or taken out of a removed one stays as before, beside the added or deleted compound node. An
-`else` block has no node of its own: added or removed after a jump, it can leave every node and edge
-unchanged (a known limit of 0.1.0).
+`else` block has no node of its own: added or removed after a jump, also by an `elif` turned into an
+`if` or back, it can leave every node and edge unchanged (a known limit of 0.1.0).
 
 **Tests:**
 

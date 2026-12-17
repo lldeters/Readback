@@ -555,25 +555,30 @@ Decided by the owner on 2026-12-16, before the first release: the narrow form of
   wrapped into it shows as modified.
 - **What stays as before:** code wrapped in a new block or taken out of a removed one, reformatted
   code, every function compared with itself, an `elif` split into a separate `if` or joined from
-  one, which its edges show, and a statement moved into a `try` body past its handlers or its
-  `finally` block, which changes the order of the pieces: it is inserted there, as a node of its own
-  or into the run it joins, and deleted at its old place.
+  one, which its edges show unless the bodies before it all end in a jump (the known limit below),
+  and a statement moved into a `try` body past its handlers or its `finally` block, which changes
+  the order of the pieces: it is inserted there, as a node of its own or into the run it joins, and
+  deleted at its old place.
 - **A known limit of 0.1.0:** an `else` block added to or removed from an `if` or a `try` that both
   versions have is a new or removed block, so the statements moved into or out of it are not marked,
-  and as an `else` block has no node of its own, no added or deleted node shows it either. Where the
-  `else` block follows a jump (the `if` body, or every handler, ends in a `return`, `raise`, `break`
-  or `continue`), those statements keep their pieces and their flows, and the flowchart draws every
-  node and edge unchanged while `diff/compare` marks the function modified, as for the "superfluous
-  `else`" refactor (ruff's RET505). Elsewhere the changed edges show it.
+  and as an `else` block has no node of its own, no added or deleted node shows it either. An `elif`
+  split into a separate `if`, or an `if` joined into an `elif`, removes or adds such a block: the
+  `else` block that holds the `elif`. Where the `else` block follows a jump (every body of the `if`
+  and its `elif`s before the block, or every handler, ends in a `return`, `raise`, `break` or
+  `continue`), those statements keep their pieces and their flows, and the flowchart draws every
+  node and edge unchanged while `diff/compare` marks the function modified, as for the refactor of
+  an unnecessary `else` or `elif` after a `return` (ruff's RET505). Elsewhere the changed edges
+  show it.
 - **Tests.** No snapshot or shared example changed, as no fixture moves a statement between blocks.
   `engine/tests/test_changes.py` covers each case above on 3.10 and 3.15: the moves
   (`test_a_statement_moved_across_the_end_of_a_block_is_modified`), wrapping and unwrapping
   (`test_code_wrapped_in_a_new_block_or_taken_out_of_a_removed_one_stays_as_before`), `else` blocks
-  added and removed (`test_an_else_block_added_or_removed_around_code_stays_as_before`), split and
-  joined `elif`s (`test_an_elif_split_into_an_if_or_joined_from_one_keeps_its_blocks`), replaced
-  headers (`test_a_compound_header_replaced_by_one_of_another_kind_keeps_its_blocks`), shifted
-  handlers, cases and `elif`s
-  (`test_a_handler_case_or_elif_inserted_before_others_moves_no_statement`) and reformatted blocks.
+  added and removed, an `elif` split after a jump among them
+  (`test_an_else_block_added_or_removed_around_code_stays_as_before`), split and joined `elif`s
+  (`test_an_elif_split_into_an_if_or_joined_from_one_keeps_its_blocks`), replaced headers
+  (`test_a_compound_header_replaced_by_one_of_another_kind_keeps_its_blocks`), shifted handlers,
+  cases and `elif`s (`test_a_handler_case_or_elif_inserted_before_others_moves_no_statement`) and
+  reformatted blocks.
 
 ## Consequences
 
