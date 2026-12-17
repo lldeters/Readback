@@ -2329,13 +2329,14 @@ def test_equal_headers_paired_one_level_off_depend_on_the_code_around_them(
     unwrapping: _Verdicts,
 ) -> None:
     """Code wrapped in a new statement that opens the body of a statement with the same header,
-    or taken out of such a statement (ADR 016). With one such statement around the wrapped code,
-    difflib pairs the equal headers one level off: that statement is drawn added, or its line
-    removed, instead of the new or removed one, and nothing beside it is marked, as it has no
-    counterpart. A statement before nested statements can keep difflib from it: after w(), the
-    new try in nested try statements is drawn added with its finally block, or their lines
-    removed, while nested if statements still pair one level off and mark the code beside the
-    wrapped code, as in _NESTED."""
+    or taken out of such a statement (ADR 016). With one such statement around the wrapped code
+    and no statement before it, difflib pairs the equal headers one level off: that statement is
+    drawn added, or its line removed, instead of the new or removed one, and nothing beside it is
+    marked, as it has no counterpart. A statement before the statements around the wrapped code
+    can keep difflib from it, before one try statement as before nested ones: after w(), the new
+    try in nested try statements is drawn added with its finally block, or their lines removed,
+    while nested if statements still pair one level off and mark the code beside the wrapped
+    code, as in _NESTED."""
     assert _marked(wrapped, plain) == wrapping
     assert _marked(plain, wrapped) == unwrapping
 

@@ -579,12 +579,14 @@ On 2026-12-17, also before the first release, the owner closed the limit that th
   the same pairs. Where difflib pairs equal headers one level off, as it can when the new or removed
   statement opens the body of a statement with the same header (a new `try` at the start of a `try`
   body), that statement is drawn added, or its line removed, instead of the new or removed one, and
-  no code beside the wrapped code is marked, as that statement has no counterpart. Whether difflib
-  does so depends on the code around them: a statement before the statements around the new or
-  removed one can prevent it. Where that statement opens in turn the body of another one with that
-  header and difflib pairs them alike (nested `try` statements, nested `while True` loops, nested
-  `if`, `for` or `with` statements), the outermost of them is drawn added, or its line removed, and
-  the code that stays in the statement around the wrapped code, after it in the body and in the
+  no code beside the wrapped code is marked, as that statement has no counterpart; code that the
+  new statement's `else` block holds, or that the removed one's held, shows as modified, as that
+  block counts as the `else` block of the statement around it. Whether difflib does so depends on
+  the code around them: a statement before the statements around the new or removed one can
+  prevent it. Where that statement opens in turn the body of another one with that header and
+  difflib pairs them alike (nested `try` statements, nested `while True` loops, nested `if`, `for`
+  or `with` statements), the outermost of them is drawn added, or its line removed, and the code
+  that stays in each of them but the outermost, after the statement it holds in its body and in its
   `else` block, shows as modified, as does code taken out of the removed statement where it joins a
   run of simple statements with that code. Where difflib pairs a compound statement's header with a
   removed one of another kind at the same place (a `with` replaced by an `if`), the new compound
