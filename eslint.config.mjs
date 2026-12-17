@@ -122,17 +122,11 @@ export default defineConfig(
   },
   {
     // Vitest refuses .only on CI by itself, the VS Code runners through forbidOnly; this rule
-    // catches a stray one before that, in npm run lint.
+    // catches a stray one before that, in npm run lint. Without an object it matches .only on
+    // anything, so chained modifiers (it.skipIf(x).only, describe.sequential.only) and aliases too.
     files: ['**/*.test.{ts,tsx}'],
     rules: {
-      'no-restricted-properties': [
-        'error',
-        ...['suite', 'test', 'describe', 'it'].map((object) => ({
-          object,
-          property: 'only',
-          message: NO_ONLY,
-        })),
-      ],
+      'no-restricted-properties': ['error', { property: 'only', message: NO_ONLY }],
     },
   },
   prettier,
