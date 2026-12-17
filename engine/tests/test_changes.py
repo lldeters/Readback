@@ -2194,6 +2194,152 @@ def test_equal_headers_paired_one_level_off_can_mark_the_code_beside_wrapped_cod
     assert _marked(plain, wrapped) == unwrapping
 
 
+_ONE_LEVEL_OFF: dict[str, tuple[str, str, _Verdicts, _Verdicts]] = {
+    # As _NESTED: one statement around code wrapped in a new statement with its header, and
+    # nested statements with a statement before them.
+    "one try statement": (
+        _code(
+            "def f():",
+            "    try:",
+            "        a()",
+            "        y()",
+            "    except E:",
+            "        raise",
+            "    else:",
+            "        z()",
+        ),
+        _code(
+            "def f():",
+            "    try:",
+            "        try:",
+            "            a()",
+            "        finally:",
+            "            p()",
+            "        y()",
+            "    except E:",
+            "        raise",
+            "    else:",
+            "        z()",
+        ),
+        {
+            "body/0": ("added", None),
+            "body/0/body/0/finalbody": ("added", None),
+            "body/0/body/0/finalbody/0": ("added", None),
+        },
+        {"body/0": ("unchanged", 1), "body/0/body/0": ("unchanged", 1)},
+    ),
+    "one if statement": (
+        _code("def f(c):", "    if c:", "        a()", "        y()", "    else:", "        z()"),
+        _code(
+            "def f(c):",
+            "    if c:",
+            "        if c:",
+            "            a()",
+            "        y()",
+            "    else:",
+            "        z()",
+        ),
+        {"body/0": ("added", None)},
+        {"body/0": ("unchanged", 1)},
+    ),
+    "try statements after a statement": (
+        _code(
+            "def f():",
+            "    w()",
+            "    try:",
+            "        try:",
+            "            a()",
+            "            y()",
+            "        except E:",
+            "            raise",
+            "        else:",
+            "            z()",
+            "    finally:",
+            "        g()",
+        ),
+        _code(
+            "def f():",
+            "    w()",
+            "    try:",
+            "        try:",
+            "            try:",
+            "                a()",
+            "            finally:",
+            "                p()",
+            "            y()",
+            "        except E:",
+            "            raise",
+            "        else:",
+            "            z()",
+            "    finally:",
+            "        g()",
+        ),
+        {
+            "body/1/body/0/body/0": ("added", None),
+            "body/1/body/0/body/0/finalbody": ("added", None),
+            "body/1/body/0/body/0/finalbody/0": ("added", None),
+        },
+        {"body/1/body/0/body/0": ("unchanged", 2)},
+    ),
+    "if statements after a statement": (
+        _code(
+            "def f(c):",
+            "    w()",
+            "    if c:",
+            "        if c:",
+            "            a()",
+            "            y()",
+            "        else:",
+            "            z()",
+        ),
+        _code(
+            "def f(c):",
+            "    w()",
+            "    if c:",
+            "        if c:",
+            "            if c:",
+            "                a()",
+            "            y()",
+            "        else:",
+            "            z()",
+        ),
+        {
+            "body/1": ("added", None),
+            "body/1/body/0/body/1": ("modified", None),
+            "body/1/body/0/orelse/0": ("modified", None),
+        },
+        {
+            "body/1": ("unchanged", 1),
+            "body/1/body/0/body/0": ("modified", None),
+            "body/1/body/0/orelse/0": ("modified", None),
+        },
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("plain", "wrapped", "wrapping", "unwrapping"),
+    _ONE_LEVEL_OFF.values(),
+    ids=list(_ONE_LEVEL_OFF),
+)
+def test_equal_headers_paired_one_level_off_depend_on_the_code_around_them(
+    plain: str,
+    wrapped: str,
+    wrapping: _Verdicts,
+    unwrapping: _Verdicts,
+) -> None:
+    """Code wrapped in a new statement that opens the body of a statement with the same header,
+    or taken out of such a statement (ADR 016). With one such statement around the wrapped code,
+    difflib pairs the equal headers one level off: that statement is drawn added, or its line
+    removed, instead of the new or removed one, and nothing beside it is marked, as it has no
+    counterpart. A statement before nested statements can keep difflib from it: after w(), the
+    new try in nested try statements is drawn added with its finally block, or their lines
+    removed, while nested if statements still pair one level off and mark the code beside the
+    wrapped code, as in _NESTED."""
+    assert _marked(wrapped, plain) == wrapping
+    assert _marked(plain, wrapped) == unwrapping
+
+
 def test_a_compound_header_replaced_by_one_of_another_kind_keeps_its_blocks() -> None:
     """difflib pairs a header with a removed one of another kind at the same place: the new
     compound node is modified, not added, and its blocks count as the removed one's (ADR 016),
