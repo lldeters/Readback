@@ -95,6 +95,9 @@ concluding anything.
 
 Without `git` on `PATH` the `changes` and `multiroot` labels are skipped with a warning; requested
 by name (`npm run test:integration -- --label multiroot`), or on CI (`CI=true`), they fail instead.
+On CI the VS Code runners refuse a stray `suite.only` or `test.only` (Mocha's `forbidOnly`), as
+Vitest does, and `npm run lint` rejects `.only` in test files. A label or Restricted Mode run
+without tests fails (Mocha's `failZero`), unless `--grep` or `--fgrep` chose the tests.
 The `integration` and `changes` labels' VS Code listens for the DevTools protocol on a loopback
 port, through which `test/integration/keyboard.test.ts` presses real keys in the graph panel
 (`test/integration/devtools.ts`).

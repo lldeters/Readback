@@ -5,7 +5,15 @@ import { readdirSync } from 'node:fs';
 import path from 'node:path';
 
 export function run(): Promise<void> {
-  const mocha = new Mocha({ ui: 'tdd', timeout: 60_000, color: true });
+  // On CI (CI=true) a stray suite.only or test.only fails the run instead of narrowing it; a run
+  // without tests always fails.
+  const mocha = new Mocha({
+    ui: 'tdd',
+    timeout: 60_000,
+    color: true,
+    forbidOnly: process.env.CI === 'true',
+    failZero: true,
+  });
   // Every suite of the folder, in a fixed order; none may rely on another having run.
   for (const file of readdirSync(__dirname)
     .filter((name) => name.endsWith('.test.js'))

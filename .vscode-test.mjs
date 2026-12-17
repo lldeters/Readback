@@ -35,6 +35,28 @@ const labels = requestedLabels();
 const runs = (label) =>
   labels.length === 0 || labels.includes(label) || labels.some((value) => /^\d+$/.test(value));
 
+// GitHub Actions sets CI=true.
+const ci = process.env.CI === 'true';
+/** Whether --grep or --fgrep (-g, -f) chose the tests, so that a label may match none. */
+const filtered = process.argv.slice(2).some((arg) => /^(?:--f?grep|-[fg])(?:=|$)/.test(arg));
+
+/**
+ * The Mocha options of every label. On CI a stray suite.only or test.only fails the label instead
+ * of narrowing it to those tests. A label that runs no test fails, locally too, unless a filter
+ * chose the tests. The command line's --forbid-only and --fail-zero apply where these leave them
+ * out.
+ * @param {number} timeout
+ * @returns {import('@vscode/test-cli').TestConfiguration['mocha']}
+ */
+function mochaOptions(timeout) {
+  return {
+    ui: 'tdd',
+    timeout,
+    ...(ci ? { forbidOnly: true } : {}),
+    ...(filtered ? {} : { failZero: true }),
+  };
+}
+
 /**
  * A label that opens temporary Git repositories, which scripts/git-fixture.mjs creates
  * hermetically before VS Code starts; VS Code's Git extension gets the same hermetic environment.
@@ -52,7 +74,7 @@ const runs = (label) =>
 function withGit(label, create, devtools = false) {
   if (!gitAvailable()) {
     const message = `The '${label}' test label needs git on PATH.`;
-    if (labels.includes(label) || process.env.CI === 'true') {
+    if (labels.includes(label) || ci) {
       throw new Error(message);
     }
     console.warn(`${message} It is skipped.`);
@@ -72,7 +94,7 @@ function withGit(label, create, devtools = false) {
       workspaceFolder: workspace,
       launchArgs: ['--disable-extensions', ...endpoint.launchArgs],
       env: { ...sandbox.env, ...env, ...endpoint.env },
-      mocha: { ui: 'tdd', timeout: 30000 },
+      mocha: mochaOptions(30000),
     },
   ];
 }
@@ -156,7 +178,7 @@ function perf() {
       workspaceFolder: './test/fixtures/workspace',
       launchArgs: ['--disable-extensions', ...devtoolsArgs(true).launchArgs],
       env: devtoolsArgs(true).env,
-      mocha: { ui: 'tdd', timeout: 120000 },
+      mocha: mochaOptions(120000),
     },
   ];
 }
@@ -174,7 +196,7 @@ export default defineConfig({
       // loopback interface only, for the keyboard test's key presses.
       launchArgs: ['--disable-extensions', ...devtoolsArgs(true).launchArgs],
       env: devtoolsArgs(true).env,
-      mocha: { ui: 'tdd', timeout: 30000 },
+      mocha: mochaOptions(30000),
     },
     ...(runs('changes') ? changes() : []),
     ...(runs('multiroot') ? multiRoot() : []),

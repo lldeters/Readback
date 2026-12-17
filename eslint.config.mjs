@@ -12,6 +12,7 @@ const PROPS_OF =
 const NO_PROCESSES =
   'Change detection and the views start no processes: Git is read through the vscode.git API only (P1-038).';
 const CHILD_PROCESS = '/^(node:)?child_process$/';
+const NO_ONLY = 'Remove .only: a run narrowed to these tests still passes.';
 
 /** Markup from analyzed code must never reach the DOM as HTML. */
 const WEBVIEW_TEXT_ONLY = [
@@ -118,6 +119,21 @@ export default defineConfig(
   {
     files: ['**/*.{js,mjs,cjs}'],
     languageOptions: { globals: globals.node },
+  },
+  {
+    // Vitest refuses .only on CI by itself, the VS Code runners through forbidOnly; this rule
+    // catches a stray one before that, in npm run lint.
+    files: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        ...['suite', 'test', 'describe', 'it'].map((object) => ({
+          object,
+          property: 'only',
+          message: NO_ONLY,
+        })),
+      ],
+    },
   },
   prettier,
 );
