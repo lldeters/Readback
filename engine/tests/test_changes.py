@@ -2050,6 +2050,116 @@ def test_a_statement_paired_with_an_equal_one_of_another_block_can_show_as_modif
     assert _changed_nodes(document) == {"body/1", "exit"}
 
 
+_Verdicts = dict[str, tuple[str | None, object]]
+_NESTED: dict[str, tuple[str, str, _Verdicts, _Verdicts]] = {
+    # The statement around the wrapped code, the same with a() wrapped in a new statement with the
+    # same header, and the nodes the rule marks in the second compared with the first and back.
+    "try statements": (
+        _code(
+            "def f():",
+            "    try:",
+            "        try:",
+            "            a()",
+            "            y()",
+            "        except E:",
+            "            raise",
+            "        else:",
+            "            z()",
+            "    finally:",
+            "        g()",
+        ),
+        _code(
+            "def f():",
+            "    try:",
+            "        try:",
+            "            try:",
+            "                a()",
+            "            finally:",
+            "                p()",
+            "            y()",
+            "        except E:",
+            "            raise",
+            "        else:",
+            "            z()",
+            "    finally:",
+            "        g()",
+        ),
+        {
+            "body/0": ("added", None),
+            "body/0/body/0/body/0/finalbody": ("added", None),
+            "body/0/body/0/body/0/finalbody/0": ("added", None),
+            "body/0/body/0/body/1": ("modified", None),
+            "body/0/body/0/orelse/0": ("modified", None),
+        },
+        {
+            "body/0": ("unchanged", 1),
+            "body/0/body/0/body/0": ("modified", 1),
+            "body/0/body/0/orelse/0": ("modified", None),
+        },
+    ),
+    "while True loops": (
+        _code(
+            "def f(c):",
+            "    while True:",
+            "        while True:",
+            "            a()",
+            "            if c:",
+            "                break",
+            "            y()",
+            "        else:",
+            "            z()",
+        ),
+        _code(
+            "def f(c):",
+            "    while True:",
+            "        while True:",
+            "            while True:",
+            "                a()",
+            "                if c:",
+            "                    break",
+            "            y()",
+            "        else:",
+            "            z()",
+        ),
+        {
+            "body/0": ("added", None),
+            "body/0/body/0/body/1": ("modified", None),
+            "body/0/body/0/orelse/0": ("modified", None),
+        },
+        {
+            "body/0": ("unchanged", 1),
+            "body/0/body/0/body/2": ("modified", None),
+            "body/0/body/0/orelse/0": ("modified", None),
+        },
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("plain", "wrapped", "wrapping", "unwrapping"), _NESTED.values(), ids=list(_NESTED)
+)
+def test_equal_headers_paired_one_level_off_can_mark_the_code_beside_wrapped_code(
+    plain: str,
+    wrapped: str,
+    wrapping: _Verdicts,
+    unwrapping: _Verdicts,
+) -> None:
+    """Code wrapped in a new statement with the same header as the statement around it, which
+    sits in another one with that header, or taken out of such a statement: difflib pairs the
+    equal headers one level off, so the outermost header is drawn added (or its line removed),
+    and the statement around the wrapped code corresponds to the base statement around it. The
+    code that stays in that statement, after the wrapped code in its body and in its else block,
+    then comes from another block and shows as modified (ADR 016, the second since the owner's
+    decision of 2026-12-17); the wrapped code itself stays unchanged."""
+
+    def changed(working: str, base: str) -> _Verdicts:
+        found = _paths(_flow(working, base, "py:m.f"))
+        return {path: verdict for path, verdict in found.items() if verdict != ("unchanged", None)}
+
+    assert changed(wrapped, plain) == wrapping
+    assert changed(plain, wrapped) == unwrapping
+
+
 def test_a_compound_header_replaced_by_one_of_another_kind_keeps_its_blocks() -> None:
     """difflib pairs a header with a removed one of another kind at the same place: the new
     compound node is modified, not added, and its blocks count as the removed one's (ADR 016),
