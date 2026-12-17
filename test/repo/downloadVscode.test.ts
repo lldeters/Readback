@@ -1,8 +1,9 @@
 // scripts/download-vscode.mjs, which CI runs before the steps that start VS Code: bounded retries
 // with growing waits around test-electron's download, and nothing else retried, without network
-// (the download and the waits are injected), and the folder that the test runs read.
+// (the download and the waits are injected), the folder that the test runs read, and the exit code
+// of the command line.
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readText, repoRoot } from './helpers';
 
 /** The download's progress reporter, as test-electron calls it. */
@@ -41,6 +42,10 @@ interface DownloadVscode {
     out?: (line: string) => void;
     err?: (line: string) => void;
   }): Promise<number>;
+  main(
+    env?: Record<string, string | undefined>,
+    runImpl?: (options: { version: string }) => Promise<number>,
+  ): Promise<void>;
 }
 
 // Not a string literal, so TypeScript does not look for declarations of the .mjs file.
@@ -311,10 +316,49 @@ describe('scripts/download-vscode.mjs: the folder', () => {
     );
   });
 
-  it('reads the version as .vscode-test.mjs and the Restricted Mode launcher do', () => {
+  it('reads the version as .vscode-test.mjs and the Restricted Mode launcher do', async () => {
+    // main() below gives VSCODE_TEST_VERSION the same default.
     const read = "process.env.VSCODE_TEST_VERSION ?? 'stable'";
-    expect(readText('scripts/download-vscode.mjs')).toContain(read);
     expect(readText('.vscode-test.mjs')).toContain(read);
     expect(readText('scripts/test-untrusted.mjs')).toContain(read);
+    const versions: string[] = [];
+    const runImpl = ({ version }: { version: string }) => {
+      versions.push(version);
+      return Promise.resolve(script.EXIT_OK);
+    };
+    const exitCode = process.exitCode;
+    vi.stubEnv('VSCODE_TEST_VERSION', '1.104.0');
+    try {
+      await script.main({ VSCODE_TEST_VERSION: '1.105.1' }, runImpl);
+      await script.main({}, runImpl);
+      await script.main(undefined, runImpl);
+    } finally {
+      vi.unstubAllEnvs();
+      process.exitCode = exitCode;
+    }
+    expect(versions).toEqual(['1.105.1', 'stable', '1.104.0']);
+  });
+});
+
+describe('scripts/download-vscode.mjs: the command line', () => {
+  it("exits with run()'s code, 1 once every attempt failed", async () => {
+    const exitCode = process.exitCode;
+    const codes: (typeof process.exitCode)[] = [];
+    try {
+      for (const code of [script.EXIT_FAILED, script.EXIT_OK]) {
+        process.exitCode = undefined;
+        await script.main({ VSCODE_TEST_VERSION: '1.105.1' }, () => Promise.resolve(code));
+        codes.push(process.exitCode);
+      }
+    } finally {
+      process.exitCode = exitCode;
+    }
+    expect(codes).toEqual([1, 0]);
+  });
+
+  it('runs main() when Node starts the script', () => {
+    expect(readText('scripts/download-vscode.mjs')).toMatch(
+      /^if \(isMainModule\(\)\) \{\n {2}await main\(\);\n\}\n$/m,
+    );
   });
 });

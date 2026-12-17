@@ -148,6 +148,16 @@ export async function run({
   }
 }
 
+/**
+ * The command line: downloads the version that VSCODE_TEST_VERSION names, 'stable' without it,
+ * and sets the process's exit code to run()'s, so that the CI step fails after the last attempt.
+ * @param {Record<string, string | undefined>} env
+ * @param {typeof run} runImpl
+ */
+export async function main(env = process.env, runImpl = run) {
+  process.exitCode = await runImpl({ version: env.VSCODE_TEST_VERSION ?? 'stable' });
+}
+
 function isMainModule() {
   const entry = process.argv[1];
   if (entry === undefined) {
@@ -161,5 +171,5 @@ function isMainModule() {
 }
 
 if (isMainModule()) {
-  process.exitCode = await run({ version: process.env.VSCODE_TEST_VERSION ?? 'stable' });
+  await main();
 }
