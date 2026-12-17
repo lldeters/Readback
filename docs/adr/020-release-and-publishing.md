@@ -174,7 +174,7 @@ pull request against Conventional Commits.
    version (checked with npm 11.21.3). ovsx runs only in `publish-openvsx`, which installs nothing
    from the lockfile, with `NPM_CONFIG_IGNORE_SCRIPTS=true`. No cache is restored in a job that
    holds the OIDC token, a secret or `contents: write`: no `cache` input, and
-   `package-manager-cache: false` on every `setup-node` of `release.yml`, which setup-node 7.1.0
+   `package-manager-cache: false` on every `setup-node` of `release.yml`, which setup-node 7.2.0
    would otherwise turn on by itself once `package.json` names npm as its `packageManager`. Those
    jobs use only `actions/checkout`, `actions/setup-node` and `actions/download-artifact`. An unset
    `OVSX_PAT` is empty, and ovsx then uses Trusted Publishing; when it is set, the step says so in a
