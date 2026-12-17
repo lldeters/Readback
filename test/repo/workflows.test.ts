@@ -4,14 +4,15 @@
 // release-openvsx for Open VSX, whose job alone reads OVSX_PAT), contents: write only on the
 // GitHub release, expressions reaching scripts only through env, no cache and only first-party
 // actions where a job can publish or write, tools from the lockfile, release steps that fail on
-// their own, a fail-closed check of both environments before either publish job (D-M7-b), and the
-// gates the plan puts into CI (WP27, WP29). actionlint 1.7.12 lints the same files in CI.
+// their own, a fail-closed check of both environments before either publish job (D-M7-b), the
+// gates the plan puts into CI (WP27, WP29), and a VS Code download with retries in every job that
+// starts VS Code. actionlint 1.7.12 lints the same files in CI.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { readText, repoRoot } from './helpers';
+import { asRecord, readJson, readText, repoRoot } from './helpers';
 import { isMapping, readYaml, type YamlValue } from './yamlSubset';
 
 const DIRECTORY = '.github/workflows';
@@ -819,6 +820,51 @@ describe('the release workflow (WP29, D18)', () => {
   });
 });
 
+/** A command that starts VS Code itself; `.vscode-test/` paths do not count. */
+const STARTS_VSCODE = /(?<![\w./-])vscode-test\b|\bscripts\/test-untrusted\.mjs\b/;
+
+/** Whether `command` runs one of `names` through `npm run <name>` or `npm test`. */
+function callsScript(command: string, names: ReadonlySet<string>): boolean {
+  return [...command.matchAll(/\bnpm (?:run )?([\w:-]+)/g)].some((match) =>
+    names.has(match[1] ?? ''),
+  );
+}
+
+/**
+ * The npm scripts that start VS Code: they run vscode-test or scripts/test-untrusted.mjs, or another
+ * such script (`npm test` runs `npm run test:integration`).
+ */
+function vscodeScripts(): ReadonlySet<string> {
+  const scripts = Object.entries(asRecord(asRecord(readJson('package.json')).scripts)).map(
+    ([name, command]) => [name, String(command)] as const,
+  );
+  const found = new Set<string>();
+  let grew: boolean;
+  do {
+    grew = false;
+    for (const [name, command] of scripts) {
+      if (!found.has(name) && (STARTS_VSCODE.test(command) || callsScript(command, found))) {
+        found.add(name);
+        grew = true;
+      }
+    }
+  } while (grew);
+  return found;
+}
+
+const VSCODE_SCRIPTS = vscodeScripts();
+
+/** Whether a run: script starts VS Code, directly or through an npm script. */
+function startsVSCode(run: string): boolean {
+  return STARTS_VSCODE.test(run) || callsScript(run, VSCODE_SCRIPTS);
+}
+
+/** The step that downloads VS Code with retries (scripts/download-vscode.mjs). */
+const DOWNLOAD_STEP = {
+  name: 'Download VS Code (up to four attempts)',
+  run: 'node scripts/download-vscode.mjs',
+};
+
 describe('the CI gates (WP27)', () => {
   const ci = workflow('ci.yml');
 
@@ -999,6 +1045,48 @@ describe('the CI gates (WP27)', () => {
     expect(readText('package.json')).toContain(
       '"test:engine:perf": "node scripts/python.mjs -m pytest engine -m perf"',
     );
+  });
+
+  // test-electron looks the version up once, without retrying a failed connection, which failed a
+  // job on a cold cache; the download step retries, so every OS of each matrix runs it.
+  it('downloads VS Code with retries after its cache step and before VS Code starts', () => {
+    expect([...VSCODE_SCRIPTS].sort()).toEqual([
+      'test',
+      'test:integration',
+      'test:perf:vscode',
+      'test:untrusted',
+    ]);
+    const starting = WORKFLOWS.flatMap((workflow) =>
+      Object.entries(workflow.jobs)
+        .filter(([, job]) => steps(job).some((step) => startsVSCode(scalarText(step.run))))
+        .map(([id, job]) => ({ key: `${workflow.file} ${id}`, job })),
+    );
+    expect(starting.map(({ key }) => key)).toEqual([
+      'ci.yml perf-vscode',
+      'ci.yml integration',
+      'ci.yml untrusted',
+    ]);
+    for (const { key, job } of starting) {
+      const list = steps(job);
+      const cache = list.findIndex((step) => step.name === 'Cache the VS Code download');
+      const download = list.findIndex((step) => step.name === DOWNLOAD_STEP.name);
+      const first = list.findIndex((step) => startsVSCode(scalarText(step.run)));
+      expect(cache, key).toBeGreaterThan(0);
+      expect(isMapping(list[cache]?.with) ? list[cache].with.path : undefined, key).toBe(
+        '.vscode-test/vscode-*',
+      );
+      expect(download, key).toBe(cache + 1);
+      // No condition and no env of its own: it runs on every OS with the job's version.
+      expect(list[download], key).toEqual(DOWNLOAD_STEP);
+      expect(isMapping(job.env) ? job.env.VSCODE_TEST_VERSION : undefined, key).toBeDefined();
+      expect(first, key).toBeGreaterThan(download);
+    }
+    const runs = WORKFLOWS.flatMap(({ jobs }) =>
+      Object.values(jobs).flatMap((job) =>
+        steps(job).filter((step) => scalarText(step.run).includes('download-vscode')),
+      ),
+    );
+    expect(runs).toHaveLength(starting.length);
   });
 
   it('runs Restricted Mode on Linux and macOS', () => {

@@ -1,0 +1,252 @@
+// scripts/download-vscode.mjs, which CI runs before the steps that start VS Code: bounded retries
+// with growing waits around test-electron's download, and nothing else retried, without network
+// (the download and the waits are injected), and the folder that the test runs read.
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { readText, repoRoot } from './helpers';
+
+/** The download's progress reporter, as test-electron calls it. */
+interface Reporter {
+  report(report: { stage: string } & Record<string, unknown>): void;
+  error(error: unknown): void;
+}
+
+type Download = (options: {
+  version: string;
+  cachePath: string;
+  reporter: Reporter;
+}) => Promise<string>;
+
+/** The parts of the script's API the tests use; the script is plain JavaScript. */
+interface DownloadVscode {
+  readonly EXIT_OK: number;
+  readonly EXIT_FAILED: number;
+  readonly DELAYS_MS: readonly number[];
+  readonly CACHE_PATH: string;
+  describeError(error: unknown): string;
+  withRetries<T>(
+    attempt: (attempt: number) => Promise<T>,
+    options: {
+      delays: readonly number[];
+      sleep: (milliseconds: number) => Promise<void>;
+      log: (line: string) => void;
+    },
+  ): Promise<T>;
+  run(options: {
+    version: string;
+    cachePath?: string;
+    download?: Download;
+    sleep?: (milliseconds: number) => Promise<void>;
+    delays?: readonly number[];
+    out?: (line: string) => void;
+    err?: (line: string) => void;
+  }): Promise<number>;
+}
+
+// Not a string literal, so TypeScript does not look for declarations of the .mjs file.
+const scriptPath = '../../scripts/download-vscode.mjs';
+const script = (await import(/* @vite-ignore */ scriptPath)) as DownloadVscode;
+
+/** A recorder of the calls, in order: each attempt, wait and log line. */
+function recorder() {
+  const events: string[] = [];
+  return {
+    events,
+    sleep: (milliseconds: number) => {
+      events.push(`sleep ${String(milliseconds)}`);
+      return Promise.resolve();
+    },
+    log: (line: string) => {
+      events.push(`log ${line}`);
+    },
+  };
+}
+
+/** An attempt that fails `failures` times with these errors in turn, then resolves `result`. */
+function failingTimes(failures: readonly unknown[], result = 'done', events?: string[]) {
+  let calls = 0;
+  const attempt = (number: number): Promise<string> => {
+    calls += 1;
+    events?.push(`attempt ${String(number)}`);
+    const failure = failures[calls - 1];
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- test-electron rejects with strings too.
+    return calls <= failures.length ? Promise.reject(failure) : Promise.resolve(result);
+  };
+  return { attempt, calls: () => calls };
+}
+
+describe('scripts/download-vscode.mjs: the retries', () => {
+  it('makes four attempts with growing waits of a few seconds', () => {
+    expect(script.DELAYS_MS).toEqual([5_000, 10_000, 20_000]);
+    expect(Object.isFrozen(script.DELAYS_MS)).toBe(true);
+  });
+
+  it('tries once, waits for nothing and logs nothing when the first attempt succeeds', async () => {
+    const { events, sleep, log } = recorder();
+    const { attempt, calls } = failingTimes([], '/vscode/code', events);
+    await expect(
+      script.withRetries(attempt, { delays: script.DELAYS_MS, sleep, log }),
+    ).resolves.toBe('/vscode/code');
+    expect(calls()).toBe(1);
+    expect(events).toEqual(['attempt 1']);
+  });
+
+  it('logs each failure with its error, waits, and stops retrying at the first success', async () => {
+    const { events, sleep, log } = recorder();
+    const timeout = Object.assign(new AggregateError([], ''), { code: 'ETIMEDOUT' });
+    const { attempt, calls } = failingTimes(
+      [timeout, 'Failed to get VS Code archive location'],
+      '/vscode/code',
+      events,
+    );
+    await expect(
+      script.withRetries(attempt, { delays: script.DELAYS_MS, sleep, log }),
+    ).resolves.toBe('/vscode/code');
+    expect(calls()).toBe(3);
+    expect(events).toEqual([
+      'attempt 1',
+      `log download-vscode: attempt 1 of 4 failed: ${script.describeError(timeout)}`,
+      'log download-vscode: retrying in 5 s',
+      'sleep 5000',
+      'attempt 2',
+      'log download-vscode: attempt 2 of 4 failed: Failed to get VS Code archive location',
+      'log download-vscode: retrying in 10 s',
+      'sleep 10000',
+      'attempt 3',
+    ]);
+    expect(script.describeError(timeout)).toContain('ETIMEDOUT');
+  });
+
+  it('rejects with the last error after the last attempt, without a wait after it', async () => {
+    const { events, sleep, log } = recorder();
+    const errors = [1, 2, 3, 4, 5].map((number) => new Error(`connect failed ${String(number)}`));
+    const { attempt, calls } = failingTimes(errors, 'never', events);
+    await expect(
+      script.withRetries(attempt, { delays: script.DELAYS_MS, sleep, log }),
+    ).rejects.toBe(errors[3]);
+    expect(calls()).toBe(4);
+    expect(events.filter((event) => event.startsWith('sleep '))).toEqual([
+      'sleep 5000',
+      'sleep 10000',
+      'sleep 20000',
+    ]);
+    const failures = events.filter((event) => event.includes(' failed: '));
+    expect(failures).toHaveLength(4);
+    for (const [index, line] of failures.entries()) {
+      expect(line).toContain(`attempt ${String(index + 1)} of 4 failed: Error: connect failed`);
+    }
+    expect(events.at(-1)).toMatch(/^log download-vscode: attempt 4 of 4 failed: /);
+  });
+
+  it('counts the attempts from the delays it is given', async () => {
+    const { events, sleep, log } = recorder();
+    const { attempt, calls } = failingTimes(['a', 'b'], 'never', events);
+    await expect(script.withRetries(attempt, { delays: [1], sleep, log })).rejects.toBe('b');
+    expect(calls()).toBe(2);
+    expect(events).toContain('log download-vscode: attempt 2 of 2 failed: b');
+    await expect(
+      script.withRetries(failingTimes(['only']).attempt, { delays: [], sleep, log }),
+    ).rejects.toBe('only');
+  });
+});
+
+describe('scripts/download-vscode.mjs: run()', () => {
+  it('downloads the version into the folder and reports the install it finds', async () => {
+    const calls: { version: string; cachePath: string }[] = [];
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await script.run({
+      version: '1.105.1',
+      cachePath: '/cache',
+      download: ({ version, cachePath, reporter }) => {
+        calls.push({ version, cachePath });
+        reporter.report({ stage: 'resolvedVersion', version });
+        reporter.report({ stage: 'foundMatchingInstall', downloadedPath: '/cache/vscode-1' });
+        return Promise.resolve('/cache/vscode-1/code');
+      },
+      sleep: () => Promise.reject(new Error('no wait expected')),
+      out: (line) => out.push(line),
+      err: (line) => err.push(line),
+    });
+    expect(code).toBe(script.EXIT_OK);
+    expect(calls).toEqual([{ version: '1.105.1', cachePath: '/cache' }]);
+    expect(out).toEqual([
+      'download-vscode: VS Code 1.105.1 into /cache',
+      'Validated version: 1.105.1',
+      'Found existing install in /cache/vscode-1',
+      'download-vscode: VS Code 1.105.1 is ready: /cache/vscode-1/code',
+    ]);
+    expect(err).toEqual([]);
+  });
+
+  it('succeeds after failed attempts and logs them to stderr', async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const waits: number[] = [];
+    let calls = 0;
+    const code = await script.run({
+      version: 'stable',
+      cachePath: '/cache',
+      download: () => {
+        calls += 1;
+        return calls < 3
+          ? Promise.reject(new Error('getaddrinfo EAI_AGAIN'))
+          : Promise.resolve('/cache/code');
+      },
+      sleep: (milliseconds) => {
+        waits.push(milliseconds);
+        return Promise.resolve();
+      },
+      out: (line) => out.push(line),
+      err: (line) => err.push(line),
+    });
+    expect(code).toBe(script.EXIT_OK);
+    expect(calls).toBe(3);
+    expect(waits).toEqual([5_000, 10_000]);
+    expect(err.filter((line) => line.includes('getaddrinfo EAI_AGAIN'))).toHaveLength(2);
+    expect(out.at(-1)).toBe('download-vscode: VS Code stable is ready: /cache/code');
+  });
+
+  it('exits with 1 once every attempt failed, and says so', async () => {
+    const err: string[] = [];
+    let calls = 0;
+    const code = await script.run({
+      version: '1.105.1',
+      cachePath: '/cache',
+      download: () => {
+        calls += 1;
+        return Promise.reject(new Error('connect ECONNREFUSED'));
+      },
+      sleep: () => Promise.resolve(),
+      delays: [1, 2],
+      out: () => undefined,
+      err: (line) => err.push(line),
+    });
+    expect(code).toBe(script.EXIT_FAILED);
+    expect(code).not.toBe(script.EXIT_OK);
+    expect(calls).toBe(3);
+    expect(
+      err.filter((line) => line.includes(' failed: Error: connect ECONNREFUSED')),
+    ).toHaveLength(3);
+    expect(err.at(-1)).toBe('download-vscode: no attempt downloaded VS Code 1.105.1.');
+  });
+});
+
+describe('scripts/download-vscode.mjs: the folder', () => {
+  it('is .vscode-test in the repository root, which the test runs read', () => {
+    expect(script.CACHE_PATH).toBe(path.join(repoRoot, '.vscode-test'));
+    // test-cli passes no cachePath, so test-electron takes .vscode-test in the working directory,
+    // the repository root under npm run; the Restricted Mode launcher names the same folder.
+    expect(readText('.vscode-test.mjs')).not.toContain('cachePath');
+    expect(readText('scripts/test-untrusted.mjs')).toContain(
+      "cachePath: path.join(root, '.vscode-test'),",
+    );
+  });
+
+  it('reads the version as .vscode-test.mjs and the Restricted Mode launcher do', () => {
+    const read = "process.env.VSCODE_TEST_VERSION ?? 'stable'";
+    expect(readText('scripts/download-vscode.mjs')).toContain(read);
+    expect(readText('.vscode-test.mjs')).toContain(read);
+    expect(readText('scripts/test-untrusted.mjs')).toContain(read);
+  });
+});
