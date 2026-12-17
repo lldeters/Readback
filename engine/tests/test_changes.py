@@ -1500,6 +1500,21 @@ _MOVES: dict[str, tuple[str, str, str]] = {
         _code(*_WITH, "        b()", "    c()"),
         "body/0/body/0",
     ),
+    "first statement of a block into if": (
+        _code("def f(c):", "    if c:", "        a()", "    b()", "    d()"),
+        _code("def f(c):", "    if c:", "        a()", "        b()", "    d()"),
+        "body/0/body/0",
+    ),
+    "first statement of a block into for": (
+        _code("def f(y):", "    for x in y:", "        a()", "    b()", "    d()"),
+        _code("def f(y):", "    for x in y:", "        a()", "        b()", "    d()"),
+        "body/0/body/0",
+    ),
+    "first statement of a block into finally": (
+        _code(*_FINALLY, "    b()", "    d()"),
+        _code(*_FINALLY, "        b()", "    d()"),
+        "body/0/finalbody/0",
+    ),
     "return into async with": (
         _code("async def f(m):", "    async with m:", "        a()", "    return b()"),
         _code("async def f(m):", "    async with m:", "        a()", "        return b()"),
@@ -1670,6 +1685,45 @@ def test_code_wrapped_in_a_new_block_or_taken_out_of_a_removed_one_stays_as_befo
     assert _changed_nodes(_flow(nested, held, "py:m.f")) == {"body/0/body/0"}
 
 
+_RETURNED = ("def f(c):", "    if c:", "        return 1")
+_RAISED = ("def f(c):", "    if c:", "        raise E")
+_CONTINUED = ("def f(s):", "    for c in s:", "        if c:", "            continue")
+_EXCEPTED = ("def f():", "    try:", "        a()", "    except E:", "        return 1")
+_ELSE_BLOCKS: dict[str, tuple[str, str]] = {
+    # The superfluous else after a return (ruff RET505), a raise and a continue.
+    "if after a return": (
+        _code(*_RETURNED, "    else:", "        x()", "        return 2"),
+        _code(*_RETURNED, "    x()", "    return 2"),
+    ),
+    "if after a raise": (
+        _code(*_RAISED, "    else:", "        return 2"),
+        _code(*_RAISED, "    return 2"),
+    ),
+    "if after a continue": (
+        _code(*_CONTINUED, "        else:", "            x()"),
+        _code(*_CONTINUED, "        x()"),
+    ),
+    "try after a handler that returns": (
+        _code(*_EXCEPTED, "    else:", "        c()"),
+        _code(*_EXCEPTED, "    c()"),
+    ),
+}
+
+
+@pytest.mark.parametrize(("held", "loose"), _ELSE_BLOCKS.values(), ids=list(_ELSE_BLOCKS))
+def test_an_else_block_added_or_removed_around_code_stays_as_before(held: str, loose: str) -> None:
+    """An else block added to a compound statement that both versions have, or removed from it,
+    is a new or removed block, which the rule leaves alone (ADR 016). An else block has no node of
+    its own, so where it follows a jump the flowchart draws every node and edge unchanged, while
+    diff/compare marks the function modified (a known limit)."""
+    for base, working in ((held, loose), (loose, held)):
+        _, nodes = compare(base, working)
+        assert nodes["py:m.f"]["change"] == "modified"
+        document = _flow(working, base, "py:m.f")
+        assert _changed_nodes(document) == set()
+        assert _changed_flows(document) == {}
+
+
 def test_an_elif_split_into_an_if_or_joined_from_one_keeps_its_blocks() -> None:
     """An elif sits in the else block of the link before it. Split into a separate if, its
     statements stay where they were and the flowchart shows the split by its edges alone; so does
@@ -1687,6 +1741,27 @@ def test_an_elif_split_into_an_if_or_joined_from_one_keeps_its_blocks() -> None:
     assert _changed_flows(document) == {
         ("body/0/body/0", "body/0/elif1"): "deleted",
         ("body/0/body/0", "exit"): "added",
+    }
+
+
+def test_a_compound_header_replaced_by_one_of_another_kind_keeps_its_blocks() -> None:
+    """difflib pairs a header with a removed one of another kind at the same place: the new
+    compound node is modified, not added, and its blocks count as the removed one's (ADR 016),
+    so a statement taken out of it or wrapped into it shows as modified."""
+    held = _code("def f(m, c):", "    with m:", "        a()", "        b()")
+    guarded = _code("def f(m, c):", "    if c:", "        a()", "    b()")
+    assert _paths(_flow(guarded, held, "py:m.f")) == {
+        "entry": ("unchanged", None),
+        "body/0": ("modified", None),
+        "body/0/body/0": ("unchanged", None),
+        "body/1": ("modified", None),
+        "exit": ("unchanged", None),
+    }
+    assert _paths(_flow(held, guarded, "py:m.f")) == {
+        "entry": ("unchanged", None),
+        "body/0": ("modified", None),
+        "body/0/body/0": ("modified", None),
+        "exit": ("unchanged", None),
     }
 
 
