@@ -632,7 +632,8 @@ On 2026-12-17, also before the first release, the owner closed the limit that th
   statements that have an `else` block
   (`test_an_else_block_exists_where_both_versions_have_a_statement_that_may_have_one`), moves past
   the handlers or the `finally` block of a `try`, one statement and three
-  (`test_a_statement_moved_past_the_handlers_of_a_try_is_inserted_and_deleted`), equal statements of
+  (`test_a_statement_moved_past_the_handlers_of_a_try_is_inserted_and_deleted`,
+  `test_statements_moved_into_the_else_block_of_a_try_pass_its_finally_block`), equal statements of
   two blocks (`test_a_statement_paired_with_an_equal_one_of_another_block_can_show_as_modified`),
   equal headers paired one level off
   (`test_equal_headers_paired_one_level_off_can_mark_the_code_beside_wrapped_code`), replaced

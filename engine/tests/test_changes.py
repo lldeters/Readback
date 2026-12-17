@@ -1413,6 +1413,16 @@ def _changed_flows(document: GraphDocument) -> dict[tuple[str, str], str | None]
     return {ends: change for ends, (change, _) in _flows(document).items() if change != "unchanged"}
 
 
+_Verdicts = dict[str, tuple[str | None, object]]
+
+
+def _marked(working: str, base: str) -> _Verdicts:
+    """The verdicts of the nodes of f's flowchart compared with the base that are not
+    ('unchanged', None)."""
+    found = _paths(_flow(working, base, "py:m.f"))
+    return {path: verdict for path, verdict in found.items() if verdict != ("unchanged", None)}
+
+
 _WITH = ("def f(m):", "    with m:", "        a()")
 _LOOP_WITH = ("def f(m, y):", "    for x in y:", "        with m:", "            a()")
 _FINALLY = ("def f():", "    try:", "        a()", "    finally:", "        h()")
@@ -2016,25 +2026,54 @@ def test_a_statement_moved_past_the_handlers_of_a_try_is_inserted_and_deleted(
     the finally block, the statement is inserted at its new place and deleted at its old one, as
     before the rule; where it keeps the moved statements, it inserts and deletes the handler or
     the finally block instead, and the rule marks the moved statements modified."""
-
-    def changed(working: str, base: str) -> dict[str, tuple[str | None, object]]:
-        found = _paths(_flow(working, base, "py:m.f"))
-        return {path: verdict for path, verdict in found.items() if verdict != ("unchanged", None)}
-
     outside = _code(*_TRIED, header, "        h()", "    b()")
     inside = _code(*_TRIED, "        b()", header, "        h()")
-    assert changed(inside, outside) == {
+    assert _marked(inside, outside) == {
         "body/0/body/0": ("modified", None),
         "exit": ("unchanged", 1),
     }
-    assert changed(outside, inside) == {passed: ("unchanged", 1), "body/1": ("added", None)}
+    assert _marked(outside, inside) == {passed: ("unchanged", 1), "body/1": ("added", None)}
     # Three statements are longer than the header and the statement they pass.
     outside = _code(*_TRIED, header, "        h()", "    b()", "    c()", "    d()")
     inside = _code(*_TRIED, "        b()", "        c()", "        d()", header, "        h()")
     for working, base, moved in ((inside, outside, "body/0/body/0"), (outside, inside, "body/1")):
-        found = changed(working, base)
+        found = _marked(working, base)
         assert found[moved][0] == "modified"
         assert (found[passed], found[f"{passed}/0"]) == (("added", None), ("added", None))
+
+
+def test_statements_moved_into_the_else_block_of_a_try_pass_its_finally_block() -> None:
+    """Statements moved from after a try with a finally block into its else block, or back, pass
+    the finally block as statements moved into a try body do (ADR 016): one statement is inserted
+    at its new place and deleted at its old one, and for three statements difflib inserts and
+    deletes the finally block instead and the rule marks the moved statements modified."""
+    tried = ("def f():", "    try:", "        a()", "    except E:", "        raise F")
+    inside = _code(*tried, "    else:", "        b()", "    finally:", "        g()")
+    outside = _code(*tried, "    finally:", "        g()", "    b()")
+    assert _marked(inside, outside) == {
+        "body/0/orelse/0": ("added", None),
+        "exit": ("unchanged", 1),
+    }
+    assert _marked(outside, inside) == {
+        "body/0/finalbody": ("unchanged", 1),
+        "body/1": ("added", None),
+    }
+    moved = ("b()", "c()", "d()")
+    inside = _code(
+        *tried, "    else:", *(f"        {row}" for row in moved), "    finally:", "        g()"
+    )
+    outside = _code(*tried, "    finally:", "        g()", *(f"    {row}" for row in moved))
+    assert _marked(inside, outside) == {
+        "body/0/orelse/0": ("modified", 1),
+        "body/0/finalbody": ("added", None),
+        "body/0/finalbody/0": ("added", None),
+    }
+    assert _marked(outside, inside) == {
+        "body/0/finalbody": ("added", None),
+        "body/0/finalbody/0": ("added", None),
+        "body/1": ("modified", None),
+        "exit": ("unchanged", 1),
+    }
 
 
 def test_a_statement_paired_with_an_equal_one_of_another_block_can_show_as_modified() -> None:
@@ -2050,7 +2089,6 @@ def test_a_statement_paired_with_an_equal_one_of_another_block_can_show_as_modif
     assert _changed_nodes(document) == {"body/1", "exit"}
 
 
-_Verdicts = dict[str, tuple[str | None, object]]
 _NESTED: dict[str, tuple[str, str, _Verdicts, _Verdicts]] = {
     # The statement around the wrapped code, the same with a() wrapped in a new statement with the
     # same header, and the nodes the rule marks in the second compared with the first and back.
@@ -2151,13 +2189,8 @@ def test_equal_headers_paired_one_level_off_can_mark_the_code_beside_wrapped_cod
     code that stays in that statement, after the wrapped code in its body and in its else block,
     then comes from another block and shows as modified (ADR 016, the second since the owner's
     decision of 2026-12-17); the wrapped code itself stays unchanged."""
-
-    def changed(working: str, base: str) -> _Verdicts:
-        found = _paths(_flow(working, base, "py:m.f"))
-        return {path: verdict for path, verdict in found.items() if verdict != ("unchanged", None)}
-
-    assert changed(wrapped, plain) == wrapping
-    assert changed(plain, wrapped) == unwrapping
+    assert _marked(wrapped, plain) == wrapping
+    assert _marked(plain, wrapped) == unwrapping
 
 
 def test_a_compound_header_replaced_by_one_of_another_kind_keeps_its_blocks() -> None:
