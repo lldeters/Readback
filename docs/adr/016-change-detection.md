@@ -510,9 +510,9 @@ Decided by the owner on 2026-12-16, before the first release: the narrow form of
     of its first statement, and the flows join the same nodes as before.
   - Found after the rule was first written: a statement moved out of an `else` block that holds an
     `if` besides it, so that the `if` is left alone in the block and turns into an `elif`, or moved
-    into the `else` block of an `elif`. The rule's first form put an `elif` in no block, so that
-    `else` block held no statement in one of the versions, and such a move was drawn unchanged
-    unless it changed an edge.
+    into an `else` block that holds an `elif` alone, which turns the `elif` into an `if` beside it.
+    The rule's first form put an `elif` in no block, so that `else` block held no statement in one
+    of the versions, and such a move was drawn unchanged unless it changed an edge.
 - **The options** were (a) to mark an aligned node modified when the block that holds it differs
   from its base node's, for every node or only where both blocks exist in both versions; (b) to
   draw the exceptional exit deleted when a deleted flow of the base reaches it and no edge of the
