@@ -106,19 +106,22 @@ of the link before it, _block()), and moved() compares two blocks through the co
 node. So a statement moved across the end of a block shows although it keeps its pieces and its
 flows, such as a return moved into the ``with`` block before it or to the end of a finally block,
 and so can a move that changes nothing a run does. Code wrapped in a new block or taken out of a
-removed one stays unchanged beside the added or deleted compound node. An else block has no node
-that could show it added or removed, so it exists wherever its if, elif, for, while or try statement
-does, with or without statements (owner decision of 2026-12-17, _blocks()): code moved into or out
-of an else block that one version lacks, as by the refactor of an else or elif after a return, is
-modified. A compound header that difflib pairs with a removed one of another kind is modified and
-keeps the removed one's blocks, its else block only where both kinds may have one. A function that
-only the base has (a ghost, named by params.symbol) is drawn from the base version with every node
-and edge deleted and ranges in the base revision; one that only the working version has is added
-throughout. A renamed function (ADR 016: the change detection paired it with a base function of
-another name, the parent's rename followed) is compared with its old version, and its entry carries
-ChangeDetail.renamedFrom, the base id of the function, as the function's node does in the call graph
-and the class anatomy (owner decision D-M5-1), whatever the entry's own status: modified when its
-header names the new name, unchanged for a method that only its class's rename moved.
+removed one stays unchanged beside the added or deleted compound node; where difflib pairs equal
+headers one level off (a new try in nested try statements), the outermost header is added or deleted
+instead, and the code beside the wrapped code in the statement around it can be modified. An else
+block has no node that could show it added or removed, so it exists wherever its if, elif, for,
+while or try statement does, with or without statements (owner decision of 2026-12-17, _blocks()):
+code moved into or out of an else block that one version lacks, as by the refactor of an else or
+elif after a return, is modified. A compound header that difflib pairs with a removed one of another
+kind is modified and keeps the removed one's blocks, its else block only where both kinds may have
+one. A function that only the base has (a ghost, named by params.symbol) is drawn from the base
+version with every node and edge deleted and ranges in the base revision; one that only the working
+version has is added throughout. A renamed function (ADR 016: the change detection paired it with a
+base function of another name, the parent's rename followed) is compared with its old version, and
+its entry carries ChangeDetail.renamedFrom, the base id of the function, as the function's node does
+in the call graph and the class anatomy (owner decision D-M5-1), whatever the entry's own status:
+modified when its header names the new name, unchanged for a method that only its class's rename
+moved.
 """
 
 from __future__ import annotations

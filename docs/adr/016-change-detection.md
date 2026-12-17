@@ -571,24 +571,30 @@ On 2026-12-17, also before the first release, the owner closed the limit that th
   nothing a run does shows as well: a `continue` moved into the `with` block that ends a loop body,
   a `return` moved into the `else` block of a loop without a `break`, code moved into or out of an
   `else` block that one version lacks after a jump. A move between two blocks of the same compound
-  statement (from an `if` body to its `else` block) shows by the moved node too.
-  Where difflib pairs a statement with an equal one of another block (one of two equal statements
-  deleted in one block while the other stays in another), the one that stays can show as modified;
-  the edges compare by the same pairs. Where difflib pairs a compound statement's header with a
-  removed one of another kind at the same place (a `with` replaced by an `if`), the new compound
-  node is modified, not added, and its blocks count as the removed one's, so code taken out of it or
-  wrapped into it shows as modified. Statements moved into a `try` body past its handlers or its
-  `finally` block, or out of it, trade places with the pieces they pass, and difflib keeps the
-  longer of the two runs, on a tie the one that comes first in the base. Where it keeps the moved
-  statements (three past a handler or a `finally` block of one statement), it inserts and deletes
-  the handlers or the `finally` block instead, and the moved statements show as modified.
+  statement (from an `if` body to its `else` block) shows by the moved node too. Where difflib pairs
+  a statement with an equal one of another block (one of two equal statements deleted in one block
+  while the other stays in another), the one that stays can show as modified; the edges compare by
+  the same pairs. Where code is wrapped in a new statement with the same header as the statement
+  around it, which sits in another one with that header (a new `try` in nested `try` statements, a
+  new `while True` loop in nested ones), or taken out of such a statement, difflib pairs the equal
+  headers one level off: the outermost header is drawn added, or its line removed, instead of the
+  new or removed one, and the code that stays in the statement around the wrapped code, after it in
+  the body and in the `else` block, shows as modified. Where difflib pairs a compound statement's
+  header with a removed one of another kind at the same place (a `with` replaced by an `if`), the
+  new compound node is modified, not added, and its blocks count as the removed one's, so code taken
+  out of it or wrapped into it shows as modified. Statements moved into a `try` body past its
+  handlers or its `finally` block, or out of it, trade places with the pieces they pass, and difflib
+  keeps the longer of the two runs, on a tie the one that comes first in the base. Where it keeps
+  the moved statements (three past a handler or a `finally` block of one statement), it inserts and
+  deletes the handlers or the `finally` block instead, and the moved statements show as modified.
 - **What stays as before:** code wrapped in a new block or taken out of a removed one, the `else`
-  block of a new or removed statement included, reformatted code (an `elif` written as an `else`
-  block that holds an `if` alone among it, which Python parses alike), every function compared with
-  itself, and a statement moved into a `try` body past its handlers or its `finally` block, or out
-  of it, where difflib keeps those in place (as it does for one simple statement): the order of the
-  pieces changes, so the statement is inserted at its new place, as a node of its own or into the
-  run it joins, and deleted at its old place.
+  block of a new or removed statement included (apart from equal headers paired one level off,
+  above), reformatted code (an `elif` written as an `else` block that holds an `if` alone among it,
+  which Python parses alike), every function compared with itself, and a statement moved into a
+  `try` body past its handlers or its `finally` block, or out of it, where difflib keeps those in
+  place (as it does for one simple statement): the order of the pieces changes, so the statement is
+  inserted at its new place, as a node of its own or into the run it joins, and deleted at its old
+  place.
 - **The limit of `else` blocks, closed on 2026-12-17.** With the decision of 2026-12-16 alone, an
   `else` block existed only where it held statements: one added to or removed from an `if`, an
   `elif`, a loop or a `try` that both versions have was a new or removed block, so the statements
@@ -606,12 +612,12 @@ On 2026-12-17, also before the first release, the owner closed the limit that th
   its statement exists in both. The owner chose (b), with the rule above; the moved statements are
   now modified, and no case of the limit remains.
 - **Tests.** No snapshot or shared example changed with either decision, as no fixture moves a
-  statement between blocks or adds or removes an `else` block. `engine/tests/test_changes.py`
-  covers each case above on 3.10 and 3.15: the moves
+  statement between blocks or adds or removes an `else` block. `engine/tests/test_changes.py` covers
+  each case above on 3.10 and 3.15: the moves
   (`test_a_statement_moved_across_the_end_of_a_block_is_modified`), wrapping and unwrapping
   (`test_code_wrapped_in_a_new_block_or_taken_out_of_a_removed_one_stays_as_before`,
-  `test_code_wrapped_in_a_new_statement_or_taken_out_of_a_removed_one_is_not_marked`), `else`
-  blocks added and removed after a jump, by an `elif` turned into an `if` and back among them
+  `test_code_wrapped_in_a_new_statement_or_taken_out_of_a_removed_one_is_not_marked`), `else` blocks
+  added and removed after a jump, by an `elif` turned into an `if` and back among them
   (`test_code_moved_into_or_out_of_an_else_block_after_a_jump_is_modified`,
   `test_code_moved_into_or_out_of_the_else_block_of_a_try_star_is_modified` from 3.11 on) and
   elsewhere (`test_code_moved_into_or_out_of_an_else_block_shows_by_its_node_and_its_edges`,
@@ -619,10 +625,12 @@ On 2026-12-17, also before the first release, the owner closed the limit that th
   statements that have an `else` block
   (`test_an_else_block_exists_where_both_versions_have_a_statement_that_may_have_one`), moves past
   the handlers or the `finally` block of a `try`, one statement and three
-  (`test_a_statement_moved_past_the_handlers_of_a_try_is_inserted_and_deleted`), equal statements
-  of two blocks (`test_a_statement_paired_with_an_equal_one_of_another_block_can_show_as_modified`),
-  replaced headers (`test_a_compound_header_replaced_by_one_of_another_kind_keeps_its_blocks`),
-  shifted handlers, cases and `elif`s
+  (`test_a_statement_moved_past_the_handlers_of_a_try_is_inserted_and_deleted`), equal statements of
+  two blocks (`test_a_statement_paired_with_an_equal_one_of_another_block_can_show_as_modified`),
+  equal headers paired one level off
+  (`test_equal_headers_paired_one_level_off_can_mark_the_code_beside_wrapped_code`), replaced
+  headers (`test_a_compound_header_replaced_by_one_of_another_kind_keeps_its_blocks`), shifted
+  handlers, cases and `elif`s
   (`test_a_handler_case_or_elif_inserted_before_others_moves_no_statement`), reformatted blocks,
   `else` blocks and `elif` chains (`test_reformatted_blocks_stay_unchanged`) and every flowchart
   compared with itself (`test_every_flowchart_compared_with_itself_is_unchanged`).

@@ -366,7 +366,10 @@ Version 0.1.0 has these known limits.
   that ends a loop body, or code after an `if` that ends in a `return` moved into an `else:` of
   that `if`, and a statement left in place can show as modified when an equal statement was deleted
   from another block. Code wrapped in a new `with`, `if`, loop, `try` or `match` statement, or taken
-  out of a removed one, is not marked itself: the added or removed statement shows the change.
+  out of a removed one, is not marked itself: the added or removed statement shows the change. When
+  that statement has the same header as the two statements around it, such as a `try` in nested
+  `try` statements, the outermost of them shows as added or removed instead, and code beside the
+  wrapped code can show as modified.
 - Git settings that Hearback does not detect: with `git.untrackedChanges` set to `hidden`,
   untracked files show no change; above `git.statusLimit` changes can be missing; with
   `diff.renames` set to `copies`, a file copied on the branch shows no change against the merge
