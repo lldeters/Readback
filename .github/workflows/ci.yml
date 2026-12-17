@@ -222,6 +222,11 @@ jobs:
         with:
           path: .vscode-test/vscode-*
           key: vscode-test-${{ runner.os }}-stable-${{ steps.vscode-cache.outputs.suffix }}
+      - name: Download VS Code (up to four attempts)
+        # test-electron looks the version up at the update service once, without retrying a
+        # failed connection, which failed a job on a cold cache. The script retries the download;
+        # on a cache hit a pinned version needs no network (scripts/download-vscode.mjs).
+        run: node scripts/download-vscode.mjs
       - name: Layout gate in VS Code (virtual display)
         # The script builds the production bundles and the tests, then runs the label perf.
         run: xvfb-run -a npm run test:perf:vscode
@@ -410,6 +415,11 @@ jobs:
           # start empty in every run.
           path: .vscode-test/vscode-*
           key: vscode-test-${{ runner.os }}-${{ matrix.vscode }}-${{ steps.vscode-cache.outputs.suffix }}
+      - name: Download VS Code (up to four attempts)
+        # test-electron looks the version up at the update service once, without retrying a
+        # failed connection, which failed a job on a cold cache. The script retries the download;
+        # on a cache hit a pinned version needs no network (scripts/download-vscode.mjs).
+        run: node scripts/download-vscode.mjs
       - name: Integration tests
         if: runner.os != 'Linux'
         run: npm run test:integration
@@ -465,6 +475,11 @@ jobs:
         with:
           path: .vscode-test/vscode-*
           key: vscode-test-${{ runner.os }}-${{ matrix.vscode }}-${{ steps.vscode-cache.outputs.suffix }}
+      - name: Download VS Code (up to four attempts)
+        # test-electron looks the version up at the update service once, without retrying a
+        # failed connection, which failed a job on a cold cache. The script retries the download;
+        # on a cache hit a pinned version needs no network (scripts/download-vscode.mjs).
+        run: node scripts/download-vscode.mjs
       # @vscode/test-electron always disables Workspace Trust, so this launcher starts VS Code
       # itself with an untrusted workspace.
       - name: Restricted Mode tests
