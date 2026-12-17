@@ -1756,6 +1756,57 @@ def test_an_elif_split_into_an_if_or_joined_from_one_keeps_its_blocks() -> None:
     }
 
 
+_TRIED = ("def f():", "    try:", "        a()")
+_PASSED: dict[str, tuple[str, str]] = {
+    "handler": ("    except E:", "body/0/handler0"),
+    "finally block": ("    finally:", "body/0/finalbody"),
+}
+
+
+@pytest.mark.parametrize(("header", "passed"), _PASSED.values(), ids=list(_PASSED))
+def test_a_statement_moved_past_the_handlers_of_a_try_is_inserted_and_deleted(
+    header: str, passed: str
+) -> None:
+    """A statement moved into a try body past a handler or the finally block, or out of it,
+    changes the order of the pieces, and difflib keeps the longer of the two runs that trade
+    places, on a tie the one that comes first in the base (ADR 016). Where it keeps the handler or
+    the finally block, the statement is inserted at its new place and deleted at its old one, as
+    before the rule; where it keeps the moved statements, it inserts and deletes the handler or
+    the finally block instead, and the rule marks the moved statements modified."""
+
+    def changed(working: str, base: str) -> dict[str, tuple[str | None, object]]:
+        found = _paths(_flow(working, base, "py:m.f"))
+        return {path: verdict for path, verdict in found.items() if verdict != ("unchanged", None)}
+
+    outside = _code(*_TRIED, header, "        h()", "    b()")
+    inside = _code(*_TRIED, "        b()", header, "        h()")
+    assert changed(inside, outside) == {
+        "body/0/body/0": ("modified", None),
+        "exit": ("unchanged", 1),
+    }
+    assert changed(outside, inside) == {passed: ("unchanged", 1), "body/1": ("added", None)}
+    # Three statements are longer than the header and the statement they pass.
+    outside = _code(*_TRIED, header, "        h()", "    b()", "    c()", "    d()")
+    inside = _code(*_TRIED, "        b()", "        c()", "        d()", header, "        h()")
+    for working, base, moved in ((inside, outside, "body/0/body/0"), (outside, inside, "body/1")):
+        found = changed(working, base)
+        assert found[moved][0] == "modified"
+        assert (found[passed], found[f"{passed}/0"]) == (("added", None), ("added", None))
+
+
+def test_a_statement_paired_with_an_equal_one_of_another_block_can_show_as_modified() -> None:
+    """One of two equal statements is deleted from the with block while the other stays after
+    it: difflib pairs the one that stays with the deleted one, which the with block held, so the
+    rule marks it modified (ADR 016), and its edges compare by the same pair."""
+    base = _code("def f(m):", "    with m:", "        a()", "        b()", "    b()")
+    working = _code("def f(m):", "    with m:", "        a()", "    b()")
+    _, nodes = compare(base, working)
+    assert nodes["py:m.f"]["change"] == "modified"
+    document = _flow(working, base, "py:m.f")
+    assert _paths(document)["body/1"] == ("modified", None)
+    assert _changed_nodes(document) == {"body/1", "exit"}
+
+
 def test_a_compound_header_replaced_by_one_of_another_kind_keeps_its_blocks() -> None:
     """difflib pairs a header with a removed one of another kind at the same place: the new
     compound node is modified, not added, and its blocks count as the removed one's (ADR 016),
