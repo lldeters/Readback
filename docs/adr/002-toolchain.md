@@ -11,8 +11,11 @@
   Cursor 2.1 to 2.3 could not load ESM extensions.
 - npm's `typescript@latest` is 7.0, the native Go port. It has no JavaScript compiler API
   (`require('typescript')` exposes only the version), and typescript-eslint 8.75.0 accepts only
-  `typescript <6.1.0`. TS 7 support in typescript-eslint is still open
-  ([typescript-eslint#10940](https://github.com/typescript-eslint/typescript-eslint/issues/10940)).
+  `typescript <6.1.0`. TS 7 support in typescript-eslint was open when this was decided
+  ([typescript-eslint#10940](https://github.com/typescript-eslint/typescript-eslint/issues/10940));
+  since 8.73.0 it offers an experimental backend for TypeScript 7.1 builds
+  (`projectService.EXPERIMENTAL_backend: 'tsgo'`, with such a build installed as the optional peer
+  `@typescript/native`), which may change in any release and which Hearback does not use.
 - TypeScript 6 changed defaults: `types` is `[]`, `target` is es2025, `strict` is on.
 - vsce refuses to package when `@types/vscode` is newer than `engines.vscode`.
 - jsdom 30 needs Node 22.22.2, 24.15 or newer; Node 20 is end of life.
