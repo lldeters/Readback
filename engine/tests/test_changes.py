@@ -1897,11 +1897,11 @@ def test_code_moved_into_or_out_of_an_else_block_after_a_jump_is_modified(
     held: str, loose: str, into: set[str], out_of: set[str]
 ) -> None:
     """Owner decision of 2026-12-17 (ADR 016): an else block exists wherever its if, elif, for,
-    while or try statement does, with or without statements, so code moved into an else block
-    that the base lacks, or out of one that the working version lacks, crosses the end of a block
-    that both versions have. Where the block follows a jump on every path, or never runs, the
-    moved statements keep their pieces and their flows: before the decision every node and edge
-    was unchanged, while diff/compare marked the function modified; now the moved nodes show."""
+    while or try statement does, with or without statements, so code moved into an ``else:`` that
+    only the working version writes, or out of one that only the base writes, crosses the end of a
+    block that both versions have. Where the block follows a jump on every path, or never runs,
+    the moved statements keep their pieces and flows: before the decision every node and edge was
+    unchanged, while diff/compare marked the function modified; now the moved nodes show."""
     for base, working, moved in ((loose, held, into), (held, loose, out_of)):
         _, nodes = compare(base, working)
         assert nodes["py:m.f"]["change"] == "modified"
@@ -2188,7 +2188,8 @@ def test_equal_headers_paired_one_level_off_can_mark_the_code_beside_wrapped_cod
     and the statement around the wrapped code corresponds to the base statement around it. The
     code that stays in that statement, after the wrapped code in its body and in its else block,
     then comes from another block and shows as modified (ADR 016, the second since the owner's
-    decision of 2026-12-17); the wrapped code itself stays unchanged."""
+    decision of 2026-12-17); the wrapped code itself stays unchanged unless it joins a run with
+    that code, as a() does with y() when it is taken out of the try statement."""
     assert _marked(wrapped, plain) == wrapping
     assert _marked(plain, wrapped) == unwrapping
 
