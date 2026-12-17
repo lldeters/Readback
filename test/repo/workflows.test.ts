@@ -831,8 +831,8 @@ function callsScript(command: string, names: ReadonlySet<string>): boolean {
 }
 
 /**
- * The npm scripts that start VS Code: they run vscode-test or scripts/test-untrusted.mjs, or another
- * such script (`npm test` runs `npm run test:integration`).
+ * The npm scripts that start VS Code: they run vscode-test or scripts/test-untrusted.mjs, or
+ * another such script (`npm test` runs `npm run test:integration`).
  */
 function vscodeScripts(): ReadonlySet<string> {
   const scripts = Object.entries(asRecord(asRecord(readJson('package.json')).scripts)).map(
