@@ -630,9 +630,11 @@ Amended after milestone 7 (owner decision of 2026-12-16, ADR 016, "A statement m
 of a block"): a CFG node whose pieces all align with equal ones is modified when one of them comes
 from another block of the base and both blocks exist in both versions, so that a statement moved
 into or out of a `with` or `finally` block shows although it keeps its flows. Code wrapped in a new
-block or taken out of a removed one stays as before, beside the added or deleted compound node. An
-`else` block has no node of its own: added or removed after a jump, also by an `elif` turned into an
-`if` or back, it can leave every node and edge unchanged (a known limit of 0.1.0).
+block or taken out of a removed one stays as before, beside the added or deleted compound node.
+Amended again (owner decision of 2026-12-17, ADR 016, "`else` blocks"): an `else` block has no node
+of its own, so it exists wherever its `if`, `elif`, `for`, `while` or `try` statement does, and code
+moved into or out of an `else` block that one version lacks, also by an `elif` turned into an `if`
+or back, is modified; before, after a jump, it left every node and edge unchanged.
 
 **Tests:**
 
@@ -1647,8 +1649,9 @@ windows-latest (ADR 020).
   ADR 019 and ADR 020's refinement 20 on 2026-12-16, and on the same day the three blocks that the
   engine's speed-up added (ADR 013, ADR 016 and ADR 020's performance step). The review of the
   change digests' fix found a limit of the compared control flow (ADR 016, a statement moved
-  across the end of a block), and the owner decided on 2026-12-16 how to close it. No block is left
-  open, as docs/releasing.md requires before a release ("Before each release", step 5).
+  across the end of a block), and the owner decided on 2026-12-16 how to close it, and on
+  2026-12-17 how to close what that left for `else` blocks. No block is left open, as
+  docs/releasing.md requires before a release ("Before each release", step 5).
 - architecture.md:
 - describes the Phase 1 components and the scheduler;
 - adds a quality-goals section that defines 'warm';

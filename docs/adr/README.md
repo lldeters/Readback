@@ -43,13 +43,14 @@ for confirmation" is open. The owner confirmed the blocks on 2026-12-03, 2026-12
 2026-12-15 and 2026-12-16, the last ones being the milestone 6 follow-ups of ADR 017 and ADR 019,
 ADR 020's refinement 20 (how strict the check of the release environments is, and that it runs in a
 job of its own), and the engine's speed-up: the decisions of ADR 020's performance step (making the
-engine faster, option (b), and what came with it), and in ADR 013 and ADR 016 "The engine's
-speed-up (milestone 7)", which records the base modules the engine keeps between requests. ADR 016
-also records a gap of the change digests that was closed before the first release (a None in a
-list of the syntax tree), and the owner's decision of 2026-12-16 on a limit of the compared control
-flow that its review found ("A statement moved across the end of a block"). ADR 017's block also
-records the owner's decisions of 2026-12-16 to add keys that zoom in, zoom out and fit the graph
-into the view at every panel size, and to keep for 0.1.0 the padding with which they fit.
+engine faster, option (b), and what came with it), and in ADR 013 and ADR 016 "The engine's speed-up
+(milestone 7)", which records the base modules the engine keeps between requests. ADR 016 also
+records a gap of the change digests that was closed before the first release (a None in a list of
+the syntax tree), and the owner's decisions of 2026-12-16 and 2026-12-17 on a limit of the compared
+control flow that its review found ("A statement moved across the end of a block", the second for
+`else` blocks). ADR 017's block also records the owner's decisions of 2026-12-16 to add keys that
+zoom in, zoom out and fit the graph into the view at every panel size, and to keep for 0.1.0 the
+padding with which they fit.
 
 New records use the next number and this outline:
 
