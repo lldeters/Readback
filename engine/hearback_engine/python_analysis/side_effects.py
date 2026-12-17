@@ -555,11 +555,12 @@ class _Finder:
                     self._mutating_call(site)
             elif isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
                 self._global(item, inner)
-            elif isinstance(item, (ast.Subscript, ast.Attribute)) and isinstance(
-                item.ctx, (ast.Store, ast.Del)
+            elif (
+                isinstance(item, (ast.Subscript, ast.Attribute))
+                and isinstance(item.ctx, (ast.Store, ast.Del))
+                and not self._item_change(item, inner)
             ):
-                if not self._item_change(item, inner):
-                    self._change(item, inner)
+                self._change(item, inner)
         effects = sorted(self.found.values(), key=lambda e: (_start(e.evidence[0]), e.rule))
         return [_side_effect(effect) for effect in effects]
 
