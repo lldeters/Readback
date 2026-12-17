@@ -69,10 +69,16 @@ function failingTimes(failures: readonly unknown[], result = 'done', events?: st
     calls += 1;
     events?.push(`attempt ${String(number)}`);
     const failure = failures[calls - 1];
-    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- test-electron rejects with strings too.
+    // test-electron rejects with strings too ('Failed to get VS Code archive location').
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- see above.
     return calls <= failures.length ? Promise.reject(failure) : Promise.resolve(result);
   };
   return { attempt, calls: () => calls };
+}
+
+/** Resolves once every promise callback queued so far has run. */
+function settled(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
 }
 
 describe('scripts/download-vscode.mjs: the retries', () => {
@@ -91,7 +97,7 @@ describe('scripts/download-vscode.mjs: the retries', () => {
     expect(events).toEqual(['attempt 1']);
   });
 
-  it('logs each failure with its error, waits, and stops retrying at the first success', async () => {
+  it('logs each failure with its error, waits, and stops at the first success', async () => {
     const { events, sleep, log } = recorder();
     const timeout = Object.assign(new AggregateError([], ''), { code: 'ETIMEDOUT' });
     const { attempt, calls } = failingTimes(
@@ -136,6 +142,32 @@ describe('scripts/download-vscode.mjs: the retries', () => {
       expect(line).toContain(`attempt ${String(index + 1)} of 4 failed: Error: connect failed`);
     }
     expect(events.at(-1)).toMatch(/^log download-vscode: attempt 4 of 4 failed: /);
+  });
+
+  it('waits for each wait to end before the next attempt', async () => {
+    const waits: number[] = [];
+    const pending: (() => void)[] = [];
+    const { attempt, calls } = failingTimes([new Error('connect ETIMEDOUT')], '/vscode/code');
+    const result = script.withRetries(attempt, {
+      delays: [5_000],
+      sleep: (milliseconds) => {
+        waits.push(milliseconds);
+        return new Promise((resolve) => pending.push(resolve));
+      },
+      log: () => undefined,
+    });
+    await settled();
+    expect(calls()).toBe(1);
+    expect(waits).toEqual([5_000]);
+    expect(pending).toHaveLength(1);
+    await settled();
+    expect(calls()).toBe(1);
+    for (const resolve of pending.splice(0)) {
+      resolve();
+    }
+    await settled();
+    expect(calls()).toBe(2);
+    await expect(result).resolves.toBe('/vscode/code');
   });
 
   it('counts the attempts from the delays it is given', async () => {
@@ -229,6 +261,42 @@ describe('scripts/download-vscode.mjs: run()', () => {
       err.filter((line) => line.includes(' failed: Error: connect ECONNREFUSED')),
     ).toHaveLength(3);
     expect(err.at(-1)).toBe('download-vscode: no attempt downloaded VS Code 1.105.1.');
+  });
+
+  it("logs test-electron's retries and the cause behind its generic error", async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await script.run({
+      version: '1.105.1',
+      cachePath: '/cache',
+      download: ({ version, reporter }) => {
+        reporter.report({ stage: 'resolvedVersion', version });
+        reporter.report({
+          stage: 'retrying',
+          attempt: 1,
+          totalAttempts: 3,
+          error: new Error('read ECONNRESET'),
+        });
+        reporter.error(new Error('checksum mismatch'));
+        return Promise.reject(new Error(`Failed to download and unzip VS Code ${version}`));
+      },
+      sleep: () => Promise.resolve(),
+      delays: [],
+      out: (line) => out.push(line),
+      err: (line) => err.push(line),
+    });
+    expect(code).toBe(script.EXIT_FAILED);
+    // describeError() adds the stack after the first line of an Error.
+    expect(err.map((line) => line.split('\n')[0])).toEqual([
+      'download-vscode: test-electron retries the download after: Error: read ECONNRESET',
+      'download-vscode: test-electron: Error: checksum mismatch',
+      'download-vscode: attempt 1 of 1 failed: Error: Failed to download and unzip VS Code 1.105.1',
+      'download-vscode: no attempt downloaded VS Code 1.105.1.',
+    ]);
+    expect(out).toEqual([
+      'download-vscode: VS Code 1.105.1 into /cache',
+      'Validated version: 1.105.1',
+    ]);
   });
 });
 
