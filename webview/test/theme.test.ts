@@ -193,6 +193,17 @@ describe('theme.css', () => {
     }
   });
 
+  // React Flow 13's stylesheet gives the pane's cursor to a pseudo-element, keeps the attribution
+  // out of text selections and sets a color-scheme on the canvas, which the browser would also use
+  // to draw the opened Call levels list. theme.css undoes the three changes, so that the canvas
+  // behaves as with React Flow 12.
+  it("keeps React Flow 12's pane cursor, selectable attribution and color-scheme of the hop list", () => {
+    expect(declaration('.react-flow__pane.draggable', 'cursor')).toBe('grab');
+    expect(declaration('.react-flow__pane.dragging', 'cursor')).toBe('grabbing');
+    expect(declaration('.react-flow__attribution', 'user-select')).toBe('auto');
+    expect(declaration('.hop-control select', 'color-scheme')).toBe('normal');
+  });
+
   it('has high contrast rules for dark and light high contrast themes', () => {
     expect(css).toContain('body.vscode-high-contrast .react-flow');
     expect(css).toContain('body.vscode-high-contrast-light .react-flow');
