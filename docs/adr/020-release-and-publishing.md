@@ -40,6 +40,10 @@ Every option the release workflow uses was checked against the tool itself (CLAU
   `vsce package --help`, its README ("Trusted publishing") and `out/publish.js` and `out/oidc.js`.
   Version 4.1.1 replaced it on 2026-12-17: its `out/` folder is byte-identical to 4.1.0's, so the
   findings below hold for it, and its `package.json` raises `@vscode/vsce-sign` to ^2.1.1.
+  vsce-sign 2.1.1's `postinstall` is byte-identical to 2.1.0's, but it now copies the native binary
+  of the platform packages 2.0.8 (were 2.0.6; the linux-x64 binary differs), so the `allowScripts`
+  entry approves that binary. Neither `vsce package` nor `publish --packagePath` runs it without
+  signature options (`--sign-tool`, `--manifestPath`, `--signaturePath`).
   - `--oidc` works on GitHub Actions only. It requests an ID token for the audience
     `marketplace.visualstudio.com` (the job needs `id-token: write`), exchanges it together with
     the publisher's name for a Marketplace session token valid for up to 15 minutes, and never

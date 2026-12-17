@@ -15,7 +15,8 @@
   ([typescript-eslint#10940](https://github.com/typescript-eslint/typescript-eslint/issues/10940));
   since 8.73.0 it offers an experimental backend for TypeScript 7.1 builds
   (`projectService.EXPERIMENTAL_backend: 'tsgo'`, with such a build installed as the optional peer
-  `@typescript/native`), which may change in any release and which Hearback does not use.
+  `@typescript/native`). That backend still needs classic TypeScript 6.0 installed as `typescript`,
+  so it does not replace TypeScript 6; it may change in any release, and Hearback does not use it.
 - TypeScript 6 changed defaults: `types` is `[]`, `target` is es2025, `strict` is on.
 - vsce refuses to package when `@types/vscode` is newer than `engines.vscode`.
 - jsdom 30 needs Node 22.22.2, 24.15 or newer; Node 20 is end of life.
