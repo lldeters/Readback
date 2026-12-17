@@ -1602,12 +1602,14 @@ ubuntu-latest, measured with the production bundles) and `engine-perf` (every en
 perf, on ubuntu-latest and windows-latest with 3.10 and 3.15); a gated case passes in the first of
 up to three rounds within its limits. P1-130's gate is in place. Its budget of 300 ms proved tight
 on Python 3.10, so the engine was made faster (ADR 020, "The performance step after milestone 6",
-option (b)): it keeps each base text's module and digests between requests, and each request does
-less work for the same results. In a quiet local run after the integration the gate passed in its
-first round three times on each version, with medians of 158 to 198 ms on 3.10 and 121 to 125 ms on
-3.15 (1-minute load average under 0.5 at the start). The evidence on CI's runners comes with the
-first push: `engine-perf` gates on ubuntu-latest with 3.10 and 3.15, and its windows-latest legs
-report the budget without gating it.
+option (b), which the owner confirmed on 2026-12-16): it keeps each base text's module and digests
+between requests, and each request does less work for the same results. In a quiet local run after
+the integration the gate passed in its first round three times on each version, with medians of 158
+to 198 ms on 3.10 and 121 to 125 ms on 3.15 (1-minute load average under 0.5 at the start). On CI's
+runners, where `engine-perf` gates on ubuntu-latest with 3.10 and 3.15 and its windows-latest legs
+report the budget without gating it, the gate passed in its first round in the first two pushes
+after the integration, with medians of 83.7 to 132.9 ms on ubuntu-latest and 89.1 to 135.6 ms on
+windows-latest (ADR 020).
 
 **Tests:**
 

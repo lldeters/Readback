@@ -439,12 +439,15 @@ machine, at loads of 0.5 to 3.6 and 1.5 to 3.8.
   3.10 (load 0.19, 0.37 and 0.22 at the start, 0.23, 0.46 and 0.34 after the round) and 120.7,
   125.2 and 120.9 ms on 3.15 (load 0.45, 0.22 and 0.23; 0.49, 0.34 and 0.29). The class anatomy
   took 119 to 159 ms and `diff/compare` 36 to 43 ms on 3.10, 87 to 93 and 28 to 33 ms on 3.15. So
-  the gate passes locally on both versions, on 3.10 at least 100 ms under the budget. Its evidence
-  on CI's runners comes with the first push: the `engine-perf` job gates on ubuntu-latest with 3.10
-  and 3.15, and its windows-latest legs report the budget without gating it. A real engine process
-  (RSS from `/proc/<pid>/status`) held 17 MiB after `engine/initialize` on 3.10 and 19 MiB on 3.15,
-  and 121 and 152 MiB after the gate's workload run for three rounds (peaks 122 and 154 MiB), its
-  parse cache then full of the edited texts.
+  the gate passes locally on both versions, on 3.10 at least 100 ms under the budget. On CI's
+  runners the `engine-perf` job, which gates on ubuntu-latest with 3.10 and 3.15 and reports the
+  budget on windows-latest without gating it, passed in its first round in the first two pushes
+  after the integration (95b0ae3 and e79ccb3): medians of 97.9 and 132.9 ms on ubuntu-latest with
+  3.10 (load 0.73 and 1.25), 83.7 and 115.2 ms with 3.15 (0.44 and 0.96), and on windows-latest,
+  which reports no load average, 89.1 and 121.4 ms with 3.10 and 135.6 and 128.7 ms with 3.15. A
+  real engine process (RSS from `/proc/<pid>/status`) held 17 MiB after `engine/initialize` on 3.10
+  and 19 MiB on 3.15, and 121 and 152 MiB after the gate's workload run for three rounds (peaks 122
+  and 154 MiB), its parse cache then full of the edited texts.
 
   Full collections of Python's garbage collector remain the largest part of the spread: on 3.10 a
   run of the gate's three requests takes 0.6 of them on average in-process, about 200 ms each,
