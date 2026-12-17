@@ -87,7 +87,7 @@ export type NodeProps =
  */
 export type StateAccess = 'R' | 'W' | 'RW';
 /**
- * Change relative to the diff base. Absent when no base was compared. A node is modified if and only if the position-free AST of its own part differs; formatting and comments never count. Edges are matched by id: an edge of both versions is modified when its confidence, its props or the number of its evidence ranges differ, never because positions moved.
+ * Change relative to the diff base. Absent when no base was compared. A node is modified if and only if the position-free AST of its own part differs or, in the control flow, a statement of it moved between blocks that both versions have (ADR 016); formatting and comments never count. Edges are matched by id, those of the control flow by the counterparts of their ends: an edge of both versions is modified when its confidence, its props or the number of its evidence ranges differ, never because positions moved.
  *
  * This interface was referenced by `GraphDocument`'s JSON-Schema
  * via the `definition` "ChangeStatus".
