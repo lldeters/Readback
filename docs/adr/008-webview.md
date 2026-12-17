@@ -25,7 +25,7 @@ Section 8 adds that the extension host passes the webview's strings through. The
 
 ## Decision
 
-- **Stack:** React 19.3 and `@xyflow/react` 12.12, bundled by esbuild as an IIFE for Chromium 138,
+- **Stack:** React 19.3 and `@xyflow/react` 13.1, bundled by esbuild as an IIFE for Chromium 138,
   with the CSS emitted as `dist/webview/main.css` and loaded through a `<link>`.
 - **CSP**, exactly:
   `default-src 'none'; script-src 'nonce-<NONCE>'; style-src <cspSource>; connect-src <cspSource>; worker-src blob:; base-uri 'none'; form-action 'none';`

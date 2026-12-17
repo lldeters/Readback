@@ -16,9 +16,11 @@ import {
   getNodesBounds,
   getViewportForBounds,
   ReactFlow,
+  useNodesStore,
+  useOptionsStore,
   useReactFlow,
-  useStore,
-  useStoreApi,
+  useReactFlowStoreApi,
+  useViewportStore,
   type AriaLabelConfig,
   type Edge,
   type EdgeTypes,
@@ -26,9 +28,12 @@ import {
   type InternalNode,
   type Node,
   type NodeMouseHandler,
+  type NodesStore,
   type NodeTypes,
   type OnMoveEnd,
   type ReactFlowState,
+  type ReactFlowStoreApi,
+  type ViewportStore,
   type XYPosition,
 } from '@xyflow/react';
 import {
@@ -103,10 +108,12 @@ const FIT_VIEW_OPTIONS: FitViewOptions = {
 };
 
 /**
- * How the Fit view button and '0' fit the graph into the view: with React Flow's default padding
- * of fitView(), given here so that '0' can work out where the fit puts a box (ZoomKeys).
+ * How the Fit view button and '0' fit the graph into the view, given here so that '0' can work out
+ * where the fit puts a box (ZoomKeys): 1/22 of the canvas's width and height on each side, the
+ * default padding of React Flow 12's fitView() (0.1). React Flow 13 reads a number as pixels and
+ * defaults to 5%, so the same padding is given as a percentage.
  */
-const REFIT_OPTIONS = { padding: 0.1 } as const satisfies FitViewOptions;
+const REFIT_OPTIONS = { padding: `${100 / 22}%` } as const satisfies FitViewOptions;
 
 /** React Flow's step of zoomIn() and zoomOut(), which the zoom buttons take. */
 const ZOOM_STEP = 1.2;
@@ -187,7 +194,7 @@ function onControl(event: { readonly target: EventTarget | null }): boolean {
 }
 
 const selectPanZoom = (state: ReactFlowState): ReactFlowState['panZoom'] => state.panZoom;
-const selectTransform = (state: ReactFlowState): ReactFlowState['transform'] => state.transform;
+const selectTransform = (state: ViewportStore): ViewportStore['transform'] => state.transform;
 const selectDomNode = (state: ReactFlowState): ReactFlowState['domNode'] => state.domNode;
 
 /** React Flow's margin around a panel (.react-flow__panel in its stylesheet). */
@@ -305,7 +312,7 @@ function CanvasControls({
   readonly label: string;
   readonly onCompactChange: (compact: boolean) => void;
 }) {
-  const domNode = useStore(selectDomNode);
+  const domNode = useOptionsStore(selectDomNode);
   const group = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState<ZoomLayout>('vertical');
   const button = useRef(ZOOM_BUTTON_HEIGHT);
@@ -428,34 +435,41 @@ export function zoomAround(viewport: Viewport, zoom: number, point: XYPosition):
 }
 
 /** Where fitView(REFIT_OPTIONS) puts the viewport (fitViewport() of @xyflow/system). */
-function fittedViewport(state: ReactFlowState): Viewport | undefined {
+function fittedViewport(stores: ReactFlowStoreApi): Viewport | undefined {
+  const { nodeLookup } = stores.nodesStore.getState();
+  const { width, height } = stores.viewportStore.getState();
+  const { minZoom, maxZoom } = stores.optionsStore.getState();
   // fitView() fits the measured boxes that are not hidden.
-  const boxes = [...state.nodeLookup.values()].filter(
+  const boxes = [...nodeLookup.values()].filter(
     (node) =>
       (node.measured.width ?? 0) > 0 && (node.measured.height ?? 0) > 0 && node.hidden !== true,
   );
-  if (boxes.length === 0 || state.width <= 0 || state.height <= 0) {
+  if (boxes.length === 0 || width <= 0 || height <= 0) {
     return undefined;
   }
   return getViewportForBounds(
-    getNodesBounds(boxes, { nodeLookup: state.nodeLookup }),
-    state.width,
-    state.height,
-    state.minZoom,
-    state.maxZoom,
+    getNodesBounds(boxes, { nodeLookup }),
+    width,
+    height,
+    minZoom,
+    maxZoom,
     REFIT_OPTIONS.padding,
   );
 }
 
 /** The box of this canvas that has the keyboard focus, or a control in it, if one does. */
-function focusedBox(state: ReactFlowState, target: EventTarget | null): InternalNode | undefined {
+function focusedBox(
+  stores: ReactFlowStoreApi,
+  target: EventTarget | null,
+): InternalNode | undefined {
   const element =
     target instanceof Element ? target.closest<HTMLElement>('.react-flow__node') : null;
   const id = element?.dataset.id;
-  if (element === null || id === undefined || state.domNode?.contains(element) !== true) {
+  const { domNode } = stores.optionsStore.getState();
+  if (element === null || id === undefined || domNode?.contains(element) !== true) {
     return undefined;
   }
-  return state.nodeLookup.get(id);
+  return stores.nodesStore.getState().nodeLookup.get(id);
 }
 
 /**
@@ -479,11 +493,12 @@ function ZoomKeys({
   >;
   readonly onlyVisible: boolean;
 }) {
-  const store = useStoreApi();
+  const stores = useReactFlowStoreApi();
   const { zoomIn, zoomOut, fitView, setViewport, setCenter } = useReactFlow();
   useLayoutEffect(() => {
     const zoomBy = (action: 'zoomIn' | 'zoomOut', box: InternalNode | undefined) => {
-      const { transform, width, height, minZoom, maxZoom } = store.getState();
+      const { transform, width, height } = stores.viewportStore.getState();
+      const { minZoom, maxZoom } = stores.optionsStore.getState();
       const [x, y, zoom] = transform;
       const part =
         box === undefined ? undefined : shownPart(boxRect(box), { x, y, zoom }, { width, height });
@@ -496,11 +511,10 @@ function ZoomKeys({
       return setViewport(zoomAround({ x, y, zoom }, next, middle));
     };
     const fit = (box: InternalNode | undefined) => {
-      const state = store.getState();
-      const fitted = onlyVisible && box !== undefined ? fittedViewport(state) : undefined;
+      const fitted = onlyVisible && box !== undefined ? fittedViewport(stores) : undefined;
       if (box !== undefined && fitted !== undefined) {
         const rect = boxRect(box);
-        if (shownPart(rect, fitted, state) === undefined) {
+        if (shownPart(rect, fitted, stores.viewportStore.getState()) === undefined) {
           return setCenter(rect.x + rect.width / 2, rect.y + rect.height / 2, {
             zoom: fitted.zoom,
           });
@@ -509,19 +523,19 @@ function ZoomKeys({
       return fitView(REFIT_OPTIONS);
     };
     zoomRef.current = (action, target) => {
-      const box = focusedBox(store.getState(), target);
+      const box = focusedBox(stores, target);
       void (action === 'fitView' ? fit(box) : zoomBy(action, box));
     };
     return () => {
       zoomRef.current = undefined;
     };
-  }, [zoomRef, onlyVisible, store, zoomIn, zoomOut, fitView, setViewport, setCenter]);
+  }, [zoomRef, onlyVisible, stores, zoomIn, zoomOut, fitView, setViewport, setCenter]);
   return null;
 }
 
 /** Reports every viewport the canvas shows (test mode, GraphInteraction.viewportShown). */
 function ViewportReporter({ onChange }: { readonly onChange: (viewport: Viewport) => void }) {
-  const [x, y, zoom] = useStore(selectTransform);
+  const [x, y, zoom] = useViewportStore(selectTransform);
   useEffect(() => {
     onChange({ x, y, zoom });
   }, [x, y, zoom, onChange]);
@@ -553,9 +567,9 @@ function ViewportKeeper({
   reduceMotion,
 }: ViewportKeeperProps) {
   const flow = useReactFlow();
-  const store = useStoreApi();
+  const stores = useReactFlowStoreApi();
   // React Flow's pan and zoom instance: a viewport set on one that is then replaced is lost.
-  const panZoom = useStore(selectPanZoom);
+  const panZoom = useOptionsStore(selectPanZoom);
   const fitted = useRef<
     { readonly key: unknown; readonly panZoom: unknown; readonly restored: boolean } | undefined
   >(undefined);
@@ -601,7 +615,8 @@ function ViewportKeeper({
       return;
     }
     handled.current = request.sequence;
-    const { width, height, domNode } = store.getState();
+    const { width, height } = stores.viewportStore.getState();
+    const { domNode } = stores.optionsStore.getState();
     const { x, y, zoom } = flow.getViewport();
     const size = { width: box.measured.width ?? 0, height: box.measured.height ?? 0 };
     const at = box.internals.positionAbsolute;
@@ -642,27 +657,32 @@ function ViewportKeeper({
       }
     };
     tryFocus();
-  }, [request, nodes, boxOf, flow, store, reduceMotion]);
+  }, [request, nodes, boxOf, flow, stores, reduceMotion]);
   return null;
 }
 
 /**
- * Whether React Flow renders the box: with onlyRenderVisibleElements only the boxes that overlap
- * the viewport, and those it has not measured yet (getNodesInside() of @xyflow/system).
+ * Whether React Flow renders the box: with onlyRenderVisibleElements (a viewport given) only the
+ * boxes that overlap the viewport, and those it has not measured yet (getNodesInside() of
+ * @xyflow/system).
  */
-function rendersBox(state: ReactFlowState, boxId: string, onlyVisible: boolean): boolean {
-  if (!onlyVisible) {
+function rendersBox(
+  nodes: NodesStore,
+  viewport: ViewportStore | undefined,
+  boxId: string,
+): boolean {
+  if (viewport === undefined) {
     return true;
   }
-  const node = state.nodeLookup.get(boxId);
+  const node = nodes.nodeLookup.get(boxId);
   if (node === undefined) {
     return false;
   }
   if (node.internals.handleBounds === undefined) {
     return true;
   }
-  const [x, y, zoom] = state.transform;
-  return shownPart(boxRect(node), { x, y, zoom }, state) !== undefined;
+  const [x, y, zoom] = viewport.transform;
+  return shownPart(boxRect(node), { x, y, zoom }, viewport) !== undefined;
 }
 
 interface TabStopProps {
@@ -680,10 +700,12 @@ interface TabStopProps {
  * the focus on to that box once the canvas has moved it into view (P1-115).
  */
 function TabStop({ boxId, onlyVisible, label, onEnter }: TabStopProps) {
-  const rendered = useStore(
+  // Like React Flow's own choice of the boxes it renders (useVisibleNodeIds()).
+  const viewport = useViewportStore((state) => (onlyVisible ? state : undefined));
+  const rendered = useNodesStore(
     useCallback(
-      (state: ReactFlowState) => boxId === undefined || rendersBox(state, boxId, onlyVisible),
-      [boxId, onlyVisible],
+      (state: NodesStore) => boxId === undefined || rendersBox(state, viewport, boxId),
+      [boxId, viewport],
     ),
   );
   if (rendered) {
@@ -872,13 +894,16 @@ export function GraphCanvas<N extends Node = Node, E extends Edge = Edge>({
       onPaneClick={handlePaneClick}
       onMoveEnd={handleMoveEnd}
       onKeyDown={onKeyDown}
-      colorMode={colorMode}
+      forceColorMode={colorMode}
       fitView={false}
       minZoom={0.1}
       nodesDraggable={false}
       nodesConnectable={false}
       nodesFocusable
       edgesFocusable={false}
+      // React Flow 13 draws the edges of the selected box above the other boxes by default; they
+      // stay in their place, as in React Flow 12.
+      elevateEdgesOnSelect={false}
       disableKeyboardA11y
       autoPanOnNodeFocus={false}
       selectionKeyCode={null}

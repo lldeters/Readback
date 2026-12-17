@@ -167,7 +167,8 @@ body {
 
 /*
  * React Flow. The --xy-*-default variables are React Flow's own light and dark defaults (chosen by
- * colorMode); they only apply if a VS Code variable is missing.
+ * the color-scheme that forceColorMode sets on the canvas); they only apply if a VS Code variable
+ * is missing.
  */
 
 .react-flow {
@@ -275,6 +276,24 @@ body {
 
 .react-flow__attribution a {
   color: var(--vscode-descriptionForeground, #999);
+}
+
+/*
+ * React Flow 13 gives the pane's cursor to a pseudo-element and keeps its attribution out of text
+ * selections. The canvas keeps React Flow 12's behaviour: what lies on the pane and has no cursor
+ * of its own, such as the labels of the edges, shows the pane's cursor, and the attribution can be
+ * selected like any text.
+ */
+.react-flow__pane.draggable {
+  cursor: grab;
+}
+
+.react-flow__pane.dragging {
+  cursor: grabbing;
+}
+
+.react-flow__attribution {
+  user-select: auto;
 }
 
 /* React Flow removes the focus outline of nodes and edges; keyboard users need to see it. */
@@ -1172,7 +1191,12 @@ span.graph-box__count {
   gap: 6px;
 }
 
+/*
+ * The browser draws the opened list as on the rest of the page, not in the color-scheme that React
+ * Flow sets on the canvas.
+ */
 .hop-control select {
+  color-scheme: normal;
   padding: 2px 4px;
   color: var(--vscode-dropdown-foreground, var(--vscode-foreground, CanvasText));
   background-color: var(--vscode-dropdown-background, var(--vscode-editor-background, Canvas));

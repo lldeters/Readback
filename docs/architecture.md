@@ -45,7 +45,7 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 │   │   sql_analysis/ (sqlglot, dbt adapter)
 │   └── vendor/: sqlglot, jedi, parso (generated, not committed)
 │
-├── Webview: React 19, @xyflow/react 12, dist/webview/main.js + main.css  webview/src/
+├── Webview: React 19, @xyflow/react 13, dist/webview/main.js + main.css  webview/src/
 │   ├── Views: class anatomy, state matrix, call graph, control flow,
 │   │   module graph; toolbar, search, filters, legend, details pane,
 │   │   banners, keyboard model                                           views/, components/, hooks/

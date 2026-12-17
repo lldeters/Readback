@@ -4,7 +4,10 @@ import { useMemo, useSyncExternalStore } from 'react';
 
 export type ThemeKind = 'light' | 'dark' | 'high-contrast' | 'high-contrast-light';
 
-/** React Flow's colorMode only picks its built-in fallback colors; theme.css maps the rest. */
+/**
+ * React Flow's forceColorMode only picks its built-in fallback colors (through the color-scheme of
+ * the canvas); theme.css maps the rest.
+ */
 export type FlowColorMode = 'light' | 'dark';
 
 export interface Theme {

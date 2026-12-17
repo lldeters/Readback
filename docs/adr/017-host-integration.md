@@ -837,13 +837,16 @@ Confirmed by the owner on 2026-12-16:
   How the keys work was chosen while implementing that decision (`useKeyboardModel.ts`,
   `GraphCanvas.tsx`). In the canvas, '+' and '=' zoom in, '-' zooms out and '0' fits the graph into
   the view, by the buttons' steps (React Flow's `zoomIn()` and `zoomOut()` by a factor of 1.2,
-  `fitView()` with React Flow's default padding, which the Fit view button uses too; only a new
+  `fitView()` with React Flow 12's default padding, which the Fit view button uses too; only a new
   graph is fitted with room kept for the panels in the top corners), whether or not the buttons are
   shown. Told that '0' and the Fit view button fit with React Flow's default padding (a `padding` of
   0.1, which fits the graph into the view divided by 1.1, about 5 % of it on each side,
   `REFIT_OPTIONS` in `GraphCanvas.tsx`) while a new graph opens with `FIT_VIEW_OPTIONS` (56 px at
   the top and on the left, 24 px elsewhere), the owner decided on 2026-12-16 to keep both as they
-  are for 0.1.0 and to fit the same way everywhere after 0.1.0. The keys act wherever the focus is
+  are for 0.1.0 and to fit the same way everywhere after 0.1.0. React Flow 13 reads a number as
+  pixels and fits with 5 % by default, so since the update to React Flow 13.1.0 `REFIT_OPTIONS`
+  gives React Flow 12's padding as a percentage, 100/22 % (1/22 of the view on each side), which
+  fits to the pixel as 0.1 did. The keys act wherever the focus is
   in the canvas (a node or a control in it, the stand-in tab stop, a button on the canvas such as
   the edge toggles or Compare with language server), but not in a field (Call levels; the search
   lies outside the canvas anyway), not with Ctrl, Cmd or Alt held (VS Code zooms the window with
