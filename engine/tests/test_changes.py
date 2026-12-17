@@ -1685,6 +1685,67 @@ def test_code_wrapped_in_a_new_block_or_taken_out_of_a_removed_one_stays_as_befo
     assert _changed_nodes(_flow(nested, held, "py:m.f")) == {"body/0/body/0"}
 
 
+_PLAIN = ("def f(c, m, y):", "    a()", "    return b()")
+_WRAPPERS: dict[str, tuple[str, set[str]]] = {
+    # The wrapped code with the compound statement around it, and the nodes that are added.
+    "with": (_code(_PLAIN[0], "    with m:", "        a()", "        return b()"), {"body/0"}),
+    "if and its else block": (
+        _code(_PLAIN[0], "    if c:", "        a()", "    else:", "        return b()"),
+        {"body/0"},
+    ),
+    "if and an elif": (
+        _code(_PLAIN[0], "    if c:", "        a()", "    elif m:", "        return b()"),
+        {"body/0", "body/0/elif1"},
+    ),
+    "for and its else block": (
+        _code(_PLAIN[0], "    for x in y:", "        a()", "    else:", "        return b()"),
+        {"body/0"},
+    ),
+    "while and its else block": (
+        _code(_PLAIN[0], "    while c:", "        a()", "    else:", "        return b()"),
+        {"body/0"},
+    ),
+    "try and its else block": (
+        _code(
+            _PLAIN[0],
+            "    try:",
+            "        a()",
+            "    except E:",
+            "        h()",
+            "    else:",
+            "        return b()",
+        ),
+        {"body/0", "body/0/handler0", "body/0/handler0/0"},
+    ),
+    "match": (
+        _code(
+            _PLAIN[0],
+            "    match c:",
+            "        case 1:",
+            "            a()",
+            "            return b()",
+        ),
+        {"body/0", "body/0/case0"},
+    ),
+}
+
+
+@pytest.mark.parametrize(("held", "added"), _WRAPPERS.values(), ids=list(_WRAPPERS))
+def test_code_wrapped_in_a_new_statement_or_taken_out_of_a_removed_one_is_not_marked(
+    held: str, added: set[str]
+) -> None:
+    """Code wrapped in a new with, if, for, while, try or match statement, its else block and
+    elif included, or taken out of a removed one, stays unchanged beside the added or deleted
+    compound node (owner decisions of 2026-12-16 and 2026-12-17, ADR 016): the else block of a
+    new statement is new with it."""
+    plain = _code(*_PLAIN)
+    wrapped = _paths(_flow(held, plain, "py:m.f"))
+    assert {path for path, (change, _) in wrapped.items() if change != "unchanged"} == added
+    assert {wrapped[path][0] for path in added} == {"added"}
+    unwrapped = _paths(_flow(plain, held, "py:m.f"))
+    assert {change for change, _ in unwrapped.values()} == {"unchanged"}
+
+
 _RETURNED = ("def f(c):", "    if c:", "        return 1")
 _RAISED = ("def f(c):", "    if c:", "        raise E")
 _BROKEN = ("def f(s):", "    for c in s:", "        if c:", "            break")
@@ -2107,6 +2168,52 @@ def test_reformatted_blocks_stay_unchanged() -> None:
     document = _flow(working, base, "py:m.f")
     assert _changed_nodes(document) == set()
     assert _changed_flows(document) == {}
+    # Else blocks and elif chains, an elif written as an else block that holds an if alone,
+    # which Python parses alike.
+    base = _code(
+        "def f(a, b, y):",
+        "    if a:",
+        "        return 1",
+        "    elif b:",
+        "        x()",
+        "    else:",
+        "        z()",
+        "    for x in y:",
+        "        if x:",
+        "            break",
+        "    else:",
+        "        w()",
+        "    try:",
+        "        a()",
+        "    except E:",
+        "        return 2",
+        "    else:",
+        "        c()",
+    )
+    working = _code(
+        "def f(a, b, y):",
+        "    if a: return 1",
+        "    else:",
+        "        if (b):  # b",
+        "            x()",
+        "        else:",
+        "            z()",
+        "    for x in y:",
+        "        if x: break",
+        "    else: w()",
+        "    try: a()",
+        "    except (E):",
+        "        return 2",
+        "    else:",
+        "",
+        "        c()",
+    )
+    for new, old in ((working, base), (base, working), (base, base)):
+        _, nodes = compare(old, new)
+        assert nodes["py:m.f"]["change"] == "unchanged"
+        document = _flow(new, old, "py:m.f")
+        assert _changed_nodes(document) == set()
+        assert _changed_flows(document) == {}
 
 
 def test_the_control_flow_against_a_base_that_does_not_parse() -> None:
