@@ -248,7 +248,7 @@ const DOCUMENT: GraphDocument = {
 };
 
 let log: ReturnType<typeof createLog>;
-let registration: vscode.Disposable;
+let registration: { dispose(): void };
 let handle: GraphPanelHandle;
 let services: ReturnType<typeof createServices>;
 

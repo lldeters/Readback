@@ -1009,6 +1009,28 @@ describe('the CI gates (WP27)', () => {
     expect(gate).toContain('  assertProductionBundles();');
   });
 
+  it('refuses a stray .only on CI and a run without tests in both VS Code runners', () => {
+    // Both runners create Mocha themselves, so the command line's defaults never reach them. A
+    // label written as mocha: { ui: 'tdd', timeout } would run without forbidOnly and failZero.
+    const config = readText('.vscode-test.mjs');
+    const options = [...config.matchAll(/\bmocha:\s*([^,\n]*)/g)].map((match) => match[1]);
+    // The integration label, the labels of withGit() (changes, multiroot) and perf.
+    expect(options).toHaveLength(3);
+    for (const option of options) {
+      expect(option).toMatch(/^mochaOptions\(\d+\)$/);
+    }
+    expect(config).toContain("const ci = process.env.CI === 'true';");
+    expect(config).toContain('...(ci ? { forbidOnly: true } : {}),');
+    expect(config).toContain('...(filtered ? {} : { failZero: true }),');
+    const untrusted = readText('test/untrusted/index.ts');
+    expect(untrusted).toContain("forbidOnly: process.env.CI === 'true',");
+    expect(untrusted).toContain('failZero: true,');
+    // npm run lint catches one locally, after chained modifiers such as it.skipIf(x) too.
+    expect(readText('eslint.config.mjs')).toContain(
+      "'no-restricted-properties': ['error', { property: 'only', message: NO_ONLY }],",
+    );
+  });
+
   it("gates the engine's analysis budget on Linux and reports it on Windows, with Python 3.10 and 3.15 (P1-130)", () => {
     const job = ci.jobs['engine-perf'] ?? {};
     expect(job['runs-on']).toBe('${{ matrix.os }}');

@@ -1,16 +1,20 @@
 // The canvas on its own (WP23): React Flow's errors about the shown graph reach the page's report,
 // while those of the last layout's edges in the moment React Flow takes a new graph do not
-// (FilterMenu.test.tsx shows that moment); a canvas outside the page keeps its own selection; the
-// zoom keys keep the focused box of a large graph rendered, also where it sticks out of the canvas,
-// and stay within the zoom limits; and the zoom controls give way on a short canvas, where the zoom
-// keys still work.
+// (FilterMenu.test.tsx shows that moment); a canvas outside the page keeps its own selection and
+// draws the edges of the selected box in their place; the Fit view button and '0' fit with React
+// Flow 12's padding; the zoom keys keep the focused box of a large graph rendered, also where it
+// sticks out of the canvas, and stay within the zoom limits; only a large graph has the stand-in
+// tab stop; and the zoom controls give way on a short canvas, where the zoom keys still work.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
+  getViewportForBounds,
   Panel,
+  Position,
   useReactFlow,
   type Edge,
   type Node,
   type ReactFlowInstance,
+  type Rect,
   type Viewport,
 } from '@xyflow/react';
 import { useEffect } from 'react';
@@ -19,6 +23,7 @@ import {
   COMPACT_PANELS_CLASS,
   compactPanels,
   GraphCanvas,
+  REFIT_OPTIONS,
   RENDER_VISIBLE_ONLY_ABOVE,
   shownPart,
   zoomAround,
@@ -87,6 +92,70 @@ describe('GraphCanvas', CANVAS_TIMEOUT, () => {
     const after = [...container.querySelectorAll<HTMLElement>('.react-flow__node')];
     expect(after[1]?.classList.contains('selected')).toBe(true);
     expect(after.map((node) => node.tabIndex)).toEqual([-1, 0]);
+  });
+
+  // React Flow 13 draws the edges of a selected box above the other boxes by default
+  // (elevateEdgesOnSelect, false in React Flow 12); the canvas keeps them where they are.
+  it('keeps the edges of the selected box at the level of the other edges', async () => {
+    // Boxes with their handles given, so that React Flow can draw the edge without measuring them.
+    const nodes: Node[] = NODES.map((node) => ({
+      ...node,
+      handles: [
+        { type: 'target', position: Position.Left, x: 0, y: 15 },
+        { type: 'source', position: Position.Right, x: 80, y: 15 },
+      ],
+    }));
+    const { container } = render(
+      <GraphCanvas
+        colorMode="dark"
+        onFlowError={() => undefined}
+        nodes={nodes}
+        edges={[{ id: 'e1', source: 'a', target: 'b' }]}
+      />,
+    );
+    const edgeLevels = () =>
+      [...container.querySelectorAll<SVGElement>('.react-flow__edges > svg')]
+        .filter((svg) => svg.querySelector('.react-flow__edge') !== null)
+        .map((svg) => svg.style.zIndex);
+    await waitFor(() => {
+      expect(edgeLevels()).toEqual(['0']);
+    }, CANVAS_WAIT);
+    fireEvent.click(container.querySelector('.react-flow__node[data-id="a"]') ?? container);
+    expect(container.querySelector('.react-flow__node.selected')?.getAttribute('data-id')).toBe(
+      'a',
+    );
+    expect(edgeLevels()).toEqual(['0']);
+  });
+
+  // React Flow 12's fitView() padding of 0.1 left floor((size - size / 1.1) / 2) px, 1/22 of the
+  // canvas, on each side; React Flow 13 reads 0.1 as pixels and fits with 5 % by default. The
+  // canvas of jsdom is 100 x 100 px: 4 px on each side, where 5 % would leave 5 px and 0.1 none.
+  it("fits the graph with React Flow 12's padding with the Fit view button and with '0'", async () => {
+    const { container } = render(
+      <GraphCanvas colorMode="dark" onFlowError={() => undefined} nodes={NODES} edges={[]} />,
+    );
+    // The two boxes span 280 x 30 px; the width decides.
+    const fitted = { x: 4, y: 50 - 15 * (92 / 280), zoom: 92 / 280 };
+    const expectFitted = async () => {
+      await waitFor(() => {
+        expect(shownViewport(document).zoom).toBeCloseTo(fitted.zoom, 9);
+      }, CANVAS_WAIT);
+      expect(shownViewport(document).x).toBeCloseTo(fitted.x, 9);
+      expect(shownViewport(document).y).toBeCloseTo(fitted.y, 9);
+    };
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Fit view' })).toBeTruthy();
+    }, CANVAS_WAIT);
+    fireEvent.click(screen.getByRole('button', { name: 'Fit view' }));
+    await expectFitted();
+    const box = container.querySelector<HTMLElement>('.react-flow__node[data-id="a"]');
+    box?.focus();
+    expect(fireEvent.keyDown(document.activeElement ?? document.body, { key: '+' })).toBe(false);
+    await waitFor(() => {
+      expect(shownViewport(document).zoom).toBeCloseTo(fitted.zoom * 1.2, 9);
+    });
+    expect(fireEvent.keyDown(document.activeElement ?? document.body, { key: '0' })).toBe(false);
+    await expectFitted();
   });
 
   it('keeps a large graph in the tab order while its box in the tab order is out of view (P1-115)', async () => {
@@ -172,6 +241,33 @@ describe('GraphCanvas', CANVAS_TIMEOUT, () => {
     }, [flow, instance]);
     return null;
   }
+
+  // Up to RENDER_VISIBLE_ONLY_ABOVE boxes React Flow renders every box, wherever the viewport is,
+  // so the box in the tab order stays reachable with Tab and needs no stand-in.
+  it('keeps no stand-in in a smaller graph while its box in the tab order is out of view', async () => {
+    const flow: { current?: ReactFlowInstance } = {};
+    const { container } = render(
+      <GraphCanvas colorMode="dark" onFlowError={() => undefined} nodes={NODES} edges={[]}>
+        <FlowHandle flow={flow} />
+      </GraphCanvas>,
+    );
+    const tabbable = () => container.querySelector<HTMLElement>('.react-flow__node[tabindex="0"]');
+    // The first fit puts both boxes in the view at the lowest zoom.
+    await waitFor(() => {
+      expect(shownViewport(document).zoom).toBeCloseTo(0.1, 6);
+    }, CANVAS_WAIT);
+    expect(tabbable()?.dataset.id).toBe('a');
+    // Box a spans 0 to 80 px of the flow, 0 to 30 px down: far left of the 100 px canvas.
+    const viewport = { x: -1000, y: 0, zoom: 1 };
+    await act(async () => {
+      await flow.current?.setViewport(viewport);
+    });
+    expect(shownViewport(document)).toEqual(viewport);
+    const canvas = { width: 100, height: 100 };
+    expect(shownPart({ x: 0, y: 0, width: 80, height: 30 }, viewport, canvas)).toBeUndefined();
+    expect(tabbable()?.dataset.id).toBe('a');
+    expect(container.querySelector('.graph-canvas__tab-stop')).toBeNull();
+  });
 
   /**
    * A long row of boxes 400 px apart: above RENDER_VISIBLE_ONLY_ABOVE, so that React Flow renders
@@ -401,6 +497,60 @@ describe('shownPart', () => {
     expect(shownPart(BOX, { x: -120, y: 10, zoom: 0.25 }, CANVAS)).toBeUndefined();
     expect(shownPart(BOX, { x: -60, y: 60, zoom: 0.25 }, CANVAS)).toBeUndefined();
     expect(shownPart(BOX, { x: -60, y: -7.5, zoom: 0.25 }, CANVAS)).toBeUndefined();
+  });
+});
+
+// '0' and the Fit view button keep the padding of React Flow 12's fitView() (owner decision of
+// 2026-12-16): its 0.1 left floor((size - size / 1.1) / 2) px of the canvas's width and height on
+// each side, which React Flow 13 is given as a percentage of the canvas; its own default is 5 %.
+describe('REFIT_OPTIONS', () => {
+  /** The padding in px that React Flow 12 made of 0.1 (parsePadding() of @xyflow/system 0.0.x). */
+  function paddingOf12(size: number): `${number}px` {
+    return `${String(Math.floor((size - size / (1 + 0.1)) * 0.5))}px` as `${number}px`;
+  }
+
+  const BOUNDS: Rect[] = [
+    { x: 0, y: 0, width: 280, height: 30 },
+    { x: -40, y: 25, width: 600, height: 900 },
+    { x: 10, y: 10, width: 4000, height: 120 },
+  ];
+  const SIZES = [
+    [100, 100],
+    [240, 420],
+    [1234, 567],
+    [1919, 1001],
+    [3840, 2160],
+  ] as const;
+
+  it('leaves the room around the graph that React Flow 12 left, for every canvas size', () => {
+    for (const bounds of BOUNDS) {
+      for (const [width, height] of SIZES) {
+        const label = `${JSON.stringify(bounds)} in ${String(width)} x ${String(height)}`;
+        expect(
+          getViewportForBounds(bounds, width, height, 0.1, 2, REFIT_OPTIONS.padding),
+          label,
+        ).toEqual(
+          getViewportForBounds(bounds, width, height, 0.1, 2, {
+            x: paddingOf12(width),
+            y: paddingOf12(height),
+          }),
+        );
+      }
+    }
+  });
+
+  it("is not React Flow 13's default padding", () => {
+    const bounds = { x: 0, y: 0, width: 280, height: 30 };
+    for (const [width, height] of SIZES) {
+      // Without zoom limits, so that every difference in the padding shows in the zoom.
+      const zoomWith = (padding: Parameters<typeof getViewportForBounds>[5]) =>
+        getViewportForBounds(bounds, width, height, 0, Infinity, padding).zoom;
+      expect(zoomWith(REFIT_OPTIONS.padding)).toBeCloseTo(
+        (width - 2 * Math.floor(width / 22)) / 280,
+        12,
+      );
+      expect(zoomWith(REFIT_OPTIONS.padding)).not.toBeCloseTo(zoomWith('5%'), 9);
+    }
   });
 });
 

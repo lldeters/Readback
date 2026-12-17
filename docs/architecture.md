@@ -45,7 +45,7 @@ VS Code, Cursor, Windsurf, Kiro, VSCodium (engines.vscode ^1.105.0)
 │   │   sql_analysis/ (sqlglot, dbt adapter)
 │   └── vendor/: sqlglot, jedi, parso (generated, not committed)
 │
-├── Webview: React 19, @xyflow/react 12, dist/webview/main.js + main.css  webview/src/
+├── Webview: React 19, @xyflow/react 13, dist/webview/main.js + main.css  webview/src/
 │   ├── Views: class anatomy, state matrix, call graph, control flow,
 │   │   module graph; toolbar, search, filters, legend, details pane,
 │   │   banners, keyboard model                                           views/, components/, hooks/
@@ -220,7 +220,7 @@ codes in [`src/engine/protocol.ts`](../src/engine/protocol.ts).
 
 **Transport.** JSON-RPC 2.0 over the engine's stdin and stdout with LSP-style framing:
 `Content-Length: <n>\r\n\r\n` followed by `<n>` bytes of UTF-8 JSON, without a `Content-Type`
-header. The extension uses vscode-jsonrpc 10.0.0 (imported from `vscode-jsonrpc/node`); the engine
+header. The extension uses vscode-jsonrpc 10.0.2 (imported from `vscode-jsonrpc/node`); the engine
 has a small implementation on the standard library. The engine processes requests one at a time in
 order, and every request gets exactly one response.
 

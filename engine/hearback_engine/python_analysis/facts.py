@@ -363,9 +363,12 @@ class _Collector:
                 self.facts.uses_receiver = True
             elif call.args and self._is_receiver(call.args[0], visible=visible):
                 self._dynamic(call, name)
-        elif target.kind == "symbol" and target.symbol is not None:
-            if target.symbol.kind in ("method", "function", "property"):
-                self.facts.sites.append(Site("calls", target, call))
+        elif (
+            target.kind == "symbol"
+            and target.symbol is not None
+            and target.symbol.kind in ("method", "function", "property")
+        ):
+            self.facts.sites.append(Site("calls", target, call))
 
     def _lookup(
         self, call: ast.Call, inner: tuple[InnerScope, ...], *, visible: bool

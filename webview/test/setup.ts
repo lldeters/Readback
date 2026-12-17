@@ -1,5 +1,5 @@
 // Setup for the webview test project (jsdom). jsdom does no layout, but @xyflow/react measures the
-// DOM, so this installs the minimal stand-ins React Flow 12 needs.
+// DOM, so this installs the minimal stand-ins React Flow 13 needs.
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';
 

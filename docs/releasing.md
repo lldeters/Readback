@@ -83,10 +83,10 @@ These settings live on GitHub and at the registries; no workflow or agent change
    <https://marketplace.visualstudio.com/manage>, publisher `lldeters`, add a trusted publishing
    policy with repository owner `lldeters`, repository `Readback`, workflow `release.yml` and
    environment `release` (not `release-openvsx`). The names must match exactly; renaming the
-   repository or the workflow file needs a new policy. The environment `release` is required: it is
-   what ties publishing to your approval. If the form offers no environment field, stop: the
-   approval would not protect the Marketplace, so report it before tagging. Write the fields the
-   policy names into ADR 020's Context, which has not been able to verify them.
+   repository or the workflow file needs a new policy. The form calls the environment optional,
+   but this policy needs it: the environment `release` is what ties publishing to your approval,
+   and without it a token of any job of `release.yml`, the Open VSX job's included, would be
+   accepted. The form's fields are recorded in ADR 020's Context; if they change, update it.
 5. **Open VSX:** the namespace `lldeters` exists and is verified. For the first release of
    `lldeters.hearback` either:
    - create an access token at <https://open-vsx.org/user-settings/tokens> and store it as the

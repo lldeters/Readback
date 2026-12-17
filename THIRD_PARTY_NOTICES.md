@@ -81,7 +81,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @xyflow/react 12.12.1
+### @xyflow/react 13.1.0
 
 - License: MIT
 - Source: https://github.com/xyflow/xyflow
@@ -113,7 +113,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @xyflow/system 0.0.84
+### @xyflow/system 1.0.2
 
 - License: MIT
 - Source: https://github.com/xyflow/xyflow
@@ -394,13 +394,13 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 ```
 
-### elkjs 0.12.1
+### elkjs 0.12.2
 
 - License: EPL-2.0 OR GPL-3.0-or-later
 - Source: https://github.com/kieler/elkjs
 - Included in: `dist/webview/elkjs/LICENSE.md`, `dist/webview/elkjs/elk.bundled.js`
 
-Hearback uses elkjs under the Eclipse Public License 2.0 and ships its files unmodified, separate from Hearback's own code. Source code: https://github.com/kieler/elkjs/tree/0.12.1, built from the Eclipse Layout Kernel (https://github.com/eclipse-elk/elk).
+Hearback uses elkjs under the Eclipse Public License 2.0 and ships its files unmodified, separate from Hearback's own code. Source code: https://github.com/kieler/elkjs/tree/0.12.2, built from the Eclipse Layout Kernel (https://github.com/eclipse-elk/elk).
 
 `LICENSE.md`:
 
@@ -702,6 +702,38 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### react-compiler-runtime 1.0.0
+
+- License: MIT
+- Source: https://github.com/facebook/react
+- Included in: `dist/webview/main.js`
+
+`LICENSE` (not included in the package; copied from https://github.com/facebook/react/blob/5c15c1cd3442f28044217703b5625f98c40042ee/LICENSE):
+
+```text
+MIT License
+
+Copyright (c) Meta Platforms, Inc. and affiliates.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ### react-dom 19.3.1
 
 - License: MIT
@@ -766,39 +798,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### use-sync-external-store 1.7.0
-
-- License: MIT
-- Source: https://github.com/react/react
-- Included in: `dist/webview/main.js`
-
-`LICENSE`:
-
-```text
-MIT License
-
-Copyright (c) Meta Platforms, Inc. and affiliates.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### vscode-jsonrpc 10.0.0
+### vscode-jsonrpc 10.0.2
 
 - License: MIT
 - Source: https://github.com/Microsoft/vscode-languageserver-node
@@ -826,7 +826,7 @@ THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 - Source: https://github.com/developit/web-worker
 - Included in: `dist/webview/elkjs/elk.bundled.js`
 
-elkjs 0.12.1 embeds this package in `lib/elk.bundled.js` (browserify module 4, the package's `dist/browser/index.cjs`); it is not installed separately. Copyright 2020 Google LLC, as the package's source file `src/browser/index.js` states.
+elkjs 0.12.2 embeds this package in `lib/elk.bundled.js` (browserify module 4, the package's `dist/browser/index.cjs`); it is not installed separately. Copyright 2020 Google LLC, as the package's source file `src/browser/index.js` states.
 
 `LICENSE` (copied from the web-worker 1.4.1 package, https://registry.npmjs.org/web-worker/-/web-worker-1.4.1.tgz):
 
@@ -1034,7 +1034,7 @@ elkjs 0.12.1 embeds this package in `lib/elk.bundled.js` (browserify module 4, t
    limitations under the License.
 ```
 
-### zustand 4.5.7
+### zustand 5.1.0
 
 - License: MIT
 - Source: https://github.com/pmndrs/zustand

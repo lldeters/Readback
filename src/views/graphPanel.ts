@@ -79,7 +79,7 @@ export interface GraphPanelServices {
 }
 
 /** The panel's state and test hooks, for src/testing/testCommands.ts. */
-export interface GraphPanelHandle extends vscode.Disposable {
+export interface GraphPanelHandle {
   readonly controller: GraphController;
   /** What the page reported and what the host shows (hearback._test.graphPanelState). */
   state(): GraphPanelState & GraphControllerState;
@@ -92,6 +92,8 @@ export interface GraphPanelHandle extends vscode.Disposable {
    * and the host writes it to the absolute path `file` without a save dialog.
    */
   exportTo(format: unknown, file: unknown, timeoutMs?: unknown): Promise<ExportResult>;
+  /** Disposes the registrations and closes an open panel. */
+  dispose(): void;
 }
 
 /**
@@ -110,7 +112,7 @@ export function registerGraphPanel(
   const { controller } = panel;
   const isPython = (document: vscode.TextDocument) =>
     document.uri.scheme === 'file' && document.languageId === 'python';
-  const registrations: vscode.Disposable[] = [
+  const registrations: { dispose(): unknown }[] = [
     vscode.commands.registerCommand(OPEN_GRAPH_VIEW_COMMAND, () => {
       panel.reveal();
     }),

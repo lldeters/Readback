@@ -95,6 +95,9 @@ concluding anything.
 
 Without `git` on `PATH` the `changes` and `multiroot` labels are skipped with a warning; requested
 by name (`npm run test:integration -- --label multiroot`), or on CI (`CI=true`), they fail instead.
+On CI the VS Code runners refuse a stray `suite.only` or `test.only` (Mocha's `forbidOnly`), as
+Vitest does, and `npm run lint` rejects `.only` in test files. A label or Restricted Mode run
+without tests fails (Mocha's `failZero`), unless `--grep` or `--fgrep` chose the tests.
 The `integration` and `changes` labels' VS Code listens for the DevTools protocol on a loopback
 port, through which `test/integration/keyboard.test.ts` presses real keys in the graph panel
 (`test/integration/devtools.ts`).
@@ -186,11 +189,15 @@ SHA-256 in `engine/requirements-vendor.txt` ([ADR 007](docs/adr/007-vendoring.md
 Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) proposes weekly updates of the npm
 packages (exact versions, minor and patch updates grouped), of the engine's development tools in
 `engine/requirements-dev.txt` and of the GitHub Actions (their commit pins and version comments).
-Packages that must move together, Vitest with its coverage provider and React with its types, get
-one pull request for every update, majors included. Dependabot leaves the vendored packages alone,
-so they stay the manual update described above, and it ignores TypeScript 7, `@types/vscode` and
-new major versions of `@types/node`: the types follow the oldest supported extension host, not
-`.nvmrc` ([ADR 002](docs/adr/002-toolchain.md), and the pitfalls in
+Packages that must move together, Vitest with its coverage provider and React with its types, have a
+group of their own, majors included, which the group of the other minor and patch updates leaves
+out. Without that exclusion Dependabot once proposed Vitest and its coverage provider in two pull
+requests (lldeters/Readback#2 and #5): its log ranked that group as more specific than the pattern
+`@vitest/*`, while exact package names kept their group. Should it split such a pair again, apply
+both pull requests together, in one commit, as neither passes CI alone. Dependabot leaves the
+vendored packages alone, so they stay the manual update described above, and it ignores TypeScript
+7, `@types/vscode` and new major versions of `@types/node`: the types follow the oldest supported
+extension host, not `.nvmrc` ([ADR 002](docs/adr/002-toolchain.md), and the pitfalls in
 [`CLAUDE.md`](CLAUDE.md#pitfalls)). A new dependency still needs the owner's approval.
 
 ## Localization

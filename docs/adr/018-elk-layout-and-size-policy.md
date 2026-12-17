@@ -61,9 +61,11 @@ for byte to `dist/webview/elkjs/` and describes both in `out/meta/elkjs.json`, i
 format, which `scripts/notices.mjs` reads by default. `.vscodeignore` ships both files. The notices
 script lists elkjs under its exception and, through `EMBEDDED_PACKAGES`, web-worker 1.4.1 with the
 Apache-2.0 text from its tarball (SHA-256 of the text and of the embedded code are pinned in
-`test/repo/notices.test.ts`). The embedded entry applies only to elkjs 0.12.1, and the gate checks
+`test/repo/notices.test.ts`). The embedded entry applies only to elkjs 0.12.2, and the gate checks
 that the shipped file still contains the code, so an elkjs update fails until the entry is
-reviewed. Hearback's code imports only elkjs's types.
+reviewed. It was last reviewed for 0.12.2 (2026-12-17), whose `elk.bundled.js` differs from
+0.12.1's only in browserify module 2, the compiled ELK; the shim in module 4 is unchanged.
+Hearback's code imports only elkjs's types.
 
 **The worker.** The page fetches `elkjs/elk.bundled.js` and `layout.worker.js` (both allowed by
 `connect-src`) and starts one classic worker from
@@ -105,6 +107,12 @@ make deterministic, in the default variant only (fix rounds of milestone 4, belo
 fixed ports. The fast variant (`layered.thoroughness` 1, greedy switch `OFF`) applies when an
 estimate counts more than 100 boxes, 150 ports or 300 edges at any level of the hierarchy. Nested
 package boxes use `INCLUDE_CHILDREN` with `ROOT` coordinates and are only built up to 100 boxes.
+ELK does not support model-order strategies on a box laid out as part of its parent's hierarchy
+(eclipse-elk/elk#1182), such as a model-order cycle breaker, `considerModelOrder.strategy` other
+than `NONE` or `forceNodeModelOrder`. elkjs 0.12.2 refuses them there with an
+`UnsupportedConfigurationException`, even on a box of one node; 0.12.1 failed on many of them with a
+`TypeError`. The model order is set on the root only, never on a package box, whose one option is
+`elk.padding`.
 Tests check that every option id is one that `knownLayoutOptions()` lists for parents, since the
 options sit on the root; that every enum value other than ELK's default changes a small layout,
 which a value on the wrong option or a misspelled one would not; and that every enum value is a

@@ -273,6 +273,25 @@ def test_properties_are_calls_and_never_assigned_names_are_unresolved() -> None:
     assert (reason.code, reason.args) == ("never-assigned", {"attribute": "missing"})
 
 
+def test_bare_name_calls_of_classes_and_values_are_no_call_sites() -> None:
+    text = """\
+        LIMIT = 3
+
+        def helper():
+            return 1
+
+        class Other:
+            pass
+
+        class C:
+            def run(self):
+                Other()
+                LIMIT()
+                return helper()
+        """
+    assert sites(method_facts(text, "C.run")) == [("calls", "py:m.helper", 12)]
+
+
 def parse_expression(text: str | None) -> ast.expr | None:
     return None if text is None else ast.parse(text, mode="eval").body
 

@@ -15,17 +15,19 @@ secrets. Two things changed since it was written:
 - Azure DevOps ends global personal access tokens on 2026-12-01, and a long-lived token with
   publish rights in a repository secret is the most valuable thing a workflow could leak.
 - Both registries accept Trusted Publishing: the workflow exchanges the job's short-lived OIDC token
-  for a publishing token. `@vscode/vsce` 4.1.0 does it with `vsce publish --oidc`; `ovsx` 1.3.0
+  for a publishing token. `@vscode/vsce` 4.1.1 does it with `vsce publish --oidc`; `ovsx` 1.3.0
   does it by itself when a CI system offers an ID token and no access token is given
   (`--trusted-publishing` forces it). The Marketplace checks a policy of the publisher; Open VSX
-  registers trusted publishers per extension, which needs a first version. Which fields the
-  Marketplace's policy names is not verified: vsce's README asks for "a trusted publishing policy
-  for the repository and workflow", `out/oidc.js` sends only the token and the publisher's name,
-  and the policy is checked on the server. This record assumes repository owner, repository,
-  workflow file and environment; the owner confirms the fields when creating the policy and
-  records them here ([docs/releasing.md](../releasing.md), setup step 4). At Open VSX the
-  environment is optional (ovsx's README: "only needed if the trusted publisher pins an
-  environment").
+  registers trusted publishers per extension, which needs a first version. vsce's `out/oidc.js`
+  sends only the token and the publisher's name, and the Marketplace checks the token against the
+  publisher's policy on its server. The policy form on the publisher's Trusted Publishing page
+  (seen by the owner on 2026-12-17, [docs/releasing.md](../releasing.md), setup step 4) has a
+  policy name, the provider (GitHub Actions is the only one it offers), the repository owner, the
+  repository (its name without the owner) and the workflow (the file name under
+  `.github/workflows`), all three required, and an optional environment that restricts publishing
+  to that GitHub Actions environment. Hearback's policy names `lldeters`, `Readback`,
+  `release.yml` and the environment `release`. At Open VSX the environment is optional too
+  (ovsx's README: "only needed if the trusted publisher pins an environment").
 
 The owner chose Trusted Publishing on 2026-11-04 and approved the plan with D18 on 2026-11-08. Phase
 1 ends with release 0.1.0 as a pre-release; nothing is published without the owner's approval.
@@ -34,8 +36,14 @@ The owner chose Trusted Publishing on 2026-11-04 and approved the plan with D18 
 
 Every option the release workflow uses was checked against the tool itself (CLAUDE.md, rule 3):
 
-- **`@vscode/vsce` 4.1.0**, the version in `package-lock.json`: `vsce publish --help`,
+- **`@vscode/vsce` 4.1.0**, then the version in `package-lock.json`: `vsce publish --help`,
   `vsce package --help`, its README ("Trusted publishing") and `out/publish.js` and `out/oidc.js`.
+  Version 4.1.1 replaced it on 2026-12-17: its `out/` folder is byte-identical to 4.1.0's, so the
+  findings below hold for it, and its `package.json` raises `@vscode/vsce-sign` to ^2.1.1.
+  vsce-sign 2.1.1's `postinstall` is byte-identical to 2.1.0's, but it now copies the native binary
+  of the platform packages 2.0.8 (were 2.0.6; the linux-x64 binary differs), so the `allowScripts`
+  entry approves that binary. Neither `vsce package` nor `publish --packagePath` runs it without
+  signature options (`--sign-tool`, `--manifestPath`, `--signaturePath`).
   - `--oidc` works on GitHub Actions only. It requests an ID token for the audience
     `marketplace.visualstudio.com` (the job needs `id-token: write`), exchanges it together with
     the publisher's name for a Marketplace session token valid for up to 15 minutes, and never
@@ -70,8 +78,8 @@ Every option the release workflow uses was checked against the tool itself (CLAU
   - It needs Node.js 22 or newer (the workflow uses `.nvmrc`'s 24). npx resolves its dependencies
     at run time from caret ranges (`@vscode/vsce` ^4.0.0, `commander`, `@inquirer/prompts`,
     `cross-keychain`, `semver`, `yauzl-promise`, `is-ci`); no lockfile pins them. Resolved on
-    2026-12-15 they were 195 packages, among them `@vscode/vsce` 4.1.1 where `package-lock.json`
-    has 4.1.0; `@vscode/vsce-sign` is the one with an install script.
+    2026-12-15 they were 195 packages, among them `@vscode/vsce` 4.1.1, which `package-lock.json`
+    has had since 2026-12-17; `@vscode/vsce-sign` is the one with an install script.
 - **`gh release create`** (gh 2.89.0 here; the runner brings its own): `--verify-tag` aborts when
   the tag does not exist on GitHub; `--prerelease`, `--title` and `--notes-file` as used. With
   files to attach, gh creates a draft, uploads them and then publishes it, so a failed upload
@@ -172,7 +180,7 @@ pull request against Conventional Commits.
    version (checked with npm 11.21.3). ovsx runs only in `publish-openvsx`, which installs nothing
    from the lockfile, with `NPM_CONFIG_IGNORE_SCRIPTS=true`. No cache is restored in a job that
    holds the OIDC token, a secret or `contents: write`: no `cache` input, and
-   `package-manager-cache: false` on every `setup-node` of `release.yml`, which setup-node 7.1.0
+   `package-manager-cache: false` on every `setup-node` of `release.yml`, which setup-node 7.2.0
    would otherwise turn on by itself once `package.json` names npm as its `packageManager`. Those
    jobs use only `actions/checkout`, `actions/setup-node` and `actions/download-artifact`. An unset
    `OVSX_PAT` is empty, and ovsx then uses Trusted Publishing; when it is set, the step says so in a
@@ -239,7 +247,9 @@ pull request against Conventional Commits.
     that decide what is published under `bash -e`. `dependabot.test.ts` checks the Dependabot
     configuration of D-M3-6 (npm, pip in `engine/`, the actions; prefixes `build` and `ci` with
     their scope, whose subjects the commit check accepts; the vendored engine packages ignored, and
-    `actions/download-artifact`, whose pin the plan approved, as well). The combined coverage gate
+    `actions/download-artifact`, whose pin the plan approved, as well; and the npm packages that
+    move together, Vitest with its coverage provider and React with its types, in groups of their
+    own that the group of the other minor and patch updates leaves out). The combined coverage gate
     relies on one coverage data schema: `requirements-dev.txt` pins `coverage` per interpreter
     (owner decision of 2026-12-15), 7.16.2 for Python 3.10 (7.17 and newer need 3.11) and 7.18.0 for
     3.11 and newer, both with data schema 7; the two pins change together, by hand, and Dependabot
@@ -558,8 +568,9 @@ Windows report.
   `release-openvsx`, after the owner's approval.
 - What the owner tests from the release run's artifact is byte for byte what both registries and
   the GitHub release receive.
-- The Marketplace policy names the repository and `release.yml`, and the environment `release` as
-  far as its form offers one (Context); Open VSX's trusted publisher names `release-openvsx`.
+- The Marketplace policy names the repository, `release.yml` and the environment `release`, which
+  its form offers as an optional field (Context); Open VSX's trusted publisher names
+  `release-openvsx`.
   Renaming the repository (ADR 010), the workflow file or an environment needs a new policy, at
   both registries.
 - A release asks for two approvals: `release`, then `release-openvsx` once the Marketplace job has
