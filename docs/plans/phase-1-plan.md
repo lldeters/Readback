@@ -634,7 +634,8 @@ block or taken out of a removed one stays as before, beside the added or deleted
 Amended again (owner decision of 2026-12-17, ADR 016, "`else` blocks"): an `else` block has no node
 of its own, so it exists wherever its `if`, `elif`, `for`, `while` or `try` statement does, and code
 moved into or out of an `else` block that one version lacks, also by an `elif` turned into an `if`
-or back, is modified; before, after a jump, it left every node and edge unchanged.
+or back, is modified; before, after a jump or an endless loop, it could leave every node and edge
+unchanged.
 
 **Tests:**
 

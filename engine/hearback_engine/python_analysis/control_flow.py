@@ -112,7 +112,8 @@ instead, and the code beside the wrapped code in the statement around it can be 
 block has no node that could show it added or removed, so it exists wherever its if, elif, for,
 while or try statement does, with or without statements (owner decision of 2026-12-17, _blocks()):
 code moved into or out of an else block that one version lacks, as by the refactor of an else or
-elif after a return, is modified. A compound header that difflib pairs with a removed one of another
+elif after a return, is modified, unless it passes the finally block of a try, where difflib may
+insert and delete it instead. A compound header that difflib pairs with a removed one of another
 kind is modified and keeps the removed one's blocks, its else block only where both kinds may have
 one. A function that only the base has (a ghost, named by params.symbol) is drawn from the base
 version with every node and edge deleted and ranges in the base revision; one that only the working

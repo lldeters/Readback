@@ -564,9 +564,11 @@ On 2026-12-17, also before the first release, the owner closed the limit that th
   the loop is exhausted (`loopElse`, never after a `break`) and a `try`'s when its body ends without
   an exception, outside the handlers: code moved between such a block and the code after the
   statement changes edges where the flows differ (a loop's `loopDone` turns into `loopElse`, a
-  handler that does not jump leads elsewhere) and keeps them where they agree (after handlers that
-  all jump, or after a `while True` loop, whose `else` block never runs); the moved nodes show
-  either way.
+  `break` or the end of a handler leads elsewhere) and keeps them where they agree (after handlers
+  that never end normally in a `try` without a `finally` block, or after a `while True` loop without
+  a `break`, whose `else` block never runs); the moved nodes show either way. In a `try` with a
+  `finally` block the moved statements pass that block, as below for a `try` body, so difflib
+  inserts and deletes them or the block.
 - **What the rule may mark.** It looks at blocks, not at what a run does, so a move that changes
   nothing a run does shows as well: a `continue` moved into the `with` block that ends a loop body,
   a `return` moved into the `else` block of a loop without a `break`, code moved into or out of an
@@ -582,19 +584,20 @@ On 2026-12-17, also before the first release, the owner closed the limit that th
   the body and in the `else` block, shows as modified. Where difflib pairs a compound statement's
   header with a removed one of another kind at the same place (a `with` replaced by an `if`), the
   new compound node is modified, not added, and its blocks count as the removed one's, so code taken
-  out of it or wrapped into it shows as modified. Statements moved into a `try` body past its
-  handlers or its `finally` block, or out of it, trade places with the pieces they pass, and difflib
-  keeps the longer of the two runs, on a tie the one that comes first in the base. Where it keeps
-  the moved statements (three past a handler or a `finally` block of one statement), it inserts and
-  deletes the handlers or the `finally` block instead, and the moved statements show as modified.
+  out of it or wrapped into it shows as modified. Statements moved into a `try` body or its `else`
+  block past its handlers or its `finally` block, or out of them, trade places with the pieces they
+  pass, and difflib keeps the longer of the two runs, on a tie the one that comes first in the base.
+  Where it keeps the moved statements (three past a handler or a `finally` block of one statement),
+  it inserts and deletes the handlers or the `finally` block instead, and the moved statements show
+  as modified.
 - **What stays as before:** code wrapped in a new block or taken out of a removed one, the `else`
   block of a new or removed statement included (apart from equal headers paired one level off,
   above), reformatted code (an `elif` written as an `else` block that holds an `if` alone among it,
   which Python parses alike), every function compared with itself, and a statement moved into a
-  `try` body past its handlers or its `finally` block, or out of it, where difflib keeps those in
-  place (as it does for one simple statement): the order of the pieces changes, so the statement is
-  inserted at its new place, as a node of its own or into the run it joins, and deleted at its old
-  place.
+  `try` body or its `else` block past its handlers or its `finally` block, or out of them, where
+  difflib keeps those in place (as it does for one simple statement): the order of the pieces
+  changes, so the statement is inserted at its new place, as a node of its own or into the run it
+  joins, and deleted at its old place.
 - **The limit of `else` blocks, closed on 2026-12-17.** With the decision of 2026-12-16 alone, an
   `else` block existed only where it held statements: one added to or removed from an `if`, an
   `elif`, a loop or a `try` that both versions have was a new or removed block, so the statements
@@ -602,15 +605,19 @@ On 2026-12-17, also before the first release, the owner closed the limit that th
   turned into an `if` beside it, or an `if` joined into an `elif`, removes or adds such a block, the
   `else` block that holds the `elif`. Where the moved statements kept their pieces and their flows,
   the flowchart drew every node and edge unchanged while `diff/compare` marked the function
-  modified: where the `else` block followed a jump on every path (the refactor of an unnecessary
-  `else` or `elif` after a `return`, `raise`, `break` or `continue`, ruff's RET505, also after a
-  body that jumps on every path of a nested statement, such as a `with` block or a nested `if` that
-  returns on both branches, and a `try`'s `else` block after handlers that all jump) or never ran
-  (after `while True`), unless a moved statement joined or left a run of simple statements after the
-  statement, which added an edge. Elsewhere changed edges showed the move. The options were (a) to
-  keep the limit for 0.1.0, or (b) to count an `else` block as existing in both versions wherever
-  its statement exists in both. The owner chose (b), with the rule above; the moved statements are
-  now modified, and no case of the limit remains.
+  modified. They kept them after an `if` and the `elif`s before the moved code when none of their
+  bodies ends normally (a `return`, `raise`, `break` or `continue` on every path, also of a nested
+  statement such as a `with` block or a nested `if` that returns on both branches, or an endless
+  loop), as in the refactor of an unnecessary `else` or `elif` after a jump (ruff's RET505), after
+  the handlers of a `try` without a `finally` block when none of them ends normally, and after an
+  endless `while` loop (`while True`) without a `break`, whose `else` block never runs; unless a
+  moved statement joined or left a run of simple statements after the statement, which added an
+  edge. Elsewhere edges or nodes showed the move: the end of a body or a handler, or a `break`,
+  leads elsewhere, a loop's `loopDone` turns into `loopElse`, and in a `try` with a `finally` block
+  the moved statements pass that block, so difflib inserts and deletes them or the block. The
+  options were (a) to keep the limit for 0.1.0, or (b) to count an `else` block as existing in both
+  versions wherever its statement exists in both. The owner chose (b), with the rule above; in those
+  cases the moved statements are now modified, and no case of the limit remains.
 - **Tests.** No snapshot or shared example changed with either decision, as no fixture moves a
   statement between blocks or adds or removes an `else` block. `engine/tests/test_changes.py` covers
   each case above on 3.10 and 3.15: the moves
