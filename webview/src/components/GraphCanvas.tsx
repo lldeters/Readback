@@ -113,7 +113,7 @@ const FIT_VIEW_OPTIONS: FitViewOptions = {
  * default padding of React Flow 12's fitView() (0.1). React Flow 13 reads a number as pixels and
  * defaults to 5%, so the same padding is given as a percentage.
  */
-const REFIT_OPTIONS = { padding: `${100 / 22}%` } as const satisfies FitViewOptions;
+export const REFIT_OPTIONS = { padding: `${100 / 22}%` } as const satisfies FitViewOptions;
 
 /** React Flow's step of zoomIn() and zoomOut(), which the zoom buttons take. */
 const ZOOM_STEP = 1.2;
